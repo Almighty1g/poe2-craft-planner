@@ -405,8 +405,8 @@ function renderMods(){
   const perfect=mode==="perfect", finish=mode==="finish";
   const row=m=>{
     const sc=(m.name+" "+m.tags.join(" ")+(m.des?" desecrated "+(m.faction||""):"")).toLowerCase();
-    const pills=`${m.essence?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}`;
-    const dattr=`data-search="${sc}" data-id="${m.id}" data-group="${m.group||""}"`;
+    const pills=`${(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}`;
+    const dattr=`data-search="${sc}" data-id="${m.id}" data-groups="${(m.groups||[]).join(" ")}"`;
     if(finish){
       return `<div class="mod${m.des?" desmod":""}" ${dattr}><div class="modbody">
         <label class="mt">${m.name}${pills}</label>
@@ -475,13 +475,14 @@ function isPicked(row){
   return (cb && cb.checked) || (rs && rs.value!=="none");
 }
 function updateConflicts(){
-  const taken={};   // group → id of the mod that already claimed it (first one wins)
+  const taken={};   // group → id of the mod that already claimed it (first one wins). A mod can be in several groups.
+  const gs=row=>(row.dataset.groups||"").split(" ").filter(Boolean);
   modcols.querySelectorAll(".mod").forEach(row=>{
-    const g=row.dataset.group; if(g && isPicked(row) && !taken[g]) taken[g]=row.dataset.id;
+    if(isPicked(row)) gs(row).forEach(g=>{ if(!taken[g]) taken[g]=row.dataset.id; });
   });
   modcols.querySelectorAll(".mod").forEach(row=>{
-    const g=row.dataset.group, picked=isPicked(row);
-    const conflict = !!(g && taken[g] && taken[g]!==row.dataset.id);
+    const picked=isPicked(row);
+    const conflict = gs(row).some(g=>taken[g] && taken[g]!==row.dataset.id);
     row.classList.toggle("conflict", conflict);
     const cb=row.querySelector('input[type=checkbox]'), rs=row.querySelector('select.rolesel');
     if(cb) cb.disabled = conflict && !picked;   // block picking a 2nd of the group; still allow unpicking
@@ -551,12 +552,23 @@ $("#tab-finish").addEventListener("click",()=>setMode("finish"));
 $("#tab-jewel").addEventListener("click",()=>setMode("jewel"));
 $("#tab-ref").addEventListener("click",()=>setMode("ref"));
 
+// Essences that GUARANTEE this target: a single fixed outcome (not one of several random
+// alternatives) whose rolled tier is at least as good as the tier the player asked for.
+// kind "u" = Magic→Rare upgrade (normal/Lesser/Greater), "r" = Rare-item replace (Perfect/corrupted:
+// removes a random mod first). Picks the cheapest qualifying one (lowest mod level that still satisfies).
+function essFor(mod,ti,kind){
+  const ok=(mod.ess||[]).filter(e=>e.kind===kind && !e.alt && e.ti!=null && e.ti<=ti);
+  return ok.length ? ok.reduce((a,e)=>e.lvl<a.lvl?e:a) : null;
+}
 function flatten(mod,ti){
   const tier=mod.tiers[ti];
-  return {id:mod.id, type:mod.type, tags:mod.tags, essence:mod.essence,
+  const up=essFor(mod,ti,"u"), rp=essFor(mod,ti,"r");
+  return {id:mod.id, type:mod.type, tags:mod.tags,
+          essence:up?up.n:null, essTier:up?mod.tiers[up.ti].t:null,       // Magic→Rare guarantee
+          replEssence:rp?rp.n:null, replEssTier:rp?mod.tiers[rp.ti].t:null, // Rare-item replace guarantee
           name:tier.val, weight:tier.weight, ilvl:tier.ilvl,
           tierLabel:tier.t, tierIdx:ti, tiers:mod.tiers,
-          des:!!mod.des, faction:mod.faction||null, group:mod.group||null};
+          des:!!mod.des, faction:mod.faction||null, groups:mod.groups||[]};
 }
 
 function selected(){
@@ -580,10 +592,14 @@ function selectedFinish(){
   return rows;
 }
 
-// Two mods sharing a group can't be on one item — return the offending pair (or null).
+// Two mods sharing ANY mod group can't be on one item — return the offending pair (or null).
+// Groups are checked across both affix sides and every group a mod belongs to.
 function findConflict(mods){
   const seen={};
-  for(const m of mods){ if(!m.group) continue; const k=m.type+"|"+m.group; if(seen[k]) return [seen[k],m]; seen[k]=m; }
+  for(const m of mods){
+    for(const g of (m.groups||[])){ if(seen[g] && seen[g]!==m) return [seen[g],m]; }
+    for(const g of (m.groups||[])) seen[g]=m;
+  }
   return null;
 }
 let lastBase=null, lastDesTargets=[], lastItemMods=[];   // remembered for the item preview + desecration section
@@ -831,8 +847,8 @@ function costDisp(ex){
 function methodOptions(base, m, present){
   // Mods already on the item — and anything in the same mod GROUP — can't roll, so they leave the pool.
   const skipIds=new Set(), skipGroups=new Set();
-  (present||[]).filter(p=>p && p.type===m.type && p.id!==m.id).forEach(p=>{ skipIds.add(p.id); if(p.group) skipGroups.add(p.group); });
-  const sideMods=base.mods.filter(x=>x.type===m.type && !x.des && !skipIds.has(x.id) && !(x.group && x.id!==m.id && skipGroups.has(x.group)));
+  (present||[]).filter(p=>p && p.id!==m.id).forEach(p=>{ if(p.type===m.type) skipIds.add(p.id); (p.groups||[]).forEach(g=>skipGroups.add(g)); });
+  const sideMods=base.mods.filter(x=>x.type===m.type && !x.des && !skipIds.has(x.id) && !(x.id!==m.id && (x.groups||[]).some(g=>skipGroups.has(g))));
   const tgt=m.tierIdx;
   const poolW=min=>{let s=0;sideMods.forEach(x=>x.tiers.forEach(t=>{if(t.ilvl>=min)s+=t.weight;}));return s;};
   const succW=min=>{let s=0;m.tiers.forEach((t,i)=>{if(i<=tgt && t.ilvl>=min)s+=t.weight;});return s;};

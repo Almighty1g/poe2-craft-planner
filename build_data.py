@@ -48,20 +48,28 @@ def build(d):
     mtype_name = {m["id_mtype"]: m["name_mtype"] for m in d["mtypes"]["seq"]}
     tiers = d["tiers"]; basemods = d["basemods"]
 
+    # Essence outcomes per (base, mod): every essence that can put this mod on this base, with the
+    # exact mod level it rolls at, whether it upgrades Magic→Rare ("u") or removes a random mod on a
+    # Rare and replaces it ("r": Perfect + corrupted essences), and whether the outcome is one of
+    # several random alternatives (e.g. Essence of the Infinite = Str OR Dex OR Int). Alloys are
+    # crafted-mod currencies, not essences, so they're skipped.
+    REPLACE_ESS = {"Essence of Delirium", "Essence of Horror", "Essence of Hysteria",
+                   "Essence of Insanity", "Essence of the Abyss", "Essence of the Breach"}
     essmap = {}
     for e in d["essences"]["seq"]:
         nm = e.get("name_essence") or ""; t = e.get("tiers")
-        if not t: continue
+        if not t or "Alloy" in nm: continue
+        kind = "r" if (nm.startswith("Perfect ") or nm in REPLACE_ESS) else "u"
         try: tj = json.loads(t) if isinstance(t, str) else t
         except Exception: continue
-        for base_id, arr in tj.items():
-            for grp in arr:
+        for base_id, arr in (tj or {}).items():
+            for grp in (arr or []):
+                alts = len([x for x in grp if x.get("mod")]) > 1
                 for entry in grp:
                     mid = entry.get("mod")
                     if not mid: continue
-                    k = (str(base_id), str(mid))
-                    if k not in essmap or (nm.startswith("Essence of") and not essmap[k].startswith("Essence of")):
-                        essmap[k] = nm
+                    essmap.setdefault((str(base_id), str(mid)), []).append(
+                        {"n": nm, "lvl": int(float(entry.get("ilvl") or 0)), "kind": kind, "alt": alts})
 
     def as_int(x):
         try: return int(float(x))
@@ -90,10 +98,18 @@ def build(d):
             seen.add(mid)
             mtids = (m.get("mtypes") or "").split("|")
             tags = [mtype_name.get(t, "").lower() for t in mtids if t in mtype_name]
-            try: fam = (json.loads(m.get("modgroups") or "[]") or [None])[0]
-            except Exception: fam = None
-            entry = {"id": mid, "name": m["name_modifier"], "type": m["affix"], "group": fam,
-                     "tags": tags, "essence": essmap.get((bid, str(mid))), "tiers": tiers_out}
+            # Keep EVERY mod group: a mod in ["Strength","Dexterity"] conflicts with both families.
+            try: groups = [g for g in (json.loads(m.get("modgroups") or "[]") or []) if g]
+            except Exception: groups = []
+            # Essence outcomes → the ladder tier they actually produce (index into tiers_out; None if
+            # the essence rolls a value that isn't one of the natural tiers).
+            ess = []
+            for o in essmap.get((bid, str(mid)), []):
+                ti = next((i for i, t in enumerate(tiers_out) if t["ilvl"] == o["lvl"]), None)
+                ess.append({**o, "ti": ti})
+            entry = {"id": mid, "name": m["name_modifier"], "type": m["affix"], "groups": groups,
+                     "tags": tags, "tiers": tiers_out}
+            if ess: entry["ess"] = ess
             if m.get("id_mgroup") == DESEC_MGROUP:           # desecrated (Well of Souls) mod
                 entry["des"] = True
                 fac = next((FACTION_MTYPE[t] for t in mtids if t in FACTION_MTYPE), None)
@@ -157,9 +173,9 @@ def fetch_timeless():
                 val = _clean_tl(m.get("str", ""))
                 if not val: continue
                 typ = "prefix" if str(m.get("ModGenerationTypeID")) == "1" else "suffix"
-                fam = (m.get("ModFamilyList") or [None])[0]
-                mlist.append({"id": f"{slug}_{i}", "name": val, "type": typ, "tags": [], "group": fam,
-                              "essence": None, "jewel": True,
+                fams = [f for f in (m.get("ModFamilyList") or []) if f]
+                mlist.append({"id": f"{slug}_{i}", "name": val, "type": typ, "tags": [], "groups": fams,
+                              "jewel": True,
                               "tiers": [{"t": "T1", "ilvl": ai(m.get("Level")),
                                          "weight": max(1, ai(m.get("DropChance"))), "val": val}]})
             if len(mlist) >= 4:
