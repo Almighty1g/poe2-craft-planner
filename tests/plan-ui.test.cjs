@@ -1,0 +1,214 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const html = fs.readFileSync(path.resolve(__dirname, '../renderer/index.html'), 'utf8');
+const start = html.indexOf("// The auto-simulator's verdict");
+const end = html.indexOf('/* ===================== LIVE PRICES', start);
+assert.ok(start >= 0 && end > start, 'UI controller source markers must exist');
+const controllerSource = html.slice(start, end);
+
+// This fixture runs the real asynchronous controller and result HTML formatter.
+// It controls search completion and provides only the DOM operations those functions use.
+// It does not claim to exercise Chromium, Electron, layout, or the real worker timing.
+function fixture() {
+  const listeners = {}, requests = [], builds = [], renders = [], errors = [];
+  let ledger = {stale: 99}, resetCount = 0, markup = '', controls = {};
+  const node = (id, classes = [], insideMods = false) => ({
+    id, classes, insideMods, textContent: '', onclick: null,
+    matches(selectors) {
+      return selectors.split(',').some(selector => {
+        selector = selector.trim();
+        return selector.startsWith('#') ? this.id === selector.slice(1)
+          : selector.startsWith('.') ? this.classes.includes(selector.slice(1)) : false;
+      });
+    }
+  });
+  const out = {style: {}};
+  Object.defineProperty(out, 'innerHTML', {
+    get: () => markup,
+    set(value) {
+      markup = value;
+      controls = {};
+      if (value.includes('id="cancelsim"')) controls['#cancelsim'] = node('cancelsim');
+      if (value.includes('id="simprogress"')) controls['#simprogress'] = node('simprogress');
+    }
+  });
+  let context;
+  const sandbox = {
+    AbortController, SIM_MIN_COMPLETIONS: 100, out,
+    PRICES: {loaded: false}, costDisp: n => `${n} ex`,
+    document: {addEventListener(event, fn) { (listeners[event] ||= []).push(fn); }},
+    modcols: {contains: target => target.insideMods === true},
+    $: selector => controls[selector] || null,
+    console: {error(...args) { errors.push(args); }},
+    resetLedger() { ledger = {}; resetCount++; },
+    autoSimulateAsync(C, options) {
+      return new Promise((resolve, reject) => requests.push({C, options, resolve, reject}));
+    },
+    buildPolicyPlan(C, choice) {
+      builds.push({C, choice, shared: context.UI.state()});
+      ledger = {completed: 1};
+      return `<div class="policy">POLICY ${C.name}</div>`;
+    },
+    renderPlan(policy) {
+      renders.push(policy);
+      out.innerHTML = context.UI.autoSimHTML(context.UI.state().AUTOSIM) + policy + '<div class="shoplist">TEST SHOPPING</div>';
+    }
+  };
+  context = vm.createContext(sandbox);
+  vm.runInContext([
+    'let STRAT={stale:true}, SIMRES={stale:true};',
+    controllerSource,
+    'globalThis.UI={planWithSim,autoSimHTML,cancelPendingSimulation,',
+    'state:()=>({STRAT,SIMRES,AUTOSIM,active:!!activeSimulation,planRun})};'
+  ].join('\n'), context, {timeout: 3000});
+  return {
+    UI: context.UI, requests, builds, renders, errors, out, node,
+    control: selector => controls[selector],
+    emit(event, target) { (listeners[event] || []).forEach(fn => fn({target})); },
+    ledger: () => ledger, resets: () => resetCount
+  };
+}
+function choice(label = 'Verified policy', conditional = false) {
+  return {S: {label}, qualified: true, scope: conditional ? 'ordinary' : 'full',
+    n: 100, ok: conditional ? 0 : 100, conditional: conditional ? 100 : 0,
+    completedTrials: 100, failed: 0, censored: 0, unresolved: 0, excludedTrials: 0,
+    mean: 12, p10: 6, median: 10, p90: 21, counts: {}, excludedCost: 0};
+}
+function result(selected = choice(), conditional = false) {
+  return {best: conditional ? null : selected, bestConditional: conditional ? selected : null,
+    finals: selected ? [selected] : [], tried: 3, minTrials: 100};
+}
+function assertCleared(h) {
+  assert.equal(h.UI.state().STRAT, null);
+  assert.equal(h.UI.state().SIMRES, null);
+  assert.equal(h.UI.state().active, false);
+}
+
+test('unqualified search results render no fallback recipe or shopping list and clear stale shared state', async () => {
+  const h = fixture(), pending = h.UI.planWithSim({name: 'unqualified'});
+  assert.equal(Object.keys(h.ledger()).length, 0);
+  assert.equal(h.UI.state().STRAT, null);
+  const r = result(null);
+  h.requests[0].resolve(r); await pending;
+  assert.match(h.out.innerHTML, /No reliable strategy found/);
+  assert.match(h.out.innerHTML, /No recipe, finished-craft price or shopping list is recommended/);
+  assert.doesNotMatch(h.out.innerHTML, /class="policy"|class="shoplist"/);
+  assert.equal(h.builds.length, 0); assert.equal(h.renders.length, 0);
+  assert.equal(Object.keys(h.ledger()).length, 0);
+  assertCleared(h);
+});
+
+test('conditional ordinary preparation is visibly distinguished from unknown full-goal success and cost', async () => {
+  const h = fixture(), pending = h.UI.planWithSim({name: 'needs desecration'});
+  const selected = choice('Conditional policy', true);
+  h.requests[0].resolve(result(selected, true)); await pending;
+  assert.match(h.out.innerHTML, /Ordinary crafting stage — desecration still unresolved/);
+  assert.match(h.out.innerHTML, /ordinary preparation stage/);
+  assert.match(h.out.innerHTML, /Full craft success and total cost are unknown/);
+  assert.doesNotMatch(h.out.innerHTML, /Best tested crafting strategy/);
+  assert.equal(h.builds.length, 1);
+  assert.equal(h.builds[0].choice, selected);
+  assertCleared(h);
+});
+
+test('cancel button aborts the search and ignores later results and progress', async () => {
+  const h = fixture(), pending = h.UI.planWithSim({name: 'cancelled'});
+  h.control('#cancelsim').onclick();
+  assert.equal(h.requests[0].options.signal.aborted, true);
+  const cancelledMarkup = h.out.innerHTML;
+  h.requests[0].options.onProgress('STALE PROGRESS');
+  h.requests[0].resolve(result()); await pending;
+  assert.equal(h.out.innerHTML, cancelledMarkup);
+  assert.match(h.out.innerHTML, /Simulation cancelled/);
+  assert.equal(h.builds.length, 0); assert.equal(h.renders.length, 0);
+  assert.equal(h.UI.state().AUTOSIM, null);
+  assertCleared(h);
+});
+
+test('changed item input cancels and suppresses its stale result', async () => {
+  const h = fixture(), pending = h.UI.planWithSim({name: 'old item'});
+  h.emit('change', h.node('ilvl'));
+  assert.equal(h.requests[0].options.signal.aborted, true);
+  h.requests[0].resolve(result()); await pending;
+  assert.match(h.out.innerHTML, /Inputs changed\. Generate again/);
+  assert.equal(h.renders.length, 0);
+  assert.equal(h.UI.state().AUTOSIM, null);
+  assertCleared(h);
+});
+
+test('only item controls trigger the cancellation listener; unrelated form interactions leave search active', async () => {
+  for (const unrelated of ['craftname', 'modsearch', 'leaguesel', 'curdisplay', 'importbox']) {
+    const h = fixture(), pending = h.UI.planWithSim({name: unrelated});
+    h.emit('input', h.node(unrelated)); h.emit('change', h.node(unrelated));
+    assert.equal(h.requests[0].options.signal.aborted, false, unrelated);
+    assert.equal(h.UI.state().active, true, unrelated);
+    h.requests[0].resolve(result(null)); await pending;
+  }
+  for (const target of [
+    {id: 'base'}, {id: 'ilvl'}, {id: 'rarity'},
+    {id: 'resolve', classes: ['importresolve']}, {id: 'mod-row', insideMods: true}
+  ]) {
+    const h = fixture(), pending = h.UI.planWithSim({name: target.id});
+    h.emit('input', h.node(target.id, target.classes || [], !!target.insideMods));
+    assert.equal(h.requests[0].options.signal.aborted, true, target.id);
+    h.requests[0].resolve(result()); await pending;
+    assert.equal(h.renders.length, 0);
+    assertCleared(h);
+  }
+});
+
+test('starting a second request aborts the first and an old resolved promise cannot clear or publish over it', async () => {
+  const h = fixture(), first = h.UI.planWithSim({name: 'OLD'}), second = h.UI.planWithSim({name: 'NEW'});
+  assert.equal(h.requests[0].options.signal.aborted, true);
+  assert.equal(h.requests[1].options.signal.aborted, false);
+  h.requests[0].resolve(result(choice('Old strategy'))); await first;
+  assert.equal(h.renders.length, 0);
+  assert.equal(h.UI.state().active, true);
+  const progress = h.control('#simprogress');
+  h.requests[0].options.onProgress('OLD');
+  assert.notEqual(progress.textContent, 'OLD');
+  h.requests[1].options.onProgress('NEW PROGRESS');
+  assert.equal(progress.textContent, 'NEW PROGRESS');
+  h.requests[1].resolve(result(choice('New strategy'))); await second;
+  assert.equal(h.renders.length, 1);
+  assert.match(h.out.innerHTML, /POLICY NEW/);
+  assert.doesNotMatch(h.out.innerHTML, /POLICY OLD|Old strategy/);
+  assertCleared(h);
+});
+
+test('a stale rejected search cannot replace a later successful recommendation', async () => {
+  const h = fixture(), first = h.UI.planWithSim({name: 'OLD'}), second = h.UI.planWithSim({name: 'NEW'});
+  h.requests[1].resolve(result(choice('Newest'))); await second;
+  const newestMarkup = h.out.innerHTML;
+  h.requests[0].reject(new Error('STALE ERROR')); await first;
+  assert.equal(h.out.innerHTML, newestMarkup);
+  assert.equal(h.renders.length, 1);
+  assert.equal(h.errors.length, 0);
+  assertCleared(h);
+});
+
+test('successful rendering sees selected shared state only during the render and then clears it', async () => {
+  const h = fixture(), pending = h.UI.planWithSim({name: 'SUCCESS'}), selected = choice('Selected');
+  h.requests[0].resolve(result(selected)); await pending;
+  assert.equal(h.builds[0].shared.STRAT, selected.S);
+  assert.equal(h.builds[0].shared.SIMRES, selected);
+  assert.match(h.out.innerHTML, /Best tested crafting strategy/);
+  assert.match(h.out.innerHTML, /class="shoplist"/);
+  assertCleared(h);
+});
+
+test('current search failure renders an escaped error and no recommendation or shopping data', async () => {
+  const h = fixture(), pending = h.UI.planWithSim({name: 'failure'});
+  h.requests[0].reject(new Error('<script>bad</script>')); await pending;
+  assert.match(h.out.innerHTML, /Could not complete the simulation/);
+  assert.match(h.out.innerHTML, /&lt;script&gt;bad&lt;\/script&gt;/);
+  assert.doesNotMatch(h.out.innerHTML, /<script>|class="policy"|class="shoplist"/);
+  assert.equal(h.builds.length, 0); assert.equal(h.renders.length, 0);
+  assert.equal(Object.keys(h.ledger()).length, 0);
+  assert.equal(h.errors.length, 1);
+  assertCleared(h);
+});
