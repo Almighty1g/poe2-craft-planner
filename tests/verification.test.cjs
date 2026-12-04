@@ -42,3 +42,24 @@ test('A03: the add helper returns zero for a mod (or group) already on the item'
   const life = m('2', '5042');
   assert.equal(P.methodOptions(A, life, [life], 82).length, 0);
 });
+
+test('R07: Necromancy aims the bone when the other side has room; one Echoes, activated before the reveal', () => {
+  const html = P.buildPlan(A, [m('2', '5862')], [m('2', '5034', 1)], 82);
+  const t = P.text(html);
+  assert.match(t, /Omen of Sinistral Necromancy/);
+  assert.match(t, /Omen of Abyssal Echoes before you reveal/);
+  assert.equal(P.state().craftTally['omen:ab_echoes'], 1);
+  assert.equal(P.state().craftTally['omen:sin_necro'], 1);
+  assert.match(t, /desecration is priced as one attempt/);
+});
+
+test('R07: no Necromancy when the other side is already full', () => {
+  P.buildPlan(A, [m('2', '5862')], ['5049', '5050', '5055'].map(id => m('2', id, 2)), 82);
+  assert.equal(P.state().craftTally['omen:sin_necro'], undefined);
+});
+
+test('A05: Homogenising Exaltation is marked legacy and never costed', () => {
+  const html = P.buildPlan(A, [m('2', '5724', 2), m('2', '5725', 2)], [], 82);
+  assert.match(P.text(html), /stopped dropping in 0\.4/);
+  assert.equal(P.state().craftTally['omen:homog_exalt'], undefined);
+});
