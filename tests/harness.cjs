@@ -18,7 +18,7 @@ function load() {
     cut('// Essences that GUARANTEE', 'function selected('),
     cut('// Two mods sharing ANY', 'let lastBase='),
     cut('function exPrice(', '</script>'),
-    'globalThis.P={BASES,flatten,essFor,findConflict,methodOptions,buildPlan,buildPerfectPlan,buildFinishPlan,buildJewelPlan,desecrationSection,state:()=>({craftTally,simModel})};',
+    'globalThis.P={BASES,flatten,essFor,findConflict,methodOptions,buildPlan,buildPerfectPlan,buildFinishPlan,buildJewelPlan,desecrationSection,state:()=>({craftTally,simModel}),simCtx,sMod,runStrategy,autoSimulate,candidateStrategies,methodOptionsRaw:methodOptions};',
   ].join('\n'), ctx, { timeout: 10000 });
   const P = ctx.P;
   P.mod = (baseId, id, tier = 0) => {

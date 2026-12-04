@@ -321,7 +321,16 @@ function unitPrice(name, kind){
   priceGaps.add(name);
   return GUESS_EX[kind]||0;
 }
-function resetLedger(){ craftTally={}; simModel={mods:[],fixed:0}; priceGaps=new Set(); }
+let extraTally={};     // finishing + desecration spend that the auto-simulator doesn't play out
+let STRAT=null, SIMRES=null;   // the auto-simulator's winning strategy + its results (null → analytic plan only)
+function resetLedger(){ craftTally={}; extraTally={}; simModel={mods:[],fixed:0}; priceGaps=new Set(); }
+function spendExtra(k,q){ ledgerAdd(extraTally,k,q); return spend(k,q); }
+// The plan's final ledger: with an auto-simulation, the crafting part is the simulated average spend per
+// FINISHED craft; the finishing/desecration extras are added on top. Budget + shopping list read this.
+function finalBudget(){
+  if(SIMRES && SIMRES.ok){ const f=SIMRES.n/SIMRES.ok; craftTally=ledgerMerge(ledgerMerge({},SIMRES.counts,f),extraTally); }
+  return ledgerCost();
+}
 // A deterministic action: tally it for the shopping list, add its cost to the simulator's fixed cost,
 // and return the cost for the plan budget.
 function spend(k, qty){
@@ -693,7 +702,10 @@ $("#go").addEventListener("click",()=>{
     lastItemMods=[...keepers,...targets];   // the finished item = kept mods + added targets
     const rarity=$("#rarity").value;
     if(rarity==="magic" && (cnt([...keepers,...junk],"prefix")>1 || cnt([...keepers,...junk],"suffix")>1)){warn.textContent="A Magic item has at most 1 prefix + 1 suffix — set it to Rare or fix the mods you marked.";return;}
-    renderPlan(buildFinishPlan(b,keepers,junk,targets,itemLvl,rarity)); return;
+    const start={rarity, mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured}))};
+    const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
+    const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx),attempt:desLedger(b,k)}));
+    planWithSim(simCtx(b,itemLvl,start,simTargets,simDes,"finish"), ()=>buildFinishPlan(b,keepers,junk,targets,itemLvl,rarity)); return;
   }
 
   const sel=selected();
@@ -709,7 +721,8 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  renderPlan(mode==="perfect" ? buildPerfectPlan(b,pre,suf,itemLvl) : mode==="jewel" ? buildJewelPlan(b,pre,suf,itemLvl) : buildPlan(b,pre,suf,itemLvl));
+  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode);
+  planWithSim(ctx, ()=> mode==="perfect" ? buildPerfectPlan(b,pre,suf,itemLvl) : mode==="jewel" ? buildJewelPlan(b,pre,suf,itemLvl) : buildPlan(b,pre,suf,itemLvl));
 });
 
 /* ===================== SAVE / LOAD / SHARE ===================== */
@@ -838,16 +851,45 @@ function itemPreviewHTML(base, mods){
 function renderPlan(html){
   out.innerHTML=`<div class="sharebar"><button class="btn sm" id="copysteps">📋 Copy steps</button>`+
     `<button class="btn sm ghost" id="copycode">🔗 Copy craft code</button>`+
-    `<button class="btn sm ghost" id="simbtn">🎲 Simulate 10k</button>`+
     `<span class="copymsg" id="copymsg"></span></div>`+
-    itemPreviewHTML(lastBase,lastItemMods)+html+`<div id="simout"></div>`+
+    itemPreviewHTML(lastBase,lastItemMods)+autoSimHTML(AUTOSIM)+html+
     desecrationSection(lastBase,lastDesTargets)+shoppingListHTML();
   out.style.display="block";
   out.scrollIntoView({behavior:"smooth",block:"start"});
   attachShareHandlers();
   // tick off steps as you craft — click a step's number to strike it through
   out.querySelectorAll(".step .num").forEach(n=>n.onclick=()=>n.closest(".step").classList.toggle("done"));
-  const sb=$("#simbtn"); if(sb) sb.onclick=()=>{ $("#simout").innerHTML=simulateHTML(); $("#simout").scrollIntoView({behavior:"smooth",block:"nearest"}); };
+}
+// The auto-simulator's verdict, shown above the recipe (which follows the winning strategy).
+let AUTOSIM=null;
+function autoSimHTML(res){
+  if(!res) return "";
+  const b=res.best, d=costDisp, pct=x=>(x*100).toFixed(x>=0.995||x<0.005?0:1)+"%";
+  if(!b || !b.ok) return `<div class="simbox"><h4>🤖 Auto-simulation</h4><p class="legend">None of the ${res.tried} strategies finished this craft within ${SIM_CAP_ACTIONS.toLocaleString()} currency actions per try. Treat it as out of reach, or lower a tier / drop a mod. The steps below are the plain recipe.</p></div>`;
+  const rows=res.finals.map((r,i)=>`<tr${i===0?' class="hl"':''}><td>${i===0?"🏆 ":""}${r.S.label}</td><td>${pct(r.rate)}</td><td>${d(r.median)}</td><td>${d(r.p90)}</td><td><b>${d(r.perSuccess)}</b></td></tr>`).join("");
+  return `<div class="simbox">
+    <h4>🤖 Auto-simulated: best way to craft this</h4>
+    <p class="legend" style="margin:0 0 8px">I tried <b>${res.tried}</b> strategies (essence or not, which Exalt per mod, order, fracture or not) on a real item state with 0.5 rules, then replayed the best 3 about <b>${b.n.toLocaleString()}</b> times each. The recipe below follows the winner: <b>${b.S.label}</b>.</p>
+    <div class="simgrid">
+      <div class="simstat"><b>${d(b.p10)}</b><span>lucky (10%)</span></div>
+      <div class="simstat hl"><b>${d(b.median)}</b><span>typical (median)</span></div>
+      <div class="simstat"><b>${d(b.p90)}</b><span>unlucky (90%)</span></div>
+      <div class="simstat"><b>${pct(b.rate)}</b><span>crafts that finished</span></div>
+    </div>
+    <table class="simtable" style="margin-top:10px;width:100%;font-size:13px"><thead><tr><th style="text-align:left">Strategy</th><th>Finished</th><th>Median</th><th>90%</th><th>Avg per finished craft</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="legend" style="margin-top:8px">Crafting spend only — Divines and any desecration attempt are added in the budget below. ${(typeof PRICES==="undefined"||!PRICES.loaded)?"<i>Fallback prices — load prices for live numbers (the best strategy can change with prices).</i>":"Live poe2scout prices."}</p>
+  </div>`;
+}
+// Run the auto-simulator for this craft, then render the recipe that follows the winning strategy.
+function planWithSim(ctx, build){
+  STRAT=null; SIMRES=null; AUTOSIM=null;
+  out.style.display="block";
+  out.innerHTML=`<div class="simbox"><h4>🤖 Simulating strategies…</h4><p class="legend">Playing your craft out thousands of times to find the cheapest way. A few seconds.</p></div>`;
+  setTimeout(()=>{
+    try{ if(ctx && ctx.targets.length){ AUTOSIM=autoSimulate(ctx); if(AUTOSIM.best && AUTOSIM.best.ok){ STRAT=AUTOSIM.best.S; SIMRES=AUTOSIM.best; } } }
+    catch(e){ console.error("auto-simulation failed", e); AUTOSIM=null; }
+    try{ renderPlan(build()); } finally { STRAT=null; SIMRES=null; }
+  },30);
 }
 
 /* ===================== LIVE PRICES (poe2scout via main process) ===================== */
@@ -1005,11 +1047,12 @@ function planAdds(base, targets, present, itemLvl){
   const unitLedger=(m,state)=>{ if(m.des) return desLedger(base,m); const o=soloOpt(m,state); return o?o.ledger:{}; };
   present.forEach(p=>{ reAdd[p.id]=unitLedger(p,cur); });
   const soloCost=m=>{ const o=soloOpt(m,cur); return o?o.cost:Infinity; };
-  [...targets].sort((a,b)=>soloCost(a)-soloCost(b)).forEach(m=>{
+  const ord=STRAT&&STRAT.order ? (m=>{ const i=STRAT.order.indexOf(m.id); return i<0?99:i; }) : null;
+  [...targets].sort((a,b)=>ord ? ord(a)-ord(b) : soloCost(a)-soloCost(b)).forEach(m=>{
     const keepers=cur.filter(p=>p.type===m.type && !p.fractured);
     const k=keepers.length, kl=k ? keepers.reduce((L,p)=>ledgerMerge(L,reAdd[p.id]||{},1/k),{}) : {};
     const opts=methodOptions(base,m,cur,itemLvl,{k,ledger:kl});
-    const best=opts[0]||null;
+    const best=(STRAT && STRAT.orbFor && opts.find(o=>o.key===STRAT.orbFor[m.id])) || opts[0] || null;
     out.push({m,opts,best,k,present:[...cur]});
     reAdd[m.id]=best?best.ledger:{};
     cur.push(m);
@@ -1037,7 +1080,7 @@ function addStep(r, itemLvl){
     ? `<br>⚠ <b>${k} keeper${k>1?"s":""} already on the ${m.type} side.</b> ${om(ANNUL_OMEN[m.type])} + ${o("annul")} removes a <b>random</b> ${m.type}, not the newest one, so the first pull hits the wrong mod only ${k===1?"half the time":`1 time in ${k+1}`}. Keep pulling until the wrong mod is gone, then add back any keeper it took. On average each miss costs ${nice((k+2)/2)} Annulments and ${nice(k/2)} keeper re-add${k/2===1?"":"s"} — the cost below includes that.`
     : ` No keeper on the ${m.type} side yet, so the Annulment can only remove the wrong mod.`;
   const est=(typeof PRICES==="undefined"||!PRICES.loaded)?` · <i>estimated — load prices for live numbers</i>`:"";
-  const tierLine=`<br><b>Cheapest for ${m.tierLabel}:</b> ${o(key)} — ${best.pct<0.01?best.pct.toExponential(1):best.pct.toFixed(2)}% per try, ≈${best.n} tries, about <b>${costDisp(best.cost)}</b> expected.${key!=="exalt"?` ${o("hinekora")} previews a slam before you commit.`:""}<br><span style="color:var(--muted)">By expected cost: ${methodCompare(opts,key)}${est}</span>`;
+  const tierLine=`<br><b>Cheapest for ${m.tierLabel}:</b> ${o(key)} — ${best.pct<0.01?best.pct.toExponential(1):best.pct.toFixed(2)}% per try, ≈${best.n} tries, about <b>${costDisp(best.cost)}</b> for this step on its own.${key!=="exalt"?` ${o("hinekora")} previews a slam before you commit.`:""}<br><span style="color:var(--muted)">By expected cost: ${methodCompare(opts,key)}${est}</span>`;
   return {h:`Add ${m.type}: ${m.name} (${m.tierLabel})`,
     p:`Use ${om(ADD_OMEN[m.type])} + ${o(key)} to force a ${m.type}.${homog} Wrong mod, or the right mod below ${m.tierLabel}? Clear it with ${om(ANNUL_OMEN[m.type])} + ${o("annul")} and retry.${minNote}${risk}${tierLine}`,
     why:`The orb is chosen by <b>expected cost</b>: the chance of ${m.tierLabel}-or-better from that orb's pool at item level ${itemLvl}, weighed against orb, Annulment and keeper re-add costs.`,
@@ -1072,6 +1115,190 @@ function methodCompare(opts, bestKey){
   }).join(" · ");
 }
 
+/* ===================== AUTO-SIMULATOR (strategy search) =====================
+   Plays the craft out on a real item state, action by action, with the patch-0.5 currency rules:
+   random rolls come from the actual weighted pool (side caps, mod groups, item level, minimum modifier
+   level), directional Annulments remove a random unfractured mod of that side (desecrated ones too),
+   Fracturing needs a Rare with 4+ mods and only works once, essences give their real outcome tier.
+   Every candidate strategy is played thousands of times; the cheapest one that reliably finishes wins,
+   and its simulated spend drives the budget and the shopping list. Desecration reveal odds aren't
+   published, so a desecration is charged as one attempt (added on top, labelled). */
+const SIM_CAP_ACTIONS=60000;
+function mulberry(seed){ let a=seed>>>0; return ()=>{ a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+
+function simCtx(base, itemLvl, start, targets, des, mode){
+  const cap = base.jewel ? 2 : 3;
+  const tabs={};
+  const table=(side,minLvl)=>{
+    const k=side+"|"+minLvl; if(tabs[k]) return tabs[k];
+    const items=[], cum=[]; let tot=0;
+    base.mods.forEach(x=>{ if(x.des || (side!=="any" && x.type!==side)) return;
+      eligibleTiers(x,minLvl,itemLvl).forEach(({t,i})=>{ tot+=t.weight; items.push({mod:x,ti:i}); cum.push(tot); }); });
+    return tabs[k]={items,cum,tot};
+  };
+  const price={};
+  const p=k=>{ if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
+  return {base,itemLvl,cap,start,targets,des:des||[],mode,table,p};
+}
+function sMod(mod,ti,extra){ return Object.assign({id:mod.id,type:mod.type,ti,groups:mod.groups||[],des:!!mod.des,name:mod.tiers?mod.tiers[ti].val:mod.name},extra||{}); }
+function legalAdd(st, mod, cap){
+  const c = st.rarity==="magic" ? 1 : cap;
+  let n=0;
+  for(const x of st.mods){
+    if(x.type===mod.type) n++;
+    if(x.id===mod.id) return false;
+    const g=mod.groups||[]; for(const gg of (x.groups||[])) if(g.includes(gg)) return false;
+  }
+  return n<c;
+}
+function rollFrom(tab, st, cap, R){
+  if(!tab.tot) return null;
+  for(let tries=0; tries<300; tries++){
+    const r=R()*tab.tot; let lo=0, hi=tab.cum.length-1;
+    while(lo<hi){ const mid=(lo+hi)>>1; if(tab.cum[mid]<r) lo=mid+1; else hi=mid; }
+    const c=tab.items[lo];
+    if(legalAdd(st,c.mod,cap)) return c;
+  }
+  const legal=tab.items.filter(c=>legalAdd(st,c.mod,cap)); if(!legal.length) return null;   // heavily blocked pool
+  let tot=0; legal.forEach(c=>tot+=c.mod.tiers[c.ti].weight); let r=R()*tot;
+  for(const c of legal){ r-=c.mod.tiers[c.ti].weight; if(r<=0) return c; }
+  return legal[legal.length-1];
+}
+
+// One trial of strategy `S`. Returns {ok, cost, counts}.
+function simTrial(C, S, R){
+  const st={rarity:C.start.rarity, mods:C.start.mods.map(m=>Object.assign({},m)), fractured:C.start.mods.some(m=>m.fractured)};
+  const counts={}; let cost=0, actions=0, replUsed=false;
+  const spendK=(k,q)=>{ q=q==null?1:q; counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); };
+  const T=C.targets, sat=(x,t)=>x.id===t.id && x.ti<=t.tierIdx;
+  const isKeeper=x=>T.some(t=>sat(x,t)) || (x.des && C.des.some(d=>d.id===x.id));
+  const missing=()=>T.filter(t=>!st.mods.some(x=>sat(x,t)));
+  const removeRandom=(side)=>{ const el=st.mods.filter(x=>(!side||x.type===side) && !x.fractured); if(!el.length) return null;
+    const v=el[Math.floor(R()*el.length)]; st.mods.splice(st.mods.indexOf(v),1); return v; };
+  const addRandom=(side,minLvl)=>{ const c=rollFrom(C.table(side,minLvl),st,C.cap,R); if(c) st.mods.push(sMod(c.mod,c.ti)); return c; };
+  const lostDes=()=>C.des.filter(d=>d.keeper && !st.mods.some(x=>x.id===d.id));
+  const order=S.order.map(id=>T.find(t=>t.id===id)).filter(Boolean);
+
+  while(actions++<SIM_CAP_ACTIONS){
+    // --- opening moves on a white / magic item ---
+    if(st.rarity==="normal"){
+      spendK("orb:transmute"); st.rarity="magic"; addRandom("any",0);
+      if(S.anchor && S.anchorKind==="u"){
+        const a=T.find(t=>t.id===S.anchor);
+        if(st.mods.length && !isKeeper(st.mods[0])){ spendK("orb:annul"); st.mods=[]; }
+        const am=a.tiers ? sMod(a,a.essTi) : null;
+        spendK("ess:"+a.essence); st.rarity="rare";
+        if(am && legalAdd(st,am,C.cap)) st.mods.push(am);
+      } else { spendK("orb:regal"); st.rarity="rare"; addRandom("any",0); }
+      continue;
+    }
+    if(st.rarity==="magic"){ spendK("orb:regal"); st.rarity="rare"; addRandom("any",0); continue; }
+
+    const miss=missing(), junk=st.mods.filter(x=>!isKeeper(x) && !x.fractured);
+    // lost desecrated keeper: back to the Well (one attempt, unknown odds — priced like the plan's attempt)
+    const ld=lostDes();
+    if(!miss.length && !junk.length && !ld.length) return {ok:true,cost,counts};
+    const stuck=st.mods.filter(x=>!isKeeper(x) && x.fractured);
+    if(stuck.length && miss.some(t=>st.mods.filter(x=>x.type===t.type).length>=C.cap)) return {ok:false,cost,counts};
+    if(ld.length && !junk.length){ const d=ld[0]; Object.entries(d.attempt).forEach(([k,q])=>spendK(k,q)); st.mods.push(Object.assign({},d.state)); continue; }
+
+    // Rare-item essence: aim it (Crystallisation) at a side holding junk and no keepers, trimmed to ONE junk first
+    if(S.repl && !replUsed){
+      const t=T.find(x=>x.id===S.repl);
+      if(t && !st.mods.some(x=>sat(x,t))){
+        const sd=["prefix","suffix"].find(s=>st.mods.some(x=>x.type===s && !isKeeper(x) && !x.fractured) && !st.mods.some(x=>x.type===s && isKeeper(x)));
+        if(sd){
+          const js=st.mods.filter(x=>x.type===sd && !x.fractured);
+          if(js.length>1){ spendK("orb:annul"); spendK("omen:"+ANNUL_OMEN[sd]); removeRandom(sd); continue; }
+          spendK("ess:"+t.replEssence); spendK("omen:"+(sd==="prefix"?"sin_cryst":"dex_cryst"));
+          removeRandom(sd); replUsed=true;
+          const am=sMod(t,t.replEssTi); if(legalAdd(st,am,C.cap)) st.mods.push(am);
+          continue;
+        }
+      }
+    }
+    if(junk.length){
+      // clear junk on the side with the fewest keepers at risk first
+      const side=["prefix","suffix"].filter(s=>junk.some(x=>x.type===s))
+        .sort((a,b)=>st.mods.filter(x=>x.type===a&&isKeeper(x)&&!x.fractured).length-st.mods.filter(x=>x.type===b&&isKeeper(x)&&!x.fractured).length)[0];
+      spendK("orb:annul"); spendK("omen:"+ANNUL_OMEN[side]); removeRandom(side); continue;
+    }
+    if(S.fracture && !st.fractured && st.mods.length>=4 && miss.length){
+      spendK("orb:fracture"); const el=st.mods.filter(x=>!x.fractured); el[Math.floor(R()*el.length)].fractured=true; st.fractured=true; continue;
+    }
+    const t=order.find(x=>miss.includes(x)) || miss[0];
+    if(!t) continue;   // only lost desecrated keepers left; handled above next loop
+    let key=S.orbFor[t.id]||"exalt"; if(C.itemLvl<MIN_MOD_LVL[key]) key="exalt";
+    spendK("orb:"+key); spendK("omen:"+ADD_OMEN[t.type]);
+    if(!addRandom(t.type,MIN_MOD_LVL[key])) return {ok:false,cost,counts};
+  }
+  return {ok:false,cost,counts,censored:true};
+}
+
+// n = max trials; deadline (ms timestamp) stops early once at least minN trials ran.
+function runStrategy(C, S, n, seed, deadline, minN){
+  const R=mulberry(seed), costs=[], counts={}; let ok=0, i=0, total=0;
+  minN=minN||20;
+  for(;i<n;i++){
+    if(deadline && i>=minN && Date.now()>deadline) break;
+    const r=simTrial(C,S,R);
+    total+=r.cost;
+    if(r.ok){ ok++; costs.push(r.cost); }
+    for(const k in r.counts) counts[k]=(counts[k]||0)+r.counts[k];
+  }
+  costs.sort((a,b)=>a-b);
+  const q=f=>costs.length?costs[Math.min(costs.length-1,Math.floor(costs.length*f))]:Infinity;
+  const mean=costs.length?costs.reduce((a,b)=>a+b,0)/costs.length:Infinity;
+  n=i;
+  for(const k in counts) counts[k]/=n;
+  return {S, n, ok, rate:ok/n, perSuccess: ok?total/ok:Infinity, mean, p10:q(.1), median:q(.5), p90:q(.9), p99:q(.99), counts};
+}
+
+// Build the candidate strategies for these targets.
+function candidateStrategies(C, opts){
+  const T=C.targets.filter(t=>!t.isKeeper);
+  const startState=C.start.mods.map(m=>m);
+  const anchors=[null];
+  if(C.start.rarity==="normal"){
+    const up=T.filter(t=>t.essence); if(up.length) anchors.push(up.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a).id);
+  }
+  const repls=[null]; const rp=(C.mode==="perfect"||C.mode==="finish")?T.filter(t=>t.replEssence):[]; if(rp.length) repls.push(rp.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a).id);
+  const best={}; T.forEach(t=>{ const o=methodOptions(C.base,t,startState,C.itemLvl)[0]; best[t.id]=o?o.key:"exalt"; });
+  const orbSets=[["cheapest",best]];
+  ["exalt","gexalt","pexalt"].forEach(k=>{ if(C.itemLvl>=MIN_MOD_LVL[k]) orbSets.push(["all "+k, Object.fromEntries(T.map(t=>[t.id,k]))]); });
+  const cost=t=>{ const o=methodOptions(C.base,t,startState,C.itemLvl).find(x=>x.key===best[t.id]); return o?o.cost:Infinity; };
+  const cheapFirst=[...T].sort((a,b)=>cost(a)-cost(b)).map(t=>t.id);
+  const orders=[["cheap first",cheapFirst],["hard first",[...cheapFirst].reverse()]];
+  const fr=[false]; if(C.start.mods.length+T.length>=5) fr.push(true);
+  const out=[];
+  anchors.forEach(a=>repls.forEach(rpId=>{ if(a && rpId) return;
+    orbSets.forEach(([on,ob])=>orders.forEach(([orn,or])=>fr.forEach(f=>{
+      out.push({anchor:a, anchorKind:a?"u":null, repl:rpId, orbFor:ob, order:or, fracture:f,
+        label:[a?`essence anchor (${T.find(t=>t.id===a).essence})`:null, rpId?`${T.find(t=>t.id===rpId).replEssence} swap`:null, on, orn, f?"fracture once":null].filter(Boolean).join(" · ")});
+    })));
+  }));
+  // de-duplicate identical orb maps (e.g. "cheapest" = "all gexalt")
+  const seen=new Set();
+  return out.filter(s=>{ const k=JSON.stringify([s.anchor,s.repl,s.orbFor,s.order,s.fracture]); if(seen.has(k)) return false; seen.add(k); return true; });
+}
+
+// Screen every candidate, re-run the best few with many more trials, pick the winner.
+function autoSimulate(C, opts){
+  opts=opts||{};
+  const screenN=opts.screenN||400, finalN=opts.finalN||4000, seed=opts.seed||12345;
+  const screenMs=opts.screenMs==null?1200:opts.screenMs, finalMs=opts.finalMs==null?1500:opts.finalMs;
+  const cands=candidateStrategies(C,opts);
+  const t0=Date.now(), per=screenMs/Math.max(1,cands.length);
+  const screened=cands.map((S,i)=>runStrategy(C,S,screenN,seed+i,screenMs?t0+per*(i+1):0,10));
+  // spend per FINISHED craft: a strategy that sometimes can't finish (stuck fracture, action cap) pays for its failures
+  const score=r=>r.rate<0.9 ? Infinity : r.perSuccess;
+  screened.sort((a,b)=>score(a)-score(b) || b.rate-a.rate);
+  const t1=Date.now();
+  const finals=screened.slice(0,3).map((r,i)=>runStrategy(C,r.S,finalN,seed+1000+i,finalMs?t1+finalMs/3*(i+1):0,30));
+  finals.sort((a,b)=>score(a)-score(b) || b.rate-a.rate);
+  return {best:finals[0], finals, tried:cands.length, screenN, finalN};
+}
+
 /* ===================== THE PLANNER ENGINE ===================== */
 function buildPlan(base,pre,suf,itemLvl){
   resetLedger();
@@ -1087,7 +1314,7 @@ function buildPlan(base,pre,suf,itemLvl){
   // anchor = rarest target an Essence GUARANTEES at the chosen tier (Magic→Rare upgrade). No such
   // essence → no anchor, and every target is acquired below (a random roll never counts as a guarantee).
   const ess=all.filter(m=>m.essence);
-  const anchor=ess.length ? ess.reduce((a,m)=>m.weight<a.weight?m:a) : null;
+  const anchor=STRAT ? (all.find(m=>m.id===STRAT.anchor)||null) : ess.length ? ess.reduce((a,m)=>m.weight<a.weight?m:a) : null;
 
   const steps=[]; let cost=0;
   steps.push({h:"Start with a clean white base",
@@ -1115,7 +1342,7 @@ function buildPlan(base,pre,suf,itemLvl){
   let count=present.length;
   adds.forEach(r=>{
     cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); count++;
-    if(count===4 && all.length>4) steps.push(fractureStep());
+    if(count===4 && all.length>4 && (!STRAT || STRAT.fracture)) steps.push(fractureStep());
   });
 
   const dStep=desecrateStep(base,des,all); if(dStep){ steps.push(dStep); cost+=dStep.cost; }
@@ -1124,7 +1351,7 @@ function buildPlan(base,pre,suf,itemLvl){
     why:`Chaos = remove one + add one. Whittling picks which mod it removes; the added mod is random, so expect to follow up.`,
     chips:[om("whittle"),o("chaos"),om("sin_cryst"),om("dex_cryst")]});
 
-  cost+=spend("orb:divine",3);
+  cost+=spendExtra("orb:divine",3);
   steps.push({h:`Perfect the numeric rolls`,
     p:`When all ${all.length} target mods are present, use ${o("divine")} until the numbers are where you want them. For the final squeeze: ${om("blessed")} makes a Divine re-roll only the <b>implicit</b>, and ${om("sanctify")} makes the next Divine <b>Sanctify</b> the item: since patch 0.5 it <b>multiplies each mod's current value</b> (it no longer re-rolls within the range), so Divine the values high <i>first</i> — and it then <b>locks the item</b> from any further crafting.`,
     why:`Divine only re-rolls the values inside the ranges you already have — it never changes which mods are on the item, so it's safe to spam at the end. Sanctification scales the values you already have, so it pays most on an item you've already Divined well.`,
@@ -1135,10 +1362,10 @@ function buildPlan(base,pre,suf,itemLvl){
     <div class="tagline" style="margin-bottom:14px">${sel}</div>
     ${stepsHtmlOf(steps)}
     <div class="summary">
-      <div class="stat"><b>~${costDisp(ledgerCost())}</b><span>expected currency spend (incl. omens, misses &amp; keeper re-adds)</span></div>
+      <div class="stat"><b>~${costDisp(finalBudget())}</b><span>expected currency spend (incl. omens, misses &amp; keeper re-adds)</span></div>
       <div class="stat"><b>${anchor?"Essence-anchored":"Exalt-only"}</b><span>strategy: ${anchor?`guaranteed ${anchor.name}, then directed Exalts`:"build a rare, clear the starters, then directed Exalts"}</span></div>
     </div>
-    <p class="legend" style="margin-top:6px">💰 The budget is the <b>expected</b> spend: the same quantities as the shopping list and the same model the 🎲 simulator draws from, so its average matches. ${budgetNote()}</p>
+    <p class="legend" style="margin-top:6px">💰 ${SIMRES?"The budget is the auto-simulator's <b>average spend per finished craft</b> for the winning strategy, plus Divines and any desecration attempt":"The budget is the <b>expected</b> spend from the analytic model"} — the shopping list uses the same quantities and prices. ${budgetNote()}</p>
     <p class="legend" style="margin-top:14px"><b>Reading the odds &amp; tiers:</b> a percentage is the chance one directed add lands that mod at <b>your chosen tier or better</b>, from that orb's pool at item level ${itemLvl}. Greater (mod level 35+) and Perfect (50+) Exalts cut out low tiers but never guarantee the top one. Item level only enables higher tiers. Divine re-rolls values <i>within</i> a tier, never the tier. Already-present mods and every mod-group conflict are removed from the pool. The odds assume no legacy ${OMENS.homog_exalt.n} (it stopped dropping in 0.4).</p>`;
 }
 
@@ -1159,8 +1386,8 @@ function desOmenFor(base, tgt){
 // redo) are not priced — the budget says so.
 function spendDesecration(base, m, needSide){
   const {sk,omen}=desOmenFor(base,m);
-  return spend("bone:Preserved "+BONES[sk].bone,1)+spend("omen:ab_echoes",1)+(omen?spend("omen:"+omen,1):0)
-    +(needSide?spend("omen:"+(m.type==="prefix"?"sin_necro":"dex_necro"),1):0);
+  return spendExtra("bone:Preserved "+BONES[sk].bone,1)+spendExtra("omen:ab_echoes",1)+(omen?spendExtra("omen:"+omen,1):0)
+    +(needSide?spendExtra("omen:"+(m.type==="prefix"?"sin_necro":"dex_necro"),1):0);
 }
 function desecrateStep(base, des, others){
   if(!des.length) return null;
@@ -1182,7 +1409,7 @@ function desOnlyIntro(base, des){
     <div class="step"><div class="num">1</div><div><h4>Prep a Rare base, then desecrate</h4>
     <p>Every mod you picked is a <b>desecrated</b> modifier, so the whole craft happens at the Well of Souls. Start with a <b>Rare ${base.name} at item level 65+</b> with open affix slots, then follow the Desecration steps below.</p>
     <div class="why">Desecrated mods can't be added by Exalts or Essences — they only come from bones at the Well of Souls.</div></div></div>
-    ${c?`<div class="summary"><div class="stat"><b>~${costDisp(ledgerCost())}</b><span>expected spend for the desecration</span></div></div><p class="legend" style="margin-top:6px">${budgetNote()}</p>`:""}`;
+    ${c?`<div class="summary"><div class="stat"><b>~${costDisp(finalBudget())}</b><span>expected spend for the desecration</span></div></div><p class="legend" style="margin-top:6px">${budgetNote()}</p>`:""}`;
 }
 function buildPerfectPlan(base,pre,suf,itemLvl){
   resetLedger();
@@ -1198,7 +1425,8 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
   // upgrade essence, else a Rare-item replace essence (Perfect/corrupted: removes a random mod first).
   const up=all.filter(m=>m.essence), rp=all.filter(m=>m.replEssence);
   const rarest=list=>list.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a);
-  const anchor = up.length ? rarest(up) : rp.length ? rarest(rp) : null;
+  const anchor = STRAT ? (all.find(m=>m.id===STRAT.anchor)||all.find(m=>m.id===STRAT.repl)||null)
+    : up.length ? rarest(up) : rp.length ? rarest(rp) : null;
   const viaReplace = !!anchor && !anchor.essence;
 
   const steps=[]; let cost=0;
@@ -1234,11 +1462,11 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
   adds.forEach(r=>{
     combinedP*=r.best?r.best.p:0;
     cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); count++;
-    if(count===4 && all.length>4) steps.push(fractureStep());
+    if(count===4 && all.length>4 && (!STRAT || STRAT.fracture)) steps.push(fractureStep());
   });
 
   const dStep=desecrateStep(base,des,all); if(dStep){ steps.push(dStep); cost+=dStep.cost; }
-  cost+=spend("orb:divine",3);
+  cost+=spendExtra("orb:divine",3);
   steps.push({h:"Perfect the T1 numbers",
     p:`Once all ${all.length} mods are T1, finish with ${o("divine")} until the values land where you want.`,
     why:`Divine only re-rolls the number inside each T1 tier — it never changes the mods, so it's safe to spam at the end.`,
@@ -1253,9 +1481,9 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
     ${stepsHtmlOf(steps)}
     <div class="summary">
       <div class="stat"><b>${anchor?"1 of "+all.length:"0 of "+all.length}</b><span>mods you can GUARANTEE at T1 ${anchor?`(${anchor.name}, via ${anchor.essence||anchor.replEssence})`:"(none — no essence rolls T1 here)"}</span></div>
-      <div class="stat"><b>~${costDisp(ledgerCost())}</b><span>rough currency budget for the full all-T1 chase (misses &amp; keeper re-adds included)</span></div>
+      <div class="stat"><b>~${costDisp(finalBudget())}</b><span>rough currency budget for the full all-T1 chase (misses &amp; keeper re-adds included)</span></div>
     </div>
-    <p class="legend" style="margin-top:6px">💰 The budget is the <b>expected</b> spend: the same quantities as the shopping list and the same model the 🎲 simulator draws from, so its average matches. ${budgetNote()}</p>
+    <p class="legend" style="margin-top:6px">💰 ${SIMRES?"The budget is the auto-simulator's <b>average spend per finished craft</b> for the winning strategy, plus Divines and any desecration attempt":"The budget is the <b>expected</b> spend from the analytic model"} — the shopping list uses the same quantities and prices. ${budgetNote()}</p>
     <p class="legend" style="margin-top:14px"><b>The other ${earned} mod${earned===1?"":"s"}</b> are earned with the cheapest add orb for T1 (often Perfect Exalted, sometimes Greater). Landing each on the first try is about <b>1 in ${oneIn===Infinity?"∞":oneIn.toLocaleString()}</b> combined, so you grind the force→remove-wrong→retry loop and peek with Hinekora's Lock.</p>
     <p class="legend" style="margin-top:6px">💡 If you don't literally need <i>every</i> mod at T1, the <b>🎯 Custom Craft</b> tab lets you accept T2/T3 and is usually far cheaper.</p>`;
 }
@@ -1281,7 +1509,7 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl, rarity){
     : `<i>(nothing marked as already on the item)</i>`;
   steps.push({h:"Where you're starting",
     p:`Your item right now:<div class="tagline" style="margin-top:6px">${presHtml}</div><div style="margin-top:8px">Goal: keep the ${keepers.length} keeper${keepers.length===1?"":"s"}, strip ${junk.length} junk mod${junk.length===1?"":"s"}${targets.length?`, and add ${targets.length} new mod${targets.length===1?"":"s"}`:""}.</div>`,
-    why:`Finishing a found item means working around what's already there — no Scouring in 0.5, so you can't start clean. The plan removes the junk and fills the freed slots.`,
+    why:`Finishing a found item means working around what's already there — no Scouring in 0.5, so you can't start clean. The plan removes the junk and fills the freed slots.${present.some(x=>x.crafted)?" This item already has a <b>crafted</b> mod — patch 0.5 allows only one, and this plan never adds another; it's treated like any other mod an Annulment can hit.":""}`,
     chips:[]});
 
   // ---- item state helpers ----
@@ -1322,7 +1550,8 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl, rarity){
   // single junk first, and clears every other side BEFORE the essence so no later Annulment can hit its mod.
   const cryst={prefix:"sin_cryst",suffix:"dex_cryst"};
   const essSide=m=>SIDES.find(sd=>sideCount(junk,sd)>0 && keepersOn(sd).length===0 && sideCount(keepers,sd)===0);
-  const essTarget = rarity==="magic" ? null
+  const essTarget = rarity==="magic" || (STRAT && !STRAT.repl) ? null
+    : STRAT ? targets.find(m=>m.id===STRAT.repl && essSide(m))
     : targets.filter(m=>m.replEssence && essSide(m)).sort((a,b)=>a.tiers[0].weight-b.tiers[0].weight)[0];
   const sdEss = essTarget ? essSide(essTarget) : null;
 
@@ -1355,7 +1584,7 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl, rarity){
   const adds=planAdds(base, targets.filter(m=>m!==essTarget), essTarget?[...keepers,essTarget]:[...keepers], itemLvl);
   adds.forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
 
-  cost+=spend("orb:divine",3);
+  cost+=spendExtra("orb:divine",3);
   const dStep=desecrateStep(base,des,[...keepers,...targets]); if(dStep){ steps.push(dStep); cost+=dStep.cost; }
   steps.push({h:"Perfect the rolls",
     p:`Once the mods are right, ${orb("divine")} to push the numeric values up (within their tiers).`,
@@ -1370,9 +1599,9 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl, rarity){
     ${stepsHtml}
     <div class="summary">
       <div class="stat"><b>${junk.length}✕ / ${targets.length}＋</b><span>mods to remove / add (keeping ${keepers.length})</span></div>
-      <div class="stat"><b>~${costDisp(ledgerCost())}</b><span>rough currency budget to finish from here</span></div>
+      <div class="stat"><b>~${costDisp(finalBudget())}</b><span>rough currency budget to finish from here</span></div>
     </div>
-    <p class="legend" style="margin-top:6px">💰 The budget is the <b>expected</b> spend: the same quantities as the shopping list and the same model the 🎲 simulator draws from, so its average matches. ${budgetNote()}</p>
+    <p class="legend" style="margin-top:6px">💰 ${SIMRES?"The budget is the auto-simulator's <b>average spend per finished craft</b> for the winning strategy, plus Divines and any desecration attempt":"The budget is the <b>expected</b> spend from the analytic model"} — the shopping list uses the same quantities and prices. ${budgetNote()}</p>
     <p class="legend" style="margin-top:14px">The trickiest part of finishing a found item is removing a junk mod that shares a side with a keeper — Annulment can't pick which it hits. Fracture-lock keepers first, or lean on Whittling to target the lowest-tier (usually junk) roll.${essTarget?` The essence swap above guarantees <b>${essTarget.name}</b> without risking a keeper.`:""}</p>`;
 }
 
@@ -1394,7 +1623,7 @@ function buildJewelPlan(base, pre, suf, itemLvl){
 
   // anchor only if an essence's real outcome meets the chosen tier; otherwise every mod is acquired below
   const ess=all.filter(m=>m.essence);
-  const anchor = ess.length ? ess.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a) : null;
+  const anchor = STRAT ? (all.find(m=>m.id===STRAT.anchor)||null) : ess.length ? ess.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a) : null;
 
   steps.push({h:"Start with a white jewel",
     p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ${itemLvl}</b> (your targets need at least ${ilvlReq}). Jewels cap at <b>2 prefixes + 2 suffixes</b> (4 explicit mods) — a 5th only comes from Vaal corruption (last step).`,
@@ -1416,12 +1645,12 @@ function buildJewelPlan(base, pre, suf, itemLvl){
   planAdds(base, all.filter(m=>m!==anchor), anchor?[anchor]:[], itemLvl).forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
 
   const dStep=desecrateStep(base,des,all); if(dStep){ steps.push(dStep); cost+=dStep.cost; }
-  cost+=spend("orb:divine",2);
+  cost+=spendExtra("orb:divine",2);
   steps.push({h:"Perfect the values", p:`${orb("divine")} until the numbers land where you want.`,
     why:`Divine re-rolls the values inside the tiers you already have.`, chips:[orb("divine")]});
 
-  cost+=spend("orb:vaal",1);
-  steps.push({h:"🎲 Go for a 5th mod — Vaal corruption",
+  // A06: the 5th-mod Vaal is an optional gamble with unpublished odds — listed, never part of the budget.
+  steps.push({h:"🎲 (Optional) Go for a 5th mod — Vaal corruption",
     p:`This is the <b>only</b> way past 4 mods. ${orb("vaal")} your finished 4-mod jewel: one outcome <b>adds a 5th (corrupted) modifier</b> (it appears as an implicit). But Vaal is a <b>pure gamble in 0.5</b> — the Omen of Corruption that used to control it was removed — and other outcomes can re-roll, remove a mod, or do nothing. The result is <b>permanent</b>. <b>The play:</b> craft a STACK of good 4-mod jewels, Vaal them all, and keep the ones that hit a clean 5th. Never corrupt a jewel you can't afford to lose.`,
     why:`Corruption bypasses the affix cap — the only route to a 5-mod jewel — but it's unconditional RNG now, so treat each Vaal as disposable and play the volume game.`,
     chips:[orb("vaal")]});
@@ -1433,9 +1662,9 @@ function buildJewelPlan(base, pre, suf, itemLvl){
     ${stepsHtml}
     <div class="summary">
       <div class="stat"><b>${all.length} of 4</b><span>explicit jewel mods (cap 2 prefix + 2 suffix)</span></div>
-      <div class="stat"><b>~${costDisp(ledgerCost())}</b><span>expected for the 4-mod base + 1 Vaal for the 5th</span></div>
+      <div class="stat"><b>~${costDisp(finalBudget())}</b><span>expected for the clean 4-mod jewel (the Vaal gamble isn't included)</span></div>
     </div>
-    <p class="legend" style="margin-top:6px">💰 The budget is the <b>expected</b> spend: the same quantities as the shopping list and the same model the 🎲 simulator draws from, so its average matches. ${budgetNote()}</p>
+    <p class="legend" style="margin-top:6px">💰 ${SIMRES?"The budget is the auto-simulator's <b>average spend per finished craft</b> for the winning strategy, plus Divines and any desecration attempt":"The budget is the <b>expected</b> spend from the analytic model"} — the shopping list uses the same quantities and prices. ${budgetNote()}</p>
     <p class="legend" style="margin-top:14px">A 5-mod jewel = a clean 4-mod jewel + a lucky Vaal. Since corruption can't be controlled in 0.5, the realistic path is volume: make several, corrupt them all, keep the winners.</p>`;
 }
 
