@@ -44,3 +44,14 @@ test('C12: the directional Annulment omen is part of every miss cost', () => {
   const o = P.methodOptions(amulet, life, [], 82)[0];
   assert.ok(o.missCost > 220, `missCost ${o.missCost} should include the Annul + its omen`);
 });
+
+// Verification R02: price the shopping ledger independently at the same fallback prices.
+test('R02: shopping ledger priced independently = budget = simulator mean', () => {
+  const html = P.buildPlan(amulet, [P.mod(AMULET, '5042', 3), P.mod(AMULET, '5724', 2)], [P.mod(AMULET, '5034', 1)], 82);
+  const fb = { 'orb:transmute': 0.4, 'orb:annul': 220, 'ess:Essence of the Body': 6, 'orb:gexalt': 4.5, 'orb:exalt': 1, 'orb:pexalt': 862,
+    'omen:sin_exalt': 2, 'omen:sin_annul': 2, 'omen:dex_exalt': 2, 'omen:dex_annul': 2, 'orb:divine': 375 };
+  const tally = P.state().craftTally;
+  const priced = Object.entries(tally).reduce((s, [k, q]) => { assert.ok(k in fb, `unpriced key ${k}`); return s + q * fb[k]; }, 0);
+  assert.ok(close(priced, analytic()), `${priced} vs ${analytic()}`);
+  assert.ok(close(shown(html), priced), `${shown(html)} vs ${priced}`);
+});
