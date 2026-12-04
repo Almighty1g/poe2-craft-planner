@@ -300,8 +300,38 @@ function slotKeyOf(name){
   if(/quiver|bow|crossbow|wand|sceptre|staff|stave|sword|axe|mace|spear|dagger|claw|flail|focus/.test(n)) return "weapon";
   return "armour";
 }
-/* rough currency cost in "Exalted-equivalents" — for a ballpark only */
-const COST = {exalt:1, annul:2, chaos:.6, essence:1, divine:5, regal:.5, transmute:.05, fracture:20, omen:1.5};
+/* ONE cost model. Every fixed action goes through spend() and every gamble through tallyAdd(), so the
+   plan's budget, the shopping list and the simulator all read the same quantities and the same prices.
+   Live poe2scout prices win; until they load, these fallbacks (in Exalted) are used. Items with neither
+   (most omens, essences, bones) get a nominal guess and are listed under the budget as unpriced. */
+const FALLBACK_EX={"Exalted Orb":1,"Greater Exalted Orb":4.5,"Perfect Exalted Orb":862,"Orb of Annulment":220,
+  "Orb of Transmutation":0.4,"Regal Orb":1.5,"Divine Orb":375,"Vaal Orb":3,"Fracturing Orb":20,"Chaos Orb":0.6};
+const GUESS_EX={omen:2, ess:6, bone:0};
+let priceGaps=new Set();
+function keyName(k){
+  const i=k.indexOf(":"), kind=k.slice(0,i), key=k.slice(i+1);
+  return {kind, key, name: kind==="orb"?ORBS[key].n : kind==="omen"?OMENS[key].n : key};
+}
+function unitPrice(name, kind){
+  if(typeof PRICES!=="undefined" && PRICES.loaded && PRICES.byName[name]!=null) return PRICES.byName[name];
+  if(name in FALLBACK_EX) return FALLBACK_EX[name];
+  priceGaps.add(name);
+  return GUESS_EX[kind]||0;
+}
+function resetLedger(){ craftTally={}; simModel={mods:[],fixed:0}; priceGaps=new Set(); }
+// A deterministic action: tally it for the shopping list, add its cost to the simulator's fixed cost,
+// and return the cost for the plan budget.
+function spend(k, qty){
+  if(!(qty>0)) return 0;
+  T(k,qty);
+  const {kind,name}=keyName(k), c=qty*unitPrice(name,kind);
+  simModel.fixed+=c;
+  return c;
+}
+function budgetNote(){
+  const optional="Optional steps (Hinekora's Lock, the single Fracture, low-roll fixes) aren't included.";
+  return priceGaps.size ? `No live price for: ${[...priceGaps].join(", ")} — those use a rough guess. ${optional}` : optional;
+}
 
 /* shopping-list tally — build functions add to this; renderPlan shows it. Keys like "orb:exalt" / "omen:sin_exalt". */
 let craftTally={};
@@ -355,8 +385,8 @@ function shoppingListHTML(){
   let totalEx=0, anyUnpriced=false;
   const rows=entries.map(([k,v])=>{
     const i=k.indexOf(":"), kind=k.slice(0,i), key=k.slice(i+1); const qty=Math.ceil(v);
-    const name = kind==="orb" ? ORBS[key].n : kind==="omen" ? OMENS[key].n : key;   // bone: key is the full name
-    const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : `🦴 ${key}`;
+    const name = keyName(k).name;   // ess:/bone: keys carry the full item name
+    const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : kind==="ess" ? `🟢 ${key}` : `🦴 ${key}`;
     let priceHtml="";
     if(priced){
       const ex = PRICES.byName[name];
@@ -906,14 +936,14 @@ function missModel(k){ return {annuls:(k+2)/2, lost:k/2}; }
 // m's side and the average cost to re-add one if an Annulment takes it.
 function methodOptions(base, m, present, itemLvl, keeper){
   itemLvl=itemLvl||DEFAULT_ILVL; keeper=keeper||{k:0,cost:0};
-  const pAnnul=exPrice("Orb of Annulment",220), pAddOmen=2;   // directional Exaltation omen ~cheap/untracked
-  const pAnnulOmen=exPrice(OMENS[ANNUL_OMEN[m.type]].n,2);
+  const pAnnul=unitPrice(ORBS.annul.n,"orb"), pAddOmen=unitPrice(OMENS[ADD_OMEN[m.type]].n,"omen");
+  const pAnnulOmen=unitPrice(OMENS[ANNUL_OMEN[m.type]].n,"omen");
   const miss=missModel(keeper.k);
   const missCost=miss.annuls*(pAnnul+pAnnulOmen)+miss.lost*keeper.cost;
   const make=(key,orbName,orbDef)=>{
     const p=addOdds(base,m,present,key,itemLvl);
     if(!(p>0)) return null;
-    const n=1/p, orb=exPrice(orbName,orbDef);
+    const n=1/p, orb=unitPrice(orbName,"orb");
     // tryCost = spent per attempt; missCost = clearing one wrong roll incl. expected keeper re-adds. Used by the simulator.
     return {key, p, pct:p*100, n:Math.max(1,Math.round(n)), cost:n*(orb+pAddOmen)+(n-1)*missCost,
             tryCost:orb+pAddOmen, missCost, minLvl:MIN_MOD_LVL[key], k:keeper.k,
@@ -1003,13 +1033,13 @@ function methodCompare(opts, bestKey){
 
 /* ===================== THE PLANNER ENGINE ===================== */
 function buildPlan(base,pre,suf,itemLvl){
-  craftTally={}; simModel={mods:[],fixed:0};
+  resetLedger();
   itemLvl=itemLvl||DEFAULT_ILVL;
   // desecrated targets are added at the Well of Souls, not via Exalts — peel them off the normal plan
   const des=[...pre,...suf].filter(m=>m.des);
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
-  if(!all.length) return desOnlyIntro(base);   // every target is desecrated → desecration section is the whole plan
+  if(!all.length) return desOnlyIntro(base,des);   // every target is desecrated → desecration section is the whole plan
   const ilvlReq=Math.max(...all.map(m=>m.ilvl));
   const o=ORB_CHIP, om=OMEN_CHIP;
 
@@ -1025,13 +1055,13 @@ function buildPlan(base,pre,suf,itemLvl){
     chips:[]});
 
   if(anchor){
-    cost+=COST.transmute+COST.essence+COST.annul; T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
+    cost+=spend("orb:transmute",1)+spend("orb:annul",1)+spend("ess:"+anchor.essence,1);
     steps.push({h:`Guarantee your hardest mod with an Essence`,
       p:`${o("transmute")} makes it Magic with 1 random mod. Unless that mod is one of your targets, remove it now with ${o("annul")} — it's the only mod, so nothing else can be hit. Then apply <b>${anchor.essence}</b>: it upgrades the item to Rare and <b>guarantees ${tierVal(anchor,anchor.essTi)} (${anchor.essTier})</b>, which meets your ${anchor.tierLabel} target.`,
       why:`${anchor.name} is your rarest essence-backed target (spawn weight ${anchor.weight}). The essence's real outcome is ${anchor.essTier}, so it counts as a guarantee for ${anchor.tierLabel} or lower. Clearing the Transmute mod first means you start the Rare with only the mod you want.`,
       chips:[o("transmute"),o("annul"),o("essence")]});
   } else {
-    cost+=COST.transmute+COST.regal+2*(COST.annul+COST.omen); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
+    cost+=spend("orb:transmute",1)+spend("orb:regal",1)+spend("orb:annul",2)+spend("omen:sin_annul",1)+spend("omen:dex_annul",1);
     steps.push({h:`Create a Rare base to build on`,
       p:`Use ${o("transmute")} then ${o("regal")} to make it Rare. (No essence guarantees any of your targets at your chosen tier, so every target is added below.)`,
       why:`A Rare can hold 3 prefixes + 3 suffixes, and the directed adds below need a Rare.`,
@@ -1047,13 +1077,13 @@ function buildPlan(base,pre,suf,itemLvl){
     if(count===4 && all.length>4) steps.push(fractureStep());
   });
 
-  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
+  const dStep=desecrateStep(base,des); if(dStep){ steps.push(dStep); cost+=dStep.cost; }
   steps.push({h:`Fix a low roll on an otherwise finished item`,
     p:`If one mod landed but at a lower tier than you wanted, ${om("whittle")} + ${o("chaos")} removes the <b>lowest-level</b> mod and adds a random one in its place — only use it when the weak mod really is the lowest-level one. If you're swapping a mod with a Perfect/Corrupted Essence instead, ${om("sin_cryst")} / ${om("dex_cryst")} make it remove only a prefix / suffix.`,
     why:`Chaos = remove one + add one. Whittling picks which mod it removes; the added mod is random, so expect to follow up.`,
     chips:[om("whittle"),o("chaos"),om("sin_cryst"),om("dex_cryst")]});
 
-  cost+=COST.divine*2; T("orb:divine",3);
+  cost+=spend("orb:divine",3);
   steps.push({h:`Perfect the numeric rolls`,
     p:`When all ${all.length} target mods are present, use ${o("divine")} until the numbers are where you want them. For the final squeeze: ${om("blessed")} makes a Divine re-roll only the <b>implicit</b>, and ${om("sanctify")} makes the next Divine <b>Sanctify</b> the item: since patch 0.5 it <b>multiplies each mod's current value</b> (it no longer re-rolls within the range), so Divine the values high <i>first</i> — and it then <b>locks the item</b> from any further crafting.`,
     why:`Divine only re-rolls the values inside the ranges you already have — it never changes which mods are on the item, so it's safe to spam at the end. Sanctification scales the values you already have, so it pays most on an item you've already Divined well.`,
@@ -1064,9 +1094,10 @@ function buildPlan(base,pre,suf,itemLvl){
     <div class="tagline" style="margin-bottom:14px">${sel}</div>
     ${stepsHtmlOf(steps)}
     <div class="summary">
-      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget (Exalted-equivalents, incl. omens, misses &amp; keeper re-adds)</span></div>
+      <div class="stat"><b>~${costDisp(cost)}</b><span>expected currency spend (incl. omens, misses &amp; keeper re-adds)</span></div>
       <div class="stat"><b>${anchor?"Essence-anchored":"Exalt-only"}</b><span>strategy: ${anchor?`guaranteed ${anchor.name}, then directed Exalts`:"build a rare, clear the starters, then directed Exalts"}</span></div>
     </div>
+    <p class="legend" style="margin-top:6px">💰 The budget is the <b>expected</b> spend: the same quantities as the shopping list and the same model the 🎲 simulator draws from, so its average matches. ${budgetNote()}</p>
     <p class="legend" style="margin-top:14px"><b>Reading the odds &amp; tiers:</b> a percentage is the chance one directed add lands that mod at <b>your chosen tier or better</b>, from that orb's pool at item level ${itemLvl}. Greater (mod level 35+) and Perfect (50+) Exalts cut out low tiers but never guarantee the top one. Item level only enables higher tiers. Divine re-rolls values <i>within</i> a tier, never the tier. Already-present mods and every mod-group conflict are removed from the pool. ${OMENS.homog_exalt.n} on same-tag mods improves the odds a lot.</p>`;
 }
 
@@ -1076,28 +1107,41 @@ function buildPlan(base,pre,suf,itemLvl){
 // minimum modifier level to 50 but don't guarantee T1). Full determinism is NOT possible in 0.5.
 // The desecrated target is part of the ordered recipe: added after the normal mods and BEFORE any
 // finishing (Divine, Sanctify, Vaal), which would otherwise lock or corrupt the item first.
+// Faction omens (Liege/Sovereign/Blackblooded) only work on WEAPON or JEWELLERY desecration (PoE2DB).
+function desOmenFor(base, tgt){
+  const sk=base.jewel?"jewel":slotKeyOf(base.name), omenOK = sk==="weapon" || sk==="jewellery";
+  const fac = !omenOK ? null : tgt ? (FAC_KEY[tgt.faction]||null) : "ulaman";   // the target's own faction, else a default
+  return {sk, omenOK, fac, omen: fac ? FACTIONS[fac].omen : null};
+}
+// Bone + Abyssal Echoes (+ the target's faction omen) for one desecrated target.
+function spendDesecration(base, m){
+  const {sk,omen}=desOmenFor(base,m);
+  return spend("bone:Preserved "+BONES[sk].bone,1)+spend("omen:ab_echoes",2)+(omen?spend("omen:"+omen,1):0);
+}
 function desecrateStep(base, des){
   if(!des.length) return null;
   const m=des[0], sk=base.jewel?"jewel":slotKeyOf(base.name), bn=BONES[sk];
-  return {h:`Add your desecrated mod: ${m.name}`,
+  return {cost:spendDesecration(base,m), h:`Add your desecrated mod: ${m.name}`,
     p:`Do this <b>now, before any finishing step</b>. The item must be <b>Rare and item level 65+</b> with <b>one affix slot open</b> on the ${m.type} side (a full item loses a random mod to the bone). Apply a <b>Preserved ${bn.bone}</b>, then reveal at the <b>Well of Souls</b> and pick it — the Desecration section below has the omens.`,
     why:`Desecrated mods only come from bones at the Well of Souls. Sanctify locks the item and Vaal corrupts it, so the desecration has to happen first.`,
     chips:[]};
 }
-function desOnlyIntro(base){
-  craftTally={}; simModel={mods:[],fixed:0};
+function desOnlyIntro(base, des){
+  resetLedger();
+  const c=(des&&des.length)?spendDesecration(base,des[0]):0;
   return `<h3 style="margin:0 0 10px;color:var(--gold2)">Craft your ${base.name}</h3>
     <div class="step"><div class="num">1</div><div><h4>Prep a Rare base, then desecrate</h4>
     <p>Every mod you picked is a <b>desecrated</b> modifier, so the whole craft happens at the Well of Souls. Start with a <b>Rare ${base.name} at item level 65+</b> with open affix slots, then follow the Desecration steps below.</p>
-    <div class="why">Desecrated mods can't be added by Exalts or Essences — they only come from bones at the Well of Souls.</div></div></div>`;
+    <div class="why">Desecrated mods can't be added by Exalts or Essences — they only come from bones at the Well of Souls.</div></div></div>
+    ${c?`<div class="summary"><div class="stat"><b>~${costDisp(c)}</b><span>expected spend for the desecration</span></div></div><p class="legend" style="margin-top:6px">${budgetNote()}</p>`:""}`;
 }
 function buildPerfectPlan(base,pre,suf,itemLvl){
-  craftTally={}; simModel={mods:[],fixed:0};
+  resetLedger();
   itemLvl=itemLvl||DEFAULT_ILVL;
   const des=[...pre,...suf].filter(m=>m.des);
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
-  if(!all.length) return desOnlyIntro(base);
+  if(!all.length) return desOnlyIntro(base,des);
   const ilvlReq=Math.max(...all.map(m=>m.ilvl));
   const o=ORB_CHIP, om=OMEN_CHIP;
 
@@ -1115,19 +1159,19 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
     chips:[]});
 
   if(anchor && !viaReplace){
-    cost+=COST.transmute+COST.essence+COST.annul; T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
+    cost+=spend("orb:transmute",1)+spend("orb:annul",1)+spend("ess:"+anchor.essence,1);
     steps.push({h:"Lock your ONE guaranteed T1 (Essence)",
       p:`${o("transmute")} → remove its random mod with ${o("annul")} (it's the only mod) unless it's one of your targets → apply <b>${anchor.essence}</b>. It upgrades the item to Rare with <b>${anchor.name} guaranteed at T1</b>.`,
       why:`That essence's real outcome on a ${base.name} is T1 ${anchor.name}, so it's a true guarantee. Everything else is earned below.`,
       chips:[o("transmute"),o("annul"),o("essence")]});
   } else if(anchor){
-    cost+=COST.transmute+COST.regal+COST.annul+COST.essence; T("orb:transmute",1); T("orb:regal",1); T("orb:annul",1); T("orb:essence",1);
+    cost+=spend("orb:transmute",1)+spend("orb:regal",1)+spend("orb:annul",1)+spend("ess:"+anchor.replEssence,1);
     steps.push({h:"Lock your ONE guaranteed T1 (Rare-item essence)",
       p:`${o("transmute")} → ${o("regal")} makes a Rare with 2 random mods. Remove one with ${o("annul")} so exactly <b>one</b> mod is left (keep it if it's a T1 target and remove the other). Then apply <b>${anchor.replEssence}</b>: it <b>removes a random mod</b> — with only one mod there, that's the junk — and adds <b>${anchor.name}</b> at T1.`,
       why:`${anchor.replEssence} only works on a Rare item and replaces a random mod, so the item must be reduced to a single throwaway mod first or it could remove something you want.`,
       chips:[o("transmute"),o("regal"),o("annul"),o("essence")]});
   } else {
-    cost+=COST.transmute+COST.regal+2*(COST.annul+COST.omen); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
+    cost+=spend("orb:transmute",1)+spend("orb:regal",1)+spend("orb:annul",2)+spend("omen:sin_annul",1)+spend("omen:dex_annul",1);
     steps.push({h:"No guaranteed T1 for these mods",
       p:`No essence's real outcome is T1 for any of your targets on a ${base.name}. ${o("transmute")} → ${o("regal")} to open a Rare, then earn every mod below.`,
       why:`Without an essence that rolls T1 you get zero guaranteed T1s.`,
@@ -1144,8 +1188,8 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
     if(count===4 && all.length>4) steps.push(fractureStep());
   });
 
-  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
-  cost+=COST.divine*3; T("orb:divine",3);
+  const dStep=desecrateStep(base,des); if(dStep){ steps.push(dStep); cost+=dStep.cost; }
+  cost+=spend("orb:divine",3);
   steps.push({h:"Perfect the T1 numbers",
     p:`Once all ${all.length} mods are T1, finish with ${o("divine")} until the values land where you want.`,
     why:`Divine only re-rolls the number inside each T1 tier — it never changes the mods, so it's safe to spam at the end.`,
@@ -1160,8 +1204,9 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
     ${stepsHtmlOf(steps)}
     <div class="summary">
       <div class="stat"><b>${anchor?"1 of "+all.length:"0 of "+all.length}</b><span>mods you can GUARANTEE at T1 ${anchor?`(${anchor.name}, via ${anchor.essence||anchor.replEssence})`:"(none — no essence rolls T1 here)"}</span></div>
-      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget for the full all-T1 chase (misses &amp; keeper re-adds included)</span></div>
+      <div class="stat"><b>~${costDisp(cost)}</b><span>rough currency budget for the full all-T1 chase (misses &amp; keeper re-adds included)</span></div>
     </div>
+    <p class="legend" style="margin-top:6px">💰 The budget is the <b>expected</b> spend: the same quantities as the shopping list and the same model the 🎲 simulator draws from, so its average matches. ${budgetNote()}</p>
     <p class="legend" style="margin-top:14px"><b>The other ${earned} mod${earned===1?"":"s"}</b> are earned with the cheapest add orb for T1 (often Perfect Exalted, sometimes Greater). Landing each on the first try is about <b>1 in ${oneIn===Infinity?"∞":oneIn.toLocaleString()}</b> combined, so you grind the force→remove-wrong→retry loop and peek with Hinekora's Lock.</p>
     <p class="legend" style="margin-top:6px">💡 If you don't literally need <i>every</i> mod at T1, the <b>🎯 Custom Craft</b> tab lets you accept T2/T3 and is usually far cheaper.</p>`;
 }
@@ -1169,11 +1214,11 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
 /* ===================== FINISH MY ITEM ENGINE ===================== */
 // Start from a found/partly-crafted item: keep some mods, strip the junk, add targets.
 function buildFinishPlan(base, keepers, junk, targets, itemLvl){
-  craftTally={}; simModel={mods:[],fixed:0};
+  resetLedger();
   itemLvl=itemLvl||DEFAULT_ILVL;
   const des=targets.filter(m=>m.des);
   targets=targets.filter(m=>!m.des);   // desecrated targets are added at the Well of Souls (section below)
-  if(!junk.length && !targets.length) return desOnlyIntro(base);
+  if(!junk.length && !targets.length) return desOnlyIntro(base,des);
   const orb=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
   const omen=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
   const present=[...keepers,...junk];
@@ -1211,8 +1256,8 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl){
   const essTarget = targets.filter(m=>m.replEssence && essSide(m)).sort((a,b)=>a.tiers[0].weight-b.tiers[0].weight)[0];
   let swapped=null;
   if(essTarget){
-    const sd=essSide(essTarget), pEss=exPrice(essTarget.replEssence,6);
-    cost+=pEss+COST.omen; T("orb:essence",1); T("omen:"+cryst[sd],1); simModel.fixed+=pEss;
+    const sd=essSide(essTarget);
+    cost+=spend("ess:"+essTarget.replEssence,1)+spend("omen:"+cryst[sd],1);
     swapped=junk.find(m=>m.type===sd);
     steps.push({h:`Swap a junk ${sd} for ${essTarget.name} (Essence)`,
       p:`Activate ${omen(cryst[sd])}, then apply <b>${essTarget.replEssence}</b>. It removes a random <b>${sd}</b> — that side only holds junk, so nothing you keep is at risk — and adds <b>${essTarget.name}</b> (${essTarget.replEssTier}) guaranteed.`,
@@ -1222,14 +1267,14 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl){
 
   junk.filter(m=>m!==swapped).forEach(m=>{
     const sideKeepers=keepers.filter(k=>k.type===m.type);
-    cost+=COST.annul+COST.omen; T("orb:annul",1); T("omen:"+annulOmen[m.type],1);
+    cost+=spend("orb:annul",1)+spend("omen:"+annulOmen[m.type],1);
     if(sideKeepers.length===0){
       steps.push({h:`Remove junk: ${m.name}`,
         p:`No keeper shares its side, so it's a clean pull: ${omen(annulOmen[m.type])} + ${orb("annul")} removes a ${m.type}, and ${m.name} is the only ${m.type} you don't want — gone.`,
         why:`Directional Annulment removes a random affix of the chosen side; with no keeper on that side, the junk is the only thing that can go.`,
         chips:[omen(annulOmen[m.type]),orb("annul")]});
     } else {
-      cost+=COST.fracture; T("orb:fracture",1);
+      cost+=spend("orb:fracture",1);
       steps.push({h:`Remove junk: ${m.name} — careful, keeper on this side`,
         p:`A keeper (<b>${sideKeepers.map(k=>k.name).join(", ")}</b>) shares the ${m.type} side, so a plain ${omen(annulOmen[m.type])} + ${orb("annul")} could hit the keeper instead. Safer: get the item to 4+ affixes and ${orb("fracture")} to lock a keeper first, OR use ${omen("whittle")} + ${orb("chaos")} if ${m.name} is a lower tier than your keeper (Whittling eats the lowest-level affix).`,
         why:`Annulment can't target a specific mod, only a side — and this side holds a keeper. Fracturing protects the keeper; Whittling targets the weakest roll, usually the junk.`,
@@ -1240,8 +1285,8 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl){
   const adds=planAdds(base, targets.filter(m=>m!==essTarget), essTarget?[...keepers,essTarget]:[...keepers], itemLvl);
   adds.forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
 
-  cost+=COST.divine*2; T("orb:divine",3);
-  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
+  cost+=spend("orb:divine",3);
+  const dStep=desecrateStep(base,des); if(dStep){ steps.push(dStep); cost+=dStep.cost; }
   steps.push({h:"Perfect the rolls",
     p:`Once the mods are right, ${orb("divine")} to push the numeric values up (within their tiers).`,
     why:`Divine only re-rolls values, never the mods — safe at the end.`,
@@ -1255,20 +1300,21 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl){
     ${stepsHtml}
     <div class="summary">
       <div class="stat"><b>${junk.length}✕ / ${targets.length}＋</b><span>mods to remove / add (keeping ${keepers.length})</span></div>
-      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget to finish from here</span></div>
+      <div class="stat"><b>~${costDisp(cost)}</b><span>rough currency budget to finish from here</span></div>
     </div>
+    <p class="legend" style="margin-top:6px">💰 The budget is the <b>expected</b> spend: the same quantities as the shopping list and the same model the 🎲 simulator draws from, so its average matches. ${budgetNote()}</p>
     <p class="legend" style="margin-top:14px">The trickiest part of finishing a found item is removing a junk mod that shares a side with a keeper — Annulment can't pick which it hits. Fracture-lock keepers first, or lean on Whittling to target the lowest-tier (usually junk) roll.${essTarget?` The essence swap above guarantees <b>${essTarget.name}</b> without risking a keeper.`:""}</p>`;
 }
 
 /* ===================== JEWEL ENGINE ===================== */
 // Jewels cap at 2 prefix + 2 suffix (4 mods); the 5th only comes from a Vaal corruption.
 function buildJewelPlan(base, pre, suf, itemLvl){
-  craftTally={}; simModel={mods:[],fixed:0};
+  resetLedger();
   itemLvl=itemLvl||DEFAULT_ILVL;
   const des=[...pre,...suf].filter(m=>m.des);
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
-  if(!all.length) return desOnlyIntro(base);
+  if(!all.length) return desOnlyIntro(base,des);
   const orb=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
   const omen=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
   const ilvlReq=Math.max(...all.map(m=>m.ilvl));
@@ -1285,12 +1331,12 @@ function buildJewelPlan(base, pre, suf, itemLvl){
     why:`Jewels follow the same affix rules as gear, but with a lower cap. Item level still gates the tiers you can roll.`, chips:[]});
 
   if(anchor){
-    cost+=exPrice("Essence",6)+exPrice("Orb of Transmutation",0.4)+exPrice("Orb of Annulment",220); T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
+    cost+=spend("orb:transmute",1)+spend("orb:annul",1)+spend("ess:"+anchor.essence,1);
     steps.push({h:`Guarantee your key mod with an Essence`,
       p:`${orb("transmute")} → remove its random mod with ${orb("annul")} (it's the only mod) unless it's a target → <b>${anchor.essence}</b> makes it Rare with <b>${tierVal(anchor,anchor.essTi)} (${anchor.essTier})</b> guaranteed.`,
       why:`That essence's real outcome meets your ${anchor.tierLabel} target, so it's a true guarantee.`, chips:[orb("transmute"),orb("annul"),orb("essence")]});
   } else {
-    cost+=exPrice("Regal Orb",1.5)+exPrice("Orb of Transmutation",0.4)+2*exPrice("Orb of Annulment",220); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
+    cost+=spend("orb:transmute",1)+spend("orb:regal",1)+spend("orb:annul",2)+spend("omen:sin_annul",1)+spend("omen:dex_annul",1);
     steps.push({h:`Open a Rare jewel`,
       p:`${orb("transmute")} → ${orb("regal")} to make it Rare, then add the rest below.`,
       why:`No essence guarantees any of these mods at your tier, so open the Rare and add every mod with the cheapest method.`, chips:[orb("transmute"),orb("regal")]});
@@ -1299,12 +1345,12 @@ function buildJewelPlan(base, pre, suf, itemLvl){
 
   planAdds(base, all.filter(m=>m!==anchor), anchor?[anchor]:[], itemLvl).forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
 
-  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
-  cost+=exPrice("Divine Orb",375)*0.5; T("orb:divine",2);
+  const dStep=desecrateStep(base,des); if(dStep){ steps.push(dStep); cost+=dStep.cost; }
+  cost+=spend("orb:divine",2);
   steps.push({h:"Perfect the values", p:`${orb("divine")} until the numbers land where you want.`,
     why:`Divine re-rolls the values inside the tiers you already have.`, chips:[orb("divine")]});
 
-  cost+=exPrice("Vaal Orb",3); T("orb:vaal",1);
+  cost+=spend("orb:vaal",1);
   steps.push({h:"🎲 Go for a 5th mod — Vaal corruption",
     p:`This is the <b>only</b> way past 4 mods. ${orb("vaal")} your finished 4-mod jewel: one outcome <b>adds a 5th (corrupted) modifier</b> (it appears as an implicit). But Vaal is a <b>pure gamble in 0.5</b> — the Omen of Corruption that used to control it was removed — and other outcomes can re-roll, remove a mod, or do nothing. The result is <b>permanent</b>. <b>The play:</b> craft a STACK of good 4-mod jewels, Vaal them all, and keep the ones that hit a clean 5th. Never corrupt a jewel you can't afford to lose.`,
     why:`Corruption bypasses the affix cap — the only route to a 5-mod jewel — but it's unconditional RNG now, so treat each Vaal as disposable and play the volume game.`,
@@ -1319,6 +1365,7 @@ function buildJewelPlan(base, pre, suf, itemLvl){
       <div class="stat"><b>${all.length} of 4</b><span>explicit jewel mods (cap 2 prefix + 2 suffix)</span></div>
       <div class="stat"><b>~${costDisp(cost)}</b><span>expected for the 4-mod base + 1 Vaal for the 5th</span></div>
     </div>
+    <p class="legend" style="margin-top:6px">💰 The budget is the <b>expected</b> spend: the same quantities as the shopping list and the same model the 🎲 simulator draws from, so its average matches. ${budgetNote()}</p>
     <p class="legend" style="margin-top:14px">A 5-mod jewel = a clean 4-mod jewel + a lucky Vaal. Since corruption can't be controlled in 0.5, the realistic path is volume: make several, corrupt them all, keep the winners.</p>`;
 }
 
@@ -1340,19 +1387,12 @@ function desecrationSection(base, desTargets){
   const sk=base.jewel ? "jewel" : slotKeyOf(base.name), bn=BONES[sk];
   const boneName=`Preserved ${bn.bone}`;
   const bone=`<span class="chip" data-tip="${BONE_TIERS.Preserved} — desecrates a Rare ${bn.slot}">🦴 ${boneName}</span>`;
-  // Faction omens (Liege/Sovereign/Blackblooded) only work on WEAPON or JEWELLERY desecration (PoE2DB).
-  const omenOK = sk==="weapon" || sk==="jewellery";
   const tgt = desTargets[0] || null;                       // patch 0.5: max 1 desecrated mod per item
-  const tgtFac = tgt ? FAC_KEY[tgt.faction] : null;
-  const recFac = !omenOK ? null : tgt ? (tgtFac||null) : "ulaman";   // the target's own faction, else a default
-  const recOmen = recFac ? FACTIONS[recFac].omen : null;
+  const {omenOK, fac:recFac, omen:recOmen} = desOmenFor(base, tgt);   // costs are tallied by the plan's own step
 
   // The desecrated TARGET the user picked — list it + tally the currency into the shopping list.
   let targetBlock="";
   if(tgt){
-    T("bone:"+boneName, 1);
-    T("omen:ab_echoes", 2);
-    if(recOmen) T("omen:"+recOmen, 1);
     targetBlock=`<p class="legend" style="margin:0 0 6px">Your desecrated target (an item can hold only <b>1</b> desecrated mod in 0.5):</p>
       <ul class="destargets"><li><b>${tgt.name}</b> <span class="despill">🦴 ${tgt.faction||"desecrated"}</span> ${recOmen?`→ reveal with ${omen(recOmen)}`:omenOK?`→ any pool (no faction omen for it)`:`→ no faction omen on a ${bn.slot} (they only work on weapons &amp; jewellery)`}</li></ul>`;
   }

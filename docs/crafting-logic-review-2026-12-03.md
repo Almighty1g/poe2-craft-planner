@@ -4,6 +4,8 @@ Review date: **2026-12-03 (America/New_York)**
 Reviewed version: **1.5.1**, targeting PoE 2 patch **0.5.x**  
 Reviewed commit: [`e60783805669023a5667919323e8e6a5527c863d`](https://github.com/Almighty1g/poe2-craft-planner/commit/e60783805669023a5667919323e8e6a5527c863d)
 
+> **Status (2026-12-03):** all 12 findings and S-A–S-C are addressed in v1.6.0 by PRs #2 (data), #3 (crafting rules), #4 (desecration + import) and #5 (unified costs). The examples below are regression tests in `tests/` (`npm test`). The diagnostic script reproduces the behaviour of the reviewed commit only.
+
 ## Assessment and scope
 
 The current planner can produce recipes that omit a requested modifier, violate currency prerequisites or item capacity, and lose a keeper without representing that outcome. Its Perfect Craft guarantees and completion budgets should not be treated as reliable until the currency rules and item-state model are corrected.
