@@ -197,11 +197,11 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     await check('editing an input cancels stale work without blocking the page', async () => {
       await expensiveCraft();
       const before = Date.now();
-      await page.locator('#modsearch').fill('life', {timeout: 2000});
+      await page.locator('#ilvl').fill('80', {timeout: 2000});   // a real input change (the filter box is view-only)
       assert(Date.now() - before < 2000, 'Input did not respond within two seconds');
       await page.waitForFunction(() => window.__smokeRuns.every(run => run.settled), null, {timeout: 10000});
       assert.match(await page.locator('#out').innerText(), /Inputs changed/);
-      assert.equal(await page.locator('#modsearch').inputValue(), 'life');
+      assert.equal(await page.locator('#ilvl').inputValue(), '80');
       assert.equal(await page.evaluate(() => activeSimulation === null), true);
     });
     console.log(`Browser smoke complete: ${completed.length} scenarios passed.`);

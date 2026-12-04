@@ -637,7 +637,12 @@ function importItemText(text){
   importItemText.ambiguous=ambiguous; importItemText.noTier=noTier;
   return matched;
 }
+// Any change to what's being crafted (picks, tiers, roles, item level, rarity) cancels a running simulation.
+// The mod filter box only changes what's visible, so it doesn't.
+$("#ilvl").addEventListener("input",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); });
+$("#rarity").addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); });
 modcols.addEventListener("change",event=>{
+  if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   const id=event.target?.dataset?.id;
   if(id && event.target.classList?.contains("modflag")) importFlags[id]=readModFlags(id);
   renderImportReview();
@@ -1654,7 +1659,12 @@ function buildPolicyPlan(C, result){
   const finalMods=C.targets.concat((C.des||[]).filter(d=>d.keeper).map(d=>d.state));
   const ds=desecrateStep(C.base,newDes,{mods:finalMods,itemLvl:C.itemLvl,rarity:"rare"});
   if(ds) ds.stageId="desecration";
-  const steps=policy.stages.map(s=>s.kind==="desecration"?ds:policyRecipeStep(s,C,policy)).filter(Boolean);
+  // Only show opening moves that can apply to the item you actually start with: a found Rare never needs
+  // Transmute/Regal/Magic-essence steps, and a Magic item never needs Transmute. (The executed policy is unchanged.)
+  const startRarity=(C.start&&C.start.rarity)||"normal";
+  const notApplicable={rare:["transmute","anchor_cleanup","essence_upgrade","regal"],magic:["transmute"]}[startRarity]||[];
+  const steps=policy.stages.filter(s=>!notApplicable.includes(s.kind))
+    .map(s=>s.kind==="desecration"?ds:policyRecipeStep(s,C,policy)).filter(Boolean);
   const ordinaryCost=ledgerPrice(result.counts||{}), attemptCost=ds&&ds.status==="ready"?ds.cost:0;
   const blockedDes=ds&&ds.status==="blocked";
   const estimate=ordinaryCost+attemptCost;
