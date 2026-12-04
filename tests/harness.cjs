@@ -10,7 +10,7 @@ function cut(start, end) {
   return html.slice(a, b);
 }
 function load() {
-  const ctx = vm.createContext({});
+  const ctx = vm.createContext({setTimeout,clearTimeout,console});
   vm.runInContext([
     data,
     cut('const ORBS =', '/* MOD DATA'),
@@ -18,7 +18,8 @@ function load() {
     cut('// Essences that GUARANTEE', 'function selected('),
     cut('// Two mods sharing ANY', 'let lastBase='),
     cut('function exPrice(', '</script>'),
-    'globalThis.P={BASES,flatten,essFor,findConflict,methodOptions,buildPlan,buildPerfectPlan,buildFinishPlan,buildJewelPlan,desecrationSection,state:()=>({craftTally,simModel})};',
+    cut('// The auto-simulator\'s verdict', '/* ===================== LIVE PRICES'),
+    'globalThis.P={BASES,flatten,essFor,findConflict,methodOptions,buildPlan,buildPerfectPlan,buildFinishPlan,buildJewelPlan,desecrationSection,state:()=>({craftTally}),simCtx,sMod,runStrategy,autoSimulate,candidateStrategies,methodOptionsRaw:methodOptions,simTrial,legalAdd,mulberry,simSatisfies,planContext,policyRecipeStep,desLedger,desecrateStep,desOnlyIntro,desAttempt:typeof desAttempt==="function"?desAttempt:null,resetLedger,ledgerPrice,finalBudget,budgetNote,shoppingListHTML,PRICES,autoSimHTML,compileCraftPolicy:typeof compileCraftPolicy==="function"?compileCraftPolicy:null,nextCraftAction:typeof nextCraftAction==="function"?nextCraftAction:null,autoSimulateAsync:typeof autoSimulateAsync==="function"?autoSimulateAsync:null,buildPolicyPlan:typeof buildPolicyPlan==="function"?buildPolicyPlan:null};',
   ].join('\n'), ctx, { timeout: 10000 });
   const P = ctx.P;
   P.mod = (baseId, id, tier = 0) => {

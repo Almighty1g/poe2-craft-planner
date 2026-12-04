@@ -4,7 +4,7 @@ Review date: **2026-12-03 (America/New_York)**
 Reviewed version: **1.5.1**, targeting PoE 2 patch **0.5.x**  
 Reviewed commit: [`e60783805669023a5667919323e8e6a5527c863d`](https://github.com/Almighty1g/poe2-craft-planner/commit/e60783805669023a5667919323e8e6a5527c863d)
 
-> **Status (2026-12-03):** all 12 findings and S-A–S-C are addressed in v1.6.0 by PRs #2 (data), #3 (crafting rules), #4 (desecration + import) and #5 (unified costs). The examples below are regression tests in `tests/` (`npm test`). The diagnostic script reproduces the behaviour of the reviewed commit only.
+> **Follow-up status:** PRs #2–#5 implemented the first fixes, but verification in PR #6 and review of PR #7 found remaining state, recipe and estimate defects. The [shared-policy follow-up](crafting-policy-fixes.md) in PR #7 records their implementation, regression coverage and remaining modelling limits. This report and its diagnostic script describe the original pinned commit; they are not a release certification.
 
 ## Assessment and scope
 
