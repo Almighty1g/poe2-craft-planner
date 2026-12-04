@@ -28,7 +28,7 @@ test('keepers on the side make the same target cost more (keeper loss is played 
   assert.ok(risky.mean > alone.mean * 1.2, `${risky.mean} vs ${alone.mean}`);
 });
 
-test('R01 in the simulator: the essence swap never leaves the target exposed — every finished craft has it', () => {
+test('R01: a lone essence target finishes after cleanup with no unnecessary later addition', () => {
   const ms = m('39', '5318', 1);
   const start = { rarity: 'rare', mods: [m('39', '5042', 0), m('39', '5080', 0)].map(x => P.sMod(x, 0)) };
   const C = P.simCtx(B, 82, start, [ms], [], 'finish');
@@ -50,7 +50,7 @@ test('autoSimulate picks a finishing strategy and the recipe follows it', () => 
   const res = P.autoSimulate(P.simCtx(A, 82, fresh, T, [], 'custom'), FIXED);
   assert.ok(res.tried >= 4);
   assert.ok(res.best.rate >= 0.9);
-  assert.ok(isFinite(res.best.perSuccess));
-  // finals are ranked by spend per finished craft
-  for (let i = 1; i < res.finals.length; i++) if (res.finals[i].rate >= 0.9) assert.ok(res.best.perSuccess <= res.finals[i].perSuccess);
+  assert.ok(isFinite(res.best.mean));
+  // qualifying finals are ranked by their completed-trial mean
+  for (let i = 1; i < res.finals.length; i++) if (res.finals[i].qualified) assert.ok(res.best.mean <= res.finals[i].mean);
 });

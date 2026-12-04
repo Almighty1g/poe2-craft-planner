@@ -1,65 +1,65 @@
 'use strict';
-// Regression tests for the PR #6 verification findings (docs/crafting-fix-verification-2026-12-03.md).
-const test = require('node:test'), assert = require('node:assert/strict');
-const P = require('./harness.cjs').load();
-const A = P.BASES['2'], B = P.BASES['39'];
-const m = (base, id, tier = 0, role) => Object.assign(P.mod(base, id, tier), role ? { role } : {});
+// Keeps the PR #6 scenarios, now checked against actual transitions and the rendered shared policy.
+const test=require('node:test'),assert=require('node:assert/strict');
+const P=require('./harness.cjs').load(),A=P.BASES['2'],B=P.BASES['39'];
+const S=(targets,extra={})=>Object.assign({anchor:null,repl:null,orbFor:Object.fromEntries(targets.map(t=>[t.id,'gexalt'])),order:targets.map(t=>t.id),fracture:false,label:'Verification policy'},extra);
 
-test('R01: no Annulment runs on the essence side after the Rare-essence swap', () => {
-  const html = P.buildFinishPlan(B, [], [m('39', '5042', 0, 'junk'), m('39', '5080', 0, 'junk')], [m('39', '5318', 1)], 82);
-  const h = P.headings(html);
-  const swap = h.findIndex(x => x.startsWith('Swap the last junk prefix'));
-  assert.ok(swap >= 0, h.join(' | '));
-  assert.ok(!h.slice(swap + 1).some(x => x.startsWith('Remove junk')), h.join(' | '));
-  assert.ok(h.slice(0, swap).some(x => /Remove junk prefix: all but one/.test(x)), h.join(' | '));
+test('R01: cleanup of two junk mods happens before the final essence swap and no later cleanup is fabricated',()=>{
+  const target=P.mod('39','5318',1),junk=['5042','5080'].map(id=>P.mod('39',id));
+  const C=P.planContext(B,[],junk,[target],82,'rare','finish'),r=P.runStrategy(C,S([target],{repl:target.id}),100,5,0,10,{trace:true});
+  assert.equal(r.ok,100);
+  for(const trial of r.trials){const swap=trial.trace.findIndex(a=>a.kind==='essence_replace');assert.ok(swap>0);assert.equal(swap,trial.trace.length-1);assert.ok(trial.terminalState.mods.some(m=>P.simSatisfies(m,target)));}
+  assert.match(P.text(P.buildPolicyPlan(C,r)),/If later additions miss on that side, their Annulments can remove this modifier/);
 });
 
-test('R04: a desecrated keeper counts as Annulment risk', () => {
-  const html = P.buildFinishPlan(A, [m('2', '5862', 0, 'keep')], [], [m('2', '5724')], 82);
-  assert.doesNotMatch(html, /No keeper on the prefix side/);
-  assert.match(P.text(html), /1 keeper already on the prefix side/);
-  assert.ok(P.state().craftTally['bone:Preserved Collarbone'] > 0, 'desecrated keeper re-add should need a bone');
+test('R04: a lost desecrated keeper ends the trial unresolved and is never restored by one paid bone',()=>{
+  const keeper=P.mod('2','5862'),junk=P.mod('2','5724'),C=P.planContext(A,[keeper],[junk],[],82,'rare','finish');
+  const trial=P.simTrial(C,S([]),()=>0,{trace:true});
+  assert.equal(trial.ok,false);assert.equal(trial.status,'unresolved');assert.equal(trial.reason,'lost_desecrated_keeper');
+  assert.equal(trial.counts['bone:Preserved Collarbone'],undefined);assert.ok(!trial.terminalState.mods.some(m=>m.id===keeper.id));
 });
 
-test('R05: Finish never charges a fracture, and charges the expected keeper re-adds instead', () => {
-  P.buildFinishPlan(A, [m('2', '5042', 0, 'keep')], [m('2', '5724', 0, 'junk'), m('2', '5725', 0, 'junk')], [], 82);
-  const t = P.state().craftTally;
-  assert.equal(t['orb:fracture'], undefined);
-  // 2 junk + 1 keeper on one side: pulls = j(k+j+1)/(j+1) = 2*4/3, keepers lost = jk/(j+1) = 2/3
-  assert.ok(t['orb:annul'] > 8 / 3 - 1e-9, JSON.stringify(t));
+test('R05: ordinary junk cleanup charges its actual pulls and has no unselected fracture',()=>{
+  const keep=P.mod('2','5042',3),junk=['5724','5725'].map(id=>P.mod('2',id,3)),C=P.planContext(A,[keep],junk,[],82,'rare','finish');
+  const r=P.runStrategy(C,S(C.targets),500,9,0,10,{trace:true});
+  assert.ok(r.qualified);P.buildPolicyPlan(C,r);assert.equal(P.state().craftTally['orb:fracture'],undefined);
+  assert.ok(r.trials.some(t=>t.trace.some(a=>a.removed&&a.removed.id===keep.id)));
+  for(const trial of r.trials.filter(t=>t.ok))assert.ok(trial.terminalState.mods.every(m=>m.id===keep.id));
 });
 
-test('R06: a Magic item pays for the Regal and clears its random mod before the adds', () => {
-  const html = P.buildFinishPlan(A, [m('2', '5042', 0, 'keep')], [], [m('2', '5724'), m('2', '5725')], 82, 'magic');
-  const h = P.headings(html);
-  assert.ok(h[1].startsWith('Make it Rare (Regal), then deal with its random mod'), h.join(' | '));
-  assert.equal(P.state().craftTally['orb:regal'], 1);
-  const rare = P.headings(P.buildFinishPlan(A, [m('2', '5042', 0, 'keep')], [], [m('2', '5724'), m('2', '5725')], 82, 'rare'));
-  assert.ok(!rare.some(x => x.includes('Regal')));
+test('R06: Magic-to-Rare Hysteria recipe, sampled actions and shopping ledger stay on the same policy',()=>{
+  const junk=P.mod('39','5049',2),target=P.mod('39','5318',1),C=P.planContext(B,[],[junk],[target],82,'magic','finish');
+  const r=P.runStrategy(C,S([target],{repl:target.id}),300,17,0,10,{trace:true});
+  assert.ok(r.qualified);assert.equal(r.counts['orb:regal'],1);assert.ok(r.counts['ess:Essence of Hysteria']>0);
+  const html=P.buildPolicyPlan(C,r),text=P.text(html),stages=[...html.matchAll(/data-policy-stage="([^"]+)"/g)].map(m=>m[1]);
+  assert.ok(stages.indexOf('regal')<stages.indexOf('essence_swap'));
+  assert.match(text,/Essence of Hysteria/);assert.match(text,/actual affix side/);
+  assert.equal(P.state().craftTally['ess:Essence of Hysteria'],r.counts['ess:Essence of Hysteria']);
+  assert.ok(Math.abs(P.ledgerPrice(P.state().craftTally)-r.mean)<1e-7);
+  for(const trial of r.trials.filter(t=>t.ok))for(const action of trial.trace)assert.ok(stages.includes(action.stageId),`${action.stageId} missing from recipe`);
 });
 
-test('A03: the add helper returns zero for a mod (or group) already on the item', () => {
-  const life = m('2', '5042');
-  assert.equal(P.methodOptions(A, life, [life], 82).length, 0);
+test('A03: an already present modifier or group cannot be rolled twice',()=>{
+  const life=P.mod('2','5042');assert.equal(P.methodOptions(A,life,[life],82).length,0);
+  assert.equal(P.legalAdd({rarity:'rare',mods:[P.sMod(life,0)]},life,3),false);
 });
 
-test('R07: Necromancy aims the bone when the other side has room; one Echoes, activated before the reveal', () => {
-  const html = P.buildPlan(A, [m('2', '5862')], [m('2', '5034', 1)], 82);
-  const t = P.text(html);
-  assert.match(t, /Omen of Sinistral Necromancy/);
-  assert.match(t, /Omen of Abyssal Echoes before you reveal/);
-  assert.equal(P.state().craftTally['omen:ab_echoes'], 1);
-  assert.equal(P.state().craftTally['omen:sin_necro'], 1);
-  assert.match(t, /desecration is priced as one attempt/);
+test('R07: desecration-only Finish retains Life and has one targeted attempt, no invented full success',()=>{
+  const keep=P.mod('2','5042',3),target=P.mod('2','5862'),C=P.planContext(A,[keep],[],[target],82,'rare','finish');
+  const res=P.autoSimulate(C,{screenN:20,finalN:100,screenMs:0,finalMs:0,seed:7});
+  assert.equal(res.best,null);assert.ok(res.bestConditional);assert.equal(res.bestConditional.ok,0);
+  const html=P.buildPolicyPlan(C,res.bestConditional);assert.match(P.text(html),/Omen of Sinistral Necromancy/);
+  assert.equal(P.state().craftTally['omen:ab_echoes'],1);assert.equal(P.state().craftTally['omen:sin_necro'],1);
+  assert.match(P.text(html),/full craft total unknown/);assert.doesNotMatch(P.text(html),/start.*clean white/i);
 });
 
-test('R07: no Necromancy when the other side is already full', () => {
-  P.buildPlan(A, [m('2', '5862')], ['5049', '5050', '5055'].map(id => m('2', id, 2)), 82);
-  assert.equal(P.state().craftTally['omen:sin_necro'], undefined);
+test('R07: the policy omits Necromancy when the opposite side is full',()=>{
+  const keepers=['5049','5050','5055'].map(id=>P.mod('2',id,2)),C=P.planContext(A,keepers,[],[P.mod('2','5862')],82,'rare','finish');
+  const r=P.runStrategy(C,S(C.targets),100,7,0,10);P.buildPolicyPlan(C,r);assert.equal(P.state().craftTally['omen:sin_necro'],undefined);
 });
 
-test('A05: Homogenising Exaltation is marked legacy and never costed', () => {
-  const html = P.buildPlan(A, [m('2', '5724', 2), m('2', '5725', 2)], [], 82);
-  assert.match(P.text(html), /stopped dropping in 0\.4/);
-  assert.equal(P.state().craftTally['omen:homog_exalt'], undefined);
+test('A05: no legacy Homogenising Exaltation action is recommended or charged',()=>{
+  const target=P.mod('2','5724',2),C=P.planContext(A,[],[],[target],82,'rare','finish'),r=P.runStrategy(C,S([target]),100,9,0,10,{trace:true});
+  const html=P.buildPolicyPlan(C,r);assert.doesNotMatch(P.text(html),/Homogenising Exaltation/);assert.equal(P.state().craftTally['omen:homog_exalt'],undefined);
+  assert.ok(r.trials.every(t=>t.trace.every(a=>!a.ledger['omen:homog_exalt'])));
 });

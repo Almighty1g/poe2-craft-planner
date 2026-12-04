@@ -1,89 +1,89 @@
 'use strict';
-const test = require('node:test'), assert = require('node:assert/strict');
-const P = require('./harness.cjs').load();
-const AMULET = '2', amulet = P.BASES[AMULET];
+const test=require('node:test'),assert=require('node:assert/strict');
+const P=require('./harness.cjs').load(),A=P.BASES['2'];
+const S=(targets,extra={})=>Object.assign({anchor:null,repl:null,orbFor:Object.fromEntries(targets.map(t=>[t.id,'gexalt'])),order:targets.map(t=>t.id),fracture:false,label:'Rule regression'},extra);
+function rollFor(C,target,key='gexalt'){
+  const tab=C.table(target.type,{exalt:0,gexalt:35,pexalt:50}[key]),i=tab.items.findIndex(x=>x.mod.id===target.id&&x.ti<=target.tierIdx);
+  assert.ok(i>=0,'target exists in the actual eligible pool');
+  return ((i?tab.cum[i-1]:0)+tab.cum[i])/2/tab.tot;
+}
 
-test('C03: a single non-essence target gets an add step', () => {
-  const minion = P.mod(AMULET, '5071');
-  const plan = P.buildPlan(amulet, [], [minion]);
-  assert.ok(P.headings(plan).some(h => h.startsWith('Add ') && h.includes('Minion')), P.headings(plan).join(' | '));
-  assert.equal(P.state().simModel.mods.length, 1);
+test('C03: a lone non-essence target is acquired by a real add action, never silently counted as an anchor',()=>{
+  const t=P.mod('2','5071'),C=P.planContext(A,[],[],[t],82,'rare','custom'),strategy=S([t],{orbFor:{[t.id]:'pexalt'}});
+  assert.equal(t.essence,null);
+  const trial=P.simTrial(C,strategy,()=>rollFor(C,t,'pexalt'),{trace:true});
+  assert.equal(trial.ok,true);assert.equal(trial.trace[0].kind,'exalt');assert.equal(trial.trace[0].targetId,t.id);
+  assert.equal(trial.terminalState.mods[0].id,t.id);
+  const policy=P.compileCraftPolicy(C,strategy),step=P.policyRecipeStep(policy.stages.find(s=>s.kind==='add_target'),C,policy);
+  assert.match(P.text(step.p),/Minion Skills/);
 });
 
-test('C03: the jewel planner also acquires a lone non-essence target', () => {
-  const jewelId = Object.keys(P.BASES).find(k => P.BASES[k].name === 'Ruby');
-  const j = P.BASES[jewelId], m = j.mods.find(x => !x.des && !(x.ess || []).length);
-  const plan = P.buildJewelPlan(j, m.type === 'prefix' ? [P.flatten(m, 0)] : [], m.type === 'suffix' ? [P.flatten(m, 0)] : []);
-  assert.ok(P.headings(plan).some(h => h.startsWith('Add ')));
+test('C03: the jewel policy acquires a lone non-essence target and obeys the two-per-side cap',()=>{
+  const id=Object.keys(P.BASES).find(k=>P.BASES[k].name==='Ruby'),B=P.BASES[id],raw=B.mods.find(m=>!m.des&&!(m.ess||[]).length),t=P.flatten(raw,0);
+  const C=P.planContext(B,[],[],[t],82,'rare','jewel'),trial=P.simTrial(C,S([t]),()=>rollFor(C,t),{trace:true});
+  assert.equal(trial.ok,true);assert.equal(trial.terminalState.mods[0].id,t.id);assert.equal(C.cap,2);
 });
 
-test('C01: Greater uses min mod level 35, Perfect 50; both unusable below that item level', () => {
-  const life = P.mod(AMULET, '5042', 0);
-  const at82 = Object.fromEntries(P.methodOptions(amulet, life, [], 82).map(o => [o.key, o]));
-  assert.equal(at82.gexalt.minLvl, 35); assert.equal(at82.pexalt.minLvl, 50);
-  assert.ok(at82.pexalt.p < 1, 'Perfect Exalt must not be a T1 guarantee');
-  const low = P.mod(AMULET, '5042', 8);   // T9, ilvl 1
-  const at30 = P.methodOptions(amulet, low, [], 30).map(o => o.key);
-  assert.equal(JSON.stringify(at30), '["exalt"]');
+test('C01: Greater/Perfect use minimum modifier levels 35/50 and require eligible item levels',()=>{
+  const life=P.mod('2','5042'),at82=Object.fromEntries(P.methodOptions(A,life,[],82).map(o=>[o.key,o]));
+  assert.equal(at82.gexalt.minLvl,35);assert.equal(at82.pexalt.minLvl,50);assert.ok(at82.pexalt.p<1);
+  assert.equal(JSON.stringify(P.methodOptions(A,P.mod('2','5042',8),[],30).map(o=>o.key)),'["exalt"]');
 });
 
-test('C01: Perfect Exalt T1 odds count every level-50+ tier in the pool, not just T1s', () => {
-  const life = P.mod(AMULET, '5042', 0);
-  const pex = P.methodOptions(amulet, life, [], 82).find(o => o.key === 'pexalt');
-  const topOnly = life.tiers[0].weight / amulet.mods.filter(m => m.type === 'prefix' && !m.des).reduce((s, m) => s + m.tiers[0].weight, 0);
-  assert.ok(pex.p < topOnly, `${pex.p} should be below the old top-tier-only ${topOnly}`);
+test('C01: Perfect Exalt odds retain lower eligible tiers rather than using only T1 weights',()=>{
+  const life=P.mod('2','5042'),pex=P.methodOptions(A,life,[],82).find(o=>o.key==='pexalt');
+  const topOnly=life.tiers[0].weight/A.mods.filter(m=>m.type==='prefix'&&!m.des).reduce((s,m)=>s+m.tiers[0].weight,0);
+  assert.ok(pex.p<topOnly);
 });
 
-test('C02: misses with keepers on the side cost more Annulments + keeper re-adds', () => {
-  const life = P.mod(AMULET, '5042', 2);
-  const none = P.methodOptions(amulet, life, [], 82, { k: 0, cost: 0 })[0];
-  const two = P.methodOptions(amulet, life, [], 82, { k: 2, cost: 50 }).find(o => o.key === none.key);
-  assert.equal(two.missCost > none.missCost, true);
-  assert.ok(Math.abs(two.annuls - (1 / two.p - 1) * 2) < 1e-9);   // k=2 → (k+2)/2 = 2 Annulments per miss
-  const six = ['5724', '5725', '5069'].map(id => P.mod(AMULET, id));
-  const plan = P.buildPlan(amulet, six, []);
-  assert.match(P.text(plan), /removes a random prefix, not the newest one/);
+test('C02: the method comparison includes directional Annuls and keeper recovery risk',()=>{
+  const t=P.mod('2','5042',2),none=P.methodOptions(A,t,[],82,{k:0,cost:0})[0];
+  const two=P.methodOptions(A,t,[],82,{k:2,cost:50}).find(o=>o.key===none.key);
+  assert.ok(two.missCost>none.missCost);assert.ok(Math.abs(two.annuls-(1/two.p-1)*2)<1e-9);
 });
 
-test('C06: starter mods are cleared before any target is added', () => {
-  const six = ['5724', '5725', '5069', '5049', '5050', '5055'].map(id => P.mod(AMULET, id));
-  const plan = P.buildPerfectPlan(amulet, six.filter(m => m.type === 'prefix'), six.filter(m => m.type === 'suffix'));
-  const h = P.headings(plan);
-  const clear = h.findIndex(x => x.startsWith('Clear the random starter'));
-  const firstAdd = h.findIndex(x => x.startsWith('Add '));
-  assert.ok(clear >= 0 && clear < firstAdd, h.join(' | '));
-  assert.equal(h.filter(x => x.startsWith('Add ')).length, 6);
-});
-
-test('C07: at most one optional fracture, never "strip down", needs 4+ mods', () => {
-  const six = ['5724', '5725', '5069', '5049', '5050', '5055'].map(id => P.mod(AMULET, id));
-  for (const build of [P.buildPlan, P.buildPerfectPlan]) {
-    const plan = build(amulet, six.slice(0, 3), six.slice(3));
-    assert.equal((plan.match(/Fracturing Orb, once/g) || []).length, 1);
-    assert.doesNotMatch(plan, /Strip down|Bank it/);
-    assert.match(plan, /at least 4 mods/);
+test('C06: starter modifiers occupy slots and all unwanted ones are removed before a target add',()=>{
+  const t=P.mod('2','5042',3),C=P.planContext(A,[],[],[t],82,'normal','custom');
+  const r=P.runStrategy(C,S([t]),30,27,0,1,{trace:true});
+  assert.ok(r.trials.every(t=>t.ok));
+  assert.ok(r.trials.some(t=>t.trace.some(a=>a.kind==='annul')));
+  for(const trial of r.trials){
+    let before={mods:[]};
+    for(const action of trial.trace){
+      if(action.kind==='exalt')assert.ok(before.mods.every(m=>P.simSatisfies(m,t)),'an unwanted starter still occupied the item');
+      before=action.state;
+    }
+    assert.ok(trial.terminalState.mods.every(m=>P.simSatisfies(m,t)));
   }
 });
 
-test('C04/C05: Perfect plan never promises a Perfect Essence that does not roll T1', () => {
-  const life = P.mod(AMULET, '5042', 0);
-  const plan = P.buildPerfectPlan(amulet, [life], []);
-  assert.doesNotMatch(plan, /Perfect Essence/);
-  assert.match(P.text(plan), /0 of 1/);
+test('C07: the selected fracture branch locks one actual random modifier at four mods and is rendered as required when eligible',()=>{
+  const keepers=['5042','5724','5725','5049'].map(id=>P.mod('2',id,3)),target=P.mod('2','5050',3);
+  const C=P.planContext(A,keepers,[],[target],82,'rare','finish'),strategy=S(C.targets,{fracture:true});
+  let calls=0;const trial=P.simTrial(C,strategy,()=>calls++===0?0:rollFor(C,target),{trace:true});
+  assert.equal(trial.ok,true);assert.equal(trial.trace.filter(a=>a.kind==='fracture').length,1);
+  assert.equal(trial.trace[0].state.mods.length,4);assert.equal(trial.trace[0].fractured,keepers[0].id);
+  assert.equal(trial.terminalState.mods.filter(m=>m.fractured).length,1);
+  const policy=P.compileCraftPolicy(C,strategy),step=P.policyRecipeStep(policy.stages.find(s=>s.kind==='fracture'),C,policy);
+  assert.match(P.text(step.p),/required branch/);assert.doesNotMatch(step.h,/Optional/);
 });
 
-test('C05: Rare-item essence in Finish is aimed at an all-junk side with Crystallisation', () => {
-  const boots = P.BASES['39'];
-  const ms = P.mod('39', '5318', 1);                  // 30% MS — Essence of Hysteria (replace)
-  const junkSuffix = Object.assign(P.flatten(boots.mods.find(m => m.type === 'suffix' && !m.des && m.id !== '5318'), 0), { role: 'junk' });
-  const plan = P.buildFinishPlan(boots, [], [junkSuffix], [ms]);
-  assert.match(P.text(plan), /Dextral Crystallisation/);
-  assert.match(P.text(plan), /Essence of Hysteria/);
+test('C04/C05: T1 Life has no invented Perfect Essence policy',()=>{
+  const t=P.mod('2','5042'),C=P.planContext(A,[],[],[t],82,'normal','perfect');
+  assert.ok(P.candidateStrategies(C).every(s=>!s.anchor&&!s.repl));
 });
 
-test('C05: Finish never uses a Magic-only essence on a Rare', () => {
-  const t4 = P.mod(AMULET, '5042', 3);                 // Essence of the Body (upgrade only)
-  const keep = Object.assign(P.mod(AMULET, '5034'), { role: 'keep' });
-  const plan = P.buildFinishPlan(amulet, [keep], [], [t4]);
-  assert.doesNotMatch(plan, /Essence of the Body/);
+test('C05: Rare Hysteria swap is aimed at the single junk suffix and has the exact crafted result',()=>{
+  const B=P.BASES['39'],junk=P.mod('39','5049',2),target=P.mod('39','5318',1),C=P.planContext(B,[],[junk],[target],82,'rare','finish');
+  const trial=P.simTrial(C,S([target],{repl:target.id}),P.mulberry(3),{trace:true});
+  assert.equal(trial.ok,true);assert.equal(trial.trace.length,1);
+  assert.equal(trial.trace[0].ledger['omen:dex_cryst'],1);assert.equal(trial.trace[0].removed.id,junk.id);
+  assert.equal(trial.terminalState.mods[0].ti,1);assert.equal(trial.terminalState.mods[0].crafted,true);
+});
+
+test('C05: a Rare item never receives a Magic-only essence',()=>{
+  const t=P.mod('2','5042',3),C=P.planContext(A,[],[],[t],82,'rare','finish');
+  const r=P.runStrategy(C,S([t],{anchor:t.id,anchorKind:'u'}),30,13,0,1,{trace:true});
+  assert.ok(r.trials.every(t=>t.trace.every(a=>a.kind!=='essence_upgrade')));
+  assert.equal(r.counts['ess:Essence of the Body'],undefined);
 });
