@@ -151,6 +151,8 @@
   .note{font-size:12.5px;color:var(--muted);background:#140f08;border:1px solid var(--line);border-left:3px solid var(--gold);
     border-radius:8px;padding:10px 12px;margin-top:14px}
   code{background:#241a0d;padding:1px 5px;border-radius:4px;color:var(--gold2);font-size:12.5px}
+.ilvlrow{display:inline-flex;align-items:center;gap:6px;margin:6px 0 0 10px;color:var(--muted);font-size:13px}
+.ilvlrow input{width:62px}
 </style>
 </head>
 <body>
@@ -171,6 +173,7 @@
   <div class="panel">
     <label class="lbl" for="base">1 · Choose a base type</label>
     <select id="base"></select>
+    <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
     <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
     <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
     <div id="pastebox" style="display:none">
@@ -394,7 +397,7 @@ function tierSelHtml(m,title){
 function renderMods(){
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
-  const craftEls=[$("#base"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
+  const craftEls=[$("#base"), $("#ilvlrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
   if(refMode) $("#pastebox").style.display="none";
@@ -564,8 +567,8 @@ function flatten(mod,ti){
   const tier=mod.tiers[ti];
   const up=essFor(mod,ti,"u"), rp=essFor(mod,ti,"r");
   return {id:mod.id, type:mod.type, tags:mod.tags,
-          essence:up?up.n:null, essTier:up?mod.tiers[up.ti].t:null,       // Magic→Rare guarantee
-          replEssence:rp?rp.n:null, replEssTier:rp?mod.tiers[rp.ti].t:null, // Rare-item replace guarantee
+          essence:up?up.n:null, essTi:up?up.ti:null, essTier:up?mod.tiers[up.ti].t:null,              // Magic→Rare guarantee
+          replEssence:rp?rp.n:null, replEssTi:rp?rp.ti:null, replEssTier:rp?mod.tiers[rp.ti].t:null, // Rare-item replace guarantee
           name:tier.val, weight:tier.weight, ilvl:tier.ilvl,
           tierLabel:tier.t, tierIdx:ti, tiers:mod.tiers,
           des:!!mod.des, faction:mod.faction||null, groups:mod.groups||[]};
@@ -607,6 +610,8 @@ $("#go").addEventListener("click",()=>{
   const b=BASES[baseSel.value];
   lastBase=b; lastDesTargets=[]; lastItemMods=[];
   warn.textContent="";
+  const itemLvl=Math.max(1,Math.min(100,Math.round(+$("#ilvl").value||DEFAULT_ILVL)));
+  const tooHigh=list=>list.find(m=>!m.des && m.ilvl>itemLvl);
 
   if(mode==="finish"){
     const rows=selectedFinish();
@@ -619,9 +624,11 @@ $("#go").addEventListener("click",()=>{
     if(cnt(keepers,"suffix")+cnt(targets,"suffix")>3){warn.textContent="Keepers + target suffixes exceed 3 — remove or drop a suffix.";return;}
     const cf=findConflict([...keepers,...junk,...targets]);
     if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
+    const th=tooHigh(targets);
+    if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but your item is ${itemLvl}. Lower that target's tier.`;return;}
     lastDesTargets=targets.filter(m=>m.des);
     lastItemMods=[...keepers,...targets];   // the finished item = kept mods + added targets
-    renderPlan(buildFinishPlan(b,keepers,junk,targets)); return;
+    renderPlan(buildFinishPlan(b,keepers,junk,targets,itemLvl)); return;
   }
 
   const sel=selected();
@@ -632,9 +639,11 @@ $("#go").addEventListener("click",()=>{
   if(suf.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} suffixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
+  const th=tooHigh(sel);
+  if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  renderPlan(mode==="perfect" ? buildPerfectPlan(b,pre,suf) : mode==="jewel" ? buildJewelPlan(b,pre,suf) : buildPlan(b,pre,suf));
+  renderPlan(mode==="perfect" ? buildPerfectPlan(b,pre,suf,itemLvl) : mode==="jewel" ? buildJewelPlan(b,pre,suf,itemLvl) : buildPlan(b,pre,suf,itemLvl));
 });
 
 /* ===================== SAVE / LOAD / SHARE ===================== */
@@ -656,12 +665,13 @@ function captureCraft(){
       picks.push({id,ti:ts?+ts.value:0});
     });
   }
-  return {base:baseSel.value, mode, picks};
+  return {base:baseSel.value, mode, picks, ilvl:+$("#ilvl").value||DEFAULT_ILVL};
 }
 
 function applyCraft(c){
   if(!c||!BASES[c.base]){warn.textContent="Couldn't load that craft (unknown base).";return false;}
   baseSel.value=c.base;
+  if(c.ilvl) $("#ilvl").value=c.ilvl;
   setMode(c.mode||"custom");          // re-renders rows for this base + mode
   $("#modsearch").value=""; applyFilter();
   (c.picks||[]).forEach(p=>{
@@ -844,31 +854,136 @@ function costDisp(ex){
   return (a<10?(Math.round(a*10)/10):Math.round(a).toLocaleString())+" "+u;
 }
 // Returns orb method options sorted cheapest-first for adding mod m at its chosen tier (or better).
-function methodOptions(base, m, present){
-  // Mods already on the item — and anything in the same mod GROUP — can't roll, so they leave the pool.
+/* ---------- currency rules (patch 0.5, from the PoE2DB currency tooltips) ----------
+   Greater Exalted = minimum modifier level 35, Perfect Exalted = 50. "Added random modifiers are at
+   least this level, except if a specific modifier type would be excluded entirely" — so a mod whose
+   every tier is below the minimum keeps its best tier the item can roll. A currency with a minimum
+   modifier level can't be used on an item whose ITEM level is below that minimum. */
+const MIN_MOD_LVL={exalt:0, gexalt:35, pexalt:50};
+const DEFAULT_ILVL=82;
+const ADD_OMEN={prefix:"sin_exalt",suffix:"dex_exalt"}, ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"};
+const ORB_CHIP=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
+const OMEN_CHIP=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
+const nice=x=>Math.round(x*10)/10;
+
+function eligibleTiers(mod, minLvl, itemLvl){
+  const ok=mod.tiers.map((t,i)=>({t,i})).filter(x=>x.t.ilvl<=itemLvl);
+  if(!ok.length) return [];
+  const hi=ok.filter(x=>x.t.ilvl>=minLvl);
+  return hi.length ? hi : [ok.reduce((a,x)=>x.t.ilvl>a.t.ilvl?x:a)];
+}
+// Chance that ONE directed add (side forced by a Sinistral/Dextral Exaltation omen) lands `m` at its
+// chosen tier or better. Mods already on the item, and anything sharing a mod group with them, can't roll.
+function addOdds(base, m, present, key, itemLvl){
+  const minLvl=MIN_MOD_LVL[key]||0;
+  if(itemLvl<minLvl) return 0;
   const skipIds=new Set(), skipGroups=new Set();
   (present||[]).filter(p=>p && p.id!==m.id).forEach(p=>{ if(p.type===m.type) skipIds.add(p.id); (p.groups||[]).forEach(g=>skipGroups.add(g)); });
-  const sideMods=base.mods.filter(x=>x.type===m.type && !x.des && !skipIds.has(x.id) && !(x.id!==m.id && (x.groups||[]).some(g=>skipGroups.has(g))));
-  const tgt=m.tierIdx;
-  const poolW=min=>{let s=0;sideMods.forEach(x=>x.tiers.forEach(t=>{if(t.ilvl>=min)s+=t.weight;}));return s;};
-  const succW=min=>{let s=0;m.tiers.forEach((t,i)=>{if(i<=tgt && t.ilvl>=min)s+=t.weight;});return s;};
-  const topPool=sideMods.reduce((a,x)=>a+x.tiers[0].weight,0);
+  let pool=0, hit=0;
+  base.mods.forEach(x=>{
+    if(x.type!==m.type || x.des || skipIds.has(x.id)) return;
+    if(x.id!==m.id && (x.groups||[]).some(g=>skipGroups.has(g))) return;
+    eligibleTiers(x,minLvl,itemLvl).forEach(({t,i})=>{ pool+=t.weight; if(x.id===m.id && i<=m.tierIdx) hit+=t.weight; });
+  });
+  return pool>0 ? hit/pool : 0;
+}
+// A miss leaves one unwanted mod on the forced side. A directional Annulment removes a RANDOM mod of
+// that side, so with k unfractured keepers there you keep annulling until the wrong mod is gone:
+// on average (k+2)/2 Annulments, and k/2 keepers lost that must be added again.
+function missModel(k){ return {annuls:(k+2)/2, lost:k/2}; }
+
+// Expected cost of each add currency for target `m`. keeper = {k, cost}: unfractured keepers already on
+// m's side and the average cost to re-add one if an Annulment takes it.
+function methodOptions(base, m, present, itemLvl, keeper){
+  itemLvl=itemLvl||DEFAULT_ILVL; keeper=keeper||{k:0,cost:0};
   const pAnnul=exPrice("Orb of Annulment",220), pAddOmen=2;   // directional Exaltation omen ~cheap/untracked
-  const make=(key,orbName,orbDef,p)=>{
+  const pAnnulOmen=exPrice(OMENS[ANNUL_OMEN[m.type]].n,2);
+  const miss=missModel(keeper.k);
+  const missCost=miss.annuls*(pAnnul+pAnnulOmen)+miss.lost*keeper.cost;
+  const make=(key,orbName,orbDef)=>{
+    const p=addOdds(base,m,present,key,itemLvl);
     if(!(p>0)) return null;
     const n=1/p, orb=exPrice(orbName,orbDef);
-    // tryCost = spent per attempt; missCost = extra to clear a wrong roll (per miss). Used by the simulator.
-    return {key, p, pct:p*100, n:Math.max(1,Math.round(n)), cost:n*(orb+pAddOmen)+(n-1)*pAnnul,
-            tryCost:orb+pAddOmen, missCost:pAnnul};
+    // tryCost = spent per attempt; missCost = clearing one wrong roll incl. expected keeper re-adds. Used by the simulator.
+    return {key, p, pct:p*100, n:Math.max(1,Math.round(n)), cost:n*(orb+pAddOmen)+(n-1)*missCost,
+            tryCost:orb+pAddOmen, missCost, minLvl:MIN_MOD_LVL[key], k:keeper.k,
+            annuls:(n-1)*miss.annuls, lost:(n-1)*miss.lost};
   };
   const opts=[
-    make("exalt","Exalted Orb",1, poolW(0)>0?succW(0)/poolW(0):0),                 // any tier — tier is a gamble
-    make("gexalt","Greater Exalted Orb",4.5, poolW(45)>0?succW(45)/poolW(45):0),   // min mod level ~44 → higher tiers
-    make("pexalt","Perfect Exalted Orb",862, topPool>0?m.tiers[0].weight/topPool:0)// top tier guaranteed
+    make("exalt","Exalted Orb",1),
+    make("gexalt","Greater Exalted Orb",4.5),
+    make("pexalt","Perfect Exalted Orb",862)
   ].filter(Boolean);
   opts.sort((a,b)=>a.cost-b.cost);
   return opts;
 }
+// Order + cost the directed adds. Per side, cheapest target first: an expensive target's many misses
+// then only put cheap keepers at risk.
+function planAdds(base, targets, present, itemLvl){
+  const cur=[...present], out=[], reAdd={};
+  const solo=m=>{ const o=methodOptions(base,m,cur,itemLvl); return o.length?o[0].cost:Infinity; };
+  present.forEach(p=>{ const c=solo(p); reAdd[p.id]=isFinite(c)?c:0; });
+  [...targets].sort((a,b)=>solo(a)-solo(b)).forEach(m=>{
+    const keepers=cur.filter(p=>p.type===m.type && !p.des && !p.fractured);
+    const k=keepers.length, kc=k ? keepers.reduce((s,p)=>s+(reAdd[p.id]||0),0)/k : 0;
+    const opts=methodOptions(base,m,cur,itemLvl,{k,cost:kc});
+    const best=opts[0]||null;
+    out.push({m,opts,best,k,present:[...cur]});
+    reAdd[m.id]=best?best.cost:0;
+    cur.push(m);
+  });
+  return out;
+}
+// Shopping-list + simulator bookkeeping for one planned add; returns its expected cost.
+function tallyAdd(r){
+  const b=r.best; if(!b) return 0;
+  T("orb:"+b.key,b.n); T("omen:"+ADD_OMEN[r.m.type],b.n);
+  T("orb:annul",Math.round(b.annuls)); T("omen:"+ANNUL_OMEN[r.m.type],Math.round(b.annuls));
+  SIM(b.p,b.tryCost,b.missCost);
+  return b.cost;
+}
+// The recipe step for one planned add.
+function addStep(r, itemLvl){
+  const {m,opts,best,k}=r, o=ORB_CHIP, om=OMEN_CHIP;
+  if(!best) return {h:`Add ${m.type}: ${m.name} (${m.tierLabel}) — can't roll here`,
+    p:`No add currency can roll <b>${m.name}</b> at ${m.tierLabel} on an item level ${itemLvl} base with the other mods you picked. Raise the item level or lower the tier.`,
+    why:`Item level caps the tiers that exist, and mods sharing a group with one already on the item are blocked.`, chips:[]};
+  const key=best.key;
+  const shared=r.present.find(p=>p.tags.some(t=>m.tags.includes(t)));
+  const homog=shared?` Because <b>${m.name}</b> shares the “${m.tags.find(t=>shared.tags.includes(t))}” tag with <b>${shared.name}</b>, ${om("homog_exalt")} biases the add toward same-tag mods.`:"";
+  const minNote=best.minLvl?` ${o(key)} only rolls modifier level ${best.minLvl}+ — that cuts out low tiers, but it does <b>not</b> guarantee ${m.tierLabel}.`:"";
+  const risk=k
+    ? `<br>⚠ <b>${k} keeper${k>1?"s":""} already on the ${m.type} side.</b> ${om(ANNUL_OMEN[m.type])} + ${o("annul")} removes a <b>random</b> ${m.type}, not the newest one, so the first pull hits the wrong mod only ${k===1?"half the time":`1 time in ${k+1}`}. Keep pulling until the wrong mod is gone, then add back any keeper it took. On average each miss costs ${nice((k+2)/2)} Annulments and ${nice(k/2)} keeper re-add${k/2===1?"":"s"} — the cost below includes that.`
+    : ` No keeper on the ${m.type} side yet, so the Annulment can only remove the wrong mod.`;
+  const est=(typeof PRICES==="undefined"||!PRICES.loaded)?` · <i>estimated — load prices for live numbers</i>`:"";
+  const tierLine=`<br><b>Cheapest for ${m.tierLabel}:</b> ${o(key)} — ${best.pct<0.01?best.pct.toExponential(1):best.pct.toFixed(2)}% per try, ≈${best.n} tries, about <b>${costDisp(best.cost)}</b> expected.${key!=="exalt"?` ${o("hinekora")} previews a slam before you commit.`:""}<br><span style="color:var(--muted)">By expected cost: ${methodCompare(opts,key)}${est}</span>`;
+  return {h:`Add ${m.type}: ${m.name} (${m.tierLabel})`,
+    p:`Use ${om(ADD_OMEN[m.type])} + ${o(key)} to force a ${m.type}.${homog} Wrong mod, or the right mod below ${m.tierLabel}? Clear it with ${om(ANNUL_OMEN[m.type])} + ${o("annul")} and retry.${minNote}${risk}${tierLine}`,
+    why:`The orb is chosen by <b>expected cost</b>: the chance of ${m.tierLabel}-or-better from that orb's pool at item level ${itemLvl}, weighed against orb, Annulment and keeper re-add costs.`,
+    chips:[om(ADD_OMEN[m.type]),o(key)].concat(key!=="exalt"?[o("hinekora")]:[],[om(ANNUL_OMEN[m.type]),o("annul")],shared?[om("homog_exalt")]:[])};
+}
+// Optional single fracture, offered once the item reaches 4 mods with more still to add.
+function fractureStep(){
+  return {h:`(Optional) One Fracturing Orb, once every mod on the item is a keeper`,
+    p:`${ORB_CHIP("fracture")} needs a <b>Rare with at least 4 mods</b> and locks a <b>random</b> one of them for good. It <b>can't be used on an item that's already fractured</b>, so you get one. Use it now if all 4 mods are ones you'd be happy to lock: a fractured mod can't be taken by later Annulments, so misses on its side get safer.`,
+    why:`Don't strip mods off to "aim" it — below 4 mods the orb can't be used at all, and it always picks at random.`,
+    chips:[ORB_CHIP("fracture")]};
+}
+// Clearing the random starter mods (Transmute/Regal) BEFORE any target is added, so the cleanup
+// Annulments can't hit a keeper and the starters don't eat the slots the targets need.
+function starterStep(nRandom, anchorSide){
+  const o=ORB_CHIP, om=OMEN_CHIP;
+  return {h:`Clear the random starter mod${nRandom>1?"s":""}`,
+    p:`The ${nRandom>1?`${nRandom} mods`:"mod"} from ${nRandom>1?`${o("transmute")} + ${o("regal")}`:o("transmute")} ${nRandom>1?"are":"is"} random. Check ${nRandom>1?"each":"it"}: if it's one of your targets at your tier or better, keep it and skip its add step below. Otherwise remove it with ${om("sin_annul")} / ${om("dex_annul")} + ${o("annul")} on its side${anchorSide?` — if it shares the ${anchorSide} side with your essence mod, that Annulment can take the essence mod instead (1 in 2), so prefer clearing it before the essence (next note)`:""}.`,
+    why:`Starter mods take real slots. Clearing them first means no target addition runs out of room, and while a side has no keeper an Annulment there can only remove junk.`,
+    chips:[om("sin_annul"),om("dex_annul"),o("annul")]};
+}
+function stepsHtmlOf(steps){
+  return steps.map((s,i)=>`<div class="step"><div class="num">${i+1}</div><div>
+    <h4>${s.h}</h4><p>${s.p}</p><div class="why">${s.why}</div>
+    ${s.chips.length?`<div class="tagline">${s.chips.join("")}</div>`:""}</div></div>`).join("");
+}
+function tierVal(m,ti){ return (m.tiers[ti]||{}).val||m.name; }
 function methodCompare(opts, bestKey){
   return opts.map(x=>{
     const nm=ORBS[x.key].n.replace(" Orb","").replace("Exalted","Exalt");
@@ -877,126 +992,76 @@ function methodCompare(opts, bestKey){
 }
 
 /* ===================== THE PLANNER ENGINE ===================== */
-function buildPlan(base,pre,suf){
+function buildPlan(base,pre,suf,itemLvl){
   craftTally={}; simModel={mods:[],fixed:0};
+  itemLvl=itemLvl||DEFAULT_ILVL;
   // desecrated targets are added at the Well of Souls, not via Exalts — peel them off the normal plan
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
   if(!all.length) return desOnlyIntro(base);   // every target is desecrated → desecration section is the whole plan
   const ilvlReq=Math.max(...all.map(m=>m.ilvl));
-  // pools for odds (sum of weights on each side) — desecrated mods aren't in the Exalt pool
-  const sumTiers=m=>m.tiers.reduce((s,t)=>s+t.weight,0);
-  const pretot=base.mods.filter(m=>m.type==="prefix" && !m.des).reduce((a,m)=>a+sumTiers(m),0);
-  const suftot=base.mods.filter(m=>m.type==="suffix" && !m.des).reduce((a,m)=>a+sumTiers(m),0);
+  const o=ORB_CHIP, om=OMEN_CHIP;
 
-  // anchor = rarest target that has an essence; else rarest overall
+  // anchor = rarest target an Essence GUARANTEES at the chosen tier (Magic→Rare upgrade). No such
+  // essence → no anchor, and every target is acquired below (a random roll never counts as a guarantee).
   const ess=all.filter(m=>m.essence);
-  let anchor=null;
-  if(ess.length) anchor=ess.reduce((a,m)=>m.weight<a.weight?m:a);
-  else anchor=all.reduce((a,m)=>m.weight<a.weight?m:a);
+  const anchor=ess.length ? ess.reduce((a,m)=>m.weight<a.weight?m:a) : null;
 
   const steps=[]; let cost=0;
-  const orb=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
-  const omen=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
-
-  // 1 — base
   steps.push({h:"Start with a clean white base",
-    p:`Get a <b>Normal (white) ${base.name}</b> with <b>item level ≥ ${ilvlReq}</b>.`,
-    why:`Patch 0.5 has no Orb of Scouring, so you can't wipe a botched item — always build up from white. The item level must meet the highest tier you're chasing (your rarest target here needs ilvl ${ilvlReq}).`,
+    p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ${itemLvl}</b> (set at the top; your targets need at least ${ilvlReq}).`,
+    why:`Patch 0.5 has no Orb of Scouring, so you can't wipe a botched item — build up from white. Item level decides which tiers exist, and Greater/Perfect Exalts can't be used below item level 35/50. The odds below are for item level ${itemLvl}.`,
     chips:[]});
 
-  // 2 — create the rare + guarantee the anchor
-  if(anchor.essence){
-    cost+=COST.transmute+COST.essence; T("orb:transmute",1); T("orb:essence",1);
+  if(anchor){
+    cost+=COST.transmute+COST.essence+COST.annul; T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
     steps.push({h:`Guarantee your hardest mod with an Essence`,
-      p:`Use ${orb("transmute")} to make it Magic, then apply <b>${anchor.essence}</b> to upgrade it to Rare — this <b>guarantees ${anchor.name}</b>.`,
-      why:`${anchor.name} is your rarest target (spawn weight ${anchor.weight}), so locking it in deterministically is far cheaper than gambling for it. Essence-guaranteed = it's on the item for sure; everything else you'll add around it.`,
-      chips:[orb("transmute"),orb("essence")]});
+      p:`${o("transmute")} makes it Magic with 1 random mod. Unless that mod is one of your targets, remove it now with ${o("annul")} — it's the only mod, so nothing else can be hit. Then apply <b>${anchor.essence}</b>: it upgrades the item to Rare and <b>guarantees ${tierVal(anchor,anchor.essTi)} (${anchor.essTier})</b>, which meets your ${anchor.tierLabel} target.`,
+      why:`${anchor.name} is your rarest essence-backed target (spawn weight ${anchor.weight}). The essence's real outcome is ${anchor.essTier}, so it counts as a guarantee for ${anchor.tierLabel} or lower. Clearing the Transmute mod first means you start the Rare with only the mod you want.`,
+      chips:[o("transmute"),o("annul"),o("essence")]});
   } else {
-    cost+=COST.transmute+COST.regal; T("orb:transmute",1); T("orb:regal",1);
+    cost+=COST.transmute+COST.regal+2*(COST.annul+COST.omen); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
     steps.push({h:`Create a Rare base to build on`,
-      p:`Use ${orb("transmute")} then ${orb("regal")} to turn it into a Rare. (No essence covers any of your targets, so we'll add everything with Exalts + Omens.)`,
-      why:`This gives you a Rare with 2 affixes to start directing additions onto. Alternatively ${ORBS.alch.n} jumps straight to a 4-affix Rare if you'd rather fill faster and fix mistakes after.`,
-      chips:[orb("transmute"),orb("regal")]});
+      p:`Use ${o("transmute")} then ${o("regal")} to make it Rare. (No essence guarantees any of your targets at your chosen tier, so every target is added below.)`,
+      why:`A Rare can hold 3 prefixes + 3 suffixes, and the directed adds below need a Rare.`,
+      chips:[o("transmute"),o("regal")]});
+    steps.push(starterStep(2));
   }
 
-  // helper: odds of hitting the target at the DESIRED tier or better when forcing its side.
-  // "or better" = any tier index ≤ the one you picked, that the item level can actually roll.
-  const sideTot=t=>t==="prefix"?pretot:suftot;
-  const odds=(m,ilvlReq)=>{
-    const accept=m.tiers.reduce((s,t,i)=>s+(i<=m.tierIdx && t.ilvl<=ilvlReq?t.weight:0),0);
-    const exact=(m.tiers[m.tierIdx]||{weight:0}).weight;
-    const p=accept/sideTot(m.type);
-    return {p, pct:p*100, n:Math.max(1,Math.round(1/p)), exactPct:exact/sideTot(m.type)*100};
-  };
-
-  // 3 — add remaining mods, side by side
-  const addOmen={prefix:"sin_exalt",suffix:"dex_exalt"};
-  const annulOmen={prefix:"sin_annul",suffix:"dex_annul"};
-  const remaining=all.filter(m=>m!==anchor);
-  const present=[anchor]; // mods known on the item, for homogenising hints
-
-  remaining.forEach(m=>{
-    const opts=methodOptions(base,m,present);
-    const best=opts[0]||{key:"exalt",n:Math.max(1,Math.round(1/(odds(m,ilvlReq).p||1))),pct:0,cost:0};
-    const tierOrb=best.key, guarant=tierOrb!=="exalt";
-    cost+=best.cost; SIM(best.p,best.tryCost,best.missCost);
-    T("orb:"+tierOrb,best.n); T("omen:"+addOmen[m.type],best.n); T("orb:annul",Math.max(0,best.n-1)); T("omen:"+annulOmen[m.type],Math.max(0,best.n-1));
-    const shared=present.find(p=>p.tags.some(t=>m.tags.includes(t)));
-    const homog=shared?` Because <b>${m.name}</b> shares the “${m.tags.find(t=>shared.tags.includes(t))}” tag with <b>${shared.name}</b>, swap in ${omen("homog_exalt")} to bias toward same-tag mods and hit it faster.`:"";
-    const cmp=methodCompare(opts,tierOrb);
-    const tierLine=` <b>Cheapest for ${m.tierLabel}:</b> ${orb(tierOrb)} — ≈${best.n} tries, about <b>${costDisp(best.cost)}</b> expected.${guarant?` ${orb("hinekora")} previews a slam before you commit.`:""}<br><span style="color:var(--muted)">By expected cost: ${cmp}${(typeof PRICES==="undefined"||!PRICES.loaded)?` · <i>estimated — load prices for live numbers</i>`:""}</span>`;
-    steps.push({h:`Add ${m.type}: ${m.name} (${m.tierLabel})`,
-      p:`Use ${omen(addOmen[m.type])} + ${orb(tierOrb)} to force a ${m.type}.${homog} Wrong ${m.type}? Clear it with ${omen(annulOmen[m.type])} + ${orb("annul")} and retry.${tierLine}`,
-      why:`The orb is chosen by <b>expected cost</b> — the mod's probability at ${m.tierLabel} weighed against orb + Annulment prices — not just the tier. A cheap Exalt can beat a Perfect Exalted for common mods; a Greater usually wins for high tiers; Perfect only pays off when the mod is common enough to guarantee in a few tries.`,
-      chips:[omen(addOmen[m.type]),orb(tierOrb)].concat(guarant?[orb("hinekora")]:[],[omen(annulOmen[m.type]),orb("annul")],shared?[omen("homog_exalt")]:[])});
-    present.push(m);
+  const present=anchor?[anchor]:[];
+  const adds=planAdds(base, all.filter(m=>m!==anchor), present, itemLvl);
+  let count=present.length;
+  adds.forEach(r=>{
+    cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); count++;
+    if(count===4 && all.length>4) steps.push(fractureStep());
   });
 
-  // 4 — mistake recovery / protection
-  if(all.length>=4){
-    cost+=COST.fracture;
-    steps.push({h:`(Optional) Lock a key mod before risky rerolls`,
-      p:`Once the item has ≥4 affixes and only good mods remain, you can ${orb("fracture")} to permanently lock one. Strip down to just the mod you want locked first, since Fracturing picks a <b>random</b> affix.`,
-      why:`Fracturing protects a hard-won mod (like ${anchor.name}) so you can ${orb("chaos")}-spam the rest without ever losing it.`,
-      chips:[orb("fracture")]});
-  }
-  steps.push({h:`Fix any leftover junk mods`,
-    p:`To remove a single unwanted affix and roll a fresh one in its place, use ${omen(all.length>1?"whittle":"sin_erase")} + ${orb("chaos")}. ${omen("whittle")} targets the <b>lowest-level</b> mod (usually the junk one); ${omen("sin_erase")}/${omen("dex_erase")} target a specific side. If you're swapping a mod with a Perfect/Corrupted Essence instead, ${omen("sin_cryst")} / ${omen("dex_cryst")} force it to remove only a prefix / suffix.`,
-    why:`Chaos = remove one + add one, so the omen tells it <i>which</i> mod to eat. This is your surgical clean-up tool once the item is mostly there.`,
-    chips:[omen("whittle"),orb("chaos"),omen("sin_cryst"),omen("dex_cryst")]});
+  steps.push({h:`Fix a low roll on an otherwise finished item`,
+    p:`If one mod landed but at a lower tier than you wanted, ${om("whittle")} + ${o("chaos")} removes the <b>lowest-level</b> mod and adds a random one in its place — only use it when the weak mod really is the lowest-level one. If you're swapping a mod with a Perfect/Corrupted Essence instead, ${om("sin_cryst")} / ${om("dex_cryst")} make it remove only a prefix / suffix.`,
+    why:`Chaos = remove one + add one. Whittling picks which mod it removes; the added mod is random, so expect to follow up.`,
+    chips:[om("whittle"),o("chaos"),om("sin_cryst"),om("dex_cryst")]});
 
-  // 5 — perfect the rolls
   cost+=COST.divine*2; T("orb:divine",3);
   steps.push({h:`Perfect the numeric rolls`,
-    p:`When all ${all.length} target mods are present, use ${orb("divine")} until the numbers are where you want them. For the final squeeze: ${omen("blessed")} makes a Divine re-roll only the <b>implicit</b>, and ${omen("sanctify")} rolls every mod to <b>80–120%</b> of range in one go — but then <b>locks the item</b> from any further crafting, so save it for a finished piece.`,
+    p:`When all ${all.length} target mods are present, use ${o("divine")} until the numbers are where you want them. For the final squeeze: ${om("blessed")} makes a Divine re-roll only the <b>implicit</b>, and ${om("sanctify")} rolls every mod to <b>80–120%</b> of range in one go — but then <b>locks the item</b> from any further crafting, so save it for a finished piece.`,
     why:`Divine only re-rolls the values inside the ranges you already have — it never changes which mods are on the item, so it's safe to spam at the end. Sanctification is the high-roll gamble for a truly finished item.`,
-    chips:[orb("divine"),omen("blessed"),omen("sanctify")]});
+    chips:[o("divine"),om("blessed"),om("sanctify")]});
 
-  // ---- render ----
   const sel=all.map(m=>`<span class="chip">${m.type==="prefix"?"🟦":"🟥"} ${m.name}</span>`).join(" ");
-  const stepsHtml=steps.map((s,i)=>`<div class="step"><div class="num">${i+1}</div><div>
-    <h4>${s.h}</h4><p>${s.p}</p><div class="why">${s.why}</div>
-    ${s.chips.length?`<div class="tagline">${s.chips.join("")}</div>`:""}</div></div>`).join("");
-
-  // overall odds = product of per-mod hit chances at the desired tier (very rough)
-  const hitP=remaining.reduce((a,m)=>a*odds(m,ilvlReq).p,1);
-  const overall=hitP>0?(hitP*100):0;
-
   return `<h3 style="margin:0 0 4px;color:var(--gold2)">Your craft: ${base.name}</h3>
     <div class="tagline" style="margin-bottom:14px">${sel}</div>
-    ${stepsHtml}
+    ${stepsHtmlOf(steps)}
     <div class="summary">
-      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget (Exalted-equivalents, incl. omens &amp; misses)</span></div>
-      <div class="stat"><b>${anchor.essence?"Essence-anchored":"Exalt-only"}</b><span>strategy: ${anchor.essence?`guaranteed ${anchor.name}, then directed Exalts`:"build a rare, then directed Exalts"}</span></div>
+      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget (Exalted-equivalents, incl. omens, misses &amp; keeper re-adds)</span></div>
+      <div class="stat"><b>${anchor?"Essence-anchored":"Exalt-only"}</b><span>strategy: ${anchor?`guaranteed ${anchor.name}, then directed Exalts`:"build a rare, clear the starters, then directed Exalts"}</span></div>
     </div>
-    <p class="legend" style="margin-top:14px"><b>Reading the odds &amp; tiers:</b> a percentage is the chance one directed Exalt lands that mod at <b>your chosen tier or better</b>, from this side's full pool (every tier of every mod). You can't <i>force</i> a tier with currency — item level only enables higher tiers, it never blocks lower ones — so expect to re-roll low hits with Whittling + Chaos, or sidestep the gamble by Essence-anchoring your most tier-sensitive mod. Divine re-rolls values <i>within</i> a tier, never the tier. Real crafting also blocks already-present mods and group conflicts, so treat the numbers as a strong guide. ${OMENS.homog_exalt.n} on same-tag mods improves them a lot.</p>`;
+    <p class="legend" style="margin-top:14px"><b>Reading the odds &amp; tiers:</b> a percentage is the chance one directed add lands that mod at <b>your chosen tier or better</b>, from that orb's pool at item level ${itemLvl}. Greater (mod level 35+) and Perfect (50+) Exalts cut out low tiers but never guarantee the top one. Item level only enables higher tiers. Divine re-rolls values <i>within</i> a tier, never the tier. Already-present mods and every mod-group conflict are removed from the pool. ${OMENS.homog_exalt.n} on same-tag mods improves the odds a lot.</p>`;
 }
 
 /* ===================== PERFECT CRAFT (all-T1) ENGINE ===================== */
-// Honest "chase every mod at T1" recipe: one Perfect-Essence-guaranteed T1, then a
-// force → check → surgically-remove → retry loop for the rest, fracture-locking T1s as
-// the item fills. Full determinism for all affixes is NOT possible in 0.5.
+// Honest "chase every mod at T1" recipe: at most one T1 guaranteed by an essence whose real outcome is
+// T1, then a force → check mod+tier → remove-wrong → retry loop for the rest (Perfect Exalts raise the
+// minimum modifier level to 50 but don't guarantee T1). Full determinism is NOT possible in 0.5.
 function desOnlyIntro(base){
   craftTally={}; simModel={mods:[],fixed:0};
   return `<h3 style="margin:0 0 10px;color:var(--gold2)">Craft your ${base.name}</h3>
@@ -1004,108 +1069,90 @@ function desOnlyIntro(base){
     <p>Every mod you picked is a <b>desecrated</b> modifier, so the whole craft happens at the Well of Souls. Start with a <b>Rare ${base.name} at item level 65+</b> with open affix slots, then follow the Desecration steps below.</p>
     <div class="why">Desecrated mods can't be added by Exalts or Essences — they only come from bones at the Well of Souls.</div></div></div>`;
 }
-function buildPerfectPlan(base,pre,suf){
+function buildPerfectPlan(base,pre,suf,itemLvl){
   craftTally={}; simModel={mods:[],fixed:0};
+  itemLvl=itemLvl||DEFAULT_ILVL;
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
   if(!all.length) return desOnlyIntro(base);
-  const orb=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
-  const omen=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
-  const ilvlReq=Math.max(...all.map(m=>m.tiers[0].ilvl));
-  const sumTiers=m=>m.tiers.reduce((s,t)=>s+t.weight,0);
-  const pretot=base.mods.filter(m=>m.type==="prefix" && !m.des).reduce((a,m)=>a+sumTiers(m),0);
-  const suftot=base.mods.filter(m=>m.type==="suffix" && !m.des).reduce((a,m)=>a+sumTiers(m),0);
-  const sideTot=t=>t==="prefix"?pretot:suftot;
-  // Perfect Exalted Orb guarantees TOP tier, so the only gamble is WHICH mod — odds = top-tier weight share.
-  const preTop=base.mods.filter(m=>m.type==="prefix" && !m.des).reduce((a,m)=>a+m.tiers[0].weight,0);
-  const sufTop=base.mods.filter(m=>m.type==="suffix" && !m.des).reduce((a,m)=>a+m.tiers[0].weight,0);
-  const sideTopTot=t=>t==="prefix"?preTop:sufTop;
-  const t1odds=m=>{const p=m.tiers[0].weight/sideTopTot(m.type);return {p, pct:p*100, n:Math.max(1,Math.round(1/p))};};
+  const ilvlReq=Math.max(...all.map(m=>m.ilvl));
+  const o=ORB_CHIP, om=OMEN_CHIP;
 
-  const ess=all.filter(m=>m.essence);
-  const anchor = ess.length ? ess.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a) : null;
-  const gambled = all.filter(m=>m!==anchor);
+  // The ONE guaranteed T1, only if an essence's real outcome is T1 for this base: prefer a Magic→Rare
+  // upgrade essence, else a Rare-item replace essence (Perfect/corrupted: removes a random mod first).
+  const up=all.filter(m=>m.essence), rp=all.filter(m=>m.replEssence);
+  const rarest=list=>list.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a);
+  const anchor = up.length ? rarest(up) : rp.length ? rarest(rp) : null;
+  const viaReplace = !!anchor && !anchor.essence;
 
   const steps=[]; let cost=0;
-
   steps.push({h:"Start with a MAX item-level white base",
-    p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ≥ ${ilvlReq}</b>.`,
-    why:`Non-negotiable for all-T1: every tier is capped by item level — even an Essence-guaranteed mod won't roll T1 on a low-ilvl base. Use the highest-ilvl base you can find.`,
+    p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ${itemLvl}</b> (your T1 targets need at least ${ilvlReq}).`,
+    why:`Every tier is capped by item level, and Perfect Exalted Orbs can't be used below item level 50. Use the highest-level base you can find.`,
     chips:[]});
 
-  if(anchor){
-    cost+=COST.transmute+COST.essence; T("orb:transmute",1); T("orb:essence",1);
-    steps.push({h:"Lock your ONE guaranteed T1 (Perfect Essence)",
-      p:`${orb("transmute")} → then a <b>Perfect Essence</b> (the <b>${anchor.essence}</b> family) to make it Rare with <b>${anchor.name} guaranteed at T1</b>.`,
-      why:`This is the only mod you can hard-guarantee — patch 0.5 allows just one Essence modifier per item. Spend it on your rarest/most-important target (here: ${anchor.name}). Everything else is earned through the loop below.`,
-      chips:[orb("transmute"),orb("essence")]});
+  if(anchor && !viaReplace){
+    cost+=COST.transmute+COST.essence+COST.annul; T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
+    steps.push({h:"Lock your ONE guaranteed T1 (Essence)",
+      p:`${o("transmute")} → remove its random mod with ${o("annul")} (it's the only mod) unless it's one of your targets → apply <b>${anchor.essence}</b>. It upgrades the item to Rare with <b>${anchor.name} guaranteed at T1</b>.`,
+      why:`That essence's real outcome on a ${base.name} is T1 ${anchor.name}, so it's a true guarantee. Everything else is earned below.`,
+      chips:[o("transmute"),o("annul"),o("essence")]});
+  } else if(anchor){
+    cost+=COST.transmute+COST.regal+COST.annul+COST.essence; T("orb:transmute",1); T("orb:regal",1); T("orb:annul",1); T("orb:essence",1);
+    steps.push({h:"Lock your ONE guaranteed T1 (Rare-item essence)",
+      p:`${o("transmute")} → ${o("regal")} makes a Rare with 2 random mods. Remove one with ${o("annul")} so exactly <b>one</b> mod is left (keep it if it's a T1 target and remove the other). Then apply <b>${anchor.replEssence}</b>: it <b>removes a random mod</b> — with only one mod there, that's the junk — and adds <b>${anchor.name}</b> at T1.`,
+      why:`${anchor.replEssence} only works on a Rare item and replaces a random mod, so the item must be reduced to a single throwaway mod first or it could remove something you want.`,
+      chips:[o("transmute"),o("regal"),o("annul"),o("essence")]});
   } else {
-    cost+=COST.transmute+COST.regal; T("orb:transmute",1); T("orb:regal",1);
-    steps.push({h:"No Essence anchor for these mods",
-      p:`None of your targets can be Essence-guaranteed. ${orb("transmute")} → ${orb("regal")} to open a Rare, then chase all of them through the loop below.`,
-      why:`Without an Essence-backable target you get zero guaranteed T1s. Consider including one mod that has an Essence to anchor the craft.`,
-      chips:[orb("transmute"),orb("regal")]});
+    cost+=COST.transmute+COST.regal+2*(COST.annul+COST.omen); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
+    steps.push({h:"No guaranteed T1 for these mods",
+      p:`No essence's real outcome is T1 for any of your targets on a ${base.name}. ${o("transmute")} → ${o("regal")} to open a Rare, then earn every mod below.`,
+      why:`Without an essence that rolls T1 you get zero guaranteed T1s.`,
+      chips:[o("transmute"),o("regal")]});
+    steps.push(starterStep(2));
   }
 
-  const addOmen={prefix:"sin_exalt",suffix:"dex_exalt"};
-  const annulOmen={prefix:"sin_annul",suffix:"dex_annul"};
   const present=anchor?[anchor]:[];
-  let combinedP=1;
-  gambled.forEach(m=>{
-    const o=t1odds(m); combinedP*=o.p;
-    cost += COST.exalt*2.2*o.n + COST.omen*o.n + COST.annul*Math.max(0,o.n-1);   // Perfect Exalt ≈ 2× a normal exalt
-    SIM(o.p, exPrice("Perfect Exalted Orb",862)+2, exPrice("Orb of Annulment",220));
-    T("orb:pexalt",o.n); T("omen:"+addOmen[m.type],o.n); T("orb:annul",Math.max(0,o.n-1)); T("omen:"+annulOmen[m.type],Math.max(0,o.n-1));
-    const shared=present.find(p=>p.tags.some(t=>m.tags.includes(t)));
-    const homog=shared?` Bias the roll with ${omen("homog_exalt")} — it favours affixes sharing the “${m.tags.find(t=>shared.tags.includes(t))}” tag with ${shared.name}, hitting it faster.`:"";
-    const canFrac=(present.length+1)>=4;
-    steps.push({h:`Earn T1: ${m.name}`,
-      p:`<b>1 · Force a top-tier ${m.type}:</b> ${omen(addOmen[m.type])} + ${orb("pexalt")} adds a ${m.type} at <b>guaranteed T1</b> — so you only gamble <i>which</i> mod now, not the tier. ~<b>${o.pct.toFixed(2)}%</b> land ${m.name} (≈${o.n} tries).${homog} <b>Tip:</b> ${orb("hinekora")} previews the result first, so you only spend a Perfect Exalted when it's the mod you want.<br>
-        <b>2 · Wrong mod? Remove and retry:</b> ${omen(annulOmen[m.type])} + ${orb("annul")} removes from this side only — re-run force→check→remove until ${m.name} lands.${canFrac?`<br><b>3 · Bank it:</b> with the item at 4+ affixes, ${orb("fracture")} permanently locks one (at random) — fracture to protect your T1 progress.`:""}`,
-      why:`Perfect Exalted Orbs remove the tier gamble entirely (always top mod level), so all-T1 is far more reachable than slamming normal Exalts — you only need to win the which-mod roll, and Hinekora's Lock lets you peek before committing.`,
-      chips:[omen(addOmen[m.type]),orb("pexalt"),orb("hinekora"),omen(annulOmen[m.type]),orb("annul")].concat(canFrac?[orb("fracture")]:[]).concat(shared?[omen("homog_exalt")]:[])});
-    present.push(m);
+  const adds=planAdds(base, all.filter(m=>m!==anchor), present, itemLvl);
+  let count=present.length, combinedP=1;
+  adds.forEach(r=>{
+    combinedP*=r.best?r.best.p:0;
+    cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); count++;
+    if(count===4 && all.length>4) steps.push(fractureStep());
   });
 
   cost+=COST.divine*3; T("orb:divine",3);
   steps.push({h:"Perfect the T1 numbers",
-    p:`Once all ${all.length} mods are T1, finish with ${orb("divine")} until the values land where you want.`,
+    p:`Once all ${all.length} mods are T1, finish with ${o("divine")} until the values land where you want.`,
     why:`Divine only re-rolls the number inside each T1 tier — it never changes the mods, so it's safe to spam at the end.`,
-    chips:[orb("divine")]});
+    chips:[o("divine")]});
 
   const sel=all.map(m=>`<span class="chip">${m.type==="prefix"?"🟦":"🟥"} ${m.name} <b>T1</b></span>`).join(" ");
-  const stepsHtml=steps.map((s,i)=>`<div class="step"><div class="num">${i+1}</div><div>
-    <h4>${s.h}</h4><p>${s.p}</p><div class="why">${s.why}</div>
-    ${s.chips.length?`<div class="tagline">${s.chips.join("")}</div>`:""}</div></div>`).join("");
   const oneIn = combinedP>0 ? Math.round(1/combinedP) : Infinity;
-
-  return `<div class="banner"><b>Reality check (patch 0.5):</b> there is no one-button all-T1 craft, but <b>Perfect Exalted Orbs</b> guarantee the <b>top tier</b> on every add — so the only thing left to gamble is <i>which</i> mod, not its tier. You can also hard-guarantee exactly one mod outright (a Perfect Essence). The loop below is <i>force top-tier → remove-wrong → retry</i>, with Hinekora's Lock to preview before you commit.</div>
+  const earned=all.length-(anchor?1:0);
+  return `<div class="banner"><b>Reality check (patch 0.5):</b> there is no one-button all-T1 craft. <b>Perfect Exalted Orbs</b> only roll modifier level 50+ — that removes the low tiers, but tiers between level 50 and T1 can still land, so a T1 is never guaranteed. At most one mod can be hard-guaranteed, and only when an essence's real outcome is T1. The loop below is <i>force → check mod and tier → remove-wrong → retry</i>.</div>
     <h3 style="margin:0 0 4px;color:var(--gold2)">Perfect craft (all T1): ${base.name}</h3>
     <div class="tagline" style="margin-bottom:14px">${sel}</div>
-    ${stepsHtml}
+    ${stepsHtmlOf(steps)}
     <div class="summary">
-      <div class="stat"><b>${anchor?"1 of "+all.length:"0 of "+all.length}</b><span>mods you can GUARANTEE at T1 ${anchor?`(${anchor.name}, via Perfect Essence)`:"(none — no essence-backed target)"}</span></div>
-      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget for the full all-T1 chase (the loop dominates)</span></div>
+      <div class="stat"><b>${anchor?"1 of "+all.length:"0 of "+all.length}</b><span>mods you can GUARANTEE at T1 ${anchor?`(${anchor.name}, via ${anchor.essence||anchor.replEssence})`:"(none — no essence rolls T1 here)"}</span></div>
+      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget for the full all-T1 chase (misses &amp; keeper re-adds included)</span></div>
     </div>
-    <p class="legend" style="margin-top:14px"><b>The other ${gambled.length} mod${gambled.length===1?"":"s"}</b> are earned with Perfect Exalted Orbs (tier already guaranteed) — you only chase <i>which</i> mod. Landing them all in one clean pass is about <b>1 in ${oneIn===Infinity?"∞":oneIn.toLocaleString()}</b>, so you grind the force→remove-wrong→retry loop, peek with Hinekora's Lock, and fracture-lock each mod as it lands.</p>
-    <p class="legend" style="margin-top:6px">💡 Perfect Exalted Orbs are expensive (~860 ex each). If you don't literally need <i>every</i> mod at T1, the <b>🎯 Custom Craft</b> tab picks the <b>cheapest</b> orb per mod by expected cost (often Greater Exalted) — usually far cheaper for the same goal.</p>`;
+    <p class="legend" style="margin-top:14px"><b>The other ${earned} mod${earned===1?"":"s"}</b> are earned with the cheapest add orb for T1 (often Perfect Exalted, sometimes Greater). Landing each on the first try is about <b>1 in ${oneIn===Infinity?"∞":oneIn.toLocaleString()}</b> combined, so you grind the force→remove-wrong→retry loop and peek with Hinekora's Lock.</p>
+    <p class="legend" style="margin-top:6px">💡 If you don't literally need <i>every</i> mod at T1, the <b>🎯 Custom Craft</b> tab lets you accept T2/T3 and is usually far cheaper.</p>`;
 }
 
 /* ===================== FINISH MY ITEM ENGINE ===================== */
 // Start from a found/partly-crafted item: keep some mods, strip the junk, add targets.
-function buildFinishPlan(base, keepers, junk, targets){
+function buildFinishPlan(base, keepers, junk, targets, itemLvl){
   craftTally={}; simModel={mods:[],fixed:0};
+  itemLvl=itemLvl||DEFAULT_ILVL;
   targets=targets.filter(m=>!m.des);   // desecrated targets are added at the Well of Souls (section below)
   if(!junk.length && !targets.length) return desOnlyIntro(base);
   const orb=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
   const omen=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
   const present=[...keepers,...junk];
   const ilvlReq = targets.length ? Math.max(...targets.map(m=>m.ilvl)) : 0;
-  const sumTiers=m=>m.tiers.reduce((s,t)=>s+t.weight,0);
-  const pretot=base.mods.filter(m=>m.type==="prefix" && !m.des).reduce((a,m)=>a+sumTiers(m),0);
-  const suftot=base.mods.filter(m=>m.type==="suffix" && !m.des).reduce((a,m)=>a+sumTiers(m),0);
-  const sideTot=t=>t==="prefix"?pretot:suftot;
-  const odds=m=>{const acc=m.tiers.reduce((s,t,i)=>s+(i<=m.tierIdx && t.ilvl<=ilvlReq?t.weight:0),0);const p=acc/sideTot(m.type);return {p,pct:p*100,n:Math.max(1,Math.round(1/p))};};
   const addOmen={prefix:"sin_exalt",suffix:"dex_exalt"};
   const annulOmen={prefix:"sin_annul",suffix:"dex_annul"};
   const steps=[]; let cost=0;
@@ -1126,10 +1173,29 @@ function buildFinishPlan(base, keepers, junk, targets){
   }
 
   if(targets.length){ steps.push({h:"Heads up: your item level is fixed",
-    p:`A found item's item level can't be changed — it must be <b>≥ ${ilvlReq}</b> for your target tiers. If it's lower, drop those targets to a tier the item can actually roll.`,
+    p:`Planned for <b>item level ${itemLvl}</b> (set at the top — use your item's real level). A found item's item level can't be changed — it must be <b>≥ ${ilvlReq}</b> for your target tiers, and Greater/Perfect Exalts need item level 35/50. If it's lower, drop those targets to a tier the item can actually roll.`,
     why:`Item level caps which tiers exist; you can't add a tier above the item's ilvl.`, chips:[]}); }
 
-  junk.forEach(m=>{
+  // A Rare-item essence (Perfect/corrupted) REMOVES a random mod before adding its guaranteed one. It's only
+  // safe when it can be aimed (Crystallisation omen) at a side holding junk and no keepers — then it
+  // swaps that junk for the target in one step. Normal essences need a Magic item, so they don't apply here.
+  const cryst={prefix:"sin_cryst",suffix:"dex_cryst"};
+  const sideCount=(arr,t)=>arr.filter(x=>x.type===t).length;
+  const essSide=m=>["prefix","suffix"].find(sd=>sideCount(junk,sd)>0 && sideCount(keepers,sd)===0 &&
+      (m.type===sd || sideCount([...keepers,...junk],m.type)<3));
+  const essTarget = targets.filter(m=>m.replEssence && essSide(m)).sort((a,b)=>a.tiers[0].weight-b.tiers[0].weight)[0];
+  let swapped=null;
+  if(essTarget){
+    const sd=essSide(essTarget), pEss=exPrice(essTarget.replEssence,6);
+    cost+=pEss+COST.omen; T("orb:essence",1); T("omen:"+cryst[sd],1); simModel.fixed+=pEss;
+    swapped=junk.find(m=>m.type===sd);
+    steps.push({h:`Swap a junk ${sd} for ${essTarget.name} (Essence)`,
+      p:`Activate ${omen(cryst[sd])}, then apply <b>${essTarget.replEssence}</b>. It removes a random <b>${sd}</b> — that side only holds junk, so nothing you keep is at risk — and adds <b>${essTarget.name}</b> (${essTarget.replEssTier}) guaranteed.`,
+      why:`${essTarget.replEssence} works on a Rare by replacing a random mod. Aiming it at an all-junk side turns one junk removal and one target add into a single deterministic step.`,
+      chips:[omen(cryst[sd]),orb("essence")]});
+  }
+
+  junk.filter(m=>m!==swapped).forEach(m=>{
     const sideKeepers=keepers.filter(k=>k.type===m.type);
     cost+=COST.annul+COST.omen; T("orb:annul",1); T("omen:"+annulOmen[m.type],1);
     if(sideKeepers.length===0){
@@ -1146,26 +1212,8 @@ function buildFinishPlan(base, keepers, junk, targets){
     }
   });
 
-  const essTarget = targets.filter(m=>m.essence).sort((a,b)=>a.tiers[0].weight-b.tiers[0].weight)[0];
-  const present2=[...keepers];
-  targets.forEach(m=>{
-    const opts=methodOptions(base,m,present2);
-    const best=opts[0]||{key:"exalt",n:Math.max(1,Math.round(1/(odds(m).p||1))),cost:0};
-    const tierOrb=best.key, guarant=tierOrb!=="exalt";
-    cost+=(m===essTarget? exPrice("Essence",6) : best.cost);
-    if(m===essTarget){ T("orb:essence",1); simModel.fixed+=exPrice("Essence",6); }
-    else { SIM(best.p,best.tryCost,best.missCost); T("orb:"+tierOrb,best.n); T("omen:"+addOmen[m.type],best.n); T("orb:annul",Math.max(0,best.n-1)); T("omen:"+annulOmen[m.type],Math.max(0,best.n-1)); }
-    const shared=present2.find(p=>p.tags.some(t=>m.tags.includes(t)));
-    const homog=shared?` Same-tag speed-up: ${omen("homog_exalt")} biases toward affixes sharing “${m.tags.find(t=>shared.tags.includes(t))}” with ${shared.name}.`:"";
-    const cmp=methodCompare(opts,tierOrb);
-    const essNote=(m===essTarget)?`<br><b>Cheapest of all:</b> a <b>Perfect Essence</b> (${m.essence}) adds <b>${m.name} guaranteed</b> in one step — your one essence use per item. Spend it here.`
-      :`<br><span style="color:var(--muted)">By expected cost: ${cmp}${(typeof PRICES==="undefined"||!PRICES.loaded)?` · <i>estimated</i>`:""}</span>`;
-    steps.push({h:`Add target: ${m.name} (${m.tierLabel})`,
-      p:`Force the open ${m.type} slot: ${omen(addOmen[m.type])} + ${orb(m===essTarget?"essence":tierOrb)} ${m===essTarget?"":`(cheapest path: ≈${best.n} tries, about <b>${costDisp(best.cost)}</b>)`}.${guarant&&m!==essTarget?` ${orb("hinekora")} previews each slam.`:""}${homog} Wrong ${m.type}? ${omen(annulOmen[m.type])} + ${orb("annul")} and retry.${essNote}`,
-      why:`The method is picked by expected cost (probability × orb/Annulment prices). ${m===essTarget?"This target has an Essence, which hard-guarantees it — almost always the cheapest.":""}`,
-      chips:[omen(addOmen[m.type]),orb(m===essTarget?"essence":tierOrb)].concat(guarant&&m!==essTarget?[orb("hinekora")]:[],[omen(annulOmen[m.type]),orb("annul")],shared?[omen("homog_exalt")]:[])});
-    present2.push(m);
-  });
+  const adds=planAdds(base, targets.filter(m=>m!==essTarget), essTarget?[...keepers,essTarget]:[...keepers], itemLvl);
+  adds.forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
 
   cost+=COST.divine*2; T("orb:divine",3);
   steps.push({h:"Perfect the rolls",
@@ -1183,13 +1231,14 @@ function buildFinishPlan(base, keepers, junk, targets){
       <div class="stat"><b>${junk.length}✕ / ${targets.length}＋</b><span>mods to remove / add (keeping ${keepers.length})</span></div>
       <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget to finish from here</span></div>
     </div>
-    <p class="legend" style="margin-top:14px">The trickiest part of finishing a found item is removing a junk mod that shares a side with a keeper — Annulment can't pick which it hits. Fracture-lock keepers first, or lean on Whittling to target the lowest-tier (usually junk) roll.${essTarget?` And your single Perfect-Essence swap is best spent guaranteeing <b>${essTarget.name}</b>.`:""}</p>`;
+    <p class="legend" style="margin-top:14px">The trickiest part of finishing a found item is removing a junk mod that shares a side with a keeper — Annulment can't pick which it hits. Fracture-lock keepers first, or lean on Whittling to target the lowest-tier (usually junk) roll.${essTarget?` The essence swap above guarantees <b>${essTarget.name}</b> without risking a keeper.`:""}</p>`;
 }
 
 /* ===================== JEWEL ENGINE ===================== */
 // Jewels cap at 2 prefix + 2 suffix (4 mods); the 5th only comes from a Vaal corruption.
-function buildJewelPlan(base, pre, suf){
+function buildJewelPlan(base, pre, suf, itemLvl){
   craftTally={}; simModel={mods:[],fixed:0};
+  itemLvl=itemLvl||DEFAULT_ILVL;
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
   if(!all.length) return desOnlyIntro(base);
@@ -1200,38 +1249,28 @@ function buildJewelPlan(base, pre, suf){
   const annulOmen={prefix:"sin_annul",suffix:"dex_annul"};
   const steps=[]; let cost=0;
 
+  // anchor only if an essence's real outcome meets the chosen tier; otherwise every mod is acquired below
   const ess=all.filter(m=>m.essence);
-  const anchor = ess.length ? ess.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a) : all.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a);
-  const remaining = all.filter(m=>m!==anchor);
+  const anchor = ess.length ? ess.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a) : null;
 
   steps.push({h:"Start with a white jewel",
-    p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ≥ ${ilvlReq}</b>. Jewels cap at <b>2 prefixes + 2 suffixes</b> (4 explicit mods) — a 5th only comes from Vaal corruption (last step).`,
+    p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ${itemLvl}</b> (your targets need at least ${ilvlReq}). Jewels cap at <b>2 prefixes + 2 suffixes</b> (4 explicit mods) — a 5th only comes from Vaal corruption (last step).`,
     why:`Jewels follow the same affix rules as gear, but with a lower cap. Item level still gates the tiers you can roll.`, chips:[]});
 
-  if(anchor.essence){
-    cost+=exPrice("Essence",6)+exPrice("Orb of Transmutation",0.4); T("orb:transmute",1); T("orb:essence",1);
+  if(anchor){
+    cost+=exPrice("Essence",6)+exPrice("Orb of Transmutation",0.4)+exPrice("Orb of Annulment",220); T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
     steps.push({h:`Guarantee your key mod with an Essence`,
-      p:`${orb("transmute")} → a <b>Perfect Essence</b> (${anchor.essence}) makes it Rare with <b>${anchor.name} guaranteed</b>.`,
-      why:`One Essence mod per item — spend it on the jewel mod you most want certain.`, chips:[orb("transmute"),orb("essence")]});
+      p:`${orb("transmute")} → remove its random mod with ${orb("annul")} (it's the only mod) unless it's a target → <b>${anchor.essence}</b> makes it Rare with <b>${tierVal(anchor,anchor.essTi)} (${anchor.essTier})</b> guaranteed.`,
+      why:`That essence's real outcome meets your ${anchor.tierLabel} target, so it's a true guarantee.`, chips:[orb("transmute"),orb("annul"),orb("essence")]});
   } else {
-    cost+=exPrice("Regal Orb",1.5)+exPrice("Orb of Transmutation",0.4); T("orb:transmute",1); T("orb:regal",1);
+    cost+=exPrice("Regal Orb",1.5)+exPrice("Orb of Transmutation",0.4)+2*exPrice("Orb of Annulment",220); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
     steps.push({h:`Open a Rare jewel`,
       p:`${orb("transmute")} → ${orb("regal")} to make it Rare, then add the rest below.`,
-      why:`No essence-backable target here, so open the Rare and add mods with the cheapest method per mod.`, chips:[orb("transmute"),orb("regal")]});
+      why:`No essence guarantees any of these mods at your tier, so open the Rare and add every mod with the cheapest method.`, chips:[orb("transmute"),orb("regal")]});
+    steps.push(starterStep(2));
   }
 
-  const jpresent=[anchor];
-  remaining.forEach(m=>{
-    const opts=methodOptions(base,m,jpresent); const best=opts[0]||{key:"exalt",n:1,cost:0}; const tierOrb=best.key, guarant=tierOrb!=="exalt";
-    cost+=best.cost; SIM(best.p,best.tryCost,best.missCost);
-    T("orb:"+tierOrb,best.n); T("omen:"+addOmen[m.type],best.n); T("orb:annul",Math.max(0,best.n-1)); T("omen:"+annulOmen[m.type],Math.max(0,best.n-1));
-    jpresent.push(m);
-    const cmp=methodCompare(opts,tierOrb);
-    steps.push({h:`Add ${m.type}: ${m.name} (${m.tierLabel})`,
-      p:`${omen(addOmen[m.type])} + ${orb(tierOrb)} to force a ${m.type}; wrong one → ${omen(annulOmen[m.type])} + ${orb("annul")} and retry. <b>Cheapest:</b> ≈${best.n} tries, about <b>${costDisp(best.cost)}</b>.${guarant?` ${orb("hinekora")} previews a slam.`:""}<br><span style="color:var(--muted)">By expected cost: ${cmp}</span>`,
-      why:`Same cost-optimized logic as gear — the orb with the lowest expected spend for this mod.`,
-      chips:[omen(addOmen[m.type]),orb(tierOrb)].concat(guarant?[orb("hinekora")]:[],[omen(annulOmen[m.type]),orb("annul")])});
-  });
+  planAdds(base, all.filter(m=>m!==anchor), anchor?[anchor]:[], itemLvl).forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
 
   cost+=exPrice("Divine Orb",375)*0.5; T("orb:divine",2);
   steps.push({h:"Perfect the values", p:`${orb("divine")} until the numbers land where you want.`,
