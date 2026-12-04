@@ -129,7 +129,7 @@
   .num{flex:0 0 34px;height:34px;border-radius:50%;background:#241a0d;border:1px solid var(--gold);
     color:var(--gold2);display:flex;align-items:center;justify-content:center;font-weight:700}
   .step h4{margin:2px 0 5px;font-size:16px;color:var(--gold2)}
-  .step p{margin:0 0 6px}
+  .step p,.step-body{margin:0 0 6px}
   .step .why{color:var(--muted);font-size:13px}
   .tagline{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
   .chip{font-size:11px;background:#241a0d;border:1px solid var(--line);border-radius:20px;padding:2px 9px;color:var(--gold2);position:relative}
@@ -173,6 +173,7 @@
   <div class="panel">
     <label class="lbl" for="base">1 · Choose a base type</label>
     <select id="base"></select>
+    <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
     <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
     <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
@@ -183,6 +184,7 @@
         <span id="pastemsg" style="color:var(--muted);font-size:13px"></span>
       </div>
     </div>
+    <div id="importreview" class="legend" style="display:none" aria-live="polite"></div>
     <div class="cols" id="modcols"></div>
     <div class="warn" id="warn"></div>
     <div style="margin-top:16px"><button class="btn" id="go">Generate crafting plan →</button></div>
@@ -243,21 +245,21 @@ const ORBS = {
   fracture:{n:"Fracturing Orb",e:"🔒",d:"Permanently locks one random affix (item needs ≥4 affixes)"},
   vaal:{n:"Vaal Orb",e:"🔴",d:"Corrupts the item (random, irreversible outcome)"},
   // Greater / Perfect variants — same action, but enforce a MINIMUM modifier level (= higher tiers)
-  gexalt:{n:"Greater Exalted Orb",e:"🌟",d:"Adds 1 random affix at a raised minimum mod level (≈ mid-high tier)"},
-  pexalt:{n:"Perfect Exalted Orb",e:"✨",d:"Adds 1 random affix at the HIGHEST mod level (top tier) — guarantees tier, not which mod"},
-  gregal:{n:"Greater Regal Orb",e:"🌟",d:"Magic → Rare, adds 1 affix at a raised minimum mod level"},
-  pregal:{n:"Perfect Regal Orb",e:"✨",d:"Magic → Rare, adds 1 affix at the HIGHEST mod level (top tier)"},
-  gchaos:{n:"Greater Chaos Orb",e:"🌟",d:"Removes 1 random affix and adds 1 at a raised minimum mod level"},
-  pchaos:{n:"Perfect Chaos Orb",e:"✨",d:"Removes 1 random affix and adds 1 at the HIGHEST mod level"},
-  paug:{n:"Perfect Orb of Augmentation",e:"✨",d:"Adds 1 affix to a Magic item at the HIGHEST mod level"},
-  ptransmute:{n:"Perfect Orb of Transmutation",e:"✨",d:"Normal → Magic, adds 1 affix at the HIGHEST mod level"},
+  gexalt:{n:"Greater Exalted Orb",e:"🌟",d:"Adds 1 random affix with modifier level 35+ (cuts low tiers; no tier guarantee). Needs item level 35+"},
+  pexalt:{n:"Perfect Exalted Orb",e:"✨",d:"Adds 1 random affix with modifier level 50+ (cuts low tiers; NOT a top-tier guarantee). Needs item level 50+"},
+  gregal:{n:"Greater Regal Orb",e:"🌟",d:"Magic → Rare, adds 1 affix with modifier level 35+"},
+  pregal:{n:"Perfect Regal Orb",e:"✨",d:"Magic → Rare, adds 1 affix with modifier level 50+"},
+  gchaos:{n:"Greater Chaos Orb",e:"🌟",d:"Removes 1 random affix and adds 1 with modifier level 35+"},
+  pchaos:{n:"Perfect Chaos Orb",e:"✨",d:"Removes 1 random affix and adds 1 with modifier level 50+"},
+  paug:{n:"Perfect Orb of Augmentation",e:"✨",d:"Adds 1 affix to a Magic item with modifier level 70+"},
+  ptransmute:{n:"Perfect Orb of Transmutation",e:"✨",d:"Normal → Magic, adds 1 affix with modifier level 70+"},
   hinekora:{n:"Hinekora's Lock",e:"🔮",d:"Foresight — preview the NEXT currency's outcome before committing, then keep or discard it"}
 };
 const OMENS = {
   sin_exalt:{n:"Omen of Sinistral Exaltation",d:"next Exalted Orb adds only a PREFIX"},
   dex_exalt:{n:"Omen of Dextral Exaltation",d:"next Exalted Orb adds only a SUFFIX"},
   greater_exalt:{n:"Omen of Greater Exaltation",d:"next Exalted Orb adds TWO affixes"},
-  homog_exalt:{n:"Omen of Homogenising Exaltation",d:"next Exalted Orb adds an affix that shares a TAG with an existing one"},
+  homog_exalt:{n:"Omen of Homogenising Exaltation",d:"LEGACY — disabled from dropping since 0.4 (old copies still work): next Exalted Orb adds a mod of the same type as an existing one"},
   sin_annul:{n:"Omen of Sinistral Annulment",d:"next Annulment removes only a PREFIX"},
   dex_annul:{n:"Omen of Dextral Annulment",d:"next Annulment removes only a SUFFIX"},
   greater_annul:{n:"Omen of Greater Annulment",d:"next Annulment removes TWO affixes"},
@@ -269,8 +271,10 @@ const OMENS = {
   blessed:{n:"Omen of the Blessed",d:"next Divine Orb re-rolls only the IMPLICIT modifiers"},
   sanctify:{n:"Omen of Sanctification",d:"next Divine Orb on a Rare SANCTIFIES it: each mod's CURRENT value is multiplied (0.5 — no longer a fresh roll), then the item is LOCKED from further crafting"},
   // Abyss / desecration omens (used at the Well of Souls)
-  ab_echoes:{n:"Omen of Abyssal Echoes",d:"before revealing at the Well of Souls, rerolls the THREE desecrated options"},
+  ab_echoes:{n:"Omen of Abyssal Echoes",d:"activate BEFORE revealing: the next reveal lets you reroll the three desecrated options once"},
   ab_light:{n:"Omen of Light",d:"next Orb of Annulment removes ONLY a Desecrated modifier (use it together with an Annulment) — then you can desecrate again"},
+  sin_necro:{n:"Omen of Sinistral Necromancy",d:"next Desecration adds only PREFIX modifiers"},
+  dex_necro:{n:"Omen of Dextral Necromancy",d:"next Desecration adds only SUFFIX modifiers"},
   om_liege:{n:"Omen of the Liege",d:"next WEAPON or JEWELLERY desecration guarantees a random Amanamu modifier"},
   om_sovereign:{n:"Omen of the Sovereign",d:"next WEAPON or JEWELLERY desecration guarantees a random Ulaman modifier"},
   om_blackblood:{n:"Omen of the Blackblooded",d:"next WEAPON or JEWELLERY desecration guarantees a random Kurgal modifier"}
@@ -285,7 +289,7 @@ const BONES = {
 const BONE_TIERS = {
   Gnawed:"works on ilvl ≤64 items (campaign / early maps)",
   Preserved:"works on any item — the endgame workhorse",
-  Ancient:"ilvl 75+, guarantees a higher mod level (min mod level 40)"
+  Ancient:"minimum modifier level 40; the currency's drop level is not the target item's requirement"
 };
 const FACTIONS = {
   any:{name:"Any (no targeting)", omen:null, desc:"reveal pulls from all three pools"},
@@ -300,76 +304,77 @@ function slotKeyOf(name){
   if(/quiver|bow|crossbow|wand|sceptre|staff|stave|sword|axe|mace|spear|dagger|claw|flail|focus/.test(n)) return "weapon";
   return "armour";
 }
-/* rough currency cost in "Exalted-equivalents" — for a ballpark only */
-const COST = {exalt:1, annul:2, chaos:.6, essence:1, divine:5, regal:.5, transmute:.05, fracture:20, omen:1.5};
+/* ONE cost model. The simulator records a per-currency ledger; the recipe and shopping list read those
+   quantities at the same prices. A separate desecration allowance prices one explicit attempt.
+   Live poe2scout prices win; until they load, these fallbacks (in Exalted) are used. Items with neither
+   (most omens, essences, bones) get a nominal guess and are listed under the budget as unpriced. */
+const FALLBACK_EX={"Exalted Orb":1,"Greater Exalted Orb":4.5,"Perfect Exalted Orb":862,"Orb of Annulment":220,
+  "Orb of Transmutation":0.4,"Regal Orb":1.5,"Divine Orb":375,"Vaal Orb":3,"Fracturing Orb":20,"Chaos Orb":0.6};
+const GUESS_EX={omen:2, ess:6, bone:0};
+let priceGaps=new Set();
+function keyName(k){
+  const i=k.indexOf(":"), kind=k.slice(0,i), key=k.slice(i+1);
+  return {kind, key, name: kind==="orb"?ORBS[key].n : kind==="omen"?OMENS[key].n : key};
+}
+function unitPrice(name, kind){
+  if(typeof PRICES!=="undefined" && PRICES.loaded && PRICES.byName[name]!=null) return PRICES.byName[name];
+  if(name in FALLBACK_EX) return FALLBACK_EX[name];
+  priceGaps.add(name);
+  return GUESS_EX[kind]||0;
+}
+let extraTally={};     // finishing + desecration spend that the auto-simulator doesn't play out
+let STRAT=null, SIMRES=null;   // the auto-simulator's winning strategy + its results (null → analytic plan only)
+function resetLedger(){ craftTally={}; extraTally={}; priceGaps=new Set(); }
+function spendExtra(k,q){ ledgerAdd(extraTally,k,q); return spend(k,q); }
+// Simulation counts and percentiles describe the same completed-trial population. Aborted trials are
+// reported separately; dividing all trial spend by successes would assume free replacement items.
+function finalBudget(){
+  if(SIMRES && (SIMRES.ok || SIMRES.completedTrials || SIMRES.conditional)){
+    craftTally=ledgerMerge(ledgerMerge({},SIMRES.counts),extraTally);
+  }
+  return ledgerCost();
+}
+// Price a separate deterministic allowance, currently one desecration attempt.
+function spend(k, qty){
+  if(!(qty>0)) return 0;
+  T(k,qty);
+  const {kind,name}=keyName(k), c=qty*unitPrice(name,kind);
+  return c;
+}
+// A ledger = expected currency counts by key ("orb:annul", "omen:sin_exalt", "ess:<name>", "bone:<name>").
+// craftTally IS the plan's ledger: the budget, the shopping list and the simulator mean are all priced from it.
+function ledgerAdd(L,k,q){ if(q>0) L[k]=(L[k]||0)+q; return L; }
+function ledgerMerge(L,M,f){ f=f==null?1:f; for(const k in M) ledgerAdd(L,k,M[k]*f); return L; }
+function ledgerPrice(L){ let c=0; for(const k in L){ const {kind,name}=keyName(k); c+=L[k]*unitPrice(name,kind); } return c; }
+function ledgerCost(){ return ledgerPrice(craftTally); }
+function budgetNote(){
+  const optional="The selected policy's fracture actions are included when used. Optional Divines, Sanctification, corruption and Hinekora's Lock are excluded. A desecration is priced as one attempt; its success chance and retry cost are unknown. Base items and replacement items are not priced.";
+  return priceGaps.size ? `No live price for: ${[...priceGaps].join(", ")} — those use a rough guess. ${optional}` : optional;
+}
 
 /* shopping-list tally — build functions add to this; renderPlan shows it. Keys like "orb:exalt" / "omen:sin_exalt". */
 let craftTally={};
 const T=(k,q)=>{ if(q>0) craftTally[k]=(craftTally[k]||0)+q; };
 
-/* Monte-Carlo model — engines push each gambled mod {p,tryCost,missCost} + a fixed cost; the Simulate button runs it. */
-let simModel={mods:[], fixed:0};
-const SIM=(p,tryCost,missCost)=>{ if(p>0) simModel.mods.push({p,tryCost,missCost}); };
-function runSim(n){
-  const {mods,fixed}=simModel;
-  if(!mods.length) return null;
-  const totals=new Array(n);
-  for(let i=0;i<n;i++){
-    let c=fixed;
-    for(const m of mods){
-      // geometric draw: attempts until the first success (inverse-CDF, O(1))
-      const tries=Math.max(1, Math.ceil(Math.log(1-Math.random())/Math.log(1-m.p)));
-      c += tries*m.tryCost + (tries-1)*m.missCost;
-    }
-    totals[i]=c;
-  }
-  totals.sort((a,b)=>a-b);
-  const q=f=>totals[Math.min(n-1, Math.floor(n*f))];
-  return {p10:q(.10), median:q(.50), p90:q(.90), p99:q(.99),
-          mean:totals.reduce((a,b)=>a+b,0)/n, min:totals[0], max:totals[n-1], n};
-}
-function simulateHTML(){
-  const r=runSim(10000);
-  if(!r) return `<div class="simbox"><p class="legend">Nothing to simulate (no gambled mods in this plan).</p></div>`;
-  const d=costDisp;
-  return `<div class="simbox">
-    <h4>🎲 Simulated 10,000 crafts</h4>
-    <div class="simgrid">
-      <div class="simstat"><b>${d(r.p10)}</b><span>lucky (10%)</span></div>
-      <div class="simstat hl"><b>${d(r.median)}</b><span>typical (median)</span></div>
-      <div class="simstat"><b>${d(r.p90)}</b><span>unlucky (90%)</span></div>
-      <div class="simstat"><b>${d(r.p99)}</b><span>worst 1%</span></div>
-    </div>
-    <p class="legend" style="margin-top:8px">Half of crafts finish under <b>${d(r.median)}</b>; 9 in 10 under <b>${d(r.p90)}</b>. Average <b>${d(r.mean)}</b> (the mean sits above the median because the unlucky tail is long — that's the variance the expected-cost number hides). ${(typeof PRICES==="undefined"||!PRICES.loaded)?`<i>Estimated prices — load prices for live numbers.</i>`:`Live poe2scout prices.`}</p>
-  </div>`;
-}
 function shoppingListHTML(){
   const entries=Object.entries(craftTally).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   if(!entries.length) return "";
-  // poe2scout prices everything in Exalted (the base). Convert to the chosen display currency.
-  const cur=(typeof PRICES!=="undefined" && PRICES.display) || "exalted";
-  const rate = cur==="exalted" ? 1 : (typeof PRICES!=="undefined" && PRICES.rates && PRICES.rates[cur]);
-  const unit = cur==="divine"?"div":cur==="exalted"?"ex":"c";
-  const priced = !!(typeof PRICES!=="undefined" && PRICES.loaded && rate);
-  const conv=ex=>{const a=ex/rate; return (a<10?a.toFixed(1):Math.round(a).toLocaleString())+" "+unit;};
-  let totalEx=0, anyUnpriced=false;
+  // Priced exactly like the budget: same ledger (craftTally), same unitPrice() (live poe2scout, else fallback).
+  const live=!!(typeof PRICES!=="undefined" && PRICES.loaded);
+  let stockEx=0;
   const rows=entries.map(([k,v])=>{
-    const i=k.indexOf(":"), kind=k.slice(0,i), key=k.slice(i+1); const qty=Math.ceil(v);
-    const name = kind==="orb" ? ORBS[key].n : kind==="omen" ? OMENS[key].n : key;   // bone: key is the full name
-    const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : `🦴 ${key}`;
-    let priceHtml="";
-    if(priced){
-      const ex = PRICES.byName[name];
-      if(ex!=null){ const lineEx=ex*qty; totalEx+=lineEx; priceHtml=`<span class="price">≈ ${conv(lineEx)}</span>`; }
-      else { anyUnpriced=true; priceHtml=`<span class="price na">—</span>`; }
-    }
+    const {kind,key,name}=keyName(k); const qty=Math.ceil(v-1e-9);
+    const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : kind==="ess" ? `🟢 ${key}` : `🦴 ${key}`;
+    const unit=unitPrice(name,kind), isLive=live && PRICES.byName[name]!=null, guessed=priceGaps.has(name);
+    stockEx+=unit*qty;
+    const priceHtml=`<span class="price${isLive?"":" na"}" title="${isLive?"live price":guessed?"no price available — rough guess":"fallback price"}">≈ ${costDisp(unit*qty)}${isLive?"":guessed?" ?":" est."}</span>`;
     return `<label class="shopitem"><input type="checkbox"><span class="qty">×${qty}</span><span>${label}</span>${priceHtml}</label>`;
   }).join("");
-  const total = priced ? `<div class="shoptotal">Estimated total: ≈ <b>${conv(totalEx)}</b>${anyUnpriced?` <span style="color:var(--muted);font-size:12.5px">— a few low-value items (“—”) aren't tracked</span>`:""}</div>` : "";
-  const foot = priced ? `Prices: live from poe2scout · ${PRICES.league}.`
-    : `Pick your league + “Get prices” above to convert this to real currency.`;
+  const total=`<div class="shoptotal">Listed currency estimate: ≈ <b>${costDisp(ledgerCost())}</b> <span style="color:var(--muted);font-size:12.5px">(= the plan's currency estimate) · stocking the rounded-up amounts ≈ ${costDisp(stockEx)}</span></div>`;
+  const foot = live ? `Prices: live from poe2scout · ${PRICES.league}. “?” = no price anywhere, rough guess.`
+    : `Fallback prices (“est.”) — pick your league + “Get prices” above for live numbers. “?” = no price anywhere, rough guess.`;
   return `<div class="shoplist"><h4>🛒 Shopping list <span style="color:var(--muted);font-weight:400">— rough amounts to stock before you start</span></h4>${rows}${total}
-    <p class="legend" style="margin-top:8px">Quantities are expected averages (crafting is RNG — bring extra of the Exalts/Omens for the gamble steps). ${foot}</p></div>`;
+    <p class="legend" style="margin-top:8px">Quantities are averages over completed simulated trials, rounded up; any separate desecration allowance covers one attempt. Unfinished trials and replacement items are excluded. These quantities are not a success guarantee. ${foot}</p></div>`;
 }
 
 /* MOD DATA lives in data.js (BASES) — generated from Craft of Exile's 0.5 dataset. */
@@ -378,6 +383,16 @@ function shoppingListHTML(){
 const $=s=>document.querySelector(s);
 const baseSel=$("#base"), modcols=$("#modcols"), warn=$("#warn"), out=$("#out");
 let mode="custom";   // "custom" | "perfect" | "finish" | "jewel" | "ref"
+let importFlags={};  // per-mod provenance; edited through the Finish rows and saved with the item
+let importMeta={};   // recognized item properties, separate from target modifiers
+let importIssues=[]; // an imported line must be mapped or explicitly skipped before Generate
+const inputEscape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function resetImportedState(){
+  importFlags={}; importMeta={}; importIssues=[];
+  const review=$("#importreview"); if(review){ review.innerHTML=""; review.style.display="none"; }
+  const message=$("#pastemsg"); if(message) message.textContent="";
+}
 
 // The base dropdown shows jewels only in the Jewels tab, gear bases everywhere else.
 function populateBases(){
@@ -391,10 +406,11 @@ function populateBases(){
 populateBases();
 
 function tierSelHtml(m,title){
-  return `<select class="tiersel" data-id="${m.id}" title="${title}">${m.tiers.map((t,i)=>`<option value="${i}">${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select>`;
+  return `<select class="tiersel" data-id="${m.id}" title="${title}"><option value="-1">Choose the actual tier…</option>${m.tiers.map((t,i)=>`<option value="${i}"${i===0?' selected':''}>${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select>`;
 }
 
 function renderMods(){
+  resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
   const craftEls=[$("#base"), $("#ilvlrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
@@ -419,7 +435,9 @@ function renderMods(){
             <option value="keep">✓ have it · keep</option>
             <option value="junk">✕ have it · remove</option>
             <option value="add">＋ want to add</option>
-          </select>${tierSelHtml(m,"tier (used when adding)")}
+          </select>${tierSelHtml(m,"actual tier for existing mods, minimum accepted tier for targets")}
+          <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="crafted"> Crafted</label>
+          <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="fractured"> Fractured</label>
         </div></div></div>`;
     }
     return `<div class="mod${m.des?" desmod":""}" ${dattr}><input type="checkbox" id="cb_${m.id}" data-id="${m.id}">
@@ -438,7 +456,7 @@ function renderMods(){
   updateConflicts();
   warn.textContent="";out.style.display="none";
 }
-baseSel.addEventListener("change",renderMods);
+baseSel.addEventListener("change",()=>{if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();renderMods();});
 
 // Reference glossary — every currency/omen/bone the planner's logic uses (for coverage review).
 function renderReference(){
@@ -451,15 +469,15 @@ function renderReference(){
   return `<div class="refwrap">
     <p class="legend" style="margin:0 0 12px">Everything the planner's logic uses: <b>${nOrb}</b> currency orbs, <b>${nOm}</b> omens, and the desecration bones. Prices ${priced?`live from poe2scout · ${PRICES.league}`:`appear once you load prices (Get prices on any craft tab)`}. <b>If something's missing, tell me and I'll add it.</b></p>
     ${sec("💱 Currency — base orbs","the core affix currency",["transmute","augment","regal","alch","exalt","chaos","annul","divine","essence","fracture","vaal"],orbRow)}
-    ${sec("🌟 Greater / ✨ Perfect orbs","minimum-mod-level variants → deterministic tiers",["gexalt","pexalt","gregal","pregal","gchaos","pchaos","paug","ptransmute"],orbRow)}
+    ${sec("🌟 Greater / ✨ Perfect orbs","minimum-modifier-level variants → fewer low tiers, never a guaranteed tier",["gexalt","pexalt","gregal","pregal","gchaos","pchaos","paug","ptransmute"],orbRow)}
     ${sec("🔮 Crafting tools","",["hinekora"],orbRow)}
     ${sec("🃏 Omens — Exaltation","direct/upgrade the next Exalt",["sin_exalt","dex_exalt","greater_exalt","homog_exalt"],omenRow)}
     ${sec("🃏 Omens — Annulment","direct the next Annulment",["sin_annul","dex_annul","greater_annul"],omenRow)}
     ${sec("🃏 Omens — Chaos / removal","direct the next Chaos",["whittle","sin_erase","dex_erase"],omenRow)}
     ${sec("🃏 Omens — Essence","direct essence removal",["sin_cryst","dex_cryst"],omenRow)}
     ${sec("🃏 Omens — finishing","Divine-step omens",["blessed","sanctify"],omenRow)}
-    ${sec("🦴 Omens — Abyss / desecration","Well of Souls",["ab_echoes","ab_light","om_liege","om_sovereign","om_blackblood"],omenRow)}
-    <div class="refsec"><h3>🦴 Abyssal bones <span style="color:var(--muted);font-weight:400;font-size:12.5px">desecrate by slot · tiers Gnawed ≤ilvl64 / Preserved any / Ancient ilvl75+</span></h3><table><tbody>${boneRows}</tbody></table></div>
+    ${sec("🦴 Omens — Abyss / desecration","Well of Souls",["ab_echoes","ab_light","sin_necro","dex_necro","om_liege","om_sovereign","om_blackblood"],omenRow)}
+    <div class="refsec"><h3>🦴 Abyssal bones <span style="color:var(--muted);font-weight:400;font-size:12.5px">desecrate by slot · Gnawed ≤ilvl64 / Preserved any / Ancient minimum modifier level 40</span></h3><table><tbody>${boneRows}</tbody></table></div>
   </div>`;
 }
 
@@ -473,9 +491,12 @@ function applyFilter(){
 $("#modsearch").addEventListener("input",applyFilter);
 
 // Mod-group conflict awareness — mods sharing a "group" can't coexist; grey-out/disable the rest.
+// Finish mode: junk is on the item NOW but gone in the goal, so it never blocks a target (it's removed first).
 function isPicked(row){
-  const cb=row.querySelector('input[type=checkbox]'), rs=row.querySelector('select.rolesel');
-  return (cb && cb.checked) || (rs && rs.value!=="none");
+  const rs=row.querySelector('select.rolesel');
+  if(rs) return rs.value!=="none" && rs.value!=="junk";
+  const cb=row.querySelector('input[type=checkbox]:not(.modflag)');
+  return !!(cb && cb.checked);
 }
 function updateConflicts(){
   const taken={};   // group → id of the mod that already claimed it (first one wins). A mod can be in several groups.
@@ -487,64 +508,158 @@ function updateConflicts(){
     const picked=isPicked(row);
     const conflict = gs(row).some(g=>taken[g] && taken[g]!==row.dataset.id);
     row.classList.toggle("conflict", conflict);
-    const cb=row.querySelector('input[type=checkbox]'), rs=row.querySelector('select.rolesel');
+    const cb=row.querySelector('input[type=checkbox]:not(.modflag)'), rs=row.querySelector('select.rolesel');
     if(cb) cb.disabled = conflict && !picked;   // block picking a 2nd of the group; still allow unpicking
-    if(rs) rs.disabled = conflict && !picked;
+    if(rs) rs.disabled = conflict && rs.value==="none"; // existing junk must remain editable
   });
 }
 modcols.addEventListener("change",updateConflicts);
 
-// Paste-an-item import — parse pasted item text and auto-select the matching mods (+ tiers).
-function normMod(s){ return s.replace(/\d+(\.\d+)?/g,"#").replace(/\s+/g," ").trim().toLowerCase(); }
-function bestTierFor(m,val){
-  for(let i=0;i<m.tiers.length;i++){
-    const ns=(m.tiers[i].val.match(/\d+(\.\d+)?/g)||[]).map(Number);
-    if(ns.length>=2 && val>=Math.min(ns[0],ns[1]) && val<=Math.max(ns[0],ns[1])) return i;
-    if(ns.length===1 && Math.round(val)===Math.round(ns[0])) return i;
+// Item imports preserve uncertainty and provenance instead of turning missing information into T1.
+function normMod(s){
+  return s.replace(/\((\d+(?:\.\d+)?)\s*[–—-]\s*(\d+(?:\.\d+)?)\)/g,"#")
+    .replace(/\d+(?:\.\d+)?(?:\s*[–—]\s*\d+(?:\.\d+)?)?/g,"#")
+    .replace(/\s+/g," ").trim().toLowerCase();
+}
+function bestTierFor(m,value){
+  const values=typeof value==="number"?[value]:(String(value).match(/[+-]?\d+(?:\.\d+)?/g)||[]).map(Number);
+  const candidates=[];
+  m.tiers.forEach((tier,i)=>{
+    const ranges=[...tier.val.matchAll(/([+-]?\d+(?:\.\d+)?)(?:\s*[–—-]\s*([+-]?\d+(?:\.\d+)?))?/g)]
+      .map(x=>[+x[1],x[2]==null?+x[1]:+x[2]]);
+    if(ranges.length===values.length && ranges.every((r,j)=>values[j]>=Math.min(...r) && values[j]<=Math.max(...r))) candidates.push(i);
+  });
+  return candidates.length===1?candidates[0]:-1;
+}
+function readModFlags(id){
+  const flags=Object.assign({},importFlags[id]);
+  ["crafted","fractured"].forEach(flag=>{
+    const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${flag}"]`);
+    if(el) flags[flag]=!!el.checked;
+  });
+  return {crafted:!!flags.crafted,fractured:!!flags.fractured};
+}
+function setModFlags(id,flags){
+  importFlags[id]={crafted:!!flags.crafted,fractured:!!flags.fractured};
+  ["crafted","fractured"].forEach(flag=>{
+    const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${flag}"]`);
+    if(el) el.checked=!!flags[flag];
+  });
+}
+function rowIsSelected(id){
+  const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`);
+  if(rs) return rs.value!=="none";
+  const cb=modcols.querySelector(`input[type=checkbox][data-id="${id}"]`);
+  return !!(cb&&cb.checked);
+}
+function unresolvedTierIds(){
+  return [...modcols.querySelectorAll("select.tiersel")].filter(ts=>rowIsSelected(ts.dataset.id) &&
+    (ts.value==="" || !Number.isInteger(+ts.value) || +ts.value<0 || !BASES[baseSel.value].mods.find(m=>m.id===ts.dataset.id)?.tiers[+ts.value]))
+    .map(ts=>ts.dataset.id);
+}
+function selectImportedMod(m,line,flags){
+  const ti=bestTierFor(m,line);
+  const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`);
+  const cb=modcols.querySelector(`input[type=checkbox][data-id="${m.id}"]`);
+  if(mode==="finish" && rs) rs.value="keep";
+  else if(cb) cb.checked=true;
+  const ts=modcols.querySelector(`select.tiersel[data-id="${m.id}"]`);
+  if(ts) ts.value=String(ti); // -1 is an explicit unresolved option, never a T1 fallback.
+  setModFlags(m.id,flags||{});
+  return ti;
+}
+function renderImportReview(){
+  const el=$("#importreview"); if(!el) return;
+  if(!importMeta.source && !importIssues.length){el.innerHTML="";el.style.display="none";return;}
+  const b=BASES[baseSel.value], pending=importIssues.filter(x=>!x.resolution), tiers=unresolvedTierIds();
+  const status=[importMeta.corrupted?"Corrupted":null,importMeta.sanctified?"Sanctified":null,importMeta.mirrored?"Mirrored":null,importMeta.unidentified?"Unidentified":null].filter(Boolean);
+  const issueRows=importIssues.map(issue=>{
+    if(issue.resolution) return `<li>${inputEscape(issue.line)} — ${issue.resolution==="ignore"?"explicitly skipped":`mapped to ${inputEscape(b.mods.find(m=>m.id===issue.resolution)?.name||issue.resolution)}`}</li>`;
+    const candidates=(issue.candidates.length?issue.candidates:b.mods.map(m=>m.id)).map(id=>b.mods.find(m=>m.id===id)).filter(Boolean);
+    return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name)}</option>`).join("")}<option value="ignore">Skip this line explicitly</option></select></li>`;
+  }).join("");
+  el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${pending.length?`<p>${pending.length} imported line(s) need a decision before Generate. Match each to one modifier, or explicitly skip a line that is not part of this craft.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
+  el.style.display="block";
+  el.querySelectorAll("select.importresolve").forEach(sel=>sel.addEventListener("change",()=>resolveImportIssue(+sel.dataset.issue,sel.value)));
+  el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); });
+}
+function resolveImportIssue(key,choice){
+  const issue=importIssues.find(x=>x.key===key); if(!issue||!choice) return false;
+  if(choice!=="ignore"){
+    const m=BASES[baseSel.value].mods.find(x=>x.id===choice);
+    if(!m || (issue.candidates.length&&!issue.candidates.includes(choice))) return false;
+    if(rowIsSelected(choice)){warn.textContent="That modifier is already selected. Resolve this line separately or explicitly skip it.";return false;}
+    selectImportedMod(m,issue.line,issue.flags);
   }
-  return -1;
+  issue.resolution=choice;
+  updateConflicts(); renderImportReview(); warn.textContent="";
+  return true;
 }
 function importItemText(text){
-  const b=BASES[baseSel.value];
-  const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
-  const lineByNorm={}; lines.forEach(l=>{ const k=normMod(l); if(!(k in lineByNorm)) lineByNorm[k]=l; });
-  // Start from a clean slate so an earlier import can't leave stale picks behind.
-  modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{ cb.checked=false; });
-  modcols.querySelectorAll('select.rolesel').forEach(rs=>{ rs.value="none"; });
-  // One pasted line → exactly one mod. If the same text matches several mods (e.g. a prefix AND a suffix
-  // "increased Rarity"), don't guess: leave it for the player to pick.
-  const byNorm={};
-  b.mods.forEach(m=>{ const nm=normMod(m.name); if(nm in lineByNorm) (byNorm[nm]=byNorm[nm]||[]).push(m); });
-  let matched=0; const ambiguous=[];
-  Object.entries(byNorm).forEach(([nm,mods])=>{
-    if(mods.length>1){ ambiguous.push(lineByNorm[nm]); return; }
-    const m=mods[0]; matched++;
-    // Finish mode: a pasted item's mods are ALREADY ON it, so they're keepers (mark junk yourself).
-    if(mode==="finish"){ const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`); if(rs) rs.value="keep"; }
-    else { const cb=modcols.querySelector(`input[type=checkbox][data-id="${m.id}"]`); if(cb) cb.checked=true; }
-    if(mode!=="perfect"){   // best-effort: match the tier to the item's rolled value
-      const num=(lineByNorm[nm].match(/\d+(\.\d+)?/)||[])[0];
-      if(num!=null){ const ti=bestTierFor(m,+num); const ts=modcols.querySelector(`select.tiersel[data-id="${m.id}"]`); if(ts&&ti>=0) ts.value=ti; }
+  if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
+  const b=BASES[baseSel.value], raw=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const ilIndex=raw.findIndex(l=>/^Item Level:\s*\d+/i.test(l));
+  const il=ilIndex<0?null:+/^Item Level:\s*(\d+)/i.exec(raw[ilIndex])[1];
+  const rarityIndex=raw.findIndex(l=>/^Rarity:/i.test(l));
+  const rarity=rarityIndex<0?null:raw[rarityIndex].replace(/^Rarity:\s*/i,"").toLowerCase();
+  resetImportedState();
+  importMeta={source:"paste",itemLevel:il,rarity,corrupted:raw.some(l=>/^Corrupted$/i.test(l)),
+    sanctified:raw.some(l=>/^Sanctified$/i.test(l)),mirrored:raw.some(l=>/^Mirrored$/i.test(l)),unidentified:raw.some(l=>/^Unidentified$/i.test(l))};
+  if(il!=null) $("#ilvl").value=String(il); else if(mode==="finish") $("#ilvl").value="";
+  if(mode==="finish") $("#rarity").value=["magic","rare"].includes(rarity)?rarity:"unknown";
+  modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{cb.checked=false;});
+  modcols.querySelectorAll('select.rolesel').forEach(rs=>{rs.value="none";});
+  modcols.querySelectorAll('select.tiersel').forEach(ts=>{ts.value="0";});
+  const metadata=/^(?:Item Class:|Rarity:|Item Level:|Requirements:?$|Level:|Str:|Dex:|Int:|Strength:|Dexterity:|Intelligence:|Quality:|Armour:|Evasion Rating:|Energy Shield:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Sockets:|Rune Sockets:|Stack Size:|Corrupted$|Sanctified$|Mirrored$|Unidentified$|Note:|Right click|Shift click|Place into)/i;
+  // Full item headers precede Item Level. A fragment without headers is treated as explicit lines.
+  const from=ilIndex>=0?ilIndex+1:rarityIndex>=0?rarityIndex+3:0;
+  let matched=0; const ambiguous=[],noTier=[];
+  raw.slice(from).forEach(original=>{
+    if(/^[-─]+$/.test(original)||metadata.test(original)) return;
+    let line=original, annotation; const flags={};
+    while((annotation=/\s*\((fractured|crafted|desecrated|implicit|rune|enchant)\)\s*$/i.exec(line))){
+      flags[annotation[1].toLowerCase()]=true; line=line.slice(0,annotation.index).trim();
     }
+    if(flags.implicit||flags.rune||flags.enchant) return;
+    const candidates=b.mods.filter(m=>normMod(m.name)===normMod(line) && (!flags.desecrated||m.des));
+    if(candidates.length!==1 || rowIsSelected(candidates[0]?.id)){
+      ambiguous.push(line);
+      importIssues.push({key:importIssues.length,line,flags,candidates:candidates.map(m=>m.id),resolution:null}); return;
+    }
+    const m=candidates[0], ti=bestTierFor(m,line);
+    if(ti<0) noTier.push(line);
+    if(mode==="perfect" && ti<0){
+      importIssues.push({key:importIssues.length,line,flags,candidates:[m.id],resolution:null}); return;
+    }
+    selectImportedMod(m,line,flags); matched++;
   });
-  updateConflicts();
-  importItemText.ambiguous=ambiguous;
+  updateConflicts(); renderImportReview();
+  importItemText.ambiguous=ambiguous; importItemText.noTier=noTier;
   return matched;
 }
+// Any change to what's being crafted (picks, tiers, roles, item level, rarity) cancels a running simulation.
+// The mod filter box only changes what's visible, so it doesn't.
+$("#ilvl").addEventListener("input",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); });
+$("#rarity").addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); });
+modcols.addEventListener("change",event=>{
+  if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
+  const id=event.target?.dataset?.id;
+  if(id && event.target.classList?.contains("modflag")) importFlags[id]=readModFlags(id);
+  renderImportReview();
+});
 $("#pasteitembtn").addEventListener("click",()=>{ const pb=$("#pastebox"); const show=pb.style.display==="none"; pb.style.display=show?"block":"none"; if(show)$("#pasteitem").focus(); });
 $("#pasteimport").addEventListener("click",()=>{
-  const txt=$("#pasteitem").value; const msg=$("#pastemsg");
-  if(!txt.trim()){ msg.textContent="Paste an item's text first."; return; }
-  const n=importItemText(txt), amb=importItemText.ambiguous||[];
-  const ambMsg=amb.length?` ⚠ ${amb.length} line${amb.length===1?"":"s"} could be a prefix or a suffix (${amb.join("; ")}) — tick the right one yourself.`:"";
-  msg.textContent = n ? `✓ matched ${n} mod${n===1?"":"s"} on ${BASES[baseSel.value].name}${mode==="finish"?" as keepers — mark any junk as “remove”":""}. Adjust if needed, then Generate.${ambMsg}`
-    : amb.length ? `No certain matches.${ambMsg}` : "No mods matched — make sure the base type (above) matches the item.";
+  const txt=$("#pasteitem").value, msg=$("#pastemsg");
+  if(!txt.trim()){msg.textContent="Paste an item's text first.";return;}
+  const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length;
+  msg.textContent=`Matched ${n} modifier(s)${mode==="finish"?" as existing keepers":""}. ${unresolved?"Resolve the imported lines and tiers below before Generate.":"Review the item and mark any unwanted mods as remove."}`;
 });
 
 renderMods();
 
 // tab switching
 function setMode(m){
+  if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   mode=m;
   $("#tab-custom").classList.toggle("active",m==="custom");
   $("#tab-perfect").classList.toggle("active",m==="perfect");
@@ -554,6 +669,7 @@ function setMode(m){
   $("#go").textContent = m==="perfect" ? "Generate perfect (all-T1) plan →"
     : m==="finish" ? "Generate finishing plan →"
     : m==="jewel" ? "Generate jewel plan →" : "Generate crafting plan →";
+  $("#rarityrow").style.display = m==="finish" ? "" : "none";
   populateBases();
   renderMods();
 }
@@ -572,6 +688,8 @@ function essFor(mod,ti,kind){
   return ok.length ? ok.reduce((a,e)=>e.lvl<a.lvl?e:a) : null;
 }
 function flatten(mod,ti){
+  if(!Number.isInteger(ti) || !mod.tiers[ti]) return {id:mod.id,type:mod.type,name:mod.name,
+    tierIdx:-1,tierLabel:"Unresolved",unresolved:true,tiers:mod.tiers,des:!!mod.des,groups:mod.groups||[]};
   const tier=mod.tiers[ti];
   const up=essFor(mod,ti,"u"), rp=essFor(mod,ti,"r");
   return {id:mod.id, type:mod.type, tags:mod.tags,
@@ -587,7 +705,7 @@ function selected(){
   return [...modcols.querySelectorAll("input[type=checkbox]:checked")].map(cb=>{
     const id=cb.dataset.id, mod=b.mods.find(m=>m.id===id);
     let ti=0;
-    if(mode!=="perfect"){ const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`); ti=ts?+ts.value:0; }
+    if(mode!=="perfect"){ const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`); ti=ts&&ts.value!==""?+ts.value:-1; }
     return flatten(mod,ti);   // perfect mode forces T1 (index 0)
   });
 }
@@ -598,7 +716,9 @@ function selectedFinish(){
     if(rs.value==="none") return;
     const id=rs.dataset.id, mod=b.mods.find(m=>m.id===id);
     const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-    const f=flatten(mod, ts?+ts.value:0); f.role=rs.value; rows.push(f);
+    const f=flatten(mod, ts&&ts.value!==""?+ts.value:-1); f.role=rs.value;
+    Object.assign(f,readModFlags(id));
+    rows.push(f);
   });
   return rows;
 }
@@ -613,31 +733,62 @@ function findConflict(mods){
   }
   return null;
 }
+function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
+  if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100) return "Enter the item's actual item level (1–100).";
+  if(!["magic","rare"].includes(rarity)) return "Choose the item's actual rarity: Magic or Rare.";
+  if(meta.rarity && !["magic","rare"].includes(meta.rarity)) return `The imported ${meta.rarity} item is not a Magic or Rare item supported by these finishing steps.`;
+  if(meta.corrupted||meta.sanctified||meta.mirrored) return `This imported item is ${meta.corrupted?"corrupted":meta.sanctified?"sanctified":"mirrored"} and cannot use these crafting steps.`;
+  if(meta.unidentified) return "Identify the item before importing its modifiers.";
+  const start=[...keepers,...junk], goal=[...keepers,...targets];
+  if(start.concat(targets).some(m=>m.unresolved)) return "Choose an actual tier for every selected modifier before Generate.";
+  if(junk.some(m=>m.fractured)) return "A fractured modifier cannot be removed. Keep it or use a different item.";
+  if(targets.some(m=>m.fractured)) return "Fractured marks an existing locked modifier; it cannot be promised for a new target.";
+  const cap=rarity==="magic"?1:3;
+  for(const side of ["prefix","suffix"]){
+    if(start.filter(m=>m.type===side).length>cap) return `A ${rarity==="magic"?"Magic":"Rare"} item can already have at most ${cap} ${side}${cap===1?"":"es"}. Check its rarity and existing mods.`;
+    if(goal.filter(m=>m.type===side).length>3) return `Keepers + target ${side}es exceed 3. Remove or drop a target.`;
+  }
+  for(const [label,mods] of [["starting item",start],["finished item",goal]]){
+    if(mods.filter(m=>m.des).length>1) return `The ${label} can have only 1 desecrated modifier.`;
+    if(mods.filter(m=>m.crafted).length>1) return `The ${label} can have only 1 crafted modifier.`;
+    if(mods.filter(m=>m.fractured).length>1) return `The ${label} can have only 1 fractured modifier.`;
+    const conflict=findConflict(mods);
+    if(conflict) return `“${conflict[0].name}” and “${conflict[1].name}” conflict on the ${label}.`;
+  }
+  const highStart=start.find(m=>m.ilvl>itemLvl);
+  if(highStart) return `The existing “${highStart.name}” (${highStart.tierLabel}) needs item level ${highStart.ilvl}; check the imported tier or item level ${itemLvl}.`;
+  const highTarget=targets.find(m=>m.ilvl>itemLvl);
+  if(highTarget) return `“${highTarget.name}” (${highTarget.tierLabel}) needs item level ${highTarget.ilvl}, but your item is ${itemLvl}. Lower that target's tier.`;
+  return null;
+}
 let lastBase=null, lastDesTargets=[], lastItemMods=[];   // remembered for the item preview + desecration section
 $("#go").addEventListener("click",()=>{
   const b=BASES[baseSel.value];
   lastBase=b; lastDesTargets=[]; lastItemMods=[];
   warn.textContent="";
-  const itemLvl=Math.max(1,Math.min(100,Math.round(+$("#ilvl").value||DEFAULT_ILVL)));
-  const tooHigh=list=>list.find(m=>!m.des && m.ilvl>itemLvl);
+  out.style.display="none";
+  if(importIssues.some(x=>!x.resolution)){warn.textContent="Resolve every imported line below before Generate; none has been guessed.";return;}
+  if(unresolvedTierIds().length){warn.textContent="Choose an actual tier for every selected modifier before Generate.";return;}
+  const itemLvl=+$("#ilvl").value;
+  if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100){warn.textContent="Enter an item level from 1 to 100; a found item needs its actual level.";return;}
+  const tooHigh=list=>list.find(m=>m.ilvl>itemLvl);   // desecrated targets too (their tier's level, e.g. 65)
 
   if(mode==="finish"){
     const rows=selectedFinish();
     const keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"), targets=rows.filter(r=>r.role==="add");
     if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
-    const cnt=(a,t)=>a.filter(m=>m.type===t).length;
-    if(cnt([...keepers,...junk],"prefix")>3){warn.textContent="Your item can't already have more than 3 prefixes.";return;}
-    if(cnt([...keepers,...junk],"suffix")>3){warn.textContent="Your item can't already have more than 3 suffixes.";return;}
-    if(cnt(keepers,"prefix")+cnt(targets,"prefix")>3){warn.textContent="Keepers + target prefixes exceed 3 — remove or drop a prefix.";return;}
-    if(cnt(keepers,"suffix")+cnt(targets,"suffix")>3){warn.textContent="Keepers + target suffixes exceed 3 — remove or drop a suffix.";return;}
-    if([...keepers,...targets].filter(m=>m.des).length>1){warn.textContent="Patch 0.5 allows only 1 desecrated mod per item — keep or add just one.";return;}
-    const cf=findConflict([...keepers,...junk,...targets]);
-    if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
-    const th=tooHigh(targets);
-    if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but your item is ${itemLvl}. Lower that target's tier.`;return;}
+    const rarity=$("#rarity").value;
+    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,importMeta);
+    if(invalid){warn.textContent=invalid;return;}
     lastDesTargets=targets.filter(m=>m.des);
     lastItemMods=[...keepers,...targets];   // the finished item = kept mods + added targets
-    renderPlan(buildFinishPlan(b,keepers,junk,targets,itemLvl)); return;
+    const start={rarity,corrupted:!!importMeta.corrupted,sanctified:!!importMeta.sanctified,mirrored:!!importMeta.mirrored,
+      mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
+    const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
+    const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
+    const ctx=simCtx(b,itemLvl,start,simTargets,simDes,"finish");
+    ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
+    planWithSim(ctx); return;
   }
 
   const sel=selected();
@@ -653,7 +804,9 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  renderPlan(mode==="perfect" ? buildPerfectPlan(b,pre,suf,itemLvl) : mode==="jewel" ? buildJewelPlan(b,pre,suf,itemLvl) : buildPlan(b,pre,suf,itemLvl));
+  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode);
+  ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
+  planWithSim(ctx);
 });
 
 /* ===================== SAVE / LOAD / SHARE ===================== */
@@ -667,32 +820,55 @@ function captureCraft(){
     modcols.querySelectorAll("select.rolesel").forEach(rs=>{
       if(rs.value==="none")return;
       const id=rs.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-      picks.push({id,role:rs.value,ti:ts?+ts.value:0});
+      picks.push({id,role:rs.value,ti:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id)});
     });
   } else {
     modcols.querySelectorAll("input[type=checkbox]:checked").forEach(cb=>{
       const id=cb.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-      picks.push({id,ti:ts?+ts.value:0});
+      picks.push({id,ti:mode==="perfect"?0:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id)});
     });
   }
-  return {base:baseSel.value, mode, picks, ilvl:+$("#ilvl").value||DEFAULT_ILVL};
+  return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
+    ilvl:$("#ilvl").value===""?null:+$("#ilvl").value,
+    importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
 }
 
 function applyCraft(c){
-  if(!c||!BASES[c.base]){warn.textContent="Couldn't load that craft (unknown base).";return false;}
+  if(!c||!BASES[c.base]||!Array.isArray(c.picks)){warn.textContent="Couldn't load that craft (unknown base or missing modifiers).";return false;}
+  const nextMode=c.mode||"custom";
+  if(!["custom","perfect","finish","jewel"].includes(nextMode)||!!BASES[c.base].jewel!==(nextMode==="jewel")){
+    warn.textContent="Couldn't load that craft (the base and crafting mode do not match).";return false;
+  }
   baseSel.value=c.base;
-  if(c.ilvl) $("#ilvl").value=c.ilvl;
-  setMode(c.mode||"custom");          // re-renders rows for this base + mode
+  $("#ilvl").value=c.ilvl==null?(c.version===2?"":String(DEFAULT_ILVL)):String(c.ilvl);
+  setMode(nextMode);          // re-renders rows and clears provenance from the previous item
+  $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   $("#modsearch").value=""; applyFilter();
-  (c.picks||[]).forEach(p=>{
-    if(c.mode==="finish"){
-      const rs=modcols.querySelector(`select.rolesel[data-id="${p.id}"]`); if(rs&&p.role)rs.value=p.role;
+  const stored=c.importState||{}, meta=stored.meta||{};
+  importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
+    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true};
+  const b=BASES[c.base], known=id=>b.mods.some(m=>m.id===id);
+  importIssues=(Array.isArray(stored.issues)?stored.issues:[]).map((issue,key)=>({key,line:String(issue.line||"Unresolved saved line"),
+    candidates:(Array.isArray(issue.candidates)?issue.candidates:[]).filter(known),
+    flags:{crafted:issue.flags?.crafted===true,fractured:issue.flags?.fractured===true},
+    resolution:issue.resolution==="ignore"||known(issue.resolution)?issue.resolution:null}));
+  const seen=new Set();
+  c.picks.forEach(p=>{
+    const m=b.mods.find(m=>m.id===p.id);
+    if(!m||seen.has(p.id)||nextMode==="finish"&&!["keep","junk","add"].includes(p.role)){
+      importIssues.push({key:importIssues.length,line:`Saved modifier ${String(p.id)} needs review.`,candidates:m?[m.id]:[],flags:{},resolution:null});return;
+    }
+    seen.add(p.id);
+    if(nextMode==="finish"){
+      const rs=modcols.querySelector(`select.rolesel[data-id="${p.id}"]`); if(rs)rs.value=p.role;
     } else {
       const cb=modcols.querySelector(`input[type=checkbox][data-id="${p.id}"]`); if(cb)cb.checked=true;
     }
-    const ts=modcols.querySelector(`select.tiersel[data-id="${p.id}"]`); if(ts&&p.ti!=null)ts.value=p.ti;
+    const ts=modcols.querySelector(`select.tiersel[data-id="${p.id}"]`);
+    if(ts) ts.value=Number.isInteger(p.ti)&&m.tiers[p.ti]?String(p.ti):"-1";
+    setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true});
   });
-  updateConflicts();
+  updateConflicts(); renderImportReview();
   return true;
 }
 
@@ -740,11 +916,16 @@ function planToText(){
   const h=out.querySelector("h3"); if(h)lines.push(h.textContent.trim());
   const banner=out.querySelector(".banner"); if(banner)lines.push("\n"+banner.textContent.replace(/\s+/g," ").trim());
   out.querySelectorAll(".step").forEach((st,i)=>{
-    const t=st.querySelector("h4"), p=st.querySelector("p");
+    const t=st.querySelector("h4"), p=st.querySelector(".step-body, p");
     lines.push(`\n${i+1}. ${t?t.textContent.trim():""}`);
     if(p)lines.push("   "+p.textContent.replace(/\s+/g," ").trim());
   });
   out.querySelectorAll(".stat").forEach(s=>lines.push("\n• "+s.textContent.replace(/\s+/g," ").trim()));
+  const db=out.querySelector(".desblock");
+  if(db){
+    const h3=db.querySelector("h3"); lines.push("\n"+(h3?h3.textContent.trim():"Desecration"));
+    db.querySelectorAll(".destargets li, .dessteps li").forEach(li=>lines.push("  • "+li.textContent.replace(/\s+/g," ").trim()));
+  }
   if(out.querySelector(".shoplist")){
     lines.push("\n🛒 Shopping list:");
     out.querySelectorAll(".shopitem").forEach(it=>lines.push("  • "+it.textContent.replace(/\s+/g," ").trim()));
@@ -777,17 +958,73 @@ function itemPreviewHTML(base, mods){
 function renderPlan(html){
   out.innerHTML=`<div class="sharebar"><button class="btn sm" id="copysteps">📋 Copy steps</button>`+
     `<button class="btn sm ghost" id="copycode">🔗 Copy craft code</button>`+
-    `<button class="btn sm ghost" id="simbtn">🎲 Simulate 10k</button>`+
     `<span class="copymsg" id="copymsg"></span></div>`+
-    itemPreviewHTML(lastBase,lastItemMods)+html+`<div id="simout"></div>`+
+    itemPreviewHTML(lastBase,lastItemMods)+autoSimHTML(AUTOSIM)+html+
     desecrationSection(lastBase,lastDesTargets)+shoppingListHTML();
   out.style.display="block";
   out.scrollIntoView({behavior:"smooth",block:"start"});
   attachShareHandlers();
   // tick off steps as you craft — click a step's number to strike it through
   out.querySelectorAll(".step .num").forEach(n=>n.onclick=()=>n.closest(".step").classList.toggle("done"));
-  const sb=$("#simbtn"); if(sb) sb.onclick=()=>{ $("#simout").innerHTML=simulateHTML(); $("#simout").scrollIntoView({behavior:"smooth",block:"nearest"}); };
 }
+// The auto-simulator's verdict describes a tested policy, including incomplete and unknown outcomes.
+let AUTOSIM=null, activeSimulation=null, planRun=0;
+function cancelPendingSimulation(){
+  if(!activeSimulation)return;
+  activeSimulation.abort(); activeSimulation=null; planRun++;
+  out.innerHTML=`<p class="legend">Inputs changed. Generate again to simulate the updated item.</p>`;
+}
+const escapeHTML=x=>String(x==null?"":x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function autoSimHTML(res){
+  if(!res) return "";
+  const b=res.best||res.bestConditional, conditional=!res.best&&!!res.bestConditional;
+  const d=x=>Number.isFinite(x)?costDisp(x):"—", pct=x=>Number.isFinite(x)?(100*x).toFixed(1)+"%":"—";
+  const trials=res.finals||[], completed=r=>r.completedTrials==null?(r.ok||0)+(r.conditional||0):r.completedTrials;
+  const rows=trials.map(r=>`<tr${r===b?' class="hl"':''}><td>${escapeHTML(r.S.label||"Tested strategy")}</td><td>${completed(r)}/${r.n}</td><td>${r.failed||0}</td><td>${r.censored||0}</td><td>${r.unresolved||0}</td><td>${d(r.mean)}</td><td>${d(r.excludedCost||0)}</td></tr>`).join("");
+  const table=rows?`<div style="overflow-x:auto"><table class="simtable" style="margin-top:10px;width:100%;font-size:13px"><thead><tr><th style="text-align:left">Strategy</th><th>Completed stage</th><th>Failed</th><th>Limited by time/actions</th><th>Unknown recovery</th><th>Completed-trial mean</th><th>Total spend in unfinished trials</th></tr></thead><tbody>${rows}</tbody></table></div>`:"";
+  if(!b) return `<div class="simbox"><h4>No reliable strategy found</h4><p class="legend">No tested strategy reached 90% completion with at least ${res.minTrials||SIM_MIN_COMPLETIONS} completed trials and no unknown keeper recovery. A time or action limit does not prove this craft impossible. No recipe, finished-craft price or shopping list is recommended from these results.</p>${res.reason?`<p>${escapeHTML(res.reason)}</p>`:""}${table}</div>`;
+  const ordinaryRate=completed(b)/Math.max(1,b.n);
+  return `<div class="simbox">
+    <h4>${conditional?"Ordinary crafting stage — desecration still unresolved":"Best tested crafting strategy"}</h4>
+    <p class="legend" style="margin:0 0 8px">Tested <b>${res.tried}</b> candidate strategies; this policy completed ${completed(b)} of ${b.n} trials for the ${conditional?"ordinary preparation stage":"selected modifier goal"}. The recipe follows <b>${escapeHTML(b.S.label)}</b>. This search samples a limited set of essences, orb choices, orders and fracture policies; it does not prove a global optimum.</p>
+    <div class="simgrid">
+      <div class="simstat"><b>${d(b.p10)}</b><span>10th percentile of completed trials</span></div>
+      <div class="simstat hl"><b>${d(b.median)}</b><span>completed-trial median</span></div>
+      <div class="simstat"><b>${d(b.p90)}</b><span>90th percentile of completed trials</span></div>
+      <div class="simstat"><b>${pct(ordinaryRate)}</b><span>${conditional?"ordinary stage completion":"observed trial completion"}</span></div>
+    </div>${table}
+    <p class="legend" style="margin-top:8px">The mean, percentiles and shopping quantities all use completed trials. ${b.excludedTrials||b.failed||b.censored||b.unresolved?`<b>Unfinished trials are excluded from that estimate.</b> Their spent currency and the cost of replacing the starting item are not a forecast for eventual completion. `:""}No free restarts are assumed. ${conditional?"<b>Full craft success and total cost are unknown:</b> the new desecrated modifier is not simulated as a guaranteed reveal. ":""}${(typeof PRICES==="undefined"||!PRICES.loaded)?"Fallback prices are in use; loading live prices may change the selected policy.":"Using the loaded poe2scout prices."}</p>
+  </div>`;
+}
+// UI runs the same search in short async batches. A changed input cancels its stale result.
+async function planWithSim(ctx){
+  if(activeSimulation) activeSimulation.abort();
+  const controller=new AbortController(), request=++planRun;
+  activeSimulation=controller; STRAT=null; SIMRES=null; AUTOSIM=null; resetLedger();
+  out.style.display="block";
+  out.innerHTML=`<div class="simbox"><h4>Testing crafting strategies…</h4><p class="legend" id="simprogress">Checking legal actions and comparing candidate policies.</p><button class="btn sm ghost" id="cancelsim">Cancel simulation</button></div>`;
+  const cancel=$("#cancelsim");
+  if(cancel) cancel.onclick=()=>{controller.abort(); planRun++; activeSimulation=null; out.innerHTML=`<p class="legend">Simulation cancelled. Adjust the item or generate again.</p>`;};
+  try{
+    const result=await autoSimulateAsync(ctx,{signal:controller.signal,onProgress:p=>{
+      if(request!==planRun||controller.signal.aborted)return;
+      const node=$("#simprogress"); if(node) node.textContent=typeof p==="string"?p:"Testing strategies; you can cancel or change your inputs.";
+    }});
+    if(request!==planRun||controller.signal.aborted)return;
+    AUTOSIM=result;
+    const choice=result.best||result.bestConditional;
+    if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
+    else {resetLedger(); out.innerHTML=autoSimHTML(result);}
+  }catch(e){
+    if(request!==planRun||controller.signal.aborted)return;
+    resetLedger(); out.innerHTML=`<div class="simbox"><h4>Could not complete the simulation</h4><p>${escapeHTML(e.message||e)}</p><p>No crafting recommendation was generated. Check the inputs and try again.</p></div>`;
+    console.error("auto-simulation failed",e);
+  }finally{if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}
+}
+if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
+  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, .importresolve") || modcols.contains(e.target)))return;
+  cancelPendingSimulation();
+}));
 
 /* ===================== LIVE PRICES (poe2scout via main process) ===================== */
 /* poe2scout prices everything in Exalted Orbs (the base). rates = exalted-per-divine / -chaos. */
@@ -887,12 +1124,14 @@ function eligibleTiers(mod, minLvl, itemLvl){
 function addOdds(base, m, present, key, itemLvl){
   const minLvl=MIN_MOD_LVL[key]||0;
   if(itemLvl<minLvl) return 0;
+  if((present||[]).some(p=>p && p.id===m.id)) return 0;   // already on the item: an add can't roll it again
   const skipIds=new Set(), skipGroups=new Set();
-  (present||[]).filter(p=>p && p.id!==m.id).forEach(p=>{ if(p.type===m.type) skipIds.add(p.id); (p.groups||[]).forEach(g=>skipGroups.add(g)); });
+  (present||[]).filter(Boolean).forEach(p=>{ if(p.type===m.type) skipIds.add(p.id); (p.groups||[]).forEach(g=>skipGroups.add(g)); });
+  if((m.groups||[]).some(g=>skipGroups.has(g))) return 0;   // a present mod shares a group with the target
   let pool=0, hit=0;
   base.mods.forEach(x=>{
     if(x.type!==m.type || x.des || skipIds.has(x.id)) return;
-    if(x.id!==m.id && (x.groups||[]).some(g=>skipGroups.has(g))) return;
+    if((x.groups||[]).some(g=>skipGroups.has(g))) return;
     eligibleTiers(x,minLvl,itemLvl).forEach(({t,i})=>{ pool+=t.weight; if(x.id===m.id && i<=m.tierIdx) hit+=t.weight; });
   });
   return pool>0 ? hit/pool : 0;
@@ -905,170 +1144,553 @@ function missModel(k){ return {annuls:(k+2)/2, lost:k/2}; }
 // Expected cost of each add currency for target `m`. keeper = {k, cost}: unfractured keepers already on
 // m's side and the average cost to re-add one if an Annulment takes it.
 function methodOptions(base, m, present, itemLvl, keeper){
-  itemLvl=itemLvl||DEFAULT_ILVL; keeper=keeper||{k:0,cost:0};
-  const pAnnul=exPrice("Orb of Annulment",220), pAddOmen=2;   // directional Exaltation omen ~cheap/untracked
-  const pAnnulOmen=exPrice(OMENS[ANNUL_OMEN[m.type]].n,2);
+  itemLvl=itemLvl||DEFAULT_ILVL; keeper=keeper||{k:0,ledger:{}};
+  const addOm="omen:"+ADD_OMEN[m.type], annOm="omen:"+ANNUL_OMEN[m.type];
   const miss=missModel(keeper.k);
-  const missCost=miss.annuls*(pAnnul+pAnnulOmen)+miss.lost*keeper.cost;
-  const make=(key,orbName,orbDef)=>{
+  // One miss = clear the wrong mod (miss.annuls directional Annulments) + re-add miss.lost keepers.
+  const missLedger=ledgerMerge(ledgerAdd(ledgerAdd({},"orb:annul",miss.annuls),annOm,miss.annuls),keeper.ledger,miss.lost);
+  const missCost=ledgerPrice(missLedger);
+  const make=key=>{
     const p=addOdds(base,m,present,key,itemLvl);
     if(!(p>0)) return null;
-    const n=1/p, orb=exPrice(orbName,orbDef);
-    // tryCost = spent per attempt; missCost = clearing one wrong roll incl. expected keeper re-adds. Used by the simulator.
-    return {key, p, pct:p*100, n:Math.max(1,Math.round(n)), cost:n*(orb+pAddOmen)+(n-1)*missCost,
-            tryCost:orb+pAddOmen, missCost, minLvl:MIN_MOD_LVL[key], k:keeper.k,
+    const n=1/p, tryLedger=ledgerAdd(ledgerAdd({},"orb:"+key,1),addOm,1), tryCost=ledgerPrice(tryLedger);
+    // Expected currency for the whole acquisition: n tries, n-1 misses. Cost is priced from this ledger, so the
+    // budget, the shopping list and the simulator (tryCost/missCost) all agree.
+    const ledger=ledgerMerge(ledgerMerge({},tryLedger,n),missLedger,n-1);
+    return {key, p, pct:p*100, n:Math.max(1,Math.round(n)), cost:ledgerPrice(ledger), ledger,
+            tryCost, missCost, minLvl:MIN_MOD_LVL[key], k:keeper.k,
             annuls:(n-1)*miss.annuls, lost:(n-1)*miss.lost};
   };
-  const opts=[
-    make("exalt","Exalted Orb",1),
-    make("gexalt","Greater Exalted Orb",4.5),
-    make("pexalt","Perfect Exalted Orb",862)
-  ].filter(Boolean);
+  const opts=["exalt","gexalt","pexalt"].map(make).filter(Boolean);
   opts.sort((a,b)=>a.cost-b.cost);
   return opts;
 }
-// Order + cost the directed adds. Per side, cheapest target first: an expensive target's many misses
-// then only put cheap keepers at risk.
-function planAdds(base, targets, present, itemLvl){
-  const cur=[...present], out=[], reAdd={};
-  const solo=m=>{ const o=methodOptions(base,m,cur,itemLvl); return o.length?o[0].cost:Infinity; };
-  present.forEach(p=>{ const c=solo(p); reAdd[p.id]=isFinite(c)?c:0; });
-  [...targets].sort((a,b)=>solo(a)-solo(b)).forEach(m=>{
-    const keepers=cur.filter(p=>p.type===m.type && !p.des && !p.fractured);
-    const k=keepers.length, kc=k ? keepers.reduce((s,p)=>s+(reAdd[p.id]||0),0)/k : 0;
-    const opts=methodOptions(base,m,cur,itemLvl,{k,cost:kc});
-    const best=opts[0]||null;
-    out.push({m,opts,best,k,present:[...cur]});
-    reAdd[m.id]=best?best.cost:0;
-    cur.push(m);
-  });
-  return out;
+// Exact currencies for ONE legal desecration attempt from the supplied state. This is never a
+// recovery price or an expected price for obtaining the target: reveal probabilities are unknown.
+function desLedger(base, m, presentOrState, itemLvl, rarity){
+  return desAttempt(base,m,presentOrState,itemLvl,rarity).ledger;
 }
-// Shopping-list + simulator bookkeeping for one planned add; returns its expected cost.
-function tallyAdd(r){
-  const b=r.best; if(!b) return 0;
-  T("orb:"+b.key,b.n); T("omen:"+ADD_OMEN[r.m.type],b.n);
-  T("orb:annul",Math.round(b.annuls)); T("omen:"+ANNUL_OMEN[r.m.type],Math.round(b.annuls));
-  SIM(b.p,b.tryCost,b.missCost);
-  return b.cost;
-}
-// The recipe step for one planned add.
-function addStep(r, itemLvl){
-  const {m,opts,best,k}=r, o=ORB_CHIP, om=OMEN_CHIP;
-  if(!best) return {h:`Add ${m.type}: ${m.name} (${m.tierLabel}) — can't roll here`,
-    p:`No add currency can roll <b>${m.name}</b> at ${m.tierLabel} on an item level ${itemLvl} base with the other mods you picked. Raise the item level or lower the tier.`,
-    why:`Item level caps the tiers that exist, and mods sharing a group with one already on the item are blocked.`, chips:[]};
-  const key=best.key;
-  const shared=r.present.find(p=>p.tags.some(t=>m.tags.includes(t)));
-  const homog=shared?` Because <b>${m.name}</b> shares the “${m.tags.find(t=>shared.tags.includes(t))}” tag with <b>${shared.name}</b>, ${om("homog_exalt")} biases the add toward same-tag mods.`:"";
-  const minNote=best.minLvl?` ${o(key)} only rolls modifier level ${best.minLvl}+ — that cuts out low tiers, but it does <b>not</b> guarantee ${m.tierLabel}.`:"";
-  const risk=k
-    ? `<br>⚠ <b>${k} keeper${k>1?"s":""} already on the ${m.type} side.</b> ${om(ANNUL_OMEN[m.type])} + ${o("annul")} removes a <b>random</b> ${m.type}, not the newest one, so the first pull hits the wrong mod only ${k===1?"half the time":`1 time in ${k+1}`}. Keep pulling until the wrong mod is gone, then add back any keeper it took. On average each miss costs ${nice((k+2)/2)} Annulments and ${nice(k/2)} keeper re-add${k/2===1?"":"s"} — the cost below includes that.`
-    : ` No keeper on the ${m.type} side yet, so the Annulment can only remove the wrong mod.`;
-  const est=(typeof PRICES==="undefined"||!PRICES.loaded)?` · <i>estimated — load prices for live numbers</i>`:"";
-  const tierLine=`<br><b>Cheapest for ${m.tierLabel}:</b> ${o(key)} — ${best.pct<0.01?best.pct.toExponential(1):best.pct.toFixed(2)}% per try, ≈${best.n} tries, about <b>${costDisp(best.cost)}</b> expected.${key!=="exalt"?` ${o("hinekora")} previews a slam before you commit.`:""}<br><span style="color:var(--muted)">By expected cost: ${methodCompare(opts,key)}${est}</span>`;
-  return {h:`Add ${m.type}: ${m.name} (${m.tierLabel})`,
-    p:`Use ${om(ADD_OMEN[m.type])} + ${o(key)} to force a ${m.type}.${homog} Wrong mod, or the right mod below ${m.tierLabel}? Clear it with ${om(ANNUL_OMEN[m.type])} + ${o("annul")} and retry.${minNote}${risk}${tierLine}`,
-    why:`The orb is chosen by <b>expected cost</b>: the chance of ${m.tierLabel}-or-better from that orb's pool at item level ${itemLvl}, weighed against orb, Annulment and keeper re-add costs.`,
-    chips:[om(ADD_OMEN[m.type]),o(key)].concat(key!=="exalt"?[o("hinekora")]:[],[om(ANNUL_OMEN[m.type]),o("annul")],shared?[om("homog_exalt")]:[])};
-}
-// Optional single fracture, offered once the item reaches 4 mods with more still to add.
-function fractureStep(){
-  return {h:`(Optional) One Fracturing Orb, once every mod on the item is a keeper`,
-    p:`${ORB_CHIP("fracture")} needs a <b>Rare with at least 4 mods</b> and locks a <b>random</b> one of them for good. It <b>can't be used on an item that's already fractured</b>, so you get one. Use it now if all 4 mods are ones you'd be happy to lock: a fractured mod can't be taken by later Annulments, so misses on its side get safer.`,
-    why:`Don't strip mods off to "aim" it — below 4 mods the orb can't be used at all, and it always picks at random.`,
-    chips:[ORB_CHIP("fracture")]};
-}
-// Clearing the random starter mods (Transmute/Regal) BEFORE any target is added, so the cleanup
-// Annulments can't hit a keeper and the starters don't eat the slots the targets need.
-function starterStep(nRandom, anchorSide){
-  const o=ORB_CHIP, om=OMEN_CHIP;
-  return {h:`Clear the random starter mod${nRandom>1?"s":""}`,
-    p:`The ${nRandom>1?`${nRandom} mods`:"mod"} from ${nRandom>1?`${o("transmute")} + ${o("regal")}`:o("transmute")} ${nRandom>1?"are":"is"} random. Check ${nRandom>1?"each":"it"}: if it's one of your targets at your tier or better, keep it and skip its add step below. Otherwise remove it with ${om("sin_annul")} / ${om("dex_annul")} + ${o("annul")} on its side${anchorSide?` — if it shares the ${anchorSide} side with your essence mod, that Annulment can take the essence mod instead (1 in 2), so prefer clearing it before the essence (next note)`:""}.`,
-    why:`Starter mods take real slots. Clearing them first means no target addition runs out of room, and while a side has no keeper an Annulment there can only remove junk.`,
-    chips:[om("sin_annul"),om("dex_annul"),o("annul")]};
-}
+// Standalone desecration checkpoints use the same basic step markup.
 function stepsHtmlOf(steps){
   return steps.map((s,i)=>`<div class="step"><div class="num">${i+1}</div><div>
     <h4>${s.h}</h4><p>${s.p}</p><div class="why">${s.why}</div>
     ${s.chips.length?`<div class="tagline">${s.chips.join("")}</div>`:""}</div></div>`).join("");
 }
 function tierVal(m,ti){ return (m.tiers[ti]||{}).val||m.name; }
-function methodCompare(opts, bestKey){
-  return opts.map(x=>{
-    const nm=ORBS[x.key].n.replace(" Orb","").replace("Exalted","Exalt");
-    return x.key===bestKey ? `<b>${nm} ~${costDisp(x.cost)} ◄</b>` : `${nm} ~${costDisp(x.cost)}`;
-  }).join(" · ");
+/* ===================== AUTO-SIMULATOR (strategy search) =====================
+   Plays the craft out on a real item state, action by action, with the patch-0.5 currency rules:
+   random rolls come from the actual weighted pool (side caps, mod groups, item level, minimum modifier
+   level), directional Annulments remove a random unfractured mod of that side (desecrated ones too),
+   Fracturing needs a Rare with 4+ mods and only works once, essences give their real outcome tier.
+   Candidate policies are sampled within a time/action budget. Only a policy meeting the observed
+   completion and sample thresholds can be recommended. The ledger and quantiles use completed
+   trials; stopped trials are reported separately. A new desecrated target ends the simulation at an
+   explicitly conditional preparation state. Its separate one-attempt allowance never creates a mod. */
+const SIM_CAP_ACTIONS=60000;
+const SIM_MIN_COMPLETIONS=100;
+function mulberry(seed){ let a=seed>>>0; return ()=>{ a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+
+function simCtx(base,itemLvl,start,targets,des,mode){
+  const cap=base.jewel?2:3, tabs={}, price={};
+  const table=(side,minLvl)=>{
+    const k=side+"|"+minLvl; if(tabs[k]) return tabs[k];
+    const items=[],cum=[]; let tot=0;
+    base.mods.forEach(x=>{
+      if(x.des || x.crafted || (side!=="any" && x.type!==side)) return;
+      eligibleTiers(x,minLvl,itemLvl).forEach(({t,i})=>{ if(!(t.weight>0)) return; tot+=t.weight; items.push({mod:x,ti:i}); cum.push(tot); });
+    });
+    return tabs[k]={items,cum,tot};
+  };
+  const p=k=>{ if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
+  return {base,itemLvl,cap,start,targets:targets||[],des:des||[],mode,table,p};
 }
-
-/* ===================== THE PLANNER ENGINE ===================== */
-function buildPlan(base,pre,suf,itemLvl){
-  craftTally={}; simModel={mods:[],fixed:0};
-  itemLvl=itemLvl||DEFAULT_ILVL;
-  // desecrated targets are added at the Well of Souls, not via Exalts — peel them off the normal plan
-  const des=[...pre,...suf].filter(m=>m.des);
-  pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
-  const all=[...pre,...suf];
-  if(!all.length) return desOnlyIntro(base);   // every target is desecrated → desecration section is the whole plan
-  const ilvlReq=Math.max(...all.map(m=>m.ilvl));
-  const o=ORB_CHIP, om=OMEN_CHIP;
-
-  // anchor = rarest target an Essence GUARANTEES at the chosen tier (Magic→Rare upgrade). No such
-  // essence → no anchor, and every target is acquired below (a random roll never counts as a guarantee).
-  const ess=all.filter(m=>m.essence);
-  const anchor=ess.length ? ess.reduce((a,m)=>m.weight<a.weight?m:a) : null;
-
-  const steps=[]; let cost=0;
-  steps.push({h:"Start with a clean white base",
-    p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ${itemLvl}</b> (set at the top; your targets need at least ${ilvlReq}).`,
-    why:`Patch 0.5 has no Orb of Scouring, so you can't wipe a botched item — build up from white. Item level decides which tiers exist, and Greater/Perfect Exalts can't be used below item level 35/50. The odds below are for item level ${itemLvl}.`,
-    chips:[]});
-
-  if(anchor){
-    cost+=COST.transmute+COST.essence+COST.annul; T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
-    steps.push({h:`Guarantee your hardest mod with an Essence`,
-      p:`${o("transmute")} makes it Magic with 1 random mod. Unless that mod is one of your targets, remove it now with ${o("annul")} — it's the only mod, so nothing else can be hit. Then apply <b>${anchor.essence}</b>: it upgrades the item to Rare and <b>guarantees ${tierVal(anchor,anchor.essTi)} (${anchor.essTier})</b>, which meets your ${anchor.tierLabel} target.`,
-      why:`${anchor.name} is your rarest essence-backed target (spawn weight ${anchor.weight}). The essence's real outcome is ${anchor.essTier}, so it counts as a guarantee for ${anchor.tierLabel} or lower. Clearing the Transmute mod first means you start the Rare with only the mod you want.`,
-      chips:[o("transmute"),o("annul"),o("essence")]});
-  } else {
-    cost+=COST.transmute+COST.regal+2*(COST.annul+COST.omen); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
-    steps.push({h:`Create a Rare base to build on`,
-      p:`Use ${o("transmute")} then ${o("regal")} to make it Rare. (No essence guarantees any of your targets at your chosen tier, so every target is added below.)`,
-      why:`A Rare can hold 3 prefixes + 3 suffixes, and the directed adds below need a Rare.`,
-      chips:[o("transmute"),o("regal")]});
-    steps.push(starterStep(2));
+function sMod(mod,ti,extra){
+  ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
+  return Object.assign({id:mod.id,type:mod.type,ti,tierIdx:ti,groups:[...(mod.groups||[])],tags:[...(mod.tags||[])],
+    des:!!mod.des,crafted:!!mod.crafted,fractured:!!mod.fractured,faction:mod.faction||null,
+    name:mod.tiers&&mod.tiers[ti]?mod.tiers[ti].val:mod.name,
+    source:mod.source||null},extra||{});
+}
+function simTier(t){ return Number.isInteger(t.tierIdx)?t.tierIdx:Number.isInteger(t.ti)?t.ti:0; }
+function simSatisfies(x,t){
+  return x.id===t.id && x.type===t.type && !!x.des===!!t.des && x.ti<=simTier(t)
+    && (!t.crafted || !!x.crafted) && (!t.fractured || !!x.fractured)
+    && (!t.source || x.source===t.source);
+}
+function legalAdd(st,mod,cap){
+  if(!mod || !mod.id || !["prefix","suffix"].includes(mod.type)) return false;
+  const c=st.rarity==="magic"?1:st.rarity==="rare"?cap:0;
+  if(st.mods.length>=2*c || st.mods.filter(x=>x.type===mod.type).length>=c) return false;
+  if(mod.crafted && st.mods.some(x=>x.crafted)) return false;
+  if(mod.des && st.mods.some(x=>x.des)) return false;
+  if(mod.fractured && st.mods.some(x=>x.fractured)) return false;
+  const g=mod.groups||[];
+  return !st.mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg)));
+}
+function simStateError(st,cap){
+  if(!st || !["normal","magic","rare"].includes(st.rarity) || !Array.isArray(st.mods)) return "invalid_item_state";
+  const built={rarity:st.rarity,mods:[]};
+  for(const m of st.mods){
+    if(!Number.isInteger(m.ti) || m.ti<0 || !legalAdd(built,m,cap)) return "illegal_affix_state";
+    built.mods.push(m);
   }
-
-  const present=anchor?[anchor]:[];
-  const adds=planAdds(base, all.filter(m=>m!==anchor), present, itemLvl);
-  let count=present.length;
-  adds.forEach(r=>{
-    cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); count++;
-    if(count===4 && all.length>4) steps.push(fractureStep());
-  });
-
-  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
-  steps.push({h:`Fix a low roll on an otherwise finished item`,
-    p:`If one mod landed but at a lower tier than you wanted, ${om("whittle")} + ${o("chaos")} removes the <b>lowest-level</b> mod and adds a random one in its place — only use it when the weak mod really is the lowest-level one. If you're swapping a mod with a Perfect/Corrupted Essence instead, ${om("sin_cryst")} / ${om("dex_cryst")} make it remove only a prefix / suffix.`,
-    why:`Chaos = remove one + add one. Whittling picks which mod it removes; the added mod is random, so expect to follow up.`,
-    chips:[om("whittle"),o("chaos"),om("sin_cryst"),om("dex_cryst")]});
-
-  cost+=COST.divine*2; T("orb:divine",3);
-  steps.push({h:`Perfect the numeric rolls`,
-    p:`When all ${all.length} target mods are present, use ${o("divine")} until the numbers are where you want them. For the final squeeze: ${om("blessed")} makes a Divine re-roll only the <b>implicit</b>, and ${om("sanctify")} makes the next Divine <b>Sanctify</b> the item: since patch 0.5 it <b>multiplies each mod's current value</b> (it no longer re-rolls within the range), so Divine the values high <i>first</i> — and it then <b>locks the item</b> from any further crafting.`,
-    why:`Divine only re-rolls the values inside the ranges you already have — it never changes which mods are on the item, so it's safe to spam at the end. Sanctification scales the values you already have, so it pays most on an item you've already Divined well.`,
-    chips:[o("divine"),om("blessed"),om("sanctify")]});
-
-  const sel=all.map(m=>`<span class="chip">${m.type==="prefix"?"🟦":"🟥"} ${m.name}</span>`).join(" ");
-  return `<h3 style="margin:0 0 4px;color:var(--gold2)">Your craft: ${base.name}</h3>
-    <div class="tagline" style="margin-bottom:14px">${sel}</div>
-    ${stepsHtmlOf(steps)}
-    <div class="summary">
-      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget (Exalted-equivalents, incl. omens, misses &amp; keeper re-adds)</span></div>
-      <div class="stat"><b>${anchor?"Essence-anchored":"Exalt-only"}</b><span>strategy: ${anchor?`guaranteed ${anchor.name}, then directed Exalts`:"build a rare, clear the starters, then directed Exalts"}</span></div>
-    </div>
-    <p class="legend" style="margin-top:14px"><b>Reading the odds &amp; tiers:</b> a percentage is the chance one directed add lands that mod at <b>your chosen tier or better</b>, from that orb's pool at item level ${itemLvl}. Greater (mod level 35+) and Perfect (50+) Exalts cut out low tiers but never guarantee the top one. Item level only enables higher tiers. Divine re-rolls values <i>within</i> a tier, never the tier. Already-present mods and every mod-group conflict are removed from the pool. ${OMENS.homog_exalt.n} on same-tag mods improves the odds a lot.</p>`;
+  return null;
 }
+function rollFrom(tab,st,cap,R){
+  if(!tab.tot) return null;
+  for(let tries=0;tries<48;tries++){
+    const r=R()*tab.tot; let lo=0,hi=tab.cum.length-1;
+    while(lo<hi){ const mid=(lo+hi)>>1; if(tab.cum[mid]<r) lo=mid+1; else hi=mid; }
+    const c=tab.items[lo]; if(legalAdd(st,c.mod,cap)) return c;
+  }
+  const legal=tab.items.filter(c=>legalAdd(st,c.mod,cap)); if(!legal.length) return null;
+  let tot=0; legal.forEach(c=>tot+=c.mod.tiers[c.ti].weight); let r=R()*tot;
+  for(const c of legal){ r-=c.mod.tiers[c.ti].weight; if(r<=0) return c; }
+  return legal[legal.length-1];
+}
+function simEssenceRecipe(C,t,kind){
+  if(!t || t.des) return null;
+  const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
+  if(!raw) return null;
+  const name=kind==="u"?t.essence:t.replEssence;
+  const recipes=(raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && e.ti<=simTier(t)
+    && raw.tiers[e.ti] && (!name || e.n===name));
+  if(!recipes.length) return null;
+  const e=recipes.reduce((a,b)=>b.lvl<a.lvl?b:a);
+  const output=sMod(raw,e.ti,{crafted:true,source:"essence:"+e.n});
+  return simSatisfies(output,t)?{name:e.n,kind,ti:e.ti,output}:null;
+}
+
+// The renderer and the simulator share this priority policy. After EVERY action, resume at
+// the first applicable stage. Stage descriptors are data; nextCraftAction executes them.
+function compileCraftPolicy(C,S){
+  S=S||{};
+  const targets=(C.targets||[]).filter(t=>!t.des).map(t=>Object.assign({},t,{tierIdx:simTier(t)}));
+  const desKeepers=(C.des||[]).filter(d=>d.keeper).map(d=>Object.assign({},d.state||d,{des:true,isKeeper:true,tierIdx:simTier(d.state||d)}));
+  const finalDes=(C.desTargets||[]).concat((C.targets||[]).filter(t=>t.des));
+  const desTargets=finalDes.filter((t,i,arr)=>!desKeepers.some(k=>k.id===t.id) && arr.findIndex(x=>x.id===t.id)===i)
+    .map(t=>Object.assign({},t,{des:true,tierIdx:simTier(t)}));
+  const all=targets.concat(desKeepers), requestedOrder=Array.isArray(S.order)?S.order:[];
+  const targetOrder=[...new Set(requestedOrder.concat(targets.map(t=>t.id)))].filter(id=>targets.some(t=>t.id===id));
+  const orbFor={};
+  targets.forEach(t=>{
+    const configured=S.orbFor&&S.orbFor[t.id];
+    const choices=methodOptions(C.base,t,C.start.mods.filter(m=>m.id!==t.id),C.itemLvl);
+    orbFor[t.id]=configured && MIN_MOD_LVL[configured]!=null && C.itemLvl>=MIN_MOD_LVL[configured]
+      ? configured : choices[0]?choices[0].key:"exalt";
+  });
+  const anchorTarget=targets.find(t=>t.id===S.anchor), swapTarget=targets.find(t=>t.id===S.repl);
+  const anchor=simEssenceRecipe(C,anchorTarget,"u"), swap=simEssenceRecipe(C,swapTarget,"r");
+  const stages=[{id:"validate",kind:"validate",condition:"Validate the entire current item and goal before any action or success decision."}];
+  stages.push({id:"transmute",kind:"transmute",ledger:{"orb:transmute":1},condition:"Only while the item is Normal; inspect the random modifier afterwards."});
+  if(anchor){
+    stages.push({id:"anchor_cleanup",kind:"anchor_cleanup",targetKind:"ordinary",targetId:anchorTarget.id,target:anchorTarget,
+      condition:"While Magic and the essence target is missing, remove unwanted starter modifiers before the upgrade; retain already satisfied targets."});
+    stages.push({id:"essence_anchor",kind:"essence_upgrade",targetKind:"ordinary",targetId:anchorTarget.id,target:anchorTarget,
+      essence:anchor.name,outcomeTier:anchor.ti,output:anchor.output,ledger:{["ess:"+anchor.name]:1},
+      condition:"Only on Magic with no crafted modifier, a missing target, and a legal exact essence output. Otherwise use Regal and ordinary acquisition."});
+  }
+  stages.push({id:"regal",kind:"regal",ledger:{"orb:regal":1},condition:"While Magic after the eligible essence branch is unavailable or its target already exists; inspect the added random modifier."});
+  if(swap){
+    stages.push({id:"cleanup_before_swap",kind:"prepare_essence_swap",targetKind:"ordinary",targetId:swapTarget.id,target:swapTarget,
+      essence:swap.name,outcomeTier:swap.ti,output:swap.output,
+      condition:"Reserve an all-junk side for the replacement. Clear every other-side junk modifier first, then trim the reserved side to one junk modifier. Never replace while a crafted modifier exists."});
+    stages.push({id:"essence_swap",kind:"essence_replace",targetKind:"ordinary",targetId:swapTarget.id,target:swapTarget,
+      essence:swap.name,outcomeTier:swap.ti,output:swap.output,
+      condition:"Once only one junk modifier remains on a side without keepers, use the corresponding Crystallisation omen and essence; validate the post-removal addition before spending. If unavailable, use ordinary acquisition."});
+  }
+  stages.push({id:"cleanup",kind:"cleanup",condition:"Remove unwanted modifiers before adding any target. Prefer sides without desecrated/crafted keepers, then the side with fewer ordinary keepers. Inspect every removal and recover losses."});
+  if(S.fracture) stages.push({id:"fracture",kind:"fracture",ledger:{"orb:fracture":1},
+    condition:"Once only: Rare, at least four satisfied natural keepers, another ordinary target missing, no existing fracture, and no crafted or desecrated modifier. The protected modifier is random."});
+  stages.push({id:"recover_keeper",kind:"recover_keeper",targetKind:"keeper",order:targetOrder,orbFor,
+    condition:"Recover missing original ordinary keepers before new additions, using their selected orb and checking the resulting tier. Missing desecrated or unknown crafted provenance stops as unresolved."});
+  stages.push({id:"add_target",kind:"add_target",targetKind:"ordinary",order:targetOrder,orbFor,
+    condition:"Add the first missing target in this order, with its selected side omen and orb. After any miss return to cleanup; do not assume existing targets survived."});
+  if(desTargets.length) stages.push({id:"desecration",kind:"desecration",targetKind:"new_desecrated",targets:desTargets,
+    unknownOdds:true,condition:"After ordinary targets and keepers are satisfied, stop the known-odds simulation. Obtain the new desecrated modifier separately; reveal odds and full-craft cost are unresolved."});
+  stages.push({id:"complete",kind:"complete",condition:"Complete only when every required known modifier is satisfied, no unwanted modifier remains, and the complete item state is legal."});
+  const canonicalS=Object.assign({},S,{orbFor,order:targetOrder});
+  const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap);
+  return {version:1,label:S.label||"Directed crafting policy",S:canonicalS,targets,desKeepers,desTargets,all,
+    targetOrder,orbFor,stages,scope:desTargets.length?"ordinary":"full",goalError,warnings:[]};
+}
+function simKeeper(policy,m){ return policy.all.some(t=>simSatisfies(m,t)) || policy.desTargets.some(t=>simSatisfies(m,t)); }
+function simMissing(policy,st){ return policy.targets.filter(t=>!st.mods.some(m=>simSatisfies(m,t))); }
+function simCleanupAction(policy,st,stageId,forcedSide){
+  const junk=st.mods.filter(m=>!simKeeper(policy,m) && !m.fractured);
+  const sides=["prefix","suffix"].filter(s=>(!forcedSide||s===forcedSide) && junk.some(m=>m.type===s));
+  const risk=s=>st.mods.filter(m=>m.type===s && !m.fractured && simKeeper(policy,m))
+    .reduce((v,m)=>v+(m.des?1000000:m.crafted?10000:1),0);
+  sides.sort((a,b)=>risk(a)-risk(b)); if(!sides.length) return null;
+  const side=sides[0];
+  return {stageId,kind:"annul",side,ledger:{"orb:annul":1,["omen:"+ANNUL_OMEN[side]]:1}};
+}
+function simSwapSide(C,policy,st,stage,rt){
+  if(rt.replUsed || st.rarity!=="rare" || st.mods.some(m=>m.crafted) || st.mods.some(m=>simSatisfies(m,stage.target))) return null;
+  const order=[stage.output.type,stage.output.type==="prefix"?"suffix":"prefix"];
+  return order.find(side=>{
+    const mods=st.mods.filter(m=>m.type===side);
+    if(!mods.length || mods.some(m=>m.fractured || simKeeper(policy,m))) return false;
+    // All junk is removed before this output, except the one reserved sacrifice.
+    const remaining=st.mods.filter(m=>simKeeper(policy,m));
+    return legalAdd({rarity:"rare",mods:remaining},stage.output,C.cap);
+  })||null;
+}
+function nextCraftAction(C,policy,st,rt){
+  rt=rt||{};
+  const missing=()=>simMissing(policy,st);
+  for(const stage of policy.stages){
+    const action=(kind,extra)=>Object.assign({stageId:stage.id,kind},extra||{});
+    switch(stage.kind){
+      case "validate": {
+        const err=(!Number.isInteger(C.itemLvl)||C.itemLvl<1||C.itemLvl>100)?"invalid_item_level":simStateError(st,C.cap)||policy.goalError;
+        if(err) return action("terminal",{status:"failed",reason:err});
+        if(st.mods.some(m=>m.fractured && !simKeeper(policy,m))) return action("terminal",{status:"failed",reason:"unwanted_fractured_modifier"});
+        if(policy.desKeepers.some(t=>!st.mods.some(m=>simSatisfies(m,t)))) return action("terminal",{status:"unresolved",reason:"lost_desecrated_keeper"});
+        const needs=missing().length || st.mods.some(m=>!simKeeper(policy,m)) || policy.desTargets.some(t=>!st.mods.some(m=>simSatisfies(m,t)));
+        if(needs && (st.corrupted||st.sanctified||st.mirrored)) return action("terminal",{status:"failed",reason:"item_cannot_be_modified"});
+        if(policy.targets.some(t=>t.fractured && !st.mods.some(m=>simSatisfies(m,t)))) return action("terminal",{status:"failed",reason:"missing_required_fracture"});
+        break;
+      }
+      case "transmute":
+        if(st.rarity==="normal") return action("transmute",{ledger:stage.ledger,side:"any",minLvl:0});
+        break;
+      case "anchor_cleanup":
+        if(st.rarity==="magic" && !st.mods.some(m=>simSatisfies(m,stage.target))){
+          const cleanup=simCleanupAction(policy,st,stage.id); if(cleanup) return cleanup;
+        }
+        break;
+      case "essence_upgrade":
+        if(st.rarity==="magic" && !st.mods.some(m=>simSatisfies(m,stage.target)) && !st.mods.some(m=>m.crafted)
+          && legalAdd({rarity:"rare",mods:st.mods},stage.output,C.cap))
+          return action("essence_upgrade",{targetId:stage.targetId,output:stage.output,ledger:stage.ledger});
+        break;
+      case "regal":
+        if(st.rarity==="magic") return action("regal",{ledger:stage.ledger,side:"any",minLvl:0});
+        break;
+      case "prepare_essence_swap": {
+        const side=simSwapSide(C,policy,st,stage,rt); if(!side) break;
+        const other=side==="prefix"?"suffix":"prefix";
+        const clearOther=simCleanupAction(policy,st,stage.id,other); if(clearOther) return clearOther;
+        if(st.mods.filter(m=>m.type===side).length>1) return simCleanupAction(policy,st,stage.id,side);
+        break;
+      }
+      case "essence_replace": {
+        const side=simSwapSide(C,policy,st,stage,rt); if(!side) break;
+        const sacrifice=st.mods.filter(m=>m.type===side && !m.fractured);
+        const junk=st.mods.filter(m=>!simKeeper(policy,m));
+        if(sacrifice.length===1 && junk.length===1 && !st.mods.some(m=>m.crafted)
+          && legalAdd({rarity:"rare",mods:st.mods.filter(m=>m!==sacrifice[0])},stage.output,C.cap))
+          return action("essence_replace",{targetId:stage.targetId,side,output:stage.output,
+            ledger:{["ess:"+stage.essence]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1}});
+        break;
+      }
+      case "cleanup": {
+        const cleanup=simCleanupAction(policy,st,stage.id); if(cleanup) return cleanup; break;
+      }
+      case "fracture":
+        if(st.rarity==="rare" && st.mods.length>=4 && missing().length && !st.mods.some(m=>m.fractured||m.des||m.crafted)
+          && st.mods.every(m=>simKeeper(policy,m))) return action("fracture",{ledger:stage.ledger});
+        break;
+      case "recover_keeper":
+      case "add_target": {
+        const miss=missing(), recovery=stage.kind==="recover_keeper";
+        const t=policy.targetOrder.map(id=>miss.find(m=>m.id===id)).find(m=>m && (recovery?m.isKeeper:!m.isKeeper));
+        if(!t) break;
+        if(t.crafted || t.source) return action("terminal",{status:"unresolved",reason:"missing_crafted_keeper_provenance",targetId:t.id});
+        const key=policy.orbFor[t.id];
+        if(MIN_MOD_LVL[key]==null || C.itemLvl<MIN_MOD_LVL[key]) return action("terminal",{status:"failed",reason:"ineligible_currency",targetId:t.id});
+        return action("exalt",{targetId:t.id,side:t.type,minLvl:MIN_MOD_LVL[key],orb:key,
+          ledger:{["orb:"+key]:1,["omen:"+ADD_OMEN[t.type]]:1}});
+      }
+      case "desecration":
+        if(stage.targets.some(t=>!st.mods.some(m=>simSatisfies(m,t)))) return action("terminal",{status:"conditional",reason:"new_desecration_unknown_odds"});
+        break;
+      case "complete":
+        if(!missing().length && st.mods.every(m=>simKeeper(policy,m))) return action("terminal",{status:"completed",reason:"targets_satisfied"});
+        return action("terminal",{status:"failed",reason:"no_legal_policy_action"});
+    }
+  }
+  return {stageId:"validate",kind:"terminal",status:"failed",reason:"incomplete_policy"};
+}
+
+function simSnapshot(st){ return {rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))}; }
+function simStopReason(opts){
+  if(opts.signal && opts.signal.aborted) return "cancelled";
+  if(opts.deadline && (opts.now||Date.now)()>=opts.deadline) return "deadline";
+  return null;
+}
+// Yields between small action batches so the browser can remain responsive inside a long trial.
+function* simTrialSteps(C,S,R,opts){
+  opts=opts||{}; const policy=S&&S.version===1&&S.stages?S:compileCraftPolicy(C,S);
+  const st=simSnapshot({rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
+  const counts={},rt={replUsed:false},trace=[]; let cost=0,actions=0,operations=0;
+  const cap=opts.maxActions==null?SIM_CAP_ACTIONS:Math.max(0,opts.maxActions);
+  const finish=(status,reason)=>({ok:status==="completed",completedOrdinary:status==="completed"||status==="conditional",
+    status,reason,cost,counts,actions,operations,terminalState:simSnapshot(st),
+    censored:status==="censored",unresolved:status==="unresolved",conditional:status==="conditional",
+    ...(opts.trace?{trace}:{}),scope:policy.scope});
+  for(;;){
+    const stopped=simStopReason(opts); if(stopped) return finish("censored",stopped);
+    const a=nextCraftAction(C,policy,st,rt);
+    if(a.kind==="terminal") return finish(a.status,a.reason);
+    const used=Object.values(a.ledger||{}).reduce((n,q)=>n+q,0);
+    if(actions+used>cap) return finish("censored","action_cap");
+    let removed=null,added=null,fractured=null,nextRarity=st.rarity;
+    if(a.kind==="transmute" || a.kind==="regal" || a.kind==="exalt"){
+      nextRarity=a.kind==="transmute"?"magic":a.kind==="regal"?"rare":st.rarity;
+      const rolled=rollFrom(C.table(a.side,a.minLvl),{rarity:nextRarity,mods:st.mods},C.cap,R);
+      if(!rolled) return finish("failed","empty_eligible_pool");
+      added=sMod(rolled.mod,rolled.ti);
+    } else if(a.kind==="annul"){
+      const eligible=st.mods.filter(m=>m.type===a.side && !m.fractured);
+      if(!eligible.length) return finish("failed","no_removable_modifier");
+      removed=eligible[Math.min(eligible.length-1,Math.floor(R()*eligible.length))];
+    } else if(a.kind==="essence_upgrade" || a.kind==="essence_replace"){
+      if(st.mods.some(m=>m.crafted)) return finish("failed","crafted_slot_occupied");
+      if(a.kind==="essence_upgrade"){
+        if(st.rarity!=="magic") return finish("failed","wrong_essence_rarity"); nextRarity="rare";
+      } else {
+        if(st.rarity!=="rare") return finish("failed","wrong_essence_rarity");
+        const eligible=st.mods.filter(m=>m.type===a.side && !m.fractured);
+        if(eligible.length!==1 || simKeeper(policy,eligible[0])) return finish("failed","unsafe_essence_replacement");
+        removed=eligible[0];
+      }
+      added=sMod(a.output,a.output.ti,{crafted:true});
+      if(!legalAdd({rarity:nextRarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return finish("failed","illegal_essence_output");
+    } else if(a.kind==="fracture"){
+      const eligible=st.mods.filter(m=>!m.fractured&&!m.des&&!m.crafted);
+      if(st.rarity!=="rare" || st.mods.length<4 || eligible.length!==st.mods.length) return finish("failed","ineligible_fracture");
+      fractured=eligible[Math.min(eligible.length-1,Math.floor(R()*eligible.length))];
+    } else return finish("failed","unknown_policy_action");
+    // Check cancellation/deadline again before committing a sampled transition or its currency.
+    const interrupted=simStopReason(opts); if(interrupted) return finish("censored",interrupted);
+    const proposed={rarity:nextRarity,mods:st.mods.filter(m=>m!==removed).concat(added?[added]:[])};
+    if(simStateError(proposed,C.cap)) return finish("failed","illegal_result_state");
+    for(const [k,q] of Object.entries(a.ledger||{})){ counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); }
+    st.rarity=nextRarity; st.mods=proposed.mods; if(fractured) fractured.fractured=true;
+    if(a.kind==="essence_replace") rt.replUsed=true;
+    actions+=used; operations++;
+    if(opts.trace) trace.push({stageId:a.stageId,kind:a.kind,targetId:a.targetId||null,side:a.side||null,ledger:Object.assign({},a.ledger),
+      removed:removed?sMod(removed,removed.ti):null,added:added?sMod(added,added.ti):null,
+      fractured:fractured?fractured.id:null,state:simSnapshot(st)});
+    if(operations%24===0) yield {type:"actions",actions,operations,cost};
+  }
+}
+function simTrial(C,S,R,opts){
+  const steps=simTrialSteps(C,S,R||mulberry(1),opts); let r=steps.next(); while(!r.done) r=steps.next(); return r.value;
+}
+function simSummary(policy,stats,minN){
+  const costs=stats.costs.sort((a,b)=>a-b),completed=costs.length;
+  const q=f=>completed?costs[Math.min(completed-1,Math.floor(completed*f))]:null;
+  const mean=completed?stats.completedCost/completed:Infinity;
+  const counts={}; for(const k in stats.completedCounts) counts[k]=stats.completedCounts[k]/completed;
+  const rate=stats.n?completed/stats.n:0;
+  const qualified=completed>=minN && rate>=0.9 && stats.unresolved===0;
+  return {S:policy.S,policy,n:stats.n,ok:stats.ok,conditional:stats.conditional,completedTrials:completed,
+    failed:stats.failed,censored:stats.censored,unresolved:stats.unresolved,excludedTrials:stats.n-completed,
+    rate,fullRate:stats.n?stats.ok/stats.n:0,scope:policy.scope,qualified,
+    qualifiesFull:qualified&&policy.scope==="full",qualifiesConditional:qualified&&policy.scope==="ordinary",
+    minTrials:minN,mean,perSuccess:mean, // compatibility alias: completed-trial mean, NEVER total spend / successes
+    p10:q(.1),median:q(.5),p90:q(.9),p99:q(.99),counts,costBasis:"completed_trials",
+    completedCost:stats.completedCost,totalSpent:stats.totalSpent,excludedCost:stats.totalSpent-stats.completedCost,
+    excludedCounts:stats.excludedCounts,reasonCounts:stats.reasonCounts,
+    statuses:{completed:stats.ok,conditional:stats.conditional,failed:stats.failed,censored:stats.censored,unresolved:stats.unresolved},
+    ...(stats.traces?{trials:stats.traces}:{})};
+}
+function* runStrategySteps(C,S,n,seed,deadline,minN,opts){
+  opts=opts||{}; minN=minN==null?SIM_MIN_COMPLETIONS:Math.max(1,minN);
+  const policy=S&&S.version===1&&S.stages?S:compileCraftPolicy(C,S),R=mulberry(seed==null?12345:seed);
+  const stats={n:0,ok:0,conditional:0,failed:0,censored:0,unresolved:0,totalSpent:0,completedCost:0,
+    costs:[],completedCounts:{},excludedCounts:{},reasonCounts:{},traces:opts.trace?[]:null};
+  const trialOpts=Object.assign({},opts,{deadline});
+  for(let i=0;i<Math.max(0,n);i++){
+    if(simStopReason(trialOpts)) break; // minN is a qualification threshold, never permission to exceed a deadline.
+    const r=yield* simTrialSteps(C,policy,R,trialOpts);
+    stats.n++; stats.totalSpent+=r.cost;
+    if(r.status==="completed") stats.ok++;
+    else if(r.status==="conditional") stats.conditional++;
+    else stats[r.status]++;
+    stats.reasonCounts[r.reason]=(stats.reasonCounts[r.reason]||0)+1;
+    const destination=r.completedOrdinary?stats.completedCounts:stats.excludedCounts;
+    for(const k in r.counts) destination[k]=(destination[k]||0)+r.counts[k];
+    if(r.completedOrdinary){ stats.costs.push(r.cost); stats.completedCost+=r.cost; }
+    if(stats.traces) stats.traces.push(r);
+    yield {type:"trial",n:stats.n,completed:stats.costs.length,status:r.status};
+    if(r.reason==="deadline"||r.reason==="cancelled") break;
+  }
+  return simSummary(policy,stats,minN);
+}
+function runStrategy(C,S,n,seed,deadline,minN,opts){
+  const steps=runStrategySteps(C,S,n,seed,deadline,minN,opts); let r=steps.next(); while(!r.done) r=steps.next(); return r.value;
+}
+function candidateStrategies(C,opts){
+  const T=C.targets.filter(t=>!t.des&&!t.isKeeper),startState=C.start.mods;
+  const retainedCrafted=startState.some(m=>m.crafted && C.targets.some(t=>simSatisfies(m,t)));
+  const anchors=[null],repls=[null];
+  if(!retainedCrafted && (C.start.rarity==="normal"||C.start.rarity==="magic")){
+    const up=T.filter(t=>simEssenceRecipe(C,t,"u")); if(up.length) anchors.push(up.reduce((a,m)=>m.weight<a.weight?m:a).id);
+  }
+  if(!retainedCrafted){ const rp=T.filter(t=>simEssenceRecipe(C,t,"r")); if(rp.length) repls.push(rp.reduce((a,m)=>m.weight<a.weight?m:a).id); }
+  const best={};
+  C.targets.filter(t=>!t.des).forEach(t=>{ const o=methodOptions(C.base,t,startState.filter(m=>m.id!==t.id),C.itemLvl)[0]; best[t.id]=o?o.key:"exalt"; });
+  const orbSets=[["cheapest",best]];
+  ["exalt","gexalt","pexalt"].forEach(k=>{ if(C.itemLvl>=MIN_MOD_LVL[k]) orbSets.push(["all "+k,Object.fromEntries(C.targets.filter(t=>!t.des).map(t=>[t.id,k]))]); });
+  const cost=t=>{ const o=methodOptions(C.base,t,startState.filter(m=>m.id!==t.id),C.itemLvl).find(x=>x.key===best[t.id]); return o?o.cost:Infinity; };
+  const cheapFirst=[...T].sort((a,b)=>cost(a)-cost(b)).map(t=>t.id),orders=[["cheap first",cheapFirst],["hard first",[...cheapFirst].reverse()]];
+  const fractures=[false]; if(!startState.some(m=>m.fractured) && C.targets.length>=5) fractures.push(true);
+  const out=[];
+  anchors.forEach(a=>repls.forEach(r=>{ if(a&&r) return;
+    orbSets.forEach(([on,ob])=>orders.forEach(([orn,order])=>fractures.forEach(f=>{
+      out.push({anchor:a,anchorKind:a?"u":null,repl:r,orbFor:ob,order,fracture:f,
+        label:[a?`essence anchor (${simEssenceRecipe(C,T.find(t=>t.id===a),"u").name})`:null,
+          r?`${simEssenceRecipe(C,T.find(t=>t.id===r),"r").name} swap`:null,on,orn,f?"fracture once":null].filter(Boolean).join(" · ")});
+    })));
+  }));
+  const seen=new Set(); return out.filter(s=>{ const k=JSON.stringify([s.anchor,s.repl,s.orbFor,s.order,s.fracture]); if(seen.has(k)) return false; seen.add(k); return true; });
+}
+function* searchCraftStrategies(C,opts){
+  opts=opts||{};
+  const screenN=opts.screenN==null?400:opts.screenN,finalN=opts.finalN==null?4000:opts.finalN,seed=opts.seed==null?12345:opts.seed;
+  const screenMs=opts.screenMs==null?1200:opts.screenMs,finalMs=opts.finalMs==null?1500:opts.finalMs;
+  const minN=opts.minTrials==null?SIM_MIN_COMPLETIONS:opts.minTrials,now=opts.now||Date.now;
+  const cands=candidateStrategies(C,opts),screened=[],finals=[]; const t0=now(),per=screenMs/Math.max(1,cands.length);
+  for(let i=0;i<cands.length;i++){
+    if(opts.signal&&opts.signal.aborted) break;
+    const steps=runStrategySteps(C,cands[i],screenN,seed+i,screenMs?t0+per*(i+1):0,opts.screenMinTrials||10,opts);
+    let r=steps.next(); while(!r.done){ yield Object.assign({phase:"screen",strategy:i+1,totalStrategies:cands.length},r.value); r=steps.next(); }
+    screened.push(r.value);
+  }
+  const score=r=>r.rate>=0.9 && r.completedTrials>0 && !r.unresolved?r.mean:Infinity;
+  screened.sort((a,b)=>score(a)-score(b)||b.rate-a.rate||b.completedTrials-a.completedTrials);
+  const shortlist=screened.filter(r=>r.n>0).slice(0,3),t1=now();
+  for(let i=0;i<shortlist.length;i++){
+    if(opts.signal&&opts.signal.aborted) break;
+    const steps=runStrategySteps(C,shortlist[i].policy,finalN,seed+1000+i,finalMs?t1+finalMs/Math.max(1,shortlist.length)*(i+1):0,minN,opts);
+    let r=steps.next(); while(!r.done){ yield Object.assign({phase:"final",strategy:i+1,totalStrategies:shortlist.length},r.value); r=steps.next(); }
+    // A lucky final rerun cannot erase observed unknown keeper recovery during screening.
+    r.value.screenUnresolved=shortlist[i].unresolved;
+    if(r.value.screenUnresolved){ r.value.qualified=false; r.value.qualifiesFull=false; r.value.qualifiesConditional=false; }
+    finals.push(r.value);
+  }
+  finals.sort((a,b)=>Number(b.qualified)-Number(a.qualified)||score(a)-score(b)||b.rate-a.rate);
+  const cancelled=!!(opts.signal&&opts.signal.aborted);
+  return {best:cancelled?null:finals.find(r=>r.qualifiesFull)||null,bestConditional:cancelled?null:finals.find(r=>r.qualifiesConditional)||null,
+    finals,screened,tried:screened.filter(r=>r.n>0).length,candidates:cands.length,screenN,finalN,minTrials:minN,cancelled};
+}
+function autoSimulate(C,opts){ const steps=searchCraftStrategies(C,opts); let r=steps.next(); while(!r.done) r=steps.next(); return r.value; }
+async function autoSimulateAsync(C,opts){
+  opts=opts||{}; const steps=searchCraftStrategies(C,opts),now=opts.now||Date.now; let slice=now(),r=steps.next();
+  while(!r.done){
+    if(r.value.type==="trial" && opts.onProgress) opts.onProgress(r.value);
+    if(now()-slice>=20){ await new Promise(resolve=>typeof setTimeout==="function"?setTimeout(resolve,0):resolve()); slice=now(); }
+    r=steps.next();
+  }
+  return r.value;
+}
+
+/* ===================== SHARED POLICY RECIPE ===================== */
+// Render the descriptors that nextCraftAction executes. This is a repeating priority checklist,
+// because an Annulment, Regal or fracture can change which action is legal next.
+function policyRecipeStep(stage, C, policy){
+  const esc=escapeHTML, o=ORB_CHIP, om=OMEN_CHIP;
+  const target=stage.target||policy.targets.find(t=>t.id===stage.targetId);
+  const names=ids=>ids.map(id=>policy.targets.find(t=>t.id===id)).filter(Boolean);
+  const condition=stage.condition?`<b>When:</b> ${esc(stage.condition)}<br>`:"";
+  const common={stageId:stage.id,why:"After this action, inspect the item and return to the first applicable rule in this checklist.",chips:[]};
+  let h,p;
+  switch(stage.kind){
+    case "transmute":
+      h="Make the Normal base Magic";
+      p=`Apply ${o("transmute")}. Its random modifier occupies a real slot. Keep it only if it meets a selected target's identity and tier.`;break;
+    case "anchor_cleanup":
+      h="Prepare the Magic essence anchor";
+      p=`Activate ${om("sin_annul")} to clear a prefix or ${om("dex_annul")} to clear a suffix, then use ${o("annul")} only when this rule calls for clearing the starter. A target rolled naturally can change whether the essence is needed or legal; check the next rule again.`;break;
+    case "essence_upgrade":
+      h=`Upgrade with ${esc(stage.essence||(target&&target.essence)||"the selected essence")}`;
+      p=`Apply the selected Magic-to-Rare essence only if its guaranteed modifier can legally fit. It produces <b>${esc(target?tierVal(target,stage.outcomeTier==null?target.essTi:stage.outcomeTier):"")}</b> and uses the item's one crafted-modifier slot. If that target already rolled naturally, skip the essence and use the Regal rule instead.`;break;
+    case "regal":
+      h="Make it Rare and inspect the Regal modifier";
+      p=`Use ${o("regal")} on the Magic item. It adds one random modifier. The cleanup and essence rules below use this new state, including its actual affix side; a wanted roll can satisfy a target immediately.`;break;
+    case "prepare_essence_swap":
+      h="Prepare a legal Rare-essence swap";
+      p=`Before the swap, clear other junk and trim the chosen removal side to one removable unwanted modifier. Use ${om("sin_annul")} or ${om("dex_annul")} with ${o("annul")} for the side being cleared. A crafted keeper blocks another crafted modifier. The swap must leave room and no mod-group conflict for its guaranteed result; otherwise follow the ordinary cleanup and add rules.`;break;
+    case "essence_replace":
+      h=`Swap the last junk modifier with ${esc(stage.essence||(target&&target.replEssence)||"the selected essence")}`;
+      p=`On the Rare item, activate ${om("sin_cryst")} for a prefix removal or ${om("dex_cryst")} for a suffix removal, then apply <b>${esc(stage.essence||(target&&target.replEssence)||"")}</b>. Only the chosen side's last junk modifier is eligible for removal. The guaranteed result is <b>${esc(target?tierVal(target,stage.outcomeTier==null?target.replEssTi:stage.outcomeTier):"")}</b>, occupying the crafted slot. If later additions miss on that side, their Annulments can remove this modifier; it is not permanently protected.`;break;
+    case "cleanup":
+      h="Remove unwanted modifiers and inspect every Annulment";
+      p=`Choose a side with junk using this policy's priority: avoid desecrated keepers first, then crafted keepers, then choose the fewest removable ordinary keepers, prefixes first on a tie. Activate that side's ${om("sin_annul")} or ${om("dex_annul")} and use ${o("annul")}. It removes a random eligible modifier on that side. Repeat the checklist after each pull, recover any ordinary keeper through its recovery rule, and never try to remove a fractured modifier. A lost desecrated or crafted keeper ends the priced policy if its exact recovery is unknown.`;break;
+    case "fracture":
+      h="Apply the policy's single conditional fracture";
+      p=`When the condition above is met, use ${o("fracture")} once. The Rare item must have at least four wanted modifiers and still need another target. Which modifier becomes fractured is random; inspect it and carry that actual protection through later Annulments. This conservative policy skips items with an existing fracture or crafted/desecrated modifiers. This is a required branch of the selected strategy whenever eligible; its simulated use is included in the ledger.`;break;
+    case "recover_keeper":
+    case "add_target": {
+      const ids=stage.order||policy.targetOrder||policy.targets.map(t=>t.id);
+      let targets=names(ids);
+      if(stage.kind==="recover_keeper") targets=targets.filter(t=>t.isKeeper);
+      else targets=targets.filter(t=>!t.isKeeper);
+      if(!targets.length)return null;
+      h=stage.kind==="recover_keeper"?"Recover missing ordinary keepers":"Add the first missing target in this order";
+      const list=targets.map(t=>{
+        const key=(stage.orbFor||policy.orbFor||{})[t.id]||"exalt";
+        return `<li><b>${esc(t.name)} (${esc(t.tierLabel)})</b> — ${om(ADD_OMEN[t.type])} + ${o(key)}.</li>`;
+      }).join("");
+      p=`Use the first applicable missing modifier below. Skip every target already present at its chosen tier or better; do not add a duplicate or a conflicting group.<ol>${list}</ol>A wrong modifier or a lower tier returns you to cleanup. All same-side unfractured keepers remain at risk. Greater and Perfect Exalted Orbs have minimum modifier levels 35 and 50, with the excluded-modifier-type exception; neither guarantees T1.`;break;
+    }
+    case "complete":
+      h="Check the entire modifier goal";
+      p=`Finish only when every selected keeper and target is present at the required tier, provenance and affix side, every unwanted modifier is gone, and all capacities and mod groups are legal. A fractured unwanted modifier cannot be ignored. ${policy.desTargets&&policy.desTargets.length?"The simulation covers the ordinary stage only; verify the new desecrated modifier yourself after the separate attempt.":"The modifier goal is complete at this point."}`;break;
+    default:return null;
+  }
+  return Object.assign(common,{h,p:condition+p});
+}
+function policyStepsHTML(steps){
+  return steps.map((s,i)=>`<div class="step" data-policy-stage="${escapeHTML(s.stageId||"finishing")}"><div class="num">${i+1}</div><div><h4>${s.h}</h4><div class="step-body">${s.p}</div><div class="why">${s.why||""}</div>${s.chips&&s.chips.length?`<div class="tagline">${s.chips.join("")}</div>`:""}</div></div>`).join("");
+}
+function buildPolicyPlan(C, result){
+  resetLedger();
+  if(!result || !result.qualified) return `<p class="legend">No reliable strategy found. Generate again after adjusting the item or targets.</p>`;
+  const policy=result.policy||compileCraftPolicy(C,result.S), newDes=policy.desTargets||[];
+  const conditional=policy.scope==="ordinary"||newDes.length>0;
+  craftTally=ledgerMerge({},result.counts||{});
+  const starting=C.start.mods.map(m=>`${escapeHTML(m.name)}${m.fractured?" (fractured)":""}${m.crafted?" (crafted)":""}`).join("; ")||"no explicit modifiers";
+  // Only the observed ordinary part is priced. The reveal is an explicit, separate one-attempt allowance.
+  const finalMods=C.targets.concat((C.des||[]).filter(d=>d.keeper).map(d=>d.state));
+  const ds=desecrateStep(C.base,newDes,{mods:finalMods,itemLvl:C.itemLvl,rarity:"rare"});
+  if(ds) ds.stageId="desecration";
+  // Only show opening moves that can apply to the item you actually start with: a found Rare never needs
+  // Transmute/Regal/Magic-essence steps, and a Magic item never needs Transmute. (The executed policy is unchanged.)
+  const startRarity=(C.start&&C.start.rarity)||"normal";
+  const notApplicable={rare:["transmute","anchor_cleanup","essence_upgrade","regal"],magic:["transmute"]}[startRarity]||[];
+  const steps=policy.stages.filter(s=>!notApplicable.includes(s.kind))
+    .map(s=>s.kind==="desecration"?ds:policyRecipeStep(s,C,policy)).filter(Boolean);
+  const ordinaryCost=ledgerPrice(result.counts||{}), attemptCost=ds&&ds.status==="ready"?ds.cost:0;
+  const blockedDes=ds&&ds.status==="blocked";
+  const estimate=ordinaryCost+attemptCost;
+  const finishing={stageId:"optional_finishing",h:"Optional numeric rolls and final item locking",p:`Only after the entire modifier goal, including desecration, is present: ${ORB_CHIP("divine")} rerolls values within their existing tiers and cannot reroll fractured modifiers. Choose your own Divine allowance; no fixed number guarantees perfect values. Sanctification multiplies each mod's current value and then locks the item. ${C.base.jewel?"Vaal corruption is an optional final gamble; it can change the finished jewel and is outside this policy's success rate. ":""}These optional actions are excluded from the listed currency estimate.`,why:"The simulator checks modifier identities, tiers and legal item state; it does not simulate numeric perfection or corruption outcomes.",chips:[]};
+  return `<h3 style="margin:0 0 10px;color:var(--gold2)">${C.mode==="finish"?"Finish":"Craft"} your ${escapeHTML(C.base.name)}</h3>
+    <p><b>Starting state:</b> ${escapeHTML(C.start.rarity)}, item level ${C.itemLvl}; ${starting}.</p>
+    <div class="banner"><b>Follow this repeating checklist.</b> After each random action, inspect the item, return to the top and perform the first applicable rule. Skip rules whose conditions are not met. The simulator uses these same policy stages.</div>
+    ${policyStepsHTML(steps.concat(finishing))}
+    <div class="summary"><div class="stat"><b>~${costDisp(estimate)}</b><span>${blockedDes?"completed ordinary-stage mean only; desecration blocked":conditional?"completed ordinary-stage mean + one desecration attempt; full craft total unknown":"mean currency spend in completed trials"}</span></div></div>
+    <p class="legend">${blockedDes?"No desecration attempt is scheduled or priced for this state. ":conditional?`Ordinary-stage mean: ${costDisp(ordinaryCost)}. One desecration attempt: ${costDisp(attemptCost)}. The attempt does not guarantee the chosen reveal. `:""}Unfinished-trial spending is reported separately, and base/replacement item prices are excluded. ${budgetNote()}</p>`;
+}
+// Compatibility entry points also use the shared simulator/policy; no separate analytic recipe exists.
+function planContext(base, keepers, junk, targets, itemLvl, rarity, mode){
+  const ordinary=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(m=>Object.assign({},m,{isKeeper:true})));
+  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx))},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode);
+  C.plan={keepers,junk,targets,itemLvl:C.itemLvl,rarity}; C.desTargets=keepers.concat(targets).filter(m=>m.des);
+  return C;
+}
+function searchAndBuild(C){
+  const res=autoSimulate(C,{screenN:60,finalN:300,screenMs:300,finalMs:500});
+  return buildPolicyPlan(C,res.best||res.bestConditional);
+}
+function buildPlan(base,pre,suf,itemLvl){return searchAndBuild(planContext(base,[],[],pre.concat(suf),itemLvl,"normal","custom"));}
+function buildPerfectPlan(base,pre,suf,itemLvl){return searchAndBuild(planContext(base,[],[],pre.concat(suf),itemLvl,"normal","perfect"));}
+function buildFinishPlan(base,keepers,junk,targets,itemLvl,rarity){return searchAndBuild(planContext(base,keepers,junk,targets,itemLvl,rarity||"rare","finish"));}
+function buildJewelPlan(base,pre,suf,itemLvl){return searchAndBuild(planContext(base,[],[],pre.concat(suf),itemLvl,"normal","jewel"));}
 
 /* ===================== PERFECT CRAFT (all-T1) ENGINE ===================== */
 // Honest "chase every mod at T1" recipe: at most one T1 guaranteed by an essence whose real outcome is
@@ -1076,252 +1698,103 @@ function buildPlan(base,pre,suf,itemLvl){
 // minimum modifier level to 50 but don't guarantee T1). Full determinism is NOT possible in 0.5.
 // The desecrated target is part of the ordered recipe: added after the normal mods and BEFORE any
 // finishing (Divine, Sanctify, Vaal), which would otherwise lock or corrupt the item first.
-function desecrateStep(base, des){
-  if(!des.length) return null;
-  const m=des[0], sk=base.jewel?"jewel":slotKeyOf(base.name), bn=BONES[sk];
-  return {h:`Add your desecrated mod: ${m.name}`,
-    p:`Do this <b>now, before any finishing step</b>. The item must be <b>Rare and item level 65+</b> with <b>one affix slot open</b> on the ${m.type} side (a full item loses a random mod to the bone). Apply a <b>Preserved ${bn.bone}</b>, then reveal at the <b>Well of Souls</b> and pick it — the Desecration section below has the omens.`,
-    why:`Desecrated mods only come from bones at the Well of Souls. Sanctify locks the item and Vaal corrupts it, so the desecration has to happen first.`,
-    chips:[]};
+// Faction omens (Liege/Sovereign/Blackblooded) only work on WEAPON or JEWELLERY desecration (PoE2DB).
+function desOmenFor(base, tgt){
+  const sk=base.jewel?"jewel":/\bfoc(?:us|i)\b/i.test(base.name)?"armour":/\btalisman\b/i.test(base.name)?"weapon":slotKeyOf(base.name);
+  const omenOK = sk==="weapon" || sk==="jewellery";
+  const fac = omenOK && tgt ? (FAC_KEY[tgt.faction]||null) : null;
+  return {sk, omenOK, fac, omen: fac ? FACTIONS[fac].omen : null};
 }
-function desOnlyIntro(base){
-  craftTally={}; simModel={mods:[],fixed:0};
-  return `<h3 style="margin:0 0 10px;color:var(--gold2)">Craft your ${base.name}</h3>
-    <div class="step"><div class="num">1</div><div><h4>Prep a Rare base, then desecrate</h4>
-    <p>Every mod you picked is a <b>desecrated</b> modifier, so the whole craft happens at the Well of Souls. Start with a <b>Rare ${base.name} at item level 65+</b> with open affix slots, then follow the Desecration steps below.</p>
-    <div class="why">Desecrated mods can't be added by Exalts or Essences — they only come from bones at the Well of Souls.</div></div></div>`;
-}
-function buildPerfectPlan(base,pre,suf,itemLvl){
-  craftTally={}; simModel={mods:[],fixed:0};
-  itemLvl=itemLvl||DEFAULT_ILVL;
-  const des=[...pre,...suf].filter(m=>m.des);
-  pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
-  const all=[...pre,...suf];
-  if(!all.length) return desOnlyIntro(base);
-  const ilvlReq=Math.max(...all.map(m=>m.ilvl));
-  const o=ORB_CHIP, om=OMEN_CHIP;
-
-  // The ONE guaranteed T1, only if an essence's real outcome is T1 for this base: prefer a Magic→Rare
-  // upgrade essence, else a Rare-item replace essence (Perfect/corrupted: removes a random mod first).
-  const up=all.filter(m=>m.essence), rp=all.filter(m=>m.replEssence);
-  const rarest=list=>list.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a);
-  const anchor = up.length ? rarest(up) : rp.length ? rarest(rp) : null;
-  const viaReplace = !!anchor && !anchor.essence;
-
-  const steps=[]; let cost=0;
-  steps.push({h:"Start with a MAX item-level white base",
-    p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ${itemLvl}</b> (your T1 targets need at least ${ilvlReq}).`,
-    why:`Every tier is capped by item level, and Perfect Exalted Orbs can't be used below item level 50. Use the highest-level base you can find.`,
-    chips:[]});
-
-  if(anchor && !viaReplace){
-    cost+=COST.transmute+COST.essence+COST.annul; T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
-    steps.push({h:"Lock your ONE guaranteed T1 (Essence)",
-      p:`${o("transmute")} → remove its random mod with ${o("annul")} (it's the only mod) unless it's one of your targets → apply <b>${anchor.essence}</b>. It upgrades the item to Rare with <b>${anchor.name} guaranteed at T1</b>.`,
-      why:`That essence's real outcome on a ${base.name} is T1 ${anchor.name}, so it's a true guarantee. Everything else is earned below.`,
-      chips:[o("transmute"),o("annul"),o("essence")]});
-  } else if(anchor){
-    cost+=COST.transmute+COST.regal+COST.annul+COST.essence; T("orb:transmute",1); T("orb:regal",1); T("orb:annul",1); T("orb:essence",1);
-    steps.push({h:"Lock your ONE guaranteed T1 (Rare-item essence)",
-      p:`${o("transmute")} → ${o("regal")} makes a Rare with 2 random mods. Remove one with ${o("annul")} so exactly <b>one</b> mod is left (keep it if it's a T1 target and remove the other). Then apply <b>${anchor.replEssence}</b>: it <b>removes a random mod</b> — with only one mod there, that's the junk — and adds <b>${anchor.name}</b> at T1.`,
-      why:`${anchor.replEssence} only works on a Rare item and replaces a random mod, so the item must be reduced to a single throwaway mod first or it could remove something you want.`,
-      chips:[o("transmute"),o("regal"),o("annul"),o("essence")]});
-  } else {
-    cost+=COST.transmute+COST.regal+2*(COST.annul+COST.omen); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
-    steps.push({h:"No guaranteed T1 for these mods",
-      p:`No essence's real outcome is T1 for any of your targets on a ${base.name}. ${o("transmute")} → ${o("regal")} to open a Rare, then earn every mod below.`,
-      why:`Without an essence that rolls T1 you get zero guaranteed T1s.`,
-      chips:[o("transmute"),o("regal")]});
-    steps.push(starterStep(2));
-  }
-
-  const present=anchor?[anchor]:[];
-  const adds=planAdds(base, all.filter(m=>m!==anchor), present, itemLvl);
-  let count=present.length, combinedP=1;
-  adds.forEach(r=>{
-    combinedP*=r.best?r.best.p:0;
-    cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); count++;
-    if(count===4 && all.length>4) steps.push(fractureStep());
+// Accept both the original array-of-mods argument and an explicit item state. Preserved bones have
+// no item-level minimum. Target reveal eligibility is a separate, conservatively checked condition.
+function desState(presentOrState, itemLvl, rarity){
+  const s=Array.isArray(presentOrState)?{mods:presentOrState}:(presentOrState||{});
+  return Object.assign({},s,{
+    mods:Array.isArray(s.mods)?s.mods:Array.isArray(s.present)?s.present:[],
+    itemLvl:Number(s.itemLvl??s.ilvl??itemLvl??DEFAULT_ILVL),
+    rarity:String(s.rarity??rarity??"rare").toLowerCase()
   });
-
-  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
-  cost+=COST.divine*3; T("orb:divine",3);
-  steps.push({h:"Perfect the T1 numbers",
-    p:`Once all ${all.length} mods are T1, finish with ${o("divine")} until the values land where you want.`,
-    why:`Divine only re-rolls the number inside each T1 tier — it never changes the mods, so it's safe to spam at the end.`,
-    chips:[o("divine")]});
-
-  const sel=all.map(m=>`<span class="chip">${m.type==="prefix"?"🟦":"🟥"} ${m.name} <b>T1</b></span>`).join(" ");
-  const oneIn = combinedP>0 ? Math.round(1/combinedP) : Infinity;
-  const earned=all.length-(anchor?1:0);
-  return `<div class="banner"><b>Reality check (patch 0.5):</b> there is no one-button all-T1 craft. <b>Perfect Exalted Orbs</b> only roll modifier level 50+ — that removes the low tiers, but tiers between level 50 and T1 can still land, so a T1 is never guaranteed. At most one mod can be hard-guaranteed, and only when an essence's real outcome is T1. The loop below is <i>force → check mod and tier → remove-wrong → retry</i>.</div>
-    <h3 style="margin:0 0 4px;color:var(--gold2)">Perfect craft (all T1): ${base.name}</h3>
-    <div class="tagline" style="margin-bottom:14px">${sel}</div>
-    ${stepsHtmlOf(steps)}
-    <div class="summary">
-      <div class="stat"><b>${anchor?"1 of "+all.length:"0 of "+all.length}</b><span>mods you can GUARANTEE at T1 ${anchor?`(${anchor.name}, via ${anchor.essence||anchor.replEssence})`:"(none — no essence rolls T1 here)"}</span></div>
-      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget for the full all-T1 chase (misses &amp; keeper re-adds included)</span></div>
-    </div>
-    <p class="legend" style="margin-top:14px"><b>The other ${earned} mod${earned===1?"":"s"}</b> are earned with the cheapest add orb for T1 (often Perfect Exalted, sometimes Greater). Landing each on the first try is about <b>1 in ${oneIn===Infinity?"∞":oneIn.toLocaleString()}</b> combined, so you grind the force→remove-wrong→retry loop and peek with Hinekora's Lock.</p>
-    <p class="legend" style="margin-top:6px">💡 If you don't literally need <i>every</i> mod at T1, the <b>🎯 Custom Craft</b> tab lets you accept T2/T3 and is usually far cheaper.</p>`;
 }
-
-/* ===================== FINISH MY ITEM ENGINE ===================== */
-// Start from a found/partly-crafted item: keep some mods, strip the junk, add targets.
-function buildFinishPlan(base, keepers, junk, targets, itemLvl){
-  craftTally={}; simModel={mods:[],fixed:0};
-  itemLvl=itemLvl||DEFAULT_ILVL;
-  const des=targets.filter(m=>m.des);
-  targets=targets.filter(m=>!m.des);   // desecrated targets are added at the Well of Souls (section below)
-  if(!junk.length && !targets.length) return desOnlyIntro(base);
-  const orb=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
-  const omen=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
-  const present=[...keepers,...junk];
-  const ilvlReq = targets.length ? Math.max(...targets.map(m=>m.ilvl)) : 0;
-  const addOmen={prefix:"sin_exalt",suffix:"dex_exalt"};
-  const annulOmen={prefix:"sin_annul",suffix:"dex_annul"};
-  const steps=[]; let cost=0;
-
-  const presHtml = present.length
-    ? present.map(m=>`<span class="chip">${m.type==="prefix"?"🟦":"🟥"} ${m.name} <b class="${m.role==="keep"?"badge-keep":"badge-junk"}">${m.role==="keep"?"keep":"remove"}</b></span>`).join(" ")
-    : `<i>(nothing marked as already on the item)</i>`;
-  steps.push({h:"Where you're starting",
-    p:`Your item right now:<div class="tagline" style="margin-top:6px">${presHtml}</div><div style="margin-top:8px">Goal: keep the ${keepers.length} keeper${keepers.length===1?"":"s"}, strip ${junk.length} junk mod${junk.length===1?"":"s"}${targets.length?`, and add ${targets.length} new mod${targets.length===1?"":"s"}`:""}.</div>`,
-    why:`Finishing a found item means working around what's already there — no Scouring in 0.5, so you can't start clean. The plan removes the junk and fills the freed slots.`,
-    chips:[]});
-
-  if(targets.length && present.length<=2 && keepers.filter(m=>m.type==="prefix").length<=1 && keepers.filter(m=>m.type==="suffix").length<=1 && junk.length===0){
-    steps.push({h:"Make it Rare if it's still Magic",
-      p:`If the item is still <b>Magic</b> (blue, ≤1 prefix + ≤1 suffix), use ${orb("regal")} to upgrade it to Rare so it can hold the mods you want to add.`,
-      why:`A Magic item caps at 1 prefix + 1 suffix — you need a Rare to fit more.`,
-      chips:[orb("regal")]});
+// Pure one-attempt description shared by the displayed action and its ledger. No successful reveal
+// is fabricated, no modifier is silently removed, and the supplied item state is never changed.
+function desAttempt(base, des, presentOrState, itemLvl, rarity){
+  const targets=Array.isArray(des)?des:des?[des]:[], state=desState(presentOrState,itemLvl,rarity);
+  const m=targets[0]||null, cap=base.jewel?2:3;
+  const counts={prefix:state.mods.filter(x=>x.type==="prefix").length,suffix:state.mods.filter(x=>x.type==="suffix").length};
+  const r={status:"blocked",code:"",reason:"",target:m,state,cap,counts,ledger:{},successProbability:null};
+  const block=(code,reason)=>Object.assign(r,{code,reason});
+  if(!m) return Object.assign(r,{status:"none",code:"no_target"});
+  if(targets.length!==1) return block("multiple_targets","An item can hold only one desecrated modifier. Choose a single final desecrated target.");
+  if(!m.des || !["prefix","suffix"].includes(m.type)) return block("invalid_target","Choose a known desecrated prefix or suffix before scheduling a bone.");
+  if(!Number.isInteger(state.itemLvl) || state.itemLvl<1 || state.itemLvl>100) return block("item_level","Enter the item's actual item level (1–100); a found item's level cannot be raised by crafting.");
+  if(state.mods.some(x=>!["prefix","suffix"].includes(x.type))) return block("unknown_modifier","The recorded item has a modifier with an unknown prefix/suffix type. Resolve its occupied side before scheduling desecration.");
+  if(counts.prefix>cap || counts.suffix>cap) return block("invalid_capacity",`The supplied item exceeds its ${cap}-prefix/${cap}-suffix capacity. Correct its recorded modifiers first.`);
+  if(state.rarity==="normal" && state.mods.length) return block("invalid_normal","A Normal item cannot already have explicit modifiers. Correct the recorded rarity or modifiers first.");
+  if(state.rarity==="magic" && (counts.prefix>1 || counts.suffix>1)) return block("invalid_magic","A Magic item can have at most one prefix and one suffix. Correct its recorded rarity or modifiers first.");
+  const existing=state.mods.filter(x=>x.des || x.unrevealedDesecrated);
+  if(existing.length>1) return block("multiple_existing","The supplied item already lists more than one desecrated modifier. Correct its recorded state first.");
+  const tier=x=>x.tierIdx??x.ti??0;
+  if(existing.length===1 && existing[0].id===m.id && !existing[0].unrevealedDesecrated && tier(existing[0])<=tier(m)){
+    return Object.assign(r,{status:"already_present",code:"already_present",reason:"The selected desecrated modifier is already present at the requested tier or better; no bone is needed."});
   }
-
-  if(targets.length){ steps.push({h:"Heads up: your item level is fixed",
-    p:`Planned for <b>item level ${itemLvl}</b> (set at the top — use your item's real level). A found item's item level can't be changed — it must be <b>≥ ${ilvlReq}</b> for your target tiers, and Greater/Perfect Exalts need item level 35/50. If it's lower, drop those targets to a tier the item can actually roll.`,
-    why:`Item level caps which tiers exist; you can't add a tier above the item's ilvl.`, chips:[]}); }
-
-  // A Rare-item essence (Perfect/corrupted) REMOVES a random mod before adding its guaranteed one. It's only
-  // safe when it can be aimed (Crystallisation omen) at a side holding junk and no keepers — then it
-  // swaps that junk for the target in one step. Normal essences need a Magic item, so they don't apply here.
-  const cryst={prefix:"sin_cryst",suffix:"dex_cryst"};
-  const sideCount=(arr,t)=>arr.filter(x=>x.type===t).length;
-  const essSide=m=>["prefix","suffix"].find(sd=>sideCount(junk,sd)>0 && sideCount(keepers,sd)===0 &&
-      (m.type===sd || sideCount([...keepers,...junk],m.type)<3));
-  const essTarget = targets.filter(m=>m.replEssence && essSide(m)).sort((a,b)=>a.tiers[0].weight-b.tiers[0].weight)[0];
-  let swapped=null;
-  if(essTarget){
-    const sd=essSide(essTarget), pEss=exPrice(essTarget.replEssence,6);
-    cost+=pEss+COST.omen; T("orb:essence",1); T("omen:"+cryst[sd],1); simModel.fixed+=pEss;
-    swapped=junk.find(m=>m.type===sd);
-    steps.push({h:`Swap a junk ${sd} for ${essTarget.name} (Essence)`,
-      p:`Activate ${omen(cryst[sd])}, then apply <b>${essTarget.replEssence}</b>. It removes a random <b>${sd}</b> — that side only holds junk, so nothing you keep is at risk — and adds <b>${essTarget.name}</b> (${essTarget.replEssTier}) guaranteed.`,
-      why:`${essTarget.replEssence} works on a Rare by replacing a random mod. Aiming it at an all-junk side turns one junk removal and one target add into a single deterministic step.`,
-      chips:[omen(cryst[sd]),orb("essence")]});
+  const locked=["corrupted","sanctified","mirrored"].find(k=>state[k]);
+  if(locked) return block("locked_item",`The item is ${locked}; this bone recipe cannot be applied to it.`);
+  if(existing.length || state.unrevealedDesecrated || state.desecrated){
+    return block("existing_desecrated","The item already has a different, lower-tier, or unrevealed desecrated modifier. Reveal or explicitly replace that modifier first; this plan does not remove it automatically.");
   }
-
-  junk.filter(m=>m!==swapped).forEach(m=>{
-    const sideKeepers=keepers.filter(k=>k.type===m.type);
-    cost+=COST.annul+COST.omen; T("orb:annul",1); T("omen:"+annulOmen[m.type],1);
-    if(sideKeepers.length===0){
-      steps.push({h:`Remove junk: ${m.name}`,
-        p:`No keeper shares its side, so it's a clean pull: ${omen(annulOmen[m.type])} + ${orb("annul")} removes a ${m.type}, and ${m.name} is the only ${m.type} you don't want — gone.`,
-        why:`Directional Annulment removes a random affix of the chosen side; with no keeper on that side, the junk is the only thing that can go.`,
-        chips:[omen(annulOmen[m.type]),orb("annul")]});
-    } else {
-      cost+=COST.fracture; T("orb:fracture",1);
-      steps.push({h:`Remove junk: ${m.name} — careful, keeper on this side`,
-        p:`A keeper (<b>${sideKeepers.map(k=>k.name).join(", ")}</b>) shares the ${m.type} side, so a plain ${omen(annulOmen[m.type])} + ${orb("annul")} could hit the keeper instead. Safer: get the item to 4+ affixes and ${orb("fracture")} to lock a keeper first, OR use ${omen("whittle")} + ${orb("chaos")} if ${m.name} is a lower tier than your keeper (Whittling eats the lowest-level affix).`,
-        why:`Annulment can't target a specific mod, only a side — and this side holds a keeper. Fracturing protects the keeper; Whittling targets the weakest roll, usually the junk.`,
-        chips:[orb("fracture"),omen("whittle"),orb("chaos"),omen(annulOmen[m.type]),orb("annul")]});
-    }
+  if(state.rarity!=="rare") return block("rarity",`The supplied item is ${state.rarity}. A Preserved bone needs a Rare item; complete its rarity upgrade and record the resulting random modifiers before desecrating.`);
+  if(Number.isFinite(m.ilvl) && m.ilvl>state.itemLvl) return block("target_level",`The selected tier is recorded at modifier level ${m.ilvl}, above this item's level ${state.itemLvl}. Its reveal eligibility here has not been verified, so no target-specific attempt is scheduled. The Preserved bone itself has no minimum item level.`);
+  if(counts[m.type]>=cap) return block("target_side_full",`All ${cap} ${m.type} slots are occupied. A free ${m.type} slot is required to add this target while preserving the recorded modifiers.`);
+  const conflict=findConflict([...state.mods,m]);
+  if(conflict) return block("mod_conflict",`${conflict[0].name} and ${conflict[1].name} share a modifier group. The desecrated target cannot coexist with the recorded item.`);
+  const other=m.type==="prefix"?"suffix":"prefix", needSide=counts[other]<cap;
+  const {sk,omen:factionOmen}=desOmenFor(base,m), necromancy=needSide?(m.type==="prefix"?"sin_necro":"dex_necro"):null;
+  const boneName="Preserved "+BONES[sk].bone, ledger={};
+  ledgerAdd(ledger,"bone:"+boneName,1);
+  ledgerAdd(ledger,"omen:ab_echoes",1);
+  if(factionOmen) ledgerAdd(ledger,"omen:"+factionOmen,1);
+  if(necromancy) ledgerAdd(ledger,"omen:"+necromancy,1);
+  return Object.assign(r,{status:"ready",code:"ready",other,needSide,sk,boneName,factionOmen,necromancy,ledger});
+}
+function spendDesecration(base, m, presentOrState, itemLvl, rarity){
+  const attempt=desAttempt(base,m,presentOrState,itemLvl,rarity);
+  return Object.entries(attempt.ledger).reduce((sum,[key,qty])=>sum+spendExtra(key,qty),0);
+}
+function desecrateStep(base, des, presentOrState, itemLvl, rarity){
+  const a=desAttempt(base,des,presentOrState,itemLvl,rarity);
+  if(a.status==="none") return null;
+  const common={status:a.status,code:a.code,ledger:a.ledger,cost:0,successProbability:null,chips:[]};
+  if(a.status==="already_present") return Object.assign(common,{
+    h:"Keep your existing desecrated mod",p:a.reason,
+    why:"No desecration currency is scheduled, and the existing item is preserved."
   });
-
-  const adds=planAdds(base, targets.filter(m=>m!==essTarget), essTarget?[...keepers,essTarget]:[...keepers], itemLvl);
-  adds.forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
-
-  cost+=COST.divine*2; T("orb:divine",3);
-  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
-  steps.push({h:"Perfect the rolls",
-    p:`Once the mods are right, ${orb("divine")} to push the numeric values up (within their tiers).`,
-    why:`Divine only re-rolls values, never the mods — safe at the end.`,
-    chips:[orb("divine")]});
-
-  const stepsHtml=steps.map((s,i)=>`<div class="step"><div class="num">${i+1}</div><div>
-    <h4>${s.h}</h4><p>${s.p}</p><div class="why">${s.why}</div>
-    ${s.chips.length?`<div class="tagline">${s.chips.join("")}</div>`:""}</div></div>`).join("");
-
-  return `<h3 style="margin:0 0 10px;color:var(--gold2)">Finish your ${base.name}</h3>
-    ${stepsHtml}
-    <div class="summary">
-      <div class="stat"><b>${junk.length}✕ / ${targets.length}＋</b><span>mods to remove / add (keeping ${keepers.length})</span></div>
-      <div class="stat"><b>~${Math.round(cost)} ex</b><span>rough currency budget to finish from here</span></div>
-    </div>
-    <p class="legend" style="margin-top:14px">The trickiest part of finishing a found item is removing a junk mod that shares a side with a keeper — Annulment can't pick which it hits. Fracture-lock keepers first, or lean on Whittling to target the lowest-tier (usually junk) roll.${essTarget?` The essence swap above guarantees <b>${essTarget.name}</b> without risking a keeper.`:""}</p>`;
+  if(a.status!=="ready") return Object.assign(common,{
+    h:"Desecration checkpoint",p:a.reason,
+    why:"No bone or omen is charged while this prerequisite remains unresolved. Re-evaluate the actual item state before applying currency."
+  });
+  const m=a.target, o=OMEN_CHIP;
+  common.cost=Object.entries(a.ledger).reduce((sum,[key,qty])=>sum+spendExtra(key,qty),0);
+  return Object.assign(common,{
+    h:`Add your desecrated mod: ${m.name} — one attempt`,
+    p:`Use the existing <b>Rare ${base.name}, item level ${a.state.itemLvl}</b> (${a.counts.prefix}/${a.cap} prefixes, ${a.counts.suffix}/${a.cap} suffixes), <b>before any Sanctification or Vaal step</b>. ${a.needSide?`Both sides have room, so activate ${o(a.necromancy)} before the bone to reserve a <b>${m.type}</b> slot. `:`The ${a.other} side is full, so its only open side is ${m.type}; no Necromancy omen is needed. `}${a.factionOmen?`Activate ${o(a.factionOmen)} for this target's faction before the bone. `:""}Apply one <b>${a.boneName}</b>. Activate ${o("ab_echoes")} <b>before revealing</b> at the <b>Well of Souls</b> for one reroll of the three options, and select <b>${m.name}</b> only if it is offered. A missed reveal leaves the target unresolved; record the resulting item before planning another attempt.`,
+    why:"This is the price of one attempt only. The target's reveal probability and the number of retries are unknown, so no success rate, full crafting budget, or guaranteed recovery is claimed. Preserved bones do not require item level 65.",
+    chips:[`<span class="chip">🦴 ${a.boneName}</span>`,o("ab_echoes")].concat(a.necromancy?[o(a.necromancy)]:[],a.factionOmen?[o(a.factionOmen)]:[])
+  });
 }
-
-/* ===================== JEWEL ENGINE ===================== */
-// Jewels cap at 2 prefix + 2 suffix (4 mods); the 5th only comes from a Vaal corruption.
-function buildJewelPlan(base, pre, suf, itemLvl){
-  craftTally={}; simModel={mods:[],fixed:0};
-  itemLvl=itemLvl||DEFAULT_ILVL;
-  const des=[...pre,...suf].filter(m=>m.des);
-  pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
-  const all=[...pre,...suf];
-  if(!all.length) return desOnlyIntro(base);
-  const orb=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
-  const omen=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
-  const ilvlReq=Math.max(...all.map(m=>m.ilvl));
-  const addOmen={prefix:"sin_exalt",suffix:"dex_exalt"};
-  const annulOmen={prefix:"sin_annul",suffix:"dex_annul"};
-  const steps=[]; let cost=0;
-
-  // anchor only if an essence's real outcome meets the chosen tier; otherwise every mod is acquired below
-  const ess=all.filter(m=>m.essence);
-  const anchor = ess.length ? ess.reduce((a,m)=>m.tiers[0].weight<a.tiers[0].weight?m:a) : null;
-
-  steps.push({h:"Start with a white jewel",
-    p:`Get a <b>Normal (white) ${base.name}</b> at <b>item level ${itemLvl}</b> (your targets need at least ${ilvlReq}). Jewels cap at <b>2 prefixes + 2 suffixes</b> (4 explicit mods) — a 5th only comes from Vaal corruption (last step).`,
-    why:`Jewels follow the same affix rules as gear, but with a lower cap. Item level still gates the tiers you can roll.`, chips:[]});
-
-  if(anchor){
-    cost+=exPrice("Essence",6)+exPrice("Orb of Transmutation",0.4)+exPrice("Orb of Annulment",220); T("orb:transmute",1); T("orb:annul",1); T("orb:essence",1);
-    steps.push({h:`Guarantee your key mod with an Essence`,
-      p:`${orb("transmute")} → remove its random mod with ${orb("annul")} (it's the only mod) unless it's a target → <b>${anchor.essence}</b> makes it Rare with <b>${tierVal(anchor,anchor.essTi)} (${anchor.essTier})</b> guaranteed.`,
-      why:`That essence's real outcome meets your ${anchor.tierLabel} target, so it's a true guarantee.`, chips:[orb("transmute"),orb("annul"),orb("essence")]});
-  } else {
-    cost+=exPrice("Regal Orb",1.5)+exPrice("Orb of Transmutation",0.4)+2*exPrice("Orb of Annulment",220); T("orb:transmute",1); T("orb:regal",1); T("orb:annul",2); T("omen:sin_annul",1); T("omen:dex_annul",1);
-    steps.push({h:`Open a Rare jewel`,
-      p:`${orb("transmute")} → ${orb("regal")} to make it Rare, then add the rest below.`,
-      why:`No essence guarantees any of these mods at your tier, so open the Rare and add every mod with the cheapest method.`, chips:[orb("transmute"),orb("regal")]});
-    steps.push(starterStep(2));
+function desOnlyIntro(base, des, initialState, itemLvl, rarity){
+  resetLedger();
+  // A caller finishing an existing item must pass its state. A genuinely new craft starts Normal;
+  // do not fabricate an empty Rare after random upgrades or reset a supplied Rare to a white base.
+  const state=desState(initialState??{mods:[],rarity:rarity??"normal"},itemLvl,rarity);
+  const step=desecrateStep(base,des,state);
+  if(!step) return `<h3 style="margin:0 0 10px;color:var(--gold2)">Craft your ${base.name}</h3><p>No desecrated target was selected.</p>`;
+  let prep="";
+  if(step.code==="rarity" && ["normal","magic"].includes(state.rarity)){
+    prep=`<p class="legend">Your existing item is <b>${state.rarity}, item level ${state.itemLvl}</b>. ${state.rarity==="normal"?"A Transmutation followed by a Regal":"A Regal"} upgrades it to Rare and adds random modifiers. Use the ordinary preparation policy, then record every resulting modifier and recheck the target side. No empty Rare state or successful reveal is assumed here.</p>`;
   }
-
-  planAdds(base, all.filter(m=>m!==anchor), anchor?[anchor]:[], itemLvl).forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
-
-  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
-  cost+=exPrice("Divine Orb",375)*0.5; T("orb:divine",2);
-  steps.push({h:"Perfect the values", p:`${orb("divine")} until the numbers land where you want.`,
-    why:`Divine re-rolls the values inside the tiers you already have.`, chips:[orb("divine")]});
-
-  cost+=exPrice("Vaal Orb",3); T("orb:vaal",1);
-  steps.push({h:"🎲 Go for a 5th mod — Vaal corruption",
-    p:`This is the <b>only</b> way past 4 mods. ${orb("vaal")} your finished 4-mod jewel: one outcome <b>adds a 5th (corrupted) modifier</b> (it appears as an implicit). But Vaal is a <b>pure gamble in 0.5</b> — the Omen of Corruption that used to control it was removed — and other outcomes can re-roll, remove a mod, or do nothing. The result is <b>permanent</b>. <b>The play:</b> craft a STACK of good 4-mod jewels, Vaal them all, and keep the ones that hit a clean 5th. Never corrupt a jewel you can't afford to lose.`,
-    why:`Corruption bypasses the affix cap — the only route to a 5-mod jewel — but it's unconditional RNG now, so treat each Vaal as disposable and play the volume game.`,
-    chips:[orb("vaal")]});
-
-  const sel=all.map(m=>`<span class="chip">${m.type==="prefix"?"🟦":"🟥"} ${m.name}</span>`).join(" ");
-  const stepsHtml=steps.map((s,i)=>`<div class="step"><div class="num">${i+1}</div><div><h4>${s.h}</h4><p>${s.p}</p><div class="why">${s.why}</div>${s.chips.length?`<div class="tagline">${s.chips.join("")}</div>`:""}</div></div>`).join("");
-  return `<h3 style="margin:0 0 4px;color:var(--gold2)">Craft your ${base.name}</h3>
-    <div class="tagline" style="margin-bottom:14px">${sel}</div>
-    ${stepsHtml}
-    <div class="summary">
-      <div class="stat"><b>${all.length} of 4</b><span>explicit jewel mods (cap 2 prefix + 2 suffix)</span></div>
-      <div class="stat"><b>~${costDisp(cost)}</b><span>expected for the 4-mod base + 1 Vaal for the 5th</span></div>
-    </div>
-    <p class="legend" style="margin-top:14px">A 5-mod jewel = a clean 4-mod jewel + a lucky Vaal. Since corruption can't be controlled in 0.5, the realistic path is volume: make several, corrupt them all, keep the winners.</p>`;
+  return `<h3 style="margin:0 0 10px;color:var(--gold2)">Craft your ${base.name}</h3>${prep}${stepsHtmlOf([step])}
+    ${step.status==="ready"?`<div class="summary"><div class="stat"><b>~${costDisp(step.cost)}</b><span>one desecration attempt only</span></div></div><p class="legend">The reveal can miss. Success odds, retries, and a completed-item budget are unknown.</p>`:""}`;
 }
-
 /* ===================== DESECRATION / WELL OF SOULS (woven into every plan) ===================== */
 // Abyss crafting: desecrate a Rare item with a bone, then reveal a powerful desecrated
 // modifier (1 of 3) at the Well of Souls. Appended to every craft as an available technique.
@@ -1333,26 +1806,21 @@ function desPrice(name){
   return ` <span class="price">≈ ${a<10?a.toFixed(1):Math.round(a).toLocaleString()} ${u}</span>`;
 }
 const FAC_KEY={Amanamu:"amanamu",Ulaman:"ulaman",Kurgal:"kurgal"};
-function desecrationSection(base, desTargets){
+function desecrationSection(base, desTargets, presentOrState, itemLvl, rarity){
   if(!base) return "";
   desTargets = desTargets || [];
   const omen=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
-  const sk=base.jewel ? "jewel" : slotKeyOf(base.name), bn=BONES[sk];
+  const tgt = desTargets[0] || null;
+  const {sk,omenOK, fac:recFac, omen:recOmen} = desOmenFor(base,tgt), bn=BONES[sk];
   const boneName=`Preserved ${bn.bone}`;
   const bone=`<span class="chip" data-tip="${BONE_TIERS.Preserved} — desecrates a Rare ${bn.slot}">🦴 ${boneName}</span>`;
-  // Faction omens (Liege/Sovereign/Blackblooded) only work on WEAPON or JEWELLERY desecration (PoE2DB).
-  const omenOK = sk==="weapon" || sk==="jewellery";
-  const tgt = desTargets[0] || null;                       // patch 0.5: max 1 desecrated mod per item
-  const tgtFac = tgt ? FAC_KEY[tgt.faction] : null;
-  const recFac = !omenOK ? null : tgt ? (tgtFac||null) : "ulaman";   // the target's own faction, else a default
-  const recOmen = recFac ? FACTIONS[recFac].omen : null;
+  const attempt=tgt && presentOrState!==undefined?desAttempt(base,desTargets,presentOrState,itemLvl,rarity):null;
+  // This section is reference material only. The ordered plan owns every currency charge.
+  if(desTargets.length>1) return `<div class="desblock"><h3>🦴 Desecration checkpoint</h3><p>An item can hold only <b>1</b> desecrated mod in 0.5. Choose one target; removing one to reveal another does not keep both.</p></div>`;
 
-  // The desecrated TARGET the user picked — list it + tally the currency into the shopping list.
+  // The target and any supplied state are displayed without changing the plan's ledger.
   let targetBlock="";
   if(tgt){
-    T("bone:"+boneName, 1);
-    T("omen:ab_echoes", 2);
-    if(recOmen) T("omen:"+recOmen, 1);
     targetBlock=`<p class="legend" style="margin:0 0 6px">Your desecrated target (an item can hold only <b>1</b> desecrated mod in 0.5):</p>
       <ul class="destargets"><li><b>${tgt.name}</b> <span class="despill">🦴 ${tgt.faction||"desecrated"}</span> ${recOmen?`→ reveal with ${omen(recOmen)}`:omenOK?`→ any pool (no faction omen for it)`:`→ no faction omen on a ${bn.slot} (they only work on weapons &amp; jewellery)`}</li></ul>`;
   }
@@ -1365,21 +1833,27 @@ function desecrationSection(base, desTargets){
     const me=k===recFac;
     return `<tr${me?' class="hl"':''}><td>${omen(FACTIONS[k].omen)}${desPrice(OMENS[FACTIONS[k].omen].n)}</td><td>${FACTIONS[k].name} — ${FACTIONS[k].desc}${me?` <b style="color:var(--gold2)">· ${tgt?"your target's faction":"suggested"}</b>`:''}${omenOK?"":" · <i>weapons &amp; jewellery only</i>"}</td></tr>`;
   }).join("");
+  const nec=tgt?(tgt.type==="prefix"?"sin_necro":"dex_necro"):null;
+  const stateNote=attempt?`<p class="legend"><b>Recorded state:</b> ${attempt.state.rarity}, item level ${attempt.state.itemLvl}; ${attempt.counts.prefix}/${attempt.cap} prefixes and ${attempt.counts.suffix}/${attempt.cap} suffixes. ${attempt.status==="ready"?"A one-attempt desecration action fits this state.":attempt.reason}</p>`:"";
+  const prereq=tgt?`Use a <b>Rare item with a free ${tgt.type} slot</b>, no existing desecrated modifier, and no Corrupted, Sanctified, or Mirrored state. Preserve the item's actual level; this Preserved bone does not require level 65.`:`Use a <b>Rare item with an open affix slot</b> and no existing desecrated modifier. Apply desecration before Sanctification or corruption. Preserved bones do not impose a minimum item level.`;
+  const sideText=tgt?(attempt&&attempt.status==="ready"?(attempt.needSide?`Both sides have room: activate ${omen(nec)} <b>before applying the bone</b> to reserve the ${tgt.type} side.`:`The opposite side is full; a ${tgt.type} is the only open side, so no Necromancy omen is needed.`):`If the opposite side also has room, activate ${omen(nec)} <b>before applying the bone</b> to reserve a ${tgt.type}. If the ${tgt.type} side is full, resolve that capacity problem first.`):`For a specific prefix or suffix, use the matching Sinistral or Dextral Necromancy omen when both sides have room. A bone on a full item can remove an existing modifier.`;
+  const factionText=recOmen?`For your target's faction, activate ${omen(recOmen)}${desPrice(OMENS[recOmen].n)} before applying the bone; it guarantees a ${FACTIONS[recFac].name.split(" ")[0]} modifier.`:omenOK?`Use a faction omen only when it matches your selected target; no faction is chosen by default.`:`Faction omens only work on weapons and jewellery; do not buy one for a ${bn.slot}.`;
+  const steps=attempt&&attempt.status!=="ready"
+    ? `<li>${attempt.reason} No desecration currency is scheduled for this state.</li>`
+    : `<li>${prereq}</li><li>${sideText}</li><li>${factionText}</li>
+      <li>Apply the bone, then activate ${omen("ab_echoes")}${desPrice("Omen of Abyssal Echoes")} <b>before revealing</b> at the <b>Well of Souls</b>. Reveal three choices; Echoes permits one reroll. Select the target only if it appears.</li>
+      <li>If the reveal misses, the target remains unresolved. To deliberately replace the resulting desecrated mod, activate ${omen("ab_light")}${desPrice("Omen of Light")} and use an <b>Orb of Annulment</b>, then recheck the item before another bone. This removes the previous desecrated modifier; it never preserves two.</li>`;
   return `<div class="desblock">
-    <h3>🦴 Desecration — ${tgt?"your desecrated target":"add a mod the normal pool can't roll"}</h3>
+    <h3>🦴 Desecration reference — ${tgt?"your desecrated target":"Well of Souls"}</h3>
     ${targetBlock}
-    <p class="legend" style="margin:0 0 8px">Desecrated mods can't come from Exalts, Essences or any normal craft. For your <b>${base.name}</b> (${bn.slot}) use a ${bone}${desPrice(boneName)} at the <b>Well of Souls</b>:</p>
-    <ol class="dessteps">
-      <li>Make the item <b>Rare, ilvl 65+</b>, and <b>leave one affix slot open</b> — a full item loses a random mod to the bone.</li>
-      <li>${recOmen?`${tgt?"Aim at your target's faction":"Want a theme?"}: activate ${omen(recOmen)}${desPrice(OMENS[recOmen].n)} first — it guarantees a ${FACTIONS[recFac].name.split(" ")[0]} modifier.`:omenOK?`Your target has no faction, so skip the faction omens.`:`Faction omens only work on weapons and jewellery, so on a ${bn.slot} the reveal draws from every pool.`}</li>
-      <li>Apply the bone → <b>Well of Souls</b> → <b>Reveal</b> → choose <b>1 of 3</b> (permanent).</li>
-      <li>All three junk? ${omen("ab_echoes")}${desPrice("Omen of Abyssal Echoes")} lets you reroll the options once. Got a dud? Activate ${omen("ab_light")}${desPrice("Omen of Light")} and use an <b>Orb of Annulment</b>: the Annulment removes only the desecrated mod, then desecrate again. (One desecrated mod per item — a new one replaces, never adds.)</li>
-    </ol>
+    ${stateNote}
+    <p class="legend" style="margin:0 0 8px">For your <b>${base.name}</b> (${bn.slot}), the matching bone is ${bone}${desPrice(boneName)}. Follow the ordered recipe before any finishing step; this reference does not add another paid attempt.</p>
+    <ol class="dessteps">${steps}</ol>
     <div class="desref">
       <table><tbody>${boneRows}</tbody></table>
       <table style="margin-top:8px"><tbody>${facRows}</tbody></table>
     </div>
-    <p class="legend" style="margin-top:8px">Bone tiers: Gnawed (ilvl ≤64) · Preserved (any) · Ancient (ilvl 75+, guarantees a higher mod level). Prices ${typeof PRICES!=="undefined"&&PRICES.loaded?`live from poe2scout · ${PRICES.league}`:`appear once you load prices`}.</p>
+    <p class="legend" style="margin-top:8px">Bone tiers: Gnawed (item level ≤64) · Preserved (no minimum item level) · Ancient (minimum modifier level 40). The displayed price covers one attempt only; reveal success odds, retries, and a completed-item budget are unknown. Prices ${typeof PRICES!=="undefined"&&PRICES.loaded?`live from poe2scout · ${PRICES.league}`:`appear once you load prices`}.</p>
   </div>`;
 }
 </script>
