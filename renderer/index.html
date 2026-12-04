@@ -267,13 +267,13 @@ const OMENS = {
   sin_cryst:{n:"Omen of Sinistral Crystallisation",d:"next Perfect/Corrupted Essence removes only a PREFIX"},
   dex_cryst:{n:"Omen of Dextral Crystallisation",d:"next Perfect/Corrupted Essence removes only a SUFFIX"},
   blessed:{n:"Omen of the Blessed",d:"next Divine Orb re-rolls only the IMPLICIT modifiers"},
-  sanctify:{n:"Omen of Sanctification",d:"Divine re-rolls every mod to 80–120% of its range, then LOCKS the item from further crafting"},
+  sanctify:{n:"Omen of Sanctification",d:"next Divine Orb on a Rare SANCTIFIES it: each mod's CURRENT value is multiplied (0.5 — no longer a fresh roll), then the item is LOCKED from further crafting"},
   // Abyss / desecration omens (used at the Well of Souls)
   ab_echoes:{n:"Omen of Abyssal Echoes",d:"before revealing at the Well of Souls, rerolls the THREE desecrated options"},
-  ab_light:{n:"Omen of Light",d:"removes an unwanted Desecrated modifier — lets you desecrate the item again"},
-  om_liege:{n:"Omen of the Liege",d:"desecration reveals only Amanamu (defensive) mods — blocks the other two pools"},
-  om_sovereign:{n:"Omen of the Sovereign",d:"desecration reveals only Ulaman (offensive: crit / added ele) mods"},
-  om_blackblood:{n:"Omen of the Blackblooded",d:"desecration reveals only Kurgal (ailment: poison / bleed / ignite) mods"}
+  ab_light:{n:"Omen of Light",d:"next Orb of Annulment removes ONLY a Desecrated modifier (use it together with an Annulment) — then you can desecrate again"},
+  om_liege:{n:"Omen of the Liege",d:"next WEAPON or JEWELLERY desecration guarantees a random Amanamu modifier"},
+  om_sovereign:{n:"Omen of the Sovereign",d:"next WEAPON or JEWELLERY desecration guarantees a random Ulaman modifier"},
+  om_blackblood:{n:"Omen of the Blackblooded",d:"next WEAPON or JEWELLERY desecration guarantees a random Kurgal modifier"}
 };
 /* Abyssal bones — desecrate a Rare item by slot; tiers gate item/mod level. Names match poe2scout for pricing. */
 const BONES = {
@@ -289,8 +289,8 @@ const BONE_TIERS = {
 };
 const FACTIONS = {
   any:{name:"Any (no targeting)", omen:null, desc:"reveal pulls from all three pools"},
-  amanamu:{name:"Amanamu · defensive", omen:"om_liege", desc:"life & defences — best on shields / body armour"},
-  ulaman:{name:"Ulaman · offensive", omen:"om_sovereign", desc:"crit chance & added elemental damage — best on weapons / jewellery"},
+  amanamu:{name:"Amanamu · defensive", omen:"om_liege", desc:"life & defences"},
+  ulaman:{name:"Ulaman · offensive", omen:"om_sovereign", desc:"crit chance & added elemental damage"},
   kurgal:{name:"Kurgal · ailments", omen:"om_blackblood", desc:"poison / bleed / ignite scaling — the niche damage-over-time pool"}
 };
 function slotKeyOf(name){
@@ -508,13 +508,19 @@ function importItemText(text){
   const b=BASES[baseSel.value];
   const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
   const lineByNorm={}; lines.forEach(l=>{ const k=normMod(l); if(!(k in lineByNorm)) lineByNorm[k]=l; });
-  const wanted=new Set(Object.keys(lineByNorm));
-  let matched=0;
-  b.mods.forEach(m=>{
-    const nm=normMod(m.name);
-    if(!wanted.has(nm)) return;
-    matched++;
-    if(mode==="finish"){ const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`); if(rs) rs.value="add"; }
+  // Start from a clean slate so an earlier import can't leave stale picks behind.
+  modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{ cb.checked=false; });
+  modcols.querySelectorAll('select.rolesel').forEach(rs=>{ rs.value="none"; });
+  // One pasted line → exactly one mod. If the same text matches several mods (e.g. a prefix AND a suffix
+  // "increased Rarity"), don't guess: leave it for the player to pick.
+  const byNorm={};
+  b.mods.forEach(m=>{ const nm=normMod(m.name); if(nm in lineByNorm) (byNorm[nm]=byNorm[nm]||[]).push(m); });
+  let matched=0; const ambiguous=[];
+  Object.entries(byNorm).forEach(([nm,mods])=>{
+    if(mods.length>1){ ambiguous.push(lineByNorm[nm]); return; }
+    const m=mods[0]; matched++;
+    // Finish mode: a pasted item's mods are ALREADY ON it, so they're keepers (mark junk yourself).
+    if(mode==="finish"){ const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`); if(rs) rs.value="keep"; }
     else { const cb=modcols.querySelector(`input[type=checkbox][data-id="${m.id}"]`); if(cb) cb.checked=true; }
     if(mode!=="perfect"){   // best-effort: match the tier to the item's rolled value
       const num=(lineByNorm[nm].match(/\d+(\.\d+)?/)||[])[0];
@@ -522,15 +528,17 @@ function importItemText(text){
     }
   });
   updateConflicts();
+  importItemText.ambiguous=ambiguous;
   return matched;
 }
 $("#pasteitembtn").addEventListener("click",()=>{ const pb=$("#pastebox"); const show=pb.style.display==="none"; pb.style.display=show?"block":"none"; if(show)$("#pasteitem").focus(); });
 $("#pasteimport").addEventListener("click",()=>{
   const txt=$("#pasteitem").value; const msg=$("#pastemsg");
   if(!txt.trim()){ msg.textContent="Paste an item's text first."; return; }
-  const n=importItemText(txt);
-  msg.textContent = n ? `✓ matched & selected ${n} mod${n===1?"":"s"} on ${BASES[baseSel.value].name} — adjust if needed, then Generate.`
-    : "No mods matched — make sure the base type (above) matches the item.";
+  const n=importItemText(txt), amb=importItemText.ambiguous||[];
+  const ambMsg=amb.length?` ⚠ ${amb.length} line${amb.length===1?"":"s"} could be a prefix or a suffix (${amb.join("; ")}) — tick the right one yourself.`:"";
+  msg.textContent = n ? `✓ matched ${n} mod${n===1?"":"s"} on ${BASES[baseSel.value].name}${mode==="finish"?" as keepers — mark any junk as “remove”":""}. Adjust if needed, then Generate.${ambMsg}`
+    : amb.length ? `No certain matches.${ambMsg}` : "No mods matched — make sure the base type (above) matches the item.";
 });
 
 renderMods();
@@ -622,6 +630,7 @@ $("#go").addEventListener("click",()=>{
     if(cnt([...keepers,...junk],"suffix")>3){warn.textContent="Your item can't already have more than 3 suffixes.";return;}
     if(cnt(keepers,"prefix")+cnt(targets,"prefix")>3){warn.textContent="Keepers + target prefixes exceed 3 — remove or drop a prefix.";return;}
     if(cnt(keepers,"suffix")+cnt(targets,"suffix")>3){warn.textContent="Keepers + target suffixes exceed 3 — remove or drop a suffix.";return;}
+    if([...keepers,...targets].filter(m=>m.des).length>1){warn.textContent="Patch 0.5 allows only 1 desecrated mod per item — keep or add just one.";return;}
     const cf=findConflict([...keepers,...junk,...targets]);
     if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
     const th=tooHigh(targets);
@@ -637,6 +646,7 @@ $("#go").addEventListener("click",()=>{
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
   if(pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
   if(suf.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} suffixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
+  if(sel.filter(m=>m.des).length>1){warn.textContent="Patch 0.5 allows only 1 desecrated mod per item — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
   const th=tooHigh(sel);
@@ -996,6 +1006,7 @@ function buildPlan(base,pre,suf,itemLvl){
   craftTally={}; simModel={mods:[],fixed:0};
   itemLvl=itemLvl||DEFAULT_ILVL;
   // desecrated targets are added at the Well of Souls, not via Exalts — peel them off the normal plan
+  const des=[...pre,...suf].filter(m=>m.des);
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
   if(!all.length) return desOnlyIntro(base);   // every target is desecrated → desecration section is the whole plan
@@ -1036,6 +1047,7 @@ function buildPlan(base,pre,suf,itemLvl){
     if(count===4 && all.length>4) steps.push(fractureStep());
   });
 
+  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
   steps.push({h:`Fix a low roll on an otherwise finished item`,
     p:`If one mod landed but at a lower tier than you wanted, ${om("whittle")} + ${o("chaos")} removes the <b>lowest-level</b> mod and adds a random one in its place — only use it when the weak mod really is the lowest-level one. If you're swapping a mod with a Perfect/Corrupted Essence instead, ${om("sin_cryst")} / ${om("dex_cryst")} make it remove only a prefix / suffix.`,
     why:`Chaos = remove one + add one. Whittling picks which mod it removes; the added mod is random, so expect to follow up.`,
@@ -1043,8 +1055,8 @@ function buildPlan(base,pre,suf,itemLvl){
 
   cost+=COST.divine*2; T("orb:divine",3);
   steps.push({h:`Perfect the numeric rolls`,
-    p:`When all ${all.length} target mods are present, use ${o("divine")} until the numbers are where you want them. For the final squeeze: ${om("blessed")} makes a Divine re-roll only the <b>implicit</b>, and ${om("sanctify")} rolls every mod to <b>80–120%</b> of range in one go — but then <b>locks the item</b> from any further crafting, so save it for a finished piece.`,
-    why:`Divine only re-rolls the values inside the ranges you already have — it never changes which mods are on the item, so it's safe to spam at the end. Sanctification is the high-roll gamble for a truly finished item.`,
+    p:`When all ${all.length} target mods are present, use ${o("divine")} until the numbers are where you want them. For the final squeeze: ${om("blessed")} makes a Divine re-roll only the <b>implicit</b>, and ${om("sanctify")} makes the next Divine <b>Sanctify</b> the item: since patch 0.5 it <b>multiplies each mod's current value</b> (it no longer re-rolls within the range), so Divine the values high <i>first</i> — and it then <b>locks the item</b> from any further crafting.`,
+    why:`Divine only re-rolls the values inside the ranges you already have — it never changes which mods are on the item, so it's safe to spam at the end. Sanctification scales the values you already have, so it pays most on an item you've already Divined well.`,
     chips:[o("divine"),om("blessed"),om("sanctify")]});
 
   const sel=all.map(m=>`<span class="chip">${m.type==="prefix"?"🟦":"🟥"} ${m.name}</span>`).join(" ");
@@ -1062,6 +1074,16 @@ function buildPlan(base,pre,suf,itemLvl){
 // Honest "chase every mod at T1" recipe: at most one T1 guaranteed by an essence whose real outcome is
 // T1, then a force → check mod+tier → remove-wrong → retry loop for the rest (Perfect Exalts raise the
 // minimum modifier level to 50 but don't guarantee T1). Full determinism is NOT possible in 0.5.
+// The desecrated target is part of the ordered recipe: added after the normal mods and BEFORE any
+// finishing (Divine, Sanctify, Vaal), which would otherwise lock or corrupt the item first.
+function desecrateStep(base, des){
+  if(!des.length) return null;
+  const m=des[0], sk=base.jewel?"jewel":slotKeyOf(base.name), bn=BONES[sk];
+  return {h:`Add your desecrated mod: ${m.name}`,
+    p:`Do this <b>now, before any finishing step</b>. The item must be <b>Rare and item level 65+</b> with <b>one affix slot open</b> on the ${m.type} side (a full item loses a random mod to the bone). Apply a <b>Preserved ${bn.bone}</b>, then reveal at the <b>Well of Souls</b> and pick it — the Desecration section below has the omens.`,
+    why:`Desecrated mods only come from bones at the Well of Souls. Sanctify locks the item and Vaal corrupts it, so the desecration has to happen first.`,
+    chips:[]};
+}
 function desOnlyIntro(base){
   craftTally={}; simModel={mods:[],fixed:0};
   return `<h3 style="margin:0 0 10px;color:var(--gold2)">Craft your ${base.name}</h3>
@@ -1072,6 +1094,7 @@ function desOnlyIntro(base){
 function buildPerfectPlan(base,pre,suf,itemLvl){
   craftTally={}; simModel={mods:[],fixed:0};
   itemLvl=itemLvl||DEFAULT_ILVL;
+  const des=[...pre,...suf].filter(m=>m.des);
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
   if(!all.length) return desOnlyIntro(base);
@@ -1121,6 +1144,7 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
     if(count===4 && all.length>4) steps.push(fractureStep());
   });
 
+  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
   cost+=COST.divine*3; T("orb:divine",3);
   steps.push({h:"Perfect the T1 numbers",
     p:`Once all ${all.length} mods are T1, finish with ${o("divine")} until the values land where you want.`,
@@ -1147,6 +1171,7 @@ function buildPerfectPlan(base,pre,suf,itemLvl){
 function buildFinishPlan(base, keepers, junk, targets, itemLvl){
   craftTally={}; simModel={mods:[],fixed:0};
   itemLvl=itemLvl||DEFAULT_ILVL;
+  const des=targets.filter(m=>m.des);
   targets=targets.filter(m=>!m.des);   // desecrated targets are added at the Well of Souls (section below)
   if(!junk.length && !targets.length) return desOnlyIntro(base);
   const orb=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
@@ -1216,6 +1241,7 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl){
   adds.forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
 
   cost+=COST.divine*2; T("orb:divine",3);
+  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
   steps.push({h:"Perfect the rolls",
     p:`Once the mods are right, ${orb("divine")} to push the numeric values up (within their tiers).`,
     why:`Divine only re-rolls values, never the mods — safe at the end.`,
@@ -1239,6 +1265,7 @@ function buildFinishPlan(base, keepers, junk, targets, itemLvl){
 function buildJewelPlan(base, pre, suf, itemLvl){
   craftTally={}; simModel={mods:[],fixed:0};
   itemLvl=itemLvl||DEFAULT_ILVL;
+  const des=[...pre,...suf].filter(m=>m.des);
   pre=pre.filter(m=>!m.des); suf=suf.filter(m=>!m.des);
   const all=[...pre,...suf];
   if(!all.length) return desOnlyIntro(base);
@@ -1272,6 +1299,7 @@ function buildJewelPlan(base, pre, suf, itemLvl){
 
   planAdds(base, all.filter(m=>m!==anchor), anchor?[anchor]:[], itemLvl).forEach(r=>{ cost+=tallyAdd(r); steps.push(addStep(r,itemLvl)); });
 
+  const dStep=desecrateStep(base,des); if(dStep) steps.push(dStep);
   cost+=exPrice("Divine Orb",375)*0.5; T("orb:divine",2);
   steps.push({h:"Perfect the values", p:`${orb("divine")} until the numbers land where you want.`,
     why:`Divine re-rolls the values inside the tiers you already have.`, chips:[orb("divine")]});
@@ -1312,24 +1340,21 @@ function desecrationSection(base, desTargets){
   const sk=base.jewel ? "jewel" : slotKeyOf(base.name), bn=BONES[sk];
   const boneName=`Preserved ${bn.bone}`;
   const bone=`<span class="chip" data-tip="${BONE_TIERS.Preserved} — desecrates a Rare ${bn.slot}">🦴 ${boneName}</span>`;
-  const recFac = sk==="armour" ? "amanamu" : "ulaman";   // best-matching pool for this slot
-  const recOmen = FACTIONS[recFac].omen;
+  // Faction omens (Liege/Sovereign/Blackblooded) only work on WEAPON or JEWELLERY desecration (PoE2DB).
+  const omenOK = sk==="weapon" || sk==="jewellery";
+  const tgt = desTargets[0] || null;                       // patch 0.5: max 1 desecrated mod per item
+  const tgtFac = tgt ? FAC_KEY[tgt.faction] : null;
+  const recFac = !omenOK ? null : tgt ? (tgtFac||null) : "ulaman";   // the target's own faction, else a default
+  const recOmen = recFac ? FACTIONS[recFac].omen : null;
 
-  // Specific desecrated TARGETS the user picked — list them + tally the currency into the shopping list.
+  // The desecrated TARGET the user picked — list it + tally the currency into the shopping list.
   let targetBlock="";
-  if(desTargets.length){
-    T("bone:"+boneName, desTargets.length);
-    T("omen:ab_echoes", desTargets.length*2);
-    if(desTargets.length>1) T("omen:ab_light", desTargets.length-1);
-    const facsUsed=new Set();
-    const rows=desTargets.map(m=>{
-      const fk=FAC_KEY[m.faction]; if(fk) facsUsed.add(fk);
-      const fomen = fk ? FACTIONS[fk].omen : null;
-      return `<li><b>${m.name}</b> <span class="despill">🦴 ${m.faction||"desecrated"}</span> ${fomen?`→ reveal with ${omen(fomen)}`:`→ any pool (no faction omen)`}</li>`;
-    }).join("");
-    facsUsed.forEach(fk=>{ if(FACTIONS[fk].omen) T("omen:"+FACTIONS[fk].omen, 1); });
-    targetBlock=`<p class="legend" style="margin:0 0 6px">Your <b>${desTargets.length}</b> desecrated target${desTargets.length>1?"s":""} — chase ${desTargets.length>1?"each":"it"} at the Well (reveal → reroll with Abyssal Echoes → pick; Omen of Light to clear and go again for the next):</p>
-      <ul class="destargets">${rows}</ul>`;
+  if(tgt){
+    T("bone:"+boneName, 1);
+    T("omen:ab_echoes", 2);
+    if(recOmen) T("omen:"+recOmen, 1);
+    targetBlock=`<p class="legend" style="margin:0 0 6px">Your desecrated target (an item can hold only <b>1</b> desecrated mod in 0.5):</p>
+      <ul class="destargets"><li><b>${tgt.name}</b> <span class="despill">🦴 ${tgt.faction||"desecrated"}</span> ${recOmen?`→ reveal with ${omen(recOmen)}`:omenOK?`→ any pool (no faction omen for it)`:`→ no faction omen on a ${bn.slot} (they only work on weapons &amp; jewellery)`}</li></ul>`;
   }
 
   const boneRows=Object.values(BONES).map(x=>{
@@ -1338,17 +1363,17 @@ function desecrationSection(base, desTargets){
   }).join("");
   const facRows=Object.keys(FACTIONS).filter(k=>FACTIONS[k].omen).map(k=>{
     const me=k===recFac;
-    return `<tr${me?' class="hl"':''}><td>${omen(FACTIONS[k].omen)}${desPrice(OMENS[FACTIONS[k].omen].n)}</td><td>${FACTIONS[k].name} — ${FACTIONS[k].desc}${me?' <b style="color:var(--gold2)">· best for this slot</b>':''}</td></tr>`;
+    return `<tr${me?' class="hl"':''}><td>${omen(FACTIONS[k].omen)}${desPrice(OMENS[FACTIONS[k].omen].n)}</td><td>${FACTIONS[k].name} — ${FACTIONS[k].desc}${me?` <b style="color:var(--gold2)">· ${tgt?"your target's faction":"suggested"}</b>`:''}${omenOK?"":" · <i>weapons &amp; jewellery only</i>"}</td></tr>`;
   }).join("");
   return `<div class="desblock">
-    <h3>🦴 Desecration — ${desTargets.length?`your ${desTargets.length} desecrated target${desTargets.length>1?"s":""}`:"add a mod the normal pool can't roll"}</h3>
+    <h3>🦴 Desecration — ${tgt?"your desecrated target":"add a mod the normal pool can't roll"}</h3>
     ${targetBlock}
     <p class="legend" style="margin:0 0 8px">Desecrated mods can't come from Exalts, Essences or any normal craft. For your <b>${base.name}</b> (${bn.slot}) use a ${bone}${desPrice(boneName)} at the <b>Well of Souls</b>:</p>
     <ol class="dessteps">
       <li>Make the item <b>Rare, ilvl 65+</b>, and <b>leave one affix slot open</b> — a full item loses a random mod to the bone.</li>
-      <li>Want a theme? Bias the reveal first: ${omen(recOmen)}${desPrice(OMENS[recOmen].n)} for this slot (it blocks the other two pools).</li>
+      <li>${recOmen?`${tgt?"Aim at your target's faction":"Want a theme?"}: activate ${omen(recOmen)}${desPrice(OMENS[recOmen].n)} first — it guarantees a ${FACTIONS[recFac].name.split(" ")[0]} modifier.`:omenOK?`Your target has no faction, so skip the faction omens.`:`Faction omens only work on weapons and jewellery, so on a ${bn.slot} the reveal draws from every pool.`}</li>
       <li>Apply the bone → <b>Well of Souls</b> → <b>Reveal</b> → choose <b>1 of 3</b> (permanent).</li>
-      <li>All three junk? ${omen("ab_echoes")}${desPrice("Omen of Abyssal Echoes")} rerolls the trio. Need another desecrated mod, or got a dud? ${omen("ab_light")}${desPrice("Omen of Light")} clears one so you can desecrate again.</li>
+      <li>All three junk? ${omen("ab_echoes")}${desPrice("Omen of Abyssal Echoes")} lets you reroll the options once. Got a dud? Activate ${omen("ab_light")}${desPrice("Omen of Light")} and use an <b>Orb of Annulment</b>: the Annulment removes only the desecrated mod, then desecrate again. (One desecrated mod per item — a new one replaces, never adds.)</li>
     </ol>
     <div class="desref">
       <table><tbody>${boneRows}</tbody></table>
