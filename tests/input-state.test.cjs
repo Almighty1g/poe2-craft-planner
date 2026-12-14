@@ -8,6 +8,7 @@ const engine = require('./harness.cjs').load();
 const repo = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(repo, 'renderer/index.html'), 'utf8');
 const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8');
+const engineSource = fs.readFileSync(path.join(repo, 'renderer/craft-engine.js'), 'utf8');
 function cut(start, end) {
   const a = html.indexOf(start), b = a < 0 ? -1 : html.indexOf(end, a + start.length);
   assert(a >= 0 && b > a, `Source markers changed: ${start} / ${end}`);
@@ -72,10 +73,11 @@ function loadUI() {
   rebuild();
   vm.runInContext([
     data,
+    engineSource,
     cut('let importFlags={};', '// The base dropdown'),
     cut('function isPicked(', 'function updateConflicts('),
     cut('// Item imports preserve', '\nrenderMods();'),
-    cut('// Essences that GUARANTEE', 'let lastBase='),
+    cut('function selected(', 'let lastBase='),
     cut('let lastBase=', '/* ===================== SAVE / LOAD / SHARE'),
     cut('function captureCraft(', 'function refreshSavedList('),
     cut('const craftCode=', 'refreshSavedList();'),

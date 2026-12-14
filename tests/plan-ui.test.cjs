@@ -9,6 +9,10 @@ const start = html.indexOf("// The auto-simulator's verdict");
 const end = html.indexOf('/* ===================== LIVE PRICES', start);
 assert.ok(start >= 0 && end > start, 'UI controller source markers must exist');
 const controllerSource = html.slice(start, end);
+// escapeHTML moved to the shared engine; reuse the engine's own definition.
+const engineSource = fs.readFileSync(path.resolve(__dirname, '../renderer/craft-engine.js'), 'utf8');
+const escapeSource = engineSource.split('\n').find(line => line.startsWith('const escapeHTML='));
+assert.ok(escapeSource, 'engine escapeHTML must exist');
 
 // This fixture runs the real asynchronous controller and result HTML formatter.
 // It controls search completion and provides only the DOM operations those functions use.
@@ -61,6 +65,7 @@ function fixture() {
   context = vm.createContext(sandbox);
   vm.runInContext([
     'let STRAT={stale:true}, SIMRES={stale:true};',
+    escapeSource,
     controllerSource,
     'globalThis.UI={planWithSim,autoSimHTML,cancelPendingSimulation,',
     'state:()=>({STRAT,SIMRES,AUTOSIM,active:!!activeSimulation,planRun})};'

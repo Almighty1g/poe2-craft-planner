@@ -15,11 +15,27 @@ poe2-craft-planner-app/
 ├─ main.js            Electron main process — opens the window, loads the UI
 ├─ package.json       scripts + electron-builder config
 ├─ renderer/          the actual app (the web UI)
-│  ├─ index.html      UI + crafting engine (orb/omen logic, patch 0.5.x)
-│  └─ data.js         mod database (61 bases, ~1,345 mods, from Craft of Exile)
+│  ├─ index.html      the UI
+│  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
+│  └─ data.js         mod database (from Craft of Exile)
+├─ engine.cjs         runs the same engine in Node (used by tests and other tools)
+├─ scripts/plan.cjs   command-line planner: JSON in, plan out
 ├─ build_data.py      regenerates renderer/data.js after a PoE2 patch
 └─ dist/              build output (the .exe) — git-ignored
 ```
+
+## Use the engine from other tools
+The app and other projects share one engine. In Node:
+```js
+const {createEngine, planItem} = require('./engine.cjs');
+const E = createEngine();                       // E.engineSha256 / E.dataSha256 identify the exact code + data
+const plan = planItem(E, {baseId: '2', targets: [{id: '5042', tier: 0}], itemLevel: 82});
+// plan.ok, plan.strategy.{successRate, meanCostExalted, counts}, plan.recipeHtml
+```
+From a shell: `node scripts/plan.cjs --bases`, `node scripts/plan.cjs --mods 2`, or pipe a JSON request into
+`node scripts/plan.cjs`. Tier 0 is the base's best tier (T1). Pass `search: {screenMs: 0, finalMs: 0}` for a
+count-bounded search that repeats exactly for a fixed `seed`. Pin the engine and data hashes when another
+project depends on the results.
 
 ## Develop it (in VS Code)
 1. **Open the folder:** VS Code → File → Open Folder → `poe2-craft-planner-app`.
