@@ -169,7 +169,11 @@ test('Generate rejects invalid Magic occupancy and impossible existing tiers', (
   assert.match(h.element('#warn').textContent, /Magic.*at most 1 prefix/);
   h.import(['+135 to maximum Life'], 'Rare', 50);
   h.row('5042').role.value = 'junk'; h.generate();
-  assert.match(h.element('#warn').textContent, /existing.*needs item level 60/);
+  // The tier holding +135 comes from the dataset (T1/ilvl 60 in 0.5, T2/ilvl 54 in 1.0); it must exceed item level 50.
+  const lifeTier = engine.BASES['2'].mods.find(m => m.id === '5042').tiers
+    .find(t => { const [lo, hi] = t.val.match(/\d+/g).map(Number); return lo <= 135 && 135 <= hi; });
+  assert.ok(lifeTier.ilvl > 50);
+  assert.match(h.element('#warn').textContent, new RegExp(`existing.*needs item level ${lifeTier.ilvl}`));
   assert.equal(h.calls.length, 0);
 });
 

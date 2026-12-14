@@ -61,4 +61,4 @@ in a window. Rebuild with the `--dir` command above to produce a fresh `.exe`.
 - **Size:** Electron apps bundle a browser engine, so the app is ~350 MB unpacked (~145 MB zipped). That's the
   cost of the easy cross-platform path. If size ever matters, the tiny alternative is Tauri (~10 MB), which
   needs a Windows or cloud build.
-- Mod data © Craft of Exile (community tooling). Crafting logic targets **patch 0.5.x**.
+- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Forgemarks not modelled yet).

@@ -1,7 +1,7 @@
 /* PoE2 Craft Planner engine: crafting rules, odds, costs and the strategy simulator.
  * No DOM access. Loaded by renderer/index.html (after data.js) and by engine.cjs in Node.
  * The UI may update PRICES in place (live poe2scout prices). */
-/* ===================== ORB & OMEN MECHANICS (patch 0.5.x) ===================== */
+/* ===================== ORB & OMEN MECHANICS (patch 1.0) ===================== */
 /* Reference: each entry is what the currency/omen does to an item. Used to build steps. */
 const ORBS = {
   transmute:{n:"Orb of Transmutation",e:"🔵",d:"Normal → Magic, adds 1 random affix"},
@@ -13,7 +13,7 @@ const ORBS = {
   annul:{n:"Orb of Annulment",e:"🟣",d:"Removes 1 random affix"},
   divine:{n:"Divine Orb",e:"💠",d:"Re-rolls the numeric values of existing affixes"},
   essence:{n:"Essence",e:"🟢",d:"Magic → Rare, guaranteeing one specific modifier"},
-  fracture:{n:"Fracturing Orb",e:"🔒",d:"Permanently locks one random affix (item needs ≥4 affixes)"},
+  fracture:{n:"Fracturing Orb",e:"🔒",d:"Permanently locks one random fracturable affix (Rare with ≥4 fracturable affixes; desecrated affixes can't be fractured)"},
   vaal:{n:"Vaal Orb",e:"🔴",d:"Corrupts the item (random, irreversible outcome)"},
   // Greater / Perfect variants — same action, but enforce a MINIMUM modifier level (= higher tiers)
   gexalt:{n:"Greater Exalted Orb",e:"🌟",d:"Adds 1 random affix with modifier level 35+ (cuts low tiers; no tier guarantee). Needs item level 35+"},
@@ -40,7 +40,7 @@ const OMENS = {
   sin_cryst:{n:"Omen of Sinistral Crystallisation",d:"next Perfect/Corrupted Essence removes only a PREFIX"},
   dex_cryst:{n:"Omen of Dextral Crystallisation",d:"next Perfect/Corrupted Essence removes only a SUFFIX"},
   blessed:{n:"Omen of the Blessed",d:"next Divine Orb re-rolls only the IMPLICIT modifiers"},
-  sanctify:{n:"Omen of Sanctification",d:"next Divine Orb on a Rare SANCTIFIES it: each mod's CURRENT value is multiplied (0.5 — no longer a fresh roll), then the item is LOCKED from further crafting"},
+  sanctify:{n:"Omen of Sanctification",d:"next Divine Orb on a Rare SANCTIFIES it: each mod's CURRENT value is multiplied by 78–122% (1.0 range; not a fresh roll), then the item is LOCKED from further crafting"},
   // Abyss / desecration omens (used at the Well of Souls)
   ab_echoes:{n:"Omen of Abyssal Echoes",d:"activate BEFORE revealing: the next reveal lets you reroll the three desecrated options once"},
   ab_light:{n:"Omen of Light",d:"next Orb of Annulment removes ONLY a Desecrated modifier (use it together with an Annulment) — then you can desecrate again"},
@@ -226,7 +226,7 @@ function costDisp(ex){
   return (a<10?(Math.round(a*10)/10):Math.round(a).toLocaleString())+" "+u;
 }
 // Returns orb method options sorted cheapest-first for adding mod m at its chosen tier (or better).
-/* ---------- currency rules (patch 0.5, from the PoE2DB currency tooltips) ----------
+/* ---------- currency rules (patch 1.0; unchanged from 0.5 except Fracturing, per the 1.0.0 notes) ----------
    Greater Exalted = minimum modifier level 35, Perfect Exalted = 50. "Added random modifiers are at
    least this level, except if a specific modifier type would be excluded entirely" — so a mod whose
    every tier is below the minimum keeps its best tier the item can roll. A currency with a minimum
@@ -303,10 +303,10 @@ function stepsHtmlOf(steps){
 }
 function tierVal(m,ti){ return (m.tiers[ti]||{}).val||m.name; }
 /* ===================== AUTO-SIMULATOR (strategy search) =====================
-   Plays the craft out on a real item state, action by action, with the patch-0.5 currency rules:
+   Plays the craft out on a real item state, action by action, with the patch-1.0 currency rules:
    random rolls come from the actual weighted pool (side caps, mod groups, item level, minimum modifier
    level), directional Annulments remove a random unfractured mod of that side (desecrated ones too),
-   Fracturing needs a Rare with 4+ mods and only works once, essences give their real outcome tier.
+   Fracturing needs a Rare with 4+ fracturable (non-desecrated) mods and only works once, essences give their real outcome tier.
    Candidate policies are sampled within a time/action budget. Only a policy meeting the observed
    completion and sample thresholds can be recommended. The ledger and quantiles use completed
    trials; stopped trials are reported separately. A new desecrated target ends the simulation at an
@@ -426,7 +426,7 @@ function compileCraftPolicy(C,S){
   }
   stages.push({id:"cleanup",kind:"cleanup",condition:"Remove unwanted modifiers before adding any target. Prefer sides without desecrated/crafted keepers, then the side with fewer ordinary keepers. Inspect every removal and recover losses."});
   if(S.fracture) stages.push({id:"fracture",kind:"fracture",ledger:{"orb:fracture":1},
-    condition:"Once only: Rare, at least four satisfied natural keepers, another ordinary target missing, no existing fracture, and no crafted or desecrated modifier. The protected modifier is random."});
+    condition:"Once only: Rare, at least four satisfied fracturable keepers, another ordinary target missing, no existing fracture, and no crafted modifier. Desecrated modifiers cannot be fractured and do not count toward the four (patch 1.0). The protected modifier is random among the fracturable ones."});
   stages.push({id:"recover_keeper",kind:"recover_keeper",targetKind:"keeper",order:targetOrder,orbFor,
     condition:"Recover missing original ordinary keepers before new additions, using their selected orb and checking the resulting tier. Missing desecrated or unknown crafted provenance stops as unresolved."});
   stages.push({id:"add_target",kind:"add_target",targetKind:"ordinary",order:targetOrder,orbFor,
@@ -514,7 +514,8 @@ function nextCraftAction(C,policy,st,rt){
         const cleanup=simCleanupAction(policy,st,stage.id); if(cleanup) return cleanup; break;
       }
       case "fracture":
-        if(st.rarity==="rare" && st.mods.length>=4 && missing().length && !st.mods.some(m=>m.fractured||m.des||m.crafted)
+        // Patch 1.0: needs four fracturable modifiers; desecrated ones can't be fractured and don't count.
+        if(st.rarity==="rare" && st.mods.filter(m=>!m.des).length>=4 && missing().length && !st.mods.some(m=>m.fractured||m.crafted)
           && st.mods.every(m=>simKeeper(policy,m))) return action("fracture",{ledger:stage.ledger});
         break;
       case "recover_keeper":
@@ -584,8 +585,9 @@ function* simTrialSteps(C,S,R,opts){
       added=sMod(a.output,a.output.ti,{crafted:true});
       if(!legalAdd({rarity:nextRarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return finish("failed","illegal_essence_output");
     } else if(a.kind==="fracture"){
+      // Patch 1.0: a Rare with at least four fracturable modifiers; desecrated modifiers are never fractured.
       const eligible=st.mods.filter(m=>!m.fractured&&!m.des&&!m.crafted);
-      if(st.rarity!=="rare" || st.mods.length<4 || eligible.length!==st.mods.length) return finish("failed","ineligible_fracture");
+      if(st.rarity!=="rare" || eligible.length<4 || st.mods.some(m=>m.fractured||m.crafted)) return finish("failed","ineligible_fracture");
       fractured=eligible[Math.min(eligible.length-1,Math.floor(R()*eligible.length))];
     } else return finish("failed","unknown_policy_action");
     // Check cancellation/deadline again before committing a sampled transition or its currency.
@@ -820,7 +822,7 @@ function buildJewelPlan(base,pre,suf,itemLvl){return searchAndBuild(planContext(
 /* ===================== PERFECT CRAFT (all-T1) ENGINE ===================== */
 // Honest "chase every mod at T1" recipe: at most one T1 guaranteed by an essence whose real outcome is
 // T1, then a force → check mod+tier → remove-wrong → retry loop for the rest (Perfect Exalts raise the
-// minimum modifier level to 50 but don't guarantee T1). Full determinism is NOT possible in 0.5.
+// minimum modifier level to 50 but don't guarantee T1). Full determinism is NOT possible in 1.0 either.
 // The desecrated target is part of the ordered recipe: added after the normal mods and BEFORE any
 // finishing (Divine, Sanctify, Vaal), which would otherwise lock or corrupt the item first.
 // Faction omens (Liege/Sovereign/Blackblooded) only work on WEAPON or JEWELLERY desecration (PoE2DB).
@@ -941,12 +943,12 @@ function desecrationSection(base, desTargets, presentOrState, itemLvl, rarity){
   const bone=`<span class="chip" data-tip="${BONE_TIERS.Preserved} — desecrates a Rare ${bn.slot}">🦴 ${boneName}</span>`;
   const attempt=tgt && presentOrState!==undefined?desAttempt(base,desTargets,presentOrState,itemLvl,rarity):null;
   // This section is reference material only. The ordered plan owns every currency charge.
-  if(desTargets.length>1) return `<div class="desblock"><h3>🦴 Desecration checkpoint</h3><p>An item can hold only <b>1</b> desecrated mod in 0.5. Choose one target; removing one to reveal another does not keep both.</p></div>`;
+  if(desTargets.length>1) return `<div class="desblock"><h3>🦴 Desecration checkpoint</h3><p>An item can hold only <b>1</b> desecrated mod. Choose one target; removing one to reveal another does not keep both.</p></div>`;
 
   // The target and any supplied state are displayed without changing the plan's ledger.
   let targetBlock="";
   if(tgt){
-    targetBlock=`<p class="legend" style="margin:0 0 6px">Your desecrated target (an item can hold only <b>1</b> desecrated mod in 0.5):</p>
+    targetBlock=`<p class="legend" style="margin:0 0 6px">Your desecrated target (an item can hold only <b>1</b> desecrated mod):</p>
       <ul class="destargets"><li><b>${tgt.name}</b> <span class="despill">🦴 ${tgt.faction||"desecrated"}</span> ${recOmen?`→ reveal with ${omen(recOmen)}`:omenOK?`→ any pool (no faction omen for it)`:`→ no faction omen on a ${bn.slot} (they only work on weapons &amp; jewellery)`}</li></ul>`;
   }
 
