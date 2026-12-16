@@ -23,7 +23,7 @@ test('league kind: permanent leagues are standard, everything else is challenge'
   const E = createEngine();
   for (const n of ['Standard', 'Hardcore', 'SSF Standard', 'Hardcore SSF', 'HC Standard', 'standard'])
     assert.equal(E.craftLeagueKind(n), 'standard', n);
-  for (const n of ['Runes of Aldur', 'HC Runes of Aldur', 'SSF Runes of Aldur', '', undefined, 'Standardised'])
+  for (const n of ['Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'SSF Conquerors of Wraeclast', 'Runes of Aldur', '', undefined, 'Standardised'])
     assert.equal(E.craftLeagueKind(n), 'challenge', String(n));
 });
 
@@ -61,7 +61,7 @@ test('the context follows the selected price league, and defaults to challenge',
   assert.equal(magicWithOneMod(E).league, 'challenge');
   E.PRICES.league = 'Standard';
   assert.equal(magicWithOneMod(E).league, 'standard');
-  E.PRICES.league = 'HC Runes of Aldur';
+  E.PRICES.league = 'HC Conquerors of Wraeclast';
   assert.equal(magicWithOneMod(E).league, 'challenge');
 });
 
@@ -71,7 +71,7 @@ test('planItem takes a league, reports it, and rejects unknown leagues', () => {
   const targets = [{id: base.mods.find(m => m.name === '+# to maximum Life').id, tier: 1}];
   assert.equal(planItem(E, {baseId: '2', targets, seed: 7, search: quick}).league, 'challenge');
   assert.equal(planItem(E, {baseId: '2', targets, seed: 7, search: quick, league: 'standard'}).league, 'standard');
-  assert.throws(() => planItem(E, {baseId: '2', targets, league: 'Runes of Aldur'}), /Bad league/);
+  assert.throws(() => planItem(E, {baseId: '2', targets, league: 'Conquerors of Wraeclast'}), /Bad league/);
 });
 
 test('the recipe states which league mode it was planned for', () => {
@@ -80,4 +80,14 @@ test('the recipe states which league mode it was planned for', () => {
   const targets = [{id: base.mods.find(m => m.name === '+# to maximum Life').id, tier: 1}];
   assert.match(planItem(E, {baseId: '2', targets, seed: 7, search: quick}).recipeHtml, /League mode:<\/b> challenge league/);
   assert.match(planItem(E, {baseId: '2', targets, seed: 7, search: quick, league: 'standard'}).recipeHtml, /League mode:<\/b> Standard/);
+});
+
+test('the default league is the current 1.0 challenge league, and the picker offers it plus Standard and Hardcore', () => {
+  const E = createEngine();
+  assert.equal(E.PRICES.league, 'Conquerors of Wraeclast');
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../renderer/index.html'), 'utf8');
+  const picker = html.slice(html.indexOf('<select id="leaguesel"'), html.indexOf('</select>', html.indexOf('<select id="leaguesel"')));
+  const values = [...picker.matchAll(/<option value="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(values, ['Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'Standard', 'Hardcore']);
+  assert.deepEqual(values.map(E.craftLeagueKind), ['challenge', 'challenge', 'standard', 'standard']);
 });

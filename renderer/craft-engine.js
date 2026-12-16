@@ -149,7 +149,7 @@ function shoppingListHTML(){
 }
 
 
-const PRICES={loaded:false, byName:{}, rates:{}, display:"exalted", league:"Runes of Aldur", ts:0};
+const PRICES={loaded:false, byName:{}, rates:{}, display:"exalted", league:"Conquerors of Wraeclast", ts:0};
 const escapeHTML=x=>String(x==null?"":x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 // Essences that GUARANTEE this target: a single fixed outcome (not one of several random
