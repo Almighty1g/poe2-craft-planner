@@ -553,7 +553,7 @@ function* simTrialSteps(C,S,R,opts){
   const counts={},rt={replUsed:false},trace=[]; let cost=0,actions=0,operations=0;
   const cap=opts.maxActions==null?SIM_CAP_ACTIONS:Math.max(0,opts.maxActions);
   const finish=(status,reason)=>({ok:status==="completed",completedOrdinary:status==="completed"||status==="conditional",
-    status,reason,cost,counts,actions,operations,terminalState:simSnapshot(st),
+    status,reason,cost,counts,actions,operations,baseConsumed:operations>0,terminalState:simSnapshot(st),
     censored:status==="censored",unresolved:status==="unresolved",conditional:status==="conditional",
     ...(opts.trace?{trace}:{}),scope:policy.scope});
   for(;;){
@@ -640,8 +640,10 @@ function* runStrategySteps(C,S,n,seed,deadline,minN,opts){
     else if(r.status==="conditional") stats.conditional++;
     else stats[r.status]++;
     stats.reasonCounts[r.reason]=(stats.reasonCounts[r.reason]||0)+1;
-    const bucket=stats.byStatus[r.status]||(stats.byStatus[r.status]={trials:0,cost:0,counts:{},reasons:{}});
+    const bucket=stats.byStatus[r.status]||(stats.byStatus[r.status]={trials:0,cost:0,counts:{},reasons:{},baseConsumedTrials:0,baseConsumedReasons:{}});
     bucket.trials++; bucket.cost+=r.cost; bucket.reasons[r.reason]=(bucket.reasons[r.reason]||0)+1;
+    // A base is used up once any operation has committed to it, whatever ended the trial; the reason alone can't tell.
+    if(r.baseConsumed){ bucket.baseConsumedTrials++; bucket.baseConsumedReasons[r.reason]=(bucket.baseConsumedReasons[r.reason]||0)+1; }
     for(const k in r.counts) bucket.counts[k]=(bucket.counts[k]||0)+r.counts[k];
     const destination=r.completedOrdinary?stats.completedCounts:stats.excludedCounts;
     for(const k in r.counts) destination[k]=(destination[k]||0)+r.counts[k];
