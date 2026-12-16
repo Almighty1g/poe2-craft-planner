@@ -87,3 +87,22 @@ test('C05: a Rare item never receives a Magic-only essence',()=>{
   assert.ok(r.trials.every(t=>t.trace.every(a=>a.kind!=='essence_upgrade')));
   assert.equal(r.counts['ess:Essence of the Body'],undefined);
 });
+
+test('1.0 Fracturing: a desecrated keeper neither blocks nor counts, and is never the fractured modifier',()=>{
+  const des=A.mods.find(m=>m.des&&m.type==='suffix'),target=P.mod('2','5050',3);
+  const ordinary=['5042','5724','5725','5049'].map(id=>P.mod('2',id,3)),desKeeper=P.mod('2',des.id,0);
+  assert.equal(desKeeper.des,true);
+  // Four fracturable keepers plus one desecrated keeper: the fracture runs first and locks an ordinary keeper.
+  const C=P.planContext(A,ordinary.concat([desKeeper]),[],[target],82,'rare','finish'),strategy=S([target],{fracture:true});
+  for(const pick of [0,0.999]){
+    let first=true;const trial=P.simTrial(C,strategy,()=>{ if(first){first=false;return pick;} return rollFor(C,target); },{trace:true});
+    assert.equal(trial.trace[0].kind,'fracture',JSON.stringify(trial.trace.map(a=>a.kind)));
+    assert.ok(ordinary.some(m=>m.id===trial.trace[0].fractured),'fractured '+trial.trace[0].fractured);
+    assert.notEqual(trial.trace[0].fractured,desKeeper.id);
+    assert.equal(trial.terminalState.mods.find(m=>m.id===desKeeper.id).fractured,false);
+  }
+  // Three fracturable keepers plus one desecrated keeper is not enough: no fracture is attempted.
+  const C3=P.planContext(A,ordinary.slice(0,3).concat([desKeeper]),[],[target],82,'rare','finish');
+  const t3=P.simTrial(C3,strategy,P.mulberry(5),{trace:true});
+  assert.equal(t3.trace.filter(a=>a.kind==='fracture').length,0);
+});

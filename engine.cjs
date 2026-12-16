@@ -46,7 +46,16 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
   const recipeHtml = E.buildPolicyPlan(C, choice);
   const summary = choice && {label: choice.S && choice.S.label, qualified: !!choice.qualified,
     conditional: !result.best, successRate: choice.rate, meanCostExalted: choice.mean,
-    completedTrials: choice.completedTrials, counts: choice.counts};
+    completedTrials: choice.completedTrials, counts: choice.counts,
+    // Every trial, not just completed ones: callers that cost a recipe below 100% completion need what the
+    // unfinished trials spent and why they stopped. meanCostExalted stays the completed-trial mean only.
+    // statusBuckets splits trials, spend, currency counts and reasons by status (completed, conditional, failed,
+    // censored, unresolved), so a failed trial that used up its base is never mixed with a censored one.
+    costBasis: choice.costBasis, trials: choice.n, excludedTrials: choice.excludedTrials,
+    trialStatuses: choice.statuses, reasonCounts: choice.reasonCounts, statusBuckets: choice.byStatus,
+    completedCostExalted: choice.completedCost, totalSpentExalted: choice.totalSpent,
+    excludedCostExalted: choice.excludedCost, excludedCounts: choice.excludedCounts,
+    p10CostExalted: choice.p10, medianCostExalted: choice.median, p90CostExalted: choice.p90};
   // JSON round trip: callers get plain data, not objects tied to the engine's VM context.
   return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, itemLevel,
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel})),

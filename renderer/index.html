@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PoE2 Craft Planner — currency & omen recipe builder (0.5.x)</title>
+<title>PoE2 Craft Planner — currency & omen recipe builder (1.0)</title>
 <style>
   :root{
     --bg:#0e0b07; --panel:#171109; --panel2:#1f1710; --line:#3a2c18;
@@ -157,7 +157,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🔨 PoE2 Craft Planner <span>· patch 0.5.x · currency &amp; omen recipe builder</span></h1>
+  <h1>🔨 PoE2 Craft Planner <span>· patch 1.0 · currency &amp; omen recipe builder</span></h1>
   <p class="sub">Pick a base, check the prefixes &amp; suffixes you want on the finished item, and get the step-by-step
     orb&nbsp;+&nbsp;omen sequence to craft it — with the reasoning, rough odds, and a cost estimate.</p>
 
@@ -220,9 +220,11 @@
 
   <div class="note">
     <b>About this build:</b> the crafting <b>logic</b> (every orb &amp; omen behavior + the recommended sequence) is
-    built for <b>patch 0.5.x</b>. The <b>mod data</b> — 61 gear bases with their real prefixes/suffixes (spawn weights,
-    tiers, tags, Essence mappings) <b>plus the 200+ desecrated mods</b> (Amanamu/Ulaman/Kurgal) — is generated from
-    <a href="https://www.craftofexile.com/?game=poe2" target="_blank" rel="noopener">Craft of Exile</a>'s 0.5 dataset,
+    updated for <b>patch 1.0</b> (the 1.0 Fracturing rule: four fracturable mods, desecrated mods can't be fractured;
+    the 1.0 Forgemark league crafting is not modelled yet). The <b>mod data</b> — 61 gear bases with their real
+    prefixes/suffixes (spawn weights, tiers, tags, Essence mappings) <b>plus 200+ desecrated mods</b>
+    (Amanamu/Ulaman/Kurgal) — is generated from
+    <a href="https://www.craftofexile.com/?game=poe2" target="_blank" rel="noopener">Craft of Exile</a>'s 1.0 dataset,
     so the mod lists and odds are live-patch accurate. Odds shown are first-order (weight ÷ side pool); real crafting
     also blocks already-present mods and group conflicts, so treat them as a strong guide.
   </div>
@@ -231,7 +233,7 @@
 <script src="data.js"></script>
 <script src="craft-engine.js"></script>
 <script>
-/* MOD DATA lives in data.js (BASES) — generated from Craft of Exile's 0.5 dataset. */
+/* MOD DATA lives in data.js (BASES) — generated from Craft of Exile's 1.0 dataset. */
 
 /* ===================== UI ===================== */
 const $=s=>document.querySelector(s);
@@ -592,7 +594,7 @@ $("#go").addEventListener("click",()=>{
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
   if(pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
   if(suf.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} suffixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
-  if(sel.filter(m=>m.des).length>1){warn.textContent="Patch 0.5 allows only 1 desecrated mod per item — pick just one desecrated target.";return;}
+  if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
   const th=tooHigh(sel);
