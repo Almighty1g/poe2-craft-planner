@@ -234,6 +234,21 @@ function costDisp(ex){
 const MIN_MOD_LVL={exalt:0, gexalt:35, pexalt:50};
 const DEFAULT_ILVL=82;
 const ADD_OMEN={prefix:"sin_exalt",suffix:"dex_exalt"}, ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"};
+/* ===================== LEAGUE AVAILABILITY (patch 1.0) =====================
+   The 1.0 client (1.0.0.3.3) CurrencyExchange table flags these crafting items EnabledInStandardLeague
+   but not EnabledInChallengeLeague: no longer obtainable in the challenge league, old copies still exist in
+   Standard. No item is challenge-only. Keyed by in-game name so tools modelled later are gated automatically. */
+const STANDARD_ONLY_NAMES=new Set(["Omen of Sinistral Alchemy","Omen of Dextral Alchemy","Omen of Sinistral Coronation",
+  "Omen of Dextral Coronation","Omen of Homogenising Coronation","Omen of Corruption","Omen of Homogenising Exaltation",
+  "Omen of Greater Annulment","Catha's Brilliance"]);
+// Permanent leagues (Standard, Hardcore and their SSF forms) are "standard"; every other league is "challenge".
+function craftLeagueKind(name){
+  return /^(ssf |solo self-found )?(hc |hardcore )?(ssf |solo self-found )?(standard|hardcore)( ssf| solo self-found)?$/i.test(String(name||"").trim())?"standard":"challenge";
+}
+function toolAvailable(ledgerKey,league){
+  if(league==="standard") return true;
+  return !STANDARD_ONLY_NAMES.has(keyName(ledgerKey).name);
+}
 const ORB_CHIP=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
 const OMEN_CHIP=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
 const nice=x=>Math.round(x*10)/10;
@@ -327,7 +342,9 @@ function simCtx(base,itemLvl,start,targets,des,mode){
     return tabs[k]={items,cum,tot};
   };
   const p=k=>{ if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
-  return {base,itemLvl,cap,start,targets:targets||[],des:des||[],mode,table,p};
+  // League mode follows the selected price league unless a caller sets C.league explicitly.
+  const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
+  return {base,itemLvl,cap,start,targets:targets||[],des:des||[],mode,league,table,p};
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -560,6 +577,8 @@ function* simTrialSteps(C,S,R,opts){
     const stopped=simStopReason(opts); if(stopped) return finish("censored",stopped);
     const a=nextCraftAction(C,policy,st,rt);
     if(a.kind==="terminal") return finish(a.status,a.reason);
+    // Never commit a tool that this league can't obtain (Standard-only omens in a challenge league).
+    if(Object.keys(a.ledger||{}).some(k=>!toolAvailable(k,C.league||"challenge"))) return finish("failed","tool_unavailable_in_league");
     const used=Object.values(a.ledger||{}).reduce((n,q)=>n+q,0);
     if(actions+used>cap) return finish("censored","action_cap");
     let removed=null,added=null,fractured=null,nextRarity=st.rarity;
@@ -804,6 +823,7 @@ function buildPolicyPlan(C, result){
   const finishing={stageId:"optional_finishing",h:"Optional numeric rolls and final item locking",p:`Only after the entire modifier goal, including desecration, is present: ${ORB_CHIP("divine")} rerolls values within their existing tiers and cannot reroll fractured modifiers. Choose your own Divine allowance; no fixed number guarantees perfect values. Sanctification multiplies each mod's current value and then locks the item. ${C.base.jewel?"Vaal corruption is an optional final gamble; it can change the finished jewel and is outside this policy's success rate. ":""}These optional actions are excluded from the listed currency estimate.`,why:"The simulator checks modifier identities, tiers and legal item state; it does not simulate numeric perfection or corruption outcomes.",chips:[]};
   return `<h3 style="margin:0 0 10px;color:var(--gold2)">${C.mode==="finish"?"Finish":"Craft"} your ${escapeHTML(C.base.name)}</h3>
     <p><b>Starting state:</b> ${escapeHTML(C.start.rarity)}, item level ${C.itemLvl}; ${starting}.</p>
+    <p class="legend"><b>League mode:</b> ${C.league==="standard"?"Standard: every modelled tool is allowed, including Standard-only omens.":"challenge league: Standard-only items (such as the Coronation and Greater Annulment omens) are never used."}</p>
     <div class="banner"><b>Follow this repeating checklist.</b> After each random action, inspect the item, return to the top and perform the first applicable rule. Skip rules whose conditions are not met. The simulator uses these same policy stages.</div>
     ${policyStepsHTML(steps.concat(finishing))}
     <div class="summary"><div class="stat"><b>~${costDisp(estimate)}</b><span>${blockedDes?"completed ordinary-stage mean only; desecration blocked":conditional?"completed ordinary-stage mean + one desecration attempt; full craft total unknown":"mean currency spend in completed trials"}</span></div></div>

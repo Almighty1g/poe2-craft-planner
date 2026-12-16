@@ -7,7 +7,8 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'autoSimulate','candidateStrategies','runStrategy','simCtx','sMod','simTrial','legalAdd','mulberry','simSatisfies',
   'compileCraftPolicy','nextCraftAction','buildPolicyPlan','buildPlan','buildPerfectPlan','buildFinishPlan','buildJewelPlan',
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
-  'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML'];
+  'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML',
+  'craftLeagueKind','toolAvailable','STANDARD_ONLY_NAMES'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -28,7 +29,9 @@ function createEngine({extra = ''} = {}) {
 
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
 // Runs the same strategy search as the app and returns plain data plus the engine's HTML recipe.
-function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 12345, search = {}}) {
+// league: 'challenge' (default) or 'standard'. Challenge plans never use Standard-only tools.
+function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 12345, search = {}, league = 'challenge'}) {
+  if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
   const mods = targets.map(({id, tier = 0}) => {
@@ -41,6 +44,7 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
   if (conflict) return {ok: false, reason: 'conflicting-modifiers', conflict: conflict.map(m => m.id)};
   E.resetLedger();
   const C = E.planContext(base, [], [], mods, itemLevel, 'normal', mode);
+  C.league = league;
   const result = E.autoSimulate(C, {seed, ...search});
   const choice = result.best || result.bestConditional || null;
   const recipeHtml = E.buildPolicyPlan(C, choice);
@@ -57,7 +61,7 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
     excludedCostExalted: choice.excludedCost, excludedCounts: choice.excludedCounts,
     p10CostExalted: choice.p10, medianCostExalted: choice.median, p90CostExalted: choice.p90};
   // JSON round trip: callers get plain data, not objects tied to the engine's VM context.
-  return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, itemLevel,
+  return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, itemLevel, league,
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel})),
     strategy: summary, budgetExalted: E.finalBudget(), recipeHtml,
     engineSha256: E.engineSha256, dataSha256: E.dataSha256}));
