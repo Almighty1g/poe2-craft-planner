@@ -91,3 +91,69 @@ test('the default league is the current 1.0 challenge league, and the picker off
   assert.deepEqual(values, ['Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'Standard', 'Hardcore']);
   assert.deepEqual(values.map(E.craftLeagueKind), ['challenge', 'challenge', 'standard', 'standard']);
 });
+
+test('every modelled tool has an explicit availability, matching the client Standard-only list', () => {
+  const E = createEngine();
+  for (const [kind, table] of [['orb', E.ORBS], ['omen', E.OMENS]])
+    for (const [k, v] of Object.entries(table)) {
+      assert.ok(v.av === 'both' || v.av === 'standard', `${kind}:${k} has no availability`);
+      assert.equal(v.av === 'standard', E.STANDARD_ONLY_NAMES.has(v.n), `${kind}:${k} disagrees with the client list`);
+    }
+  // Essences and bones are classified by kind; none of their names may be on the client's Standard-only list.
+  const essences = new Set();
+  for (const b of Object.values(E.BASES)) for (const m of b.mods) for (const e of (m.ess || [])) essences.add(e.n);
+  assert.ok(essences.size > 20);
+  for (const n of essences) {
+    assert.equal(E.STANDARD_ONLY_NAMES.has(n), false, n);
+    assert.equal(E.toolAvailability('ess:' + n), 'both', n);
+  }
+  for (const t of Object.keys(E.BONE_TIERS)) for (const {bone} of Object.values(E.BONES)) {
+    const n = `${t} ${bone}`;
+    assert.equal(E.STANDARD_ONLY_NAMES.has(n), false, n);
+    assert.equal(E.toolAvailability('bone:' + n), 'both', n);
+  }
+});
+
+test('an unclassified tool is unavailable in every league (fail closed)', () => {
+  const E = createEngine({extra: 'OMENS.test_new={n:"Omen of Something New",d:"added without availability"};'});
+  assert.equal(E.toolAvailability('omen:test_new'), undefined);
+  assert.equal(E.toolAvailable('omen:test_new', 'challenge'), false);
+  assert.equal(E.toolAvailable('omen:test_new', 'standard'), false);
+  assert.equal(E.toolAvailable('omen:not_in_table', 'standard'), false);
+  assert.equal(E.toolAvailable('frag:Anything', 'standard'), false);
+});
+
+// Pretend Perfect Exalted Orbs are Standard-only, so a real strategy needs an unavailable tool.
+const pexaltStandardOnly = 'ORBS.pexalt.av="standard";';
+function amuletCtx(E, league) {
+  const base = E.BASES['2'], raw = base.mods.find(m => m.name === '+# to maximum Life');
+  const C = E.planContext(base, [], [], [E.flatten(raw, 0)], 82, 'normal', 'custom');
+  C.league = league;
+  return C;
+}
+
+test('candidate strategies needing an unavailable tool are never offered', () => {
+  const E = createEngine({extra: pexaltStandardOnly});
+  const uses = s => Object.values(s.orbFor).includes('pexalt');
+  const ch = E.candidateStrategies(amuletCtx(E, 'challenge'));
+  const std = E.candidateStrategies(amuletCtx(E, 'standard'));
+  assert.ok(ch.length > 0, 'challenge still has strategies');
+  assert.equal(ch.filter(uses).length, 0, 'no challenge strategy uses the Standard-only orb');
+  assert.ok(std.filter(uses).length > 0, 'Standard keeps the strategy that uses it');
+  for (const s of ch) assert.equal(E.compileCraftPolicy(amuletCtx(E, 'challenge'), s).unavailableTools.length, 0);
+});
+
+test('nextCraftAction never emits an action that needs an unavailable tool', () => {
+  const E = createEngine({extra: pexaltStandardOnly});
+  const base = E.BASES['2'], raw = base.mods.find(m => m.name === '+# to maximum Life');
+  const S = {anchor: null, repl: null, orbFor: {[raw.id]: 'pexalt'}, order: [raw.id], fracture: false, label: 'forced pexalt'};
+  const rare = {rarity: 'rare', mods: []};
+  const C = amuletCtx(E, 'challenge'), policy = E.compileCraftPolicy(C, S);
+  assert.deepEqual([...policy.unavailableTools], ['orb:pexalt']);
+  const a = E.nextCraftAction(C, policy, rare, {});
+  assert.equal(a.kind, 'terminal');
+  assert.equal(a.reason, 'tool_unavailable_in_league');
+  const Cs = amuletCtx(E, 'standard'), b = E.nextCraftAction(Cs, E.compileCraftPolicy(Cs, S), rare, {});
+  assert.equal(b.kind, 'exalt');
+  assert.equal(b.orb, 'pexalt');
+});
