@@ -49,8 +49,10 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
     completedTrials: choice.completedTrials, counts: choice.counts,
     // Every trial, not just completed ones: callers that cost a recipe below 100% completion need what the
     // unfinished trials spent and why they stopped. meanCostExalted stays the completed-trial mean only.
+    // statusBuckets splits trials, spend, currency counts and reasons by status (completed, conditional, failed,
+    // censored, unresolved), so a failed trial that used up its base is never mixed with a censored one.
     costBasis: choice.costBasis, trials: choice.n, excludedTrials: choice.excludedTrials,
-    trialStatuses: choice.statuses, reasonCounts: choice.reasonCounts,
+    trialStatuses: choice.statuses, reasonCounts: choice.reasonCounts, statusBuckets: choice.byStatus,
     completedCostExalted: choice.completedCost, totalSpentExalted: choice.totalSpent,
     excludedCostExalted: choice.excludedCost, excludedCounts: choice.excludedCounts,
     p10CostExalted: choice.p10, medianCostExalted: choice.median, p90CostExalted: choice.p90};

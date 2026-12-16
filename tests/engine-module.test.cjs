@@ -77,3 +77,47 @@ test('planItem reports every trial\'s spend and status, not only completed trial
   {trials: 10, excludedTrials: 2, totalSpentExalted: 95, excludedCostExalted: 15, completedCostExalted: 80,
     trialStatuses: choice.statuses, reasonCounts: choice.reasonCounts, excludedCounts: choice.excludedCounts});
 });
+
+test('the engine keeps failed, censored and unresolved spend apart, and planItem passes the split through', () => {
+  // Swap in a fixed trial sequence so the engine's real accounting runs over known failed and censored trials.
+  const trials = [
+    {status: 'completed', reason: 'targets_satisfied', cost: 10, counts: {'orb:exalt': 1}},
+    {status: 'failed', reason: 'unwanted_fractured_modifier', cost: 7, counts: {'orb:exalt': 2, 'orb:annul': 1}},
+    {status: 'completed', reason: 'targets_satisfied', cost: 14, counts: {'orb:exalt': 2}},
+    {status: 'censored', reason: 'action_cap', cost: 3, counts: {'orb:exalt': 1}},
+    {status: 'failed', reason: 'no_legal_policy_action', cost: 5, counts: {'orb:annul': 2}},
+    {status: 'unresolved', reason: 'lost_desecrated_keeper', cost: 2, counts: {'orb:chaos': 1}},
+  ];
+  const extra = 'globalThis.__trials=' + JSON.stringify(trials) + ';globalThis.__i=0;' +
+    'simTrialSteps=function*(){const t=__trials[__i++%__trials.length];' +
+    'return Object.assign({completedOrdinary:t.status==="completed"||t.status==="conditional"},t);};';
+  const E = createEngine({extra});
+  const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'fixed trials'}};
+  const choice = E.runStrategy(null, policy, trials.length, 1, null, 1);
+  assert.equal(choice.n, 6);
+  assert.equal(choice.excludedCost, 17);
+  const want = {
+    completed: {trials: 2, cost: 24, counts: {'orb:exalt': 3}, reasons: {targets_satisfied: 2}},
+    failed: {trials: 2, cost: 12, counts: {'orb:exalt': 2, 'orb:annul': 3}, reasons: {unwanted_fractured_modifier: 1, no_legal_policy_action: 1}},
+    censored: {trials: 1, cost: 3, counts: {'orb:exalt': 1}, reasons: {action_cap: 1}},
+    unresolved: {trials: 1, cost: 2, counts: {'orb:chaos': 1}, reasons: {lost_desecrated_keeper: 1}},
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(choice.byStatus)), want);
+
+  const base = E.BASES['2'];
+  const targets = [{id: base.mods.find(m => m.name === '+# to maximum Life').id, tier: 1}];
+  const stub = Object.assign(Object.create(E), {autoSimulate: () => ({best: choice}), buildPolicyPlan: () => '<p>stub</p>', finalBudget: () => 0});
+  assert.deepEqual(planItem(stub, {baseId: '2', targets}).strategy.statusBuckets, want);
+});
+
+test('a real plan\'s status buckets add up to its totals', () => {
+  const E = createEngine();
+  const base = E.BASES['2'];
+  const pick = name => base.mods.find(m => m.name === name).id;
+  const targets = [{id: pick('+# to maximum Life'), tier: 1}, {id: pick('+# to Level of all Melee Skills'), tier: 1}];
+  const s = planItem(E, {baseId: '2', targets, seed: 7, search: quick}).strategy;
+  const b = Object.values(s.statusBuckets);
+  assert.equal(b.reduce((a, x) => a + x.trials, 0), s.trials);
+  assert.ok(Math.abs(b.reduce((a, x) => a + x.cost, 0) - s.totalSpentExalted) < 1e-6);
+  for (const [k, x] of Object.entries(s.statusBuckets)) assert.equal(x.trials, s.trialStatuses[k]);
+});

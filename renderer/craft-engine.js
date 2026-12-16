@@ -623,13 +623,14 @@ function simSummary(policy,stats,minN){
     completedCost:stats.completedCost,totalSpent:stats.totalSpent,excludedCost:stats.totalSpent-stats.completedCost,
     excludedCounts:stats.excludedCounts,reasonCounts:stats.reasonCounts,
     statuses:{completed:stats.ok,conditional:stats.conditional,failed:stats.failed,censored:stats.censored,unresolved:stats.unresolved},
+    byStatus:stats.byStatus, // per-status trials, spend, currency counts and reasons: keeps failed apart from censored
     ...(stats.traces?{trials:stats.traces}:{})};
 }
 function* runStrategySteps(C,S,n,seed,deadline,minN,opts){
   opts=opts||{}; minN=minN==null?SIM_MIN_COMPLETIONS:Math.max(1,minN);
   const policy=S&&S.version===1&&S.stages?S:compileCraftPolicy(C,S),R=mulberry(seed==null?12345:seed);
   const stats={n:0,ok:0,conditional:0,failed:0,censored:0,unresolved:0,totalSpent:0,completedCost:0,
-    costs:[],completedCounts:{},excludedCounts:{},reasonCounts:{},traces:opts.trace?[]:null};
+    costs:[],completedCounts:{},excludedCounts:{},reasonCounts:{},traces:opts.trace?[]:null,byStatus:{}};
   const trialOpts=Object.assign({},opts,{deadline});
   for(let i=0;i<Math.max(0,n);i++){
     if(simStopReason(trialOpts)) break; // minN is a qualification threshold, never permission to exceed a deadline.
@@ -639,6 +640,9 @@ function* runStrategySteps(C,S,n,seed,deadline,minN,opts){
     else if(r.status==="conditional") stats.conditional++;
     else stats[r.status]++;
     stats.reasonCounts[r.reason]=(stats.reasonCounts[r.reason]||0)+1;
+    const bucket=stats.byStatus[r.status]||(stats.byStatus[r.status]={trials:0,cost:0,counts:{},reasons:{}});
+    bucket.trials++; bucket.cost+=r.cost; bucket.reasons[r.reason]=(bucket.reasons[r.reason]||0)+1;
+    for(const k in r.counts) bucket.counts[k]=(bucket.counts[k]||0)+r.counts[k];
     const destination=r.completedOrdinary?stats.completedCounts:stats.excludedCounts;
     for(const k in r.counts) destination[k]=(destination[k]||0)+r.counts[k];
     if(r.completedOrdinary){ stats.costs.push(r.cost); stats.completedCost+=r.cost; }
