@@ -29,6 +29,8 @@ const ORBS = {
 const OMENS = {
   sin_exalt:{av:"both",n:"Omen of Sinistral Exaltation",d:"next Exalted Orb adds only a PREFIX"},
   dex_exalt:{av:"both",n:"Omen of Dextral Exaltation",d:"next Exalted Orb adds only a SUFFIX"},
+  sin_coronation:{av:"standard",n:"Omen of Sinistral Coronation",d:"while active in your inventory, your next Regal Orb adds only prefix modifiers"},
+  dex_coronation:{av:"standard",n:"Omen of Dextral Coronation",d:"while active in your inventory, your next Regal Orb adds only suffix modifiers"},
   greater_exalt:{av:"both",n:"Omen of Greater Exaltation",d:"next Exalted Orb adds TWO affixes"},
   homog_exalt:{av:"standard",n:"Omen of Homogenising Exaltation",d:"LEGACY — disabled from dropping since 0.4 (old copies still work): next Exalted Orb adds a mod of the same type as an existing one"},
   sin_annul:{av:"both",n:"Omen of Sinistral Annulment",d:"next Annulment removes only a PREFIX"},
@@ -233,7 +235,8 @@ function costDisp(ex){
    modifier level can't be used on an item whose ITEM level is below that minimum. */
 const MIN_MOD_LVL={exalt:0, gexalt:35, pexalt:50};
 const DEFAULT_ILVL=82;
-const ADD_OMEN={prefix:"sin_exalt",suffix:"dex_exalt"}, ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"};
+const ADD_OMEN={prefix:"sin_exalt",suffix:"dex_exalt"}, REGAL_OMEN={prefix:"sin_coronation",suffix:"dex_coronation"},
+  ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"};
 /* ===================== LEAGUE AVAILABILITY (patch 1.0) =====================
    The 1.0 client (1.0.0.3.3) CurrencyExchange table flags these crafting items EnabledInStandardLeague
    but not EnabledInChallengeLeague: no longer obtainable in the challenge league, old copies still exist in
@@ -444,6 +447,7 @@ function compileCraftPolicy(C,S){
     orbFor[t.id]=configured && MIN_MOD_LVL[configured]!=null && C.itemLvl>=MIN_MOD_LVL[configured]
       ? configured : choices[0]?choices[0].key:"exalt";
   });
+  const regalSide=["prefix","suffix"].includes(S.regalSide)?S.regalSide:null;
   const anchorTarget=targets.find(t=>t.id===S.anchor), swapTarget=targets.find(t=>t.id===S.repl);
   const anchor=simEssenceRecipe(C,anchorTarget,"u"), swap=simEssenceRecipe(C,swapTarget,"r");
   const stages=[{id:"validate",kind:"validate",condition:"Validate the entire current item and goal before any action or success decision."}];
@@ -455,7 +459,9 @@ function compileCraftPolicy(C,S){
       essence:anchor.name,outcomeTier:anchor.ti,output:anchor.output,ledger:{["ess:"+anchor.name]:1},
       condition:"Only on Magic with no crafted modifier, a missing target, and a legal exact essence output. Otherwise use Regal and ordinary acquisition."});
   }
-  stages.push({id:"regal",kind:"regal",ledger:{"orb:regal":1},condition:"While Magic after the eligible essence branch is unavailable or its target already exists; inspect the added random modifier."});
+  const regalLedger={"orb:regal":1}; if(regalSide) regalLedger["omen:"+REGAL_OMEN[regalSide]]=1;
+  stages.push({id:"regal",kind:"regal",side:regalSide,ledger:regalLedger,
+    condition:`While Magic after the eligible essence branch is unavailable or its target already exists; ${regalSide?`force a ${regalSide} and `:""}inspect the added random modifier.`});
   if(swap){
     stages.push({id:"cleanup_before_swap",kind:"prepare_essence_swap",targetKind:"ordinary",targetId:swapTarget.id,target:swapTarget,
       essence:swap.name,outcomeTier:swap.ti,output:swap.output,
@@ -474,7 +480,7 @@ function compileCraftPolicy(C,S){
   if(desTargets.length) stages.push({id:"desecration",kind:"desecration",targetKind:"new_desecrated",targets:desTargets,
     unknownOdds:true,condition:"After ordinary targets and keepers are satisfied, stop the known-odds simulation. Obtain the new desecrated modifier separately; reveal odds and full-craft cost are unresolved."});
   stages.push({id:"complete",kind:"complete",condition:"Complete only when every required known modifier is satisfied, no unwanted modifier remains, and the complete item state is legal."});
-  const canonicalS=Object.assign({},S,{orbFor,order:targetOrder});
+  const canonicalS=Object.assign({},S,{orbFor,order:targetOrder,regalSide});
   const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap);
   const policy={version:1,label:S.label||"Directed crafting policy",S:canonicalS,targets,desKeepers,desTargets,all,
     targetOrder,orbFor,stages,scope:desTargets.length?"ordinary":"full",goalError,warnings:[]};
@@ -541,7 +547,7 @@ function policyAction(C,policy,st,rt){
           return action("essence_upgrade",{targetId:stage.targetId,output:stage.output,ledger:stage.ledger});
         break;
       case "regal":
-        if(st.rarity==="magic") return action("regal",{ledger:stage.ledger,side:"any",minLvl:0});
+        if(st.rarity==="magic") return action("regal",{ledger:stage.ledger,side:stage.side||"any",minLvl:0});
         break;
       case "prepare_essence_swap": {
         const side=simSwapSide(C,policy,st,stage,rt); if(!side) break;
@@ -724,15 +730,20 @@ function candidateStrategies(C,opts){
   const cost=t=>{ const o=methodOptions(C.base,t,startState.filter(m=>m.id!==t.id),C.itemLvl).find(x=>x.key===best[t.id]); return o?o.cost:Infinity; };
   const cheapFirst=[...T].sort((a,b)=>cost(a)-cost(b)).map(t=>t.id),orders=[["cheap first",cheapFirst],["hard first",[...cheapFirst].reverse()]];
   const fractures=[false]; if(!startState.some(m=>m.fractured) && C.targets.length>=5) fractures.push(true);
+  const regalSides=[null];
+  if(C.start.rarity!=="rare") for(const side of ["prefix","suffix"]){
+    if(C.targets.some(t=>!t.des&&t.type===side)) regalSides.push(side);
+  }
   const out=[];
   anchors.forEach(a=>repls.forEach(r=>{ if(a&&r) return;
-    orbSets.forEach(([on,ob])=>orders.forEach(([orn,order])=>fractures.forEach(f=>{
-      out.push({anchor:a,anchorKind:a?"u":null,repl:r,orbFor:ob,order,fracture:f,
+    orbSets.forEach(([on,ob])=>orders.forEach(([orn,order])=>fractures.forEach(f=>regalSides.forEach(regalSide=>{
+      out.push({anchor:a,anchorKind:a?"u":null,repl:r,orbFor:ob,order,fracture:f,regalSide,
         label:[a?`essence anchor (${simEssenceRecipe(C,T.find(t=>t.id===a),"u").name})`:null,
-          r?`${simEssenceRecipe(C,T.find(t=>t.id===r),"r").name} swap`:null,on,orn,f?"fracture once":null].filter(Boolean).join(" · ")});
-    })));
+          r?`${simEssenceRecipe(C,T.find(t=>t.id===r),"r").name} swap`:null,
+          regalSide?`${regalSide} Regal`:null,on,orn,f?"fracture once":null].filter(Boolean).join(" · ")});
+    }))));
   }));
-  const seen=new Set(); return out.filter(s=>{ const k=JSON.stringify([s.anchor,s.repl,s.orbFor,s.order,s.fracture]); if(seen.has(k)) return false; seen.add(k); return true; })
+  const seen=new Set(); return out.filter(s=>{ const k=JSON.stringify([s.anchor,s.repl,s.orbFor,s.order,s.fracture,s.regalSide]); if(seen.has(k)) return false; seen.add(k); return true; })
     // Only offer strategies whose every tool is obtainable in this league.
     .filter(s=>!compileCraftPolicy(C,s).unavailableTools.length);
 }
@@ -798,7 +809,7 @@ function policyRecipeStep(stage, C, policy){
       p=`Apply the selected Magic-to-Rare essence only if its guaranteed modifier can legally fit. It produces <b>${esc(target?tierVal(target,stage.outcomeTier==null?target.essTi:stage.outcomeTier):"")}</b> and uses the item's one crafted-modifier slot. If that target already rolled naturally, skip the essence and use the Regal rule instead.`;break;
     case "regal":
       h="Make it Rare and inspect the Regal modifier";
-      p=`Use ${o("regal")} on the Magic item. It adds one random modifier. The cleanup and essence rules below use this new state, including its actual affix side; a wanted roll can satisfy a target immediately.`;break;
+      p=`${stage.side?`Activate ${om(REGAL_OMEN[stage.side])}, then use `:"Use "}${o("regal")} on the Magic item. It adds one random ${stage.side||"prefix or suffix"} modifier. The cleanup and essence rules below use this new state, including its actual affix side; a wanted roll can satisfy a target immediately.`;break;
     case "prepare_essence_swap":
       h="Prepare a legal Rare-essence swap";
       p=`Before the swap, clear other junk and trim the chosen removal side to one removable unwanted modifier. Use ${om("sin_annul")} or ${om("dex_annul")} with ${o("annul")} for the side being cleared. A crafted keeper blocks another crafted modifier. The swap must leave room and no mod-group conflict for its guaranteed result; otherwise follow the ordinary cleanup and add rules.`;break;
