@@ -49,3 +49,31 @@ test('planItem rejects unknown modifiers, bad tiers and same-group targets', () 
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'conflicting-modifiers');
 });
+
+test('planItem reports every trial\'s spend and status, not only completed trials', () => {
+  const E = createEngine();
+  const base = E.BASES['2'];
+  const pick = name => base.mods.find(m => m.name === name).id;
+  const targets = [{id: pick('+# to maximum Life'), tier: 1}, {id: pick('+# to Level of all Melee Skills'), tier: 1}];
+  const s = planItem(E, {baseId: '2', targets, seed: 7, search: quick}).strategy;
+  assert.equal(s.costBasis, 'completed_trials');
+  assert.equal(s.trials, s.completedTrials + s.excludedTrials);
+  assert.equal(Object.values(s.trialStatuses).reduce((a, b) => a + b, 0), s.trials);
+  assert.equal(Object.values(s.reasonCounts).reduce((a, b) => a + b, 0), s.trials);
+  assert.ok(Math.abs(s.totalSpentExalted - s.completedCostExalted - s.excludedCostExalted) < 1e-6);
+  assert.ok(Math.abs(s.completedCostExalted / s.completedTrials - s.meanCostExalted) < 1e-6);
+  assert.ok(s.p10CostExalted <= s.medianCostExalted && s.medianCostExalted <= s.p90CostExalted);
+
+  // A recipe with failed and censored trials passes their spend and reasons through unchanged.
+  const choice = {S: {label: 'stub'}, qualified: true, rate: 0.8, mean: 10, n: 10, completedTrials: 8, excludedTrials: 2,
+    counts: {'orb:exalt': 1}, costBasis: 'completed_trials', completedCost: 80, totalSpent: 95, excludedCost: 15,
+    excludedCounts: {'orb:exalt': 3}, reasonCounts: {targets_satisfied: 8, bricked: 1, deadline: 1},
+    statuses: {completed: 8, conditional: 0, failed: 1, censored: 1, unresolved: 0}, p10: 6, median: 9, p90: 14};
+  const stub = Object.assign(Object.create(E), {autoSimulate: () => ({best: choice}), buildPolicyPlan: () => '<p>stub</p>', finalBudget: () => 10});
+  const x = planItem(stub, {baseId: '2', targets, seed: 7}).strategy;
+  assert.deepEqual({trials: x.trials, excludedTrials: x.excludedTrials, totalSpentExalted: x.totalSpentExalted,
+    excludedCostExalted: x.excludedCostExalted, completedCostExalted: x.completedCostExalted, trialStatuses: x.trialStatuses,
+    reasonCounts: x.reasonCounts, excludedCounts: x.excludedCounts},
+  {trials: 10, excludedTrials: 2, totalSpentExalted: 95, excludedCostExalted: 15, completedCostExalted: 80,
+    trialStatuses: choice.statuses, reasonCounts: choice.reasonCounts, excludedCounts: choice.excludedCounts});
+});
