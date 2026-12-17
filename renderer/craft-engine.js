@@ -4,51 +4,53 @@
 /* ===================== ORB & OMEN MECHANICS (patch 1.0) ===================== */
 /* Reference: each entry is what the currency/omen does to an item. Used to build steps. */
 const ORBS = {
-  transmute:{n:"Orb of Transmutation",e:"🔵",d:"Normal → Magic, adds 1 random affix"},
-  augment:{n:"Orb of Augmentation",e:"🔷",d:"Adds 1 affix to a Magic item"},
-  regal:{n:"Regal Orb",e:"🟡",d:"Magic → Rare, adds 1 random affix"},
-  alch:{n:"Orb of Alchemy",e:"🟠",d:"Normal → Rare with 4 random affixes"},
-  exalt:{n:"Exalted Orb",e:"⭐",d:"Adds 1 random affix to a Rare item"},
-  chaos:{n:"Chaos Orb",e:"🌀",d:"Removes 1 random affix and adds 1 random affix"},
-  annul:{n:"Orb of Annulment",e:"🟣",d:"Removes 1 random affix"},
-  divine:{n:"Divine Orb",e:"💠",d:"Re-rolls the numeric values of existing affixes"},
-  essence:{n:"Essence",e:"🟢",d:"Magic → Rare, guaranteeing one specific modifier"},
-  fracture:{n:"Fracturing Orb",e:"🔒",d:"Permanently locks one random fracturable affix (Rare with ≥4 fracturable affixes; desecrated affixes can't be fractured)"},
-  vaal:{n:"Vaal Orb",e:"🔴",d:"Corrupts the item (random, irreversible outcome)"},
+  transmute:{av:"both",n:"Orb of Transmutation",e:"🔵",d:"Normal → Magic, adds 1 random affix"},
+  augment:{av:"both",n:"Orb of Augmentation",e:"🔷",d:"Adds 1 affix to a Magic item"},
+  regal:{av:"both",n:"Regal Orb",e:"🟡",d:"Magic → Rare, adds 1 random affix"},
+  alch:{av:"both",n:"Orb of Alchemy",e:"🟠",d:"Normal → Rare with 4 random affixes"},
+  exalt:{av:"both",n:"Exalted Orb",e:"⭐",d:"Adds 1 random affix to a Rare item"},
+  chaos:{av:"both",n:"Chaos Orb",e:"🌀",d:"Removes 1 random affix and adds 1 random affix"},
+  annul:{av:"both",n:"Orb of Annulment",e:"🟣",d:"Removes 1 random affix"},
+  divine:{av:"both",n:"Divine Orb",e:"💠",d:"Re-rolls the numeric values of existing affixes"},
+  essence:{av:"both",n:"Essence",e:"🟢",d:"Magic → Rare, guaranteeing one specific modifier"},
+  fracture:{av:"both",n:"Fracturing Orb",e:"🔒",d:"Permanently locks one random fracturable affix (Rare with ≥4 fracturable affixes; desecrated affixes can't be fractured)"},
+  vaal:{av:"both",n:"Vaal Orb",e:"🔴",d:"Corrupts the item (random, irreversible outcome)"},
   // Greater / Perfect variants — same action, but enforce a MINIMUM modifier level (= higher tiers)
-  gexalt:{n:"Greater Exalted Orb",e:"🌟",d:"Adds 1 random affix with modifier level 35+ (cuts low tiers; no tier guarantee). Needs item level 35+"},
-  pexalt:{n:"Perfect Exalted Orb",e:"✨",d:"Adds 1 random affix with modifier level 50+ (cuts low tiers; NOT a top-tier guarantee). Needs item level 50+"},
-  gregal:{n:"Greater Regal Orb",e:"🌟",d:"Magic → Rare, adds 1 affix with modifier level 35+"},
-  pregal:{n:"Perfect Regal Orb",e:"✨",d:"Magic → Rare, adds 1 affix with modifier level 50+"},
-  gchaos:{n:"Greater Chaos Orb",e:"🌟",d:"Removes 1 random affix and adds 1 with modifier level 35+"},
-  pchaos:{n:"Perfect Chaos Orb",e:"✨",d:"Removes 1 random affix and adds 1 with modifier level 50+"},
-  paug:{n:"Perfect Orb of Augmentation",e:"✨",d:"Adds 1 affix to a Magic item with modifier level 70+"},
-  ptransmute:{n:"Perfect Orb of Transmutation",e:"✨",d:"Normal → Magic, adds 1 affix with modifier level 70+"},
-  hinekora:{n:"Hinekora's Lock",e:"🔮",d:"Foresight — preview the NEXT currency's outcome before committing, then keep or discard it"}
+  gexalt:{av:"both",n:"Greater Exalted Orb",e:"🌟",d:"Adds 1 random affix with modifier level 35+ (cuts low tiers; no tier guarantee). Needs item level 35+"},
+  pexalt:{av:"both",n:"Perfect Exalted Orb",e:"✨",d:"Adds 1 random affix with modifier level 50+ (cuts low tiers; NOT a top-tier guarantee). Needs item level 50+"},
+  gregal:{av:"both",n:"Greater Regal Orb",e:"🌟",d:"Magic → Rare, adds 1 affix with modifier level 35+"},
+  pregal:{av:"both",n:"Perfect Regal Orb",e:"✨",d:"Magic → Rare, adds 1 affix with modifier level 50+"},
+  gchaos:{av:"both",n:"Greater Chaos Orb",e:"🌟",d:"Removes 1 random affix and adds 1 with modifier level 35+"},
+  pchaos:{av:"both",n:"Perfect Chaos Orb",e:"✨",d:"Removes 1 random affix and adds 1 with modifier level 50+"},
+  paug:{av:"both",n:"Perfect Orb of Augmentation",e:"✨",d:"Adds 1 affix to a Magic item with modifier level 70+"},
+  ptransmute:{av:"both",n:"Perfect Orb of Transmutation",e:"✨",d:"Normal → Magic, adds 1 affix with modifier level 70+"},
+  hinekora:{av:"both",n:"Hinekora's Lock",e:"🔮",d:"Foresight — preview the NEXT currency's outcome before committing, then keep or discard it"}
 };
 const OMENS = {
-  sin_exalt:{n:"Omen of Sinistral Exaltation",d:"next Exalted Orb adds only a PREFIX"},
-  dex_exalt:{n:"Omen of Dextral Exaltation",d:"next Exalted Orb adds only a SUFFIX"},
-  greater_exalt:{n:"Omen of Greater Exaltation",d:"next Exalted Orb adds TWO affixes"},
-  homog_exalt:{n:"Omen of Homogenising Exaltation",d:"LEGACY — disabled from dropping since 0.4 (old copies still work): next Exalted Orb adds a mod of the same type as an existing one"},
-  sin_annul:{n:"Omen of Sinistral Annulment",d:"next Annulment removes only a PREFIX"},
-  dex_annul:{n:"Omen of Dextral Annulment",d:"next Annulment removes only a SUFFIX"},
-  greater_annul:{n:"Omen of Greater Annulment",d:"next Annulment removes TWO affixes"},
-  whittle:{n:"Omen of Whittling",d:"next Chaos Orb removes the LOWEST-level affix"},
-  sin_erase:{n:"Omen of Sinistral Erasure",d:"next Chaos Orb removes a PREFIX (then adds a random one)"},
-  dex_erase:{n:"Omen of Dextral Erasure",d:"next Chaos Orb removes a SUFFIX (then adds a random one)"},
-  sin_cryst:{n:"Omen of Sinistral Crystallisation",d:"next Perfect/Corrupted Essence removes only a PREFIX"},
-  dex_cryst:{n:"Omen of Dextral Crystallisation",d:"next Perfect/Corrupted Essence removes only a SUFFIX"},
-  blessed:{n:"Omen of the Blessed",d:"next Divine Orb re-rolls only the IMPLICIT modifiers"},
-  sanctify:{n:"Omen of Sanctification",d:"next Divine Orb on a Rare SANCTIFIES it: each mod's CURRENT value is multiplied by 78–122% (1.0 range; not a fresh roll), then the item is LOCKED from further crafting"},
+  sin_exalt:{av:"both",n:"Omen of Sinistral Exaltation",d:"next Exalted Orb adds only a PREFIX"},
+  dex_exalt:{av:"both",n:"Omen of Dextral Exaltation",d:"next Exalted Orb adds only a SUFFIX"},
+  sin_coronation:{av:"standard",n:"Omen of Sinistral Coronation",d:"while active in your inventory, your next Regal Orb adds only prefix modifiers"},
+  dex_coronation:{av:"standard",n:"Omen of Dextral Coronation",d:"while active in your inventory, your next Regal Orb adds only suffix modifiers"},
+  greater_exalt:{av:"both",n:"Omen of Greater Exaltation",d:"next Exalted Orb adds TWO affixes"},
+  homog_exalt:{av:"standard",n:"Omen of Homogenising Exaltation",d:"LEGACY — disabled from dropping since 0.4 (old copies still work): next Exalted Orb adds a mod of the same type as an existing one"},
+  sin_annul:{av:"both",n:"Omen of Sinistral Annulment",d:"next Annulment removes only a PREFIX"},
+  dex_annul:{av:"both",n:"Omen of Dextral Annulment",d:"next Annulment removes only a SUFFIX"},
+  greater_annul:{av:"standard",n:"Omen of Greater Annulment",d:"next Annulment removes TWO affixes"},
+  whittle:{av:"both",n:"Omen of Whittling",d:"next Chaos Orb removes the LOWEST-level affix"},
+  sin_erase:{av:"both",n:"Omen of Sinistral Erasure",d:"next Chaos Orb removes a PREFIX (then adds a random one)"},
+  dex_erase:{av:"both",n:"Omen of Dextral Erasure",d:"next Chaos Orb removes a SUFFIX (then adds a random one)"},
+  sin_cryst:{av:"both",n:"Omen of Sinistral Crystallisation",d:"next Perfect/Corrupted Essence removes only a PREFIX"},
+  dex_cryst:{av:"both",n:"Omen of Dextral Crystallisation",d:"next Perfect/Corrupted Essence removes only a SUFFIX"},
+  blessed:{av:"both",n:"Omen of the Blessed",d:"next Divine Orb re-rolls only the IMPLICIT modifiers"},
+  sanctify:{av:"both",n:"Omen of Sanctification",d:"next Divine Orb on a Rare SANCTIFIES it: each mod's CURRENT value is multiplied by 78–122% (1.0 range; not a fresh roll), then the item is LOCKED from further crafting"},
   // Abyss / desecration omens (used at the Well of Souls)
-  ab_echoes:{n:"Omen of Abyssal Echoes",d:"activate BEFORE revealing: the next reveal lets you reroll the three desecrated options once"},
-  ab_light:{n:"Omen of Light",d:"next Orb of Annulment removes ONLY a Desecrated modifier (use it together with an Annulment) — then you can desecrate again"},
-  sin_necro:{n:"Omen of Sinistral Necromancy",d:"next Desecration adds only PREFIX modifiers"},
-  dex_necro:{n:"Omen of Dextral Necromancy",d:"next Desecration adds only SUFFIX modifiers"},
-  om_liege:{n:"Omen of the Liege",d:"next WEAPON or JEWELLERY desecration guarantees a random Amanamu modifier"},
-  om_sovereign:{n:"Omen of the Sovereign",d:"next WEAPON or JEWELLERY desecration guarantees a random Ulaman modifier"},
-  om_blackblood:{n:"Omen of the Blackblooded",d:"next WEAPON or JEWELLERY desecration guarantees a random Kurgal modifier"}
+  ab_echoes:{av:"both",n:"Omen of Abyssal Echoes",d:"activate BEFORE revealing: the next reveal lets you reroll the three desecrated options once"},
+  ab_light:{av:"both",n:"Omen of Light",d:"next Orb of Annulment removes ONLY a Desecrated modifier (use it together with an Annulment) — then you can desecrate again"},
+  sin_necro:{av:"both",n:"Omen of Sinistral Necromancy",d:"next Desecration adds only PREFIX modifiers"},
+  dex_necro:{av:"both",n:"Omen of Dextral Necromancy",d:"next Desecration adds only SUFFIX modifiers"},
+  om_liege:{av:"both",n:"Omen of the Liege",d:"next WEAPON or JEWELLERY desecration guarantees a random Amanamu modifier"},
+  om_sovereign:{av:"both",n:"Omen of the Sovereign",d:"next WEAPON or JEWELLERY desecration guarantees a random Ulaman modifier"},
+  om_blackblood:{av:"both",n:"Omen of the Blackblooded",d:"next WEAPON or JEWELLERY desecration guarantees a random Kurgal modifier"}
 };
 /* Abyssal bones — desecrate a Rare item by slot; tiers gate item/mod level. Names match poe2scout for pricing. */
 const BONES = {
@@ -149,7 +151,7 @@ function shoppingListHTML(){
 }
 
 
-const PRICES={loaded:false, byName:{}, rates:{}, display:"exalted", league:"Runes of Aldur", ts:0};
+const PRICES={loaded:false, byName:{}, rates:{}, display:"exalted", league:"Conquerors of Wraeclast", ts:0};
 const escapeHTML=x=>String(x==null?"":x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 // Essences that GUARANTEE this target: a single fixed outcome (not one of several random
@@ -233,7 +235,46 @@ function costDisp(ex){
    modifier level can't be used on an item whose ITEM level is below that minimum. */
 const MIN_MOD_LVL={exalt:0, gexalt:35, pexalt:50};
 const DEFAULT_ILVL=82;
-const ADD_OMEN={prefix:"sin_exalt",suffix:"dex_exalt"}, ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"};
+const ADD_OMEN={prefix:"sin_exalt",suffix:"dex_exalt"}, REGAL_OMEN={prefix:"sin_coronation",suffix:"dex_coronation"},
+  ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"};
+/* ===================== LEAGUE AVAILABILITY (patch 1.0) =====================
+   The 1.0 client (1.0.0.3.3) CurrencyExchange table flags these crafting items EnabledInStandardLeague
+   but not EnabledInChallengeLeague: no longer obtainable in the challenge league, old copies still exist in
+   Standard. No item is challenge-only. Keyed by in-game name so tools modelled later are gated automatically. */
+const STANDARD_ONLY_NAMES=new Set(["Omen of Sinistral Alchemy","Omen of Dextral Alchemy","Omen of Sinistral Coronation",
+  "Omen of Dextral Coronation","Omen of Homogenising Coronation","Omen of Corruption","Omen of Homogenising Exaltation",
+  "Omen of Greater Annulment","Catha's Brilliance"]);
+// Permanent leagues (Standard, Hardcore and their SSF forms) are "standard"; every other league is "challenge".
+function craftLeagueKind(name){
+  return /^(ssf |solo self-found )?(hc |hardcore )?(ssf |solo self-found )?(standard|hardcore)( ssf| solo self-found)?$/i.test(String(name||"").trim())?"standard":"challenge";
+}
+// Essences and bones: the 1.0 client flags no essence or abyssal bone as Standard-only, so the whole kind is
+// available in both. A test checks every modelled essence and bone name against STANDARD_ONLY_NAMES.
+const KIND_AVAILABILITY={ess:"both",bone:"both"};
+// Every modelled tool has an explicit disposition: ORBS/OMENS entries carry av, essences and bones use their kind.
+// Anything unclassified returns undefined and is treated as unavailable in every league (fail closed).
+function toolAvailability(ledgerKey){
+  const i=String(ledgerKey).indexOf(":"), kind=String(ledgerKey).slice(0,i), key=String(ledgerKey).slice(i+1);
+  const table=kind==="orb"?ORBS:kind==="omen"?OMENS:null;
+  const av=table?(Object.prototype.hasOwnProperty.call(table,key)?table[key].av:undefined):KIND_AVAILABILITY[kind];
+  return av==="both"||av==="standard"?av:undefined;
+}
+function toolAvailable(ledgerKey,league){
+  const av=toolAvailability(ledgerKey);
+  return av==="both" || (av==="standard" && league==="standard");
+}
+// Every currency key a compiled policy can spend, so candidates are filtered before they are offered.
+function policyToolKeys(policy){
+  const keys=new Set();
+  (policy.stages||[]).forEach(st=>{
+    Object.keys(st.ledger||{}).forEach(k=>keys.add(k));
+    if(st.kind==="essence_upgrade"||st.kind==="essence_replace"||st.kind==="prepare_essence_swap") keys.add("ess:"+st.essence);
+    if(st.kind==="essence_replace"){ keys.add("omen:sin_cryst"); keys.add("omen:dex_cryst"); }
+    if(st.kind==="cleanup"||st.kind==="anchor_cleanup"||st.kind==="prepare_essence_swap"){ keys.add("orb:annul"); keys.add("omen:"+ANNUL_OMEN.prefix); keys.add("omen:"+ANNUL_OMEN.suffix); }
+    if(st.kind==="add_target"||st.kind==="recover_keeper") (policy.targets||[]).forEach(t=>{ keys.add("orb:"+policy.orbFor[t.id]); keys.add("omen:"+ADD_OMEN[t.type]); });
+  });
+  return [...keys].sort();
+}
 const ORB_CHIP=k=>`<span class="chip" data-tip="${ORBS[k].d}">${ORBS[k].e} ${ORBS[k].n}</span>`;
 const OMEN_CHIP=k=>`<span class="chip" data-tip="${OMENS[k].d}">🃏 ${OMENS[k].n}</span>`;
 const nice=x=>Math.round(x*10)/10;
@@ -327,7 +368,9 @@ function simCtx(base,itemLvl,start,targets,des,mode){
     return tabs[k]={items,cum,tot};
   };
   const p=k=>{ if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
-  return {base,itemLvl,cap,start,targets:targets||[],des:des||[],mode,table,p};
+  // League mode follows the selected price league unless a caller sets C.league explicitly.
+  const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
+  return {base,itemLvl,cap,start,targets:targets||[],des:des||[],mode,league,table,p};
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -404,6 +447,7 @@ function compileCraftPolicy(C,S){
     orbFor[t.id]=configured && MIN_MOD_LVL[configured]!=null && C.itemLvl>=MIN_MOD_LVL[configured]
       ? configured : choices[0]?choices[0].key:"exalt";
   });
+  const regalSide=["prefix","suffix"].includes(S.regalSide)?S.regalSide:null;
   const anchorTarget=targets.find(t=>t.id===S.anchor), swapTarget=targets.find(t=>t.id===S.repl);
   const anchor=simEssenceRecipe(C,anchorTarget,"u"), swap=simEssenceRecipe(C,swapTarget,"r");
   const stages=[{id:"validate",kind:"validate",condition:"Validate the entire current item and goal before any action or success decision."}];
@@ -415,7 +459,9 @@ function compileCraftPolicy(C,S){
       essence:anchor.name,outcomeTier:anchor.ti,output:anchor.output,ledger:{["ess:"+anchor.name]:1},
       condition:"Only on Magic with no crafted modifier, a missing target, and a legal exact essence output. Otherwise use Regal and ordinary acquisition."});
   }
-  stages.push({id:"regal",kind:"regal",ledger:{"orb:regal":1},condition:"While Magic after the eligible essence branch is unavailable or its target already exists; inspect the added random modifier."});
+  const regalLedger={"orb:regal":1}; if(regalSide) regalLedger["omen:"+REGAL_OMEN[regalSide]]=1;
+  stages.push({id:"regal",kind:"regal",side:regalSide,ledger:regalLedger,
+    condition:`While Magic after the eligible essence branch is unavailable or its target already exists; ${regalSide?`force a ${regalSide} and `:""}inspect the added random modifier.`});
   if(swap){
     stages.push({id:"cleanup_before_swap",kind:"prepare_essence_swap",targetKind:"ordinary",targetId:swapTarget.id,target:swapTarget,
       essence:swap.name,outcomeTier:swap.ti,output:swap.output,
@@ -434,10 +480,13 @@ function compileCraftPolicy(C,S){
   if(desTargets.length) stages.push({id:"desecration",kind:"desecration",targetKind:"new_desecrated",targets:desTargets,
     unknownOdds:true,condition:"After ordinary targets and keepers are satisfied, stop the known-odds simulation. Obtain the new desecrated modifier separately; reveal odds and full-craft cost are unresolved."});
   stages.push({id:"complete",kind:"complete",condition:"Complete only when every required known modifier is satisfied, no unwanted modifier remains, and the complete item state is legal."});
-  const canonicalS=Object.assign({},S,{orbFor,order:targetOrder});
+  const canonicalS=Object.assign({},S,{orbFor,order:targetOrder,regalSide});
   const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap);
-  return {version:1,label:S.label||"Directed crafting policy",S:canonicalS,targets,desKeepers,desTargets,all,
+  const policy={version:1,label:S.label||"Directed crafting policy",S:canonicalS,targets,desKeepers,desTargets,all,
     targetOrder,orbFor,stages,scope:desTargets.length?"ordinary":"full",goalError,warnings:[]};
+  policy.tools=policyToolKeys(policy);
+  policy.unavailableTools=policy.tools.filter(k=>!toolAvailable(k,C.league||"challenge"));
+  return policy;
 }
 function simKeeper(policy,m){ return policy.all.some(t=>simSatisfies(m,t)) || policy.desTargets.some(t=>simSatisfies(m,t)); }
 function simMissing(policy,st){ return policy.targets.filter(t=>!st.mods.some(m=>simSatisfies(m,t))); }
@@ -462,6 +511,13 @@ function simSwapSide(C,policy,st,stage,rt){
   })||null;
 }
 function nextCraftAction(C,policy,st,rt){
+  const a=policyAction(C,policy,st,rt);
+  // Never emit an action whose ledger needs a tool this league can't obtain.
+  if(a.kind!=="terminal" && Object.keys(a.ledger||{}).some(k=>!toolAvailable(k,C.league||"challenge")))
+    return {stageId:a.stageId,kind:"terminal",status:"failed",reason:"tool_unavailable_in_league"};
+  return a;
+}
+function policyAction(C,policy,st,rt){
   rt=rt||{};
   const missing=()=>simMissing(policy,st);
   for(const stage of policy.stages){
@@ -491,7 +547,7 @@ function nextCraftAction(C,policy,st,rt){
           return action("essence_upgrade",{targetId:stage.targetId,output:stage.output,ledger:stage.ledger});
         break;
       case "regal":
-        if(st.rarity==="magic") return action("regal",{ledger:stage.ledger,side:"any",minLvl:0});
+        if(st.rarity==="magic") return action("regal",{ledger:stage.ledger,side:stage.side||"any",minLvl:0});
         break;
       case "prepare_essence_swap": {
         const side=simSwapSide(C,policy,st,stage,rt); if(!side) break;
@@ -560,6 +616,8 @@ function* simTrialSteps(C,S,R,opts){
     const stopped=simStopReason(opts); if(stopped) return finish("censored",stopped);
     const a=nextCraftAction(C,policy,st,rt);
     if(a.kind==="terminal") return finish(a.status,a.reason);
+    // Never commit a tool that this league can't obtain (Standard-only omens in a challenge league).
+    if(Object.keys(a.ledger||{}).some(k=>!toolAvailable(k,C.league||"challenge"))) return finish("failed","tool_unavailable_in_league");
     const used=Object.values(a.ledger||{}).reduce((n,q)=>n+q,0);
     if(actions+used>cap) return finish("censored","action_cap");
     let removed=null,added=null,fractured=null,nextRarity=st.rarity;
@@ -672,15 +730,22 @@ function candidateStrategies(C,opts){
   const cost=t=>{ const o=methodOptions(C.base,t,startState.filter(m=>m.id!==t.id),C.itemLvl).find(x=>x.key===best[t.id]); return o?o.cost:Infinity; };
   const cheapFirst=[...T].sort((a,b)=>cost(a)-cost(b)).map(t=>t.id),orders=[["cheap first",cheapFirst],["hard first",[...cheapFirst].reverse()]];
   const fractures=[false]; if(!startState.some(m=>m.fractured) && C.targets.length>=5) fractures.push(true);
+  const regalSides=[null];
+  if(C.start.rarity!=="rare") for(const side of ["prefix","suffix"]){
+    if(C.targets.some(t=>!t.des&&t.type===side)) regalSides.push(side);
+  }
   const out=[];
   anchors.forEach(a=>repls.forEach(r=>{ if(a&&r) return;
-    orbSets.forEach(([on,ob])=>orders.forEach(([orn,order])=>fractures.forEach(f=>{
-      out.push({anchor:a,anchorKind:a?"u":null,repl:r,orbFor:ob,order,fracture:f,
+    orbSets.forEach(([on,ob])=>orders.forEach(([orn,order])=>fractures.forEach(f=>regalSides.forEach(regalSide=>{
+      out.push({anchor:a,anchorKind:a?"u":null,repl:r,orbFor:ob,order,fracture:f,regalSide,
         label:[a?`essence anchor (${simEssenceRecipe(C,T.find(t=>t.id===a),"u").name})`:null,
-          r?`${simEssenceRecipe(C,T.find(t=>t.id===r),"r").name} swap`:null,on,orn,f?"fracture once":null].filter(Boolean).join(" · ")});
-    })));
+          r?`${simEssenceRecipe(C,T.find(t=>t.id===r),"r").name} swap`:null,
+          regalSide?`${regalSide} Regal`:null,on,orn,f?"fracture once":null].filter(Boolean).join(" · ")});
+    }))));
   }));
-  const seen=new Set(); return out.filter(s=>{ const k=JSON.stringify([s.anchor,s.repl,s.orbFor,s.order,s.fracture]); if(seen.has(k)) return false; seen.add(k); return true; });
+  const seen=new Set(); return out.filter(s=>{ const k=JSON.stringify([s.anchor,s.repl,s.orbFor,s.order,s.fracture,s.regalSide]); if(seen.has(k)) return false; seen.add(k); return true; })
+    // Only offer strategies whose every tool is obtainable in this league.
+    .filter(s=>!compileCraftPolicy(C,s).unavailableTools.length);
 }
 function* searchCraftStrategies(C,opts){
   opts=opts||{};
@@ -744,7 +809,7 @@ function policyRecipeStep(stage, C, policy){
       p=`Apply the selected Magic-to-Rare essence only if its guaranteed modifier can legally fit. It produces <b>${esc(target?tierVal(target,stage.outcomeTier==null?target.essTi:stage.outcomeTier):"")}</b> and uses the item's one crafted-modifier slot. If that target already rolled naturally, skip the essence and use the Regal rule instead.`;break;
     case "regal":
       h="Make it Rare and inspect the Regal modifier";
-      p=`Use ${o("regal")} on the Magic item. It adds one random modifier. The cleanup and essence rules below use this new state, including its actual affix side; a wanted roll can satisfy a target immediately.`;break;
+      p=`${stage.side?`Activate ${om(REGAL_OMEN[stage.side])}, then use `:"Use "}${o("regal")} on the Magic item. It adds one random ${stage.side||"prefix or suffix"} modifier. The cleanup and essence rules below use this new state, including its actual affix side; a wanted roll can satisfy a target immediately.`;break;
     case "prepare_essence_swap":
       h="Prepare a legal Rare-essence swap";
       p=`Before the swap, clear other junk and trim the chosen removal side to one removable unwanted modifier. Use ${om("sin_annul")} or ${om("dex_annul")} with ${o("annul")} for the side being cleared. A crafted keeper blocks another crafted modifier. The swap must leave room and no mod-group conflict for its guaranteed result; otherwise follow the ordinary cleanup and add rules.`;break;
@@ -804,6 +869,7 @@ function buildPolicyPlan(C, result){
   const finishing={stageId:"optional_finishing",h:"Optional numeric rolls and final item locking",p:`Only after the entire modifier goal, including desecration, is present: ${ORB_CHIP("divine")} rerolls values within their existing tiers and cannot reroll fractured modifiers. Choose your own Divine allowance; no fixed number guarantees perfect values. Sanctification multiplies each mod's current value and then locks the item. ${C.base.jewel?"Vaal corruption is an optional final gamble; it can change the finished jewel and is outside this policy's success rate. ":""}These optional actions are excluded from the listed currency estimate.`,why:"The simulator checks modifier identities, tiers and legal item state; it does not simulate numeric perfection or corruption outcomes.",chips:[]};
   return `<h3 style="margin:0 0 10px;color:var(--gold2)">${C.mode==="finish"?"Finish":"Craft"} your ${escapeHTML(C.base.name)}</h3>
     <p><b>Starting state:</b> ${escapeHTML(C.start.rarity)}, item level ${C.itemLvl}; ${starting}.</p>
+    <p class="legend"><b>League mode:</b> ${C.league==="standard"?"Standard: every modelled tool is allowed, including Standard-only omens.":"challenge league: Standard-only items (such as the Coronation and Greater Annulment omens) are never used."}</p>
     <div class="banner"><b>Follow this repeating checklist.</b> After each random action, inspect the item, return to the top and perform the first applicable rule. Skip rules whose conditions are not met. The simulator uses these same policy stages.</div>
     ${policyStepsHTML(steps.concat(finishing))}
     <div class="summary"><div class="stat"><b>~${costDisp(estimate)}</b><span>${blockedDes?"completed ordinary-stage mean only; desecration blocked":conditional?"completed ordinary-stage mean + one desecration attempt; full craft total unknown":"mean currency spend in completed trials"}</span></div></div>

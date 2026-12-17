@@ -42,6 +42,48 @@ test('C02: the method comparison includes directional Annuls and keeper recovery
   assert.ok(two.missCost>none.missCost);assert.ok(Math.abs(two.annuls-(1/two.p-1)*2)<1e-9);
 });
 
+test('1.0 Coronation omens steer Regal only in Standard and are charged',()=>{
+  const keeper=P.mod('2','5049',3),target=P.mod('2','5042',3);
+  const C=P.planContext(A,[keeper],[],[target],82,'magic','finish'); C.league='standard';
+  const strategy=S([target],{regalSide:'prefix'}),policy=P.compileCraftPolicy(C,strategy);
+  const regal=policy.stages.find(s=>s.kind==='regal');
+  assert.equal(regal.side,'prefix');
+  assert.deepEqual(JSON.parse(JSON.stringify(regal.ledger)),{'orb:regal':1,'omen:sin_coronation':1});
+  assert.deepEqual([...policy.unavailableTools],[]);
+  const trial=P.simTrial(C,strategy,()=>rollFor(C,target,'exalt'),{trace:true});
+  assert.equal(trial.ok,true);assert.equal(trial.trace[0].kind,'regal');assert.equal(trial.trace[0].side,'prefix');
+  assert.equal(trial.trace[0].ledger['omen:sin_coronation'],1);assert.equal(trial.trace[0].added.type,'prefix');
+  assert.match(P.text(P.policyRecipeStep(regal,C,policy).p),/Omen of Sinistral Coronation/);
+
+  C.league='challenge';
+  const blocked=P.compileCraftPolicy(C,strategy);
+  assert.deepEqual([...blocked.unavailableTools],['omen:sin_coronation']);
+  const action=P.nextCraftAction(C,blocked,C.start,{});
+  assert.equal(action.kind,'terminal');assert.equal(action.reason,'tool_unavailable_in_league');
+});
+
+test('1.0 candidate search offers Coronation only in Standard',()=>{
+  const prefix=P.mod('2','5042',3),suffix=P.mod('2','5071',2);
+  const C=P.planContext(A,[],[],[prefix,suffix],82,'normal','custom');
+  C.league='challenge';
+  assert.deepEqual([...new Set(P.candidateStrategies(C).map(s=>s.regalSide))],[null]);
+  C.league='standard';
+  assert.deepEqual([...new Set(P.candidateStrategies(C).map(s=>s.regalSide))].sort(),[null,'prefix','suffix'].sort());
+
+  const keeper=P.mod('2','5049',3),target=P.mod('2','5724',2);
+  const directed=P.planContext(A,[keeper],[],[target],82,'magic','finish'); directed.league='standard';
+  const result=P.autoSimulate(directed,{screenN:400,finalN:1200,screenMs:0,finalMs:0,seed:41});
+  assert.equal(result.best.S.regalSide,'prefix');
+  assert.equal(result.best.counts['omen:sin_coronation'],1);
+  assert.ok(result.finals.some(r=>r.S.regalSide===null&&r.qualified));
+
+  directed.league='challenge';
+  const challenge=P.autoSimulate(directed,{screenN:400,finalN:1200,screenMs:0,finalMs:0,seed:41});
+  assert.equal(challenge.best.S.regalSide,null);
+  assert.equal(challenge.best.counts['omen:sin_coronation'],undefined);
+  assert.ok(challenge.finals.every(r=>r.S.regalSide===null));
+});
+
 test('C06: starter modifiers occupy slots and all unwanted ones are removed before a target add',()=>{
   const t=P.mod('2','5042',3),C=P.planContext(A,[],[],[t],82,'normal','custom');
   const r=P.runStrategy(C,S([t]),30,27,0,1,{trace:true});
