@@ -59,3 +59,39 @@ test('desecration on a rune item: a 4th suffix slot counts as open, the numeric 
   assert.notEqual(rune.code, 'target_side_full');
   assert.equal(rune.cap, 3); assert.equal(rune.caps.suffix, 4);
 });
+
+test('rings, amulets, belts, quivers and jewels have no augment socket, so they never get the 4th suffix', () => {
+  const {createEngine, planItem} = require('../engine.cjs'), E = createEngine();
+  const none = Object.values(P.BASES).filter(b => !P.canSocketAugment(b)).map(b => b.name);
+  assert.deepEqual(none.filter(n => !/Ruby|Emerald|Sapphire|Diamond/.test(n)).sort(), ['Amulet', 'Belt', 'Quiver', 'Ring']);
+  for (const id of ['1', '2', '3', '4']) {
+    const C = P.simCtx(P.BASES[id], 82, {rarity: 'normal', mods: []}, [], [], 'custom', {extraSuffix: true});
+    assert.equal(C.cap, 3); assert.equal(C.extraSuffix, false);
+    const m = P.BASES[id].mods.find(x => !x.des);
+    assert.equal(planItem(E, {baseId: id, targets: [{id: m.id, tier: 0}], serlesTriumph: true}).reason, 'no-augment-socket');
+  }
+  for (const id of ['12', '18', '21', '17', '229', '5', '33', '39', '45', '52', '244']) assert.equal(P.canSocketAugment(P.BASES[id]), true, P.BASES[id].name);
+});
+
+test('a found item that already has 4 suffixes is not charged for a second rune', () => {
+  const plan = keep => {
+    const keepers = SUFFIXES.slice(0, keep).map(low), target = P.mod('12', '5120', -1);
+    const C = P.planContext(DAGGER, keepers, [], [target], 82, 'rare', 'finish', {extraSuffix: true});
+    const r = P.runStrategy(C, strategy([target]), 100, 5, 0, 10);
+    P.resetLedger();
+    return {text: P.text(P.buildPolicyPlan(C, r)), rune: P.state().craftTally["rune:Serle's Triumph"]};
+  };
+  const already = plan(4), notYet = plan(3);
+  assert.equal(already.rune, undefined); assert.doesNotMatch(already.text, /Socket Serle's Triumph \(/);
+  assert.equal(notYet.rune, 1); assert.match(notYet.text, /already has it socketed, skip this step/);
+});
+
+test('finish mode and the desecration reference use the per-side limits', () => {
+  const four = SUFFIXES.map(low);
+  assert.match(P.finishInputError(four.slice(0, 3), [], [four[3]], 'rare', 82, {}), /exceed 3/);
+  const ok = P.finishInputError(four.slice(0, 3), [], [four[3]], 'rare', 82, {extraSuffix: true});
+  assert.ok(!ok, String(ok));
+  const des = P.flatten(DAGGER.mods.find(m => m.des && m.type === 'suffix'), 0);
+  const html = P.text(P.desecrationSection(DAGGER, [des], {rarity: 'rare', itemLvl: 82, mods: four.slice(0, 3), extraSuffix: true}));
+  assert.match(html, /0\/3 prefixes and 3\/4 suffixes/);
+});

@@ -175,7 +175,7 @@
     <select id="base"></select>
     <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
-    <label id="serlesrow" class="ilvlrow" title="Serle's Triumph is an augment rune: '+1 Suffix Modifier allowed'. Socket it before or during crafting (it can't be removed). Not available on jewels."><input id="serles" type="checkbox"> Serle's Triumph socketed (+1 suffix · 4 suffixes max)</label>
+    <label id="serlesrow" class="ilvlrow" title="Serle's Triumph is an augment rune: '+1 Suffix Modifier allowed'. Socket it before or during crafting (it can't be removed). Not available on rings, amulets, belts, quivers or jewels, which have no augment socket."><input id="serles" type="checkbox"> Serle's Triumph socketed (+1 suffix · 4 suffixes max)</label>
     <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
     <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
     <div id="pastebox" style="display:none">
@@ -278,6 +278,7 @@ function renderMods(){
   if(refMode){ modcols.innerHTML=renderReference(); warn.textContent=""; out.style.display="none"; return; }
 
   const b=BASES[baseSel.value];
+  $("#serlesrow").style.display=canSocketAugment(b)?"":"none";   // only bases that can hold a rune
   const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
   const row=m=>{
@@ -307,9 +308,10 @@ function renderMods(){
       </div></div>`;
   };
   const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each: keep / remove / add)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier)";
-  const col=(title,arr)=>`<div class="modcol"><h3>${title} <span style="color:var(--muted);font-weight:400">${hint}</span></h3>`+
+  const sufHint=canSocketAugment(b)?hint.replace("max 3","max 3, or 4 with Serle's Triumph"):hint;
+  const col=(title,arr,h=hint)=>`<div class="modcol"><h3>${title} <span style="color:var(--muted);font-weight:400">${h}</span></h3>`+
     arr.map(row).join("")+`</div>`;
-  modcols.innerHTML=col("Prefixes",pre)+col("Suffixes",suf);
+  modcols.innerHTML=col("Prefixes",pre)+col("Suffixes",suf,sufHint);
   applyFilter();   // re-apply any active search after a re-render (base/mode change)
   updateConflicts();
   warn.textContent="";out.style.display="none";
@@ -528,7 +530,6 @@ function setMode(m){
     : m==="finish" ? "Generate finishing plan →"
     : m==="jewel" ? "Generate jewel plan →" : "Generate crafting plan →";
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
-  $("#serlesrow").style.display = m==="jewel"||m==="ref" ? "none" : "";
   populateBases();
   renderMods();
 }
@@ -578,7 +579,7 @@ $("#go").addEventListener("click",()=>{
     const keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"), targets=rows.filter(r=>r.role==="add");
     if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
     const rarity=$("#rarity").value;
-    const extraSuffix=$("#serles").checked&&!b.jewel;
+    const extraSuffix=$("#serles").checked&&canSocketAugment(b);
     const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{extraSuffix}));
     if(invalid){warn.textContent=invalid;return;}
     lastDesTargets=targets.filter(m=>m.des);
@@ -594,10 +595,10 @@ $("#go").addEventListener("click",()=>{
 
   const sel=selected();
   const pre=sel.filter(m=>m.type==="prefix"), suf=sel.filter(m=>m.type==="suffix");
-  const cap = mode==="jewel" ? 2 : 3, extraSuffix=$("#serles").checked&&mode!=="jewel"&&!b.jewel, sufCap=cap+(extraSuffix?1:0);
+  const cap = mode==="jewel" ? 2 : 3, extraSuffix=$("#serles").checked&&mode!=="jewel"&&canSocketAugment(b), sufCap=cap+(extraSuffix?1:0);
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
   if(pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
-  if(suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":extraSuffix?" (with Serle's Triumph)":" (socket Serle's Triumph for a 4th)"}.`;return;}
+  if(suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":extraSuffix?" (with Serle's Triumph)":canSocketAugment(b)?" (socket Serle's Triumph for a 4th)":""}.`;return;}
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}

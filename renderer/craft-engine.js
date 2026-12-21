@@ -356,10 +356,14 @@ const SIM_CAP_ACTIONS=60000;
 const SIM_MIN_COMPLETIONS=100;
 function mulberry(seed){ let a=seed>>>0; return ()=>{ a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
 
+// Rings, Amulets, Belts and Quivers (Craft of Exile base ids 1-4) and jewels cannot have an Augment Socket,
+// so no rune, including Serle's Triumph, can be placed in them.
+const NO_AUGMENT_SOCKET=new Set(["Ring","Amulet","Belt","Quiver"]);
+function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.has(base.name); }
 function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // Serle's Triumph (augment rune, any equipment): "+1 Suffix Modifier allowed". Socketed before or
-  // during crafting, it is permanent. Jewels have no augment socket, so the option never applies to them.
-  const extraSuffix=!!(opts&&opts.extraSuffix)&&!base.jewel;
+  // during crafting, it is permanent. Bases without an augment socket never get the extra slot.
+  const extraSuffix=!!(opts&&opts.extraSuffix)&&canSocketAugment(base);
   const cap=base.jewel?2:extraSuffix?{prefix:3,suffix:4}:3, tabs={}, price={};
   const table=(side,minLvl)=>{
     const k=side+"|"+minLvl; if(tabs[k]) return tabs[k];
@@ -871,10 +875,12 @@ function buildPolicyPlan(C, result){
     .map(s=>s.kind==="desecration"?ds:policyRecipeStep(s,C,policy)).filter(Boolean);
   // Serle's Triumph is socketed once (before or during crafting) and cannot be removed afterwards.
   let runeCost=0;
-  if(C.extraSuffix){
+  // A starting item that already holds 4 suffixes must already have the rune: do not list or charge another.
+  const runeSocketed=C.start.mods.filter(m=>m.type==="suffix").length>3;
+  if(C.extraSuffix&&!runeSocketed){
     ledgerAdd(craftTally,"rune:Serle's Triumph",1); runeCost=unitPrice("Serle's Triumph","rune");
     steps.unshift({stageId:"augment_serles",h:"Socket Serle's Triumph (+1 suffix allowed)",
-      p:`Place <b>Serle's Triumph</b> in an empty Augment Socket on the ${escapeHTML(C.base.name)}. It grants <b>+1 Suffix Modifier allowed</b>, so the item can hold 3 prefixes and <b>4 suffixes</b>. You can socket it now or at any point before the 4th suffix is added; it cannot be removed or replaced afterwards, and it uses the socket another rune could have taken.`,
+      p:`Place <b>Serle's Triumph</b> in an empty Augment Socket on the ${escapeHTML(C.base.name)}. It grants <b>+1 Suffix Modifier allowed</b>, so the item can hold 3 prefixes and <b>4 suffixes</b>. You can socket it now or at any point before the 4th suffix is added; it cannot be removed or replaced afterwards, and it uses the socket another rune could have taken.${startRarity==="normal"?"":" If your item already has it socketed, skip this step and its cost."}`,
       why:"The planner treats the item as having 4 suffix slots for every step below. Without the rune, a Rare can hold only 3.",chips:[]});
   }
   const ordinaryCost=ledgerPrice(result.counts||{})+runeCost, attemptCost=ds&&ds.status==="ready"?ds.cost:0;
@@ -932,7 +938,7 @@ function desState(presentOrState, itemLvl, rarity){
 // is fabricated, no modifier is silently removed, and the supplied item state is never changed.
 function desAttempt(base, des, presentOrState, itemLvl, rarity){
   const targets=Array.isArray(des)?des:des?[des]:[], state=desState(presentOrState,itemLvl,rarity);
-  const m=targets[0]||null, pcap=base.jewel?2:3, scap=pcap+(state.extraSuffix&&!base.jewel?1:0), caps={prefix:pcap,suffix:scap}, cap=pcap;
+  const m=targets[0]||null, pcap=base.jewel?2:3, scap=pcap+(state.extraSuffix&&canSocketAugment(base)?1:0), caps={prefix:pcap,suffix:scap}, cap=pcap;
   const counts={prefix:state.mods.filter(x=>x.type==="prefix").length,suffix:state.mods.filter(x=>x.type==="suffix").length};
   const r={status:"blocked",code:"",reason:"",target:m,state,cap,caps,counts,ledger:{},successProbability:null};
   const block=(code,reason)=>Object.assign(r,{code,reason});
@@ -1047,7 +1053,7 @@ function desecrationSection(base, desTargets, presentOrState, itemLvl, rarity){
     return `<tr${me?' class="hl"':''}><td>${omen(FACTIONS[k].omen)}${desPrice(OMENS[FACTIONS[k].omen].n)}</td><td>${FACTIONS[k].name} — ${FACTIONS[k].desc}${me?` <b style="color:var(--gold2)">· ${tgt?"your target's faction":"suggested"}</b>`:''}${omenOK?"":" · <i>weapons &amp; jewellery only</i>"}</td></tr>`;
   }).join("");
   const nec=tgt?(tgt.type==="prefix"?"sin_necro":"dex_necro"):null;
-  const stateNote=attempt?`<p class="legend"><b>Recorded state:</b> ${attempt.state.rarity}, item level ${attempt.state.itemLvl}; ${attempt.counts.prefix}/${attempt.cap} prefixes and ${attempt.counts.suffix}/${attempt.cap} suffixes. ${attempt.status==="ready"?"A one-attempt desecration action fits this state.":attempt.reason}</p>`:"";
+  const stateNote=attempt?`<p class="legend"><b>Recorded state:</b> ${attempt.state.rarity}, item level ${attempt.state.itemLvl}; ${attempt.counts.prefix}/${attempt.caps.prefix} prefixes and ${attempt.counts.suffix}/${attempt.caps.suffix} suffixes. ${attempt.status==="ready"?"A one-attempt desecration action fits this state.":attempt.reason}</p>`:"";
   const prereq=tgt?`Use a <b>Rare item with a free ${tgt.type} slot</b>, no existing desecrated modifier, and no Corrupted, Sanctified, or Mirrored state. Preserve the item's actual level; this Preserved bone does not require level 65.`:`Use a <b>Rare item with an open affix slot</b> and no existing desecrated modifier. Apply desecration before Sanctification or corruption. Preserved bones do not impose a minimum item level.`;
   const sideText=tgt?(attempt&&attempt.status==="ready"?(attempt.needSide?`Both sides have room: activate ${omen(nec)} <b>before applying the bone</b> to reserve the ${tgt.type} side.`:`The opposite side is full; a ${tgt.type} is the only open side, so no Necromancy omen is needed.`):`If the opposite side also has room, activate ${omen(nec)} <b>before applying the bone</b> to reserve a ${tgt.type}. If the ${tgt.type} side is full, resolve that capacity problem first.`):`For a specific prefix or suffix, use the matching Sinistral or Dextral Necromancy omen when both sides have room. A bone on a full item can remove an existing modifier.`;
   const factionText=recOmen?`For your target's faction, activate ${omen(recOmen)}${desPrice(OMENS[recOmen].n)} before applying the bone; it guarantees a ${FACTIONS[recFac].name.split(" ")[0]} modifier.`:omenOK?`Use a faction omen only when it matches your selected target; no faction is chosen by default.`:`Faction omens only work on weapons and jewellery; do not buy one for a ${bn.slot}.`;

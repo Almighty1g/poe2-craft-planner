@@ -8,7 +8,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'compileCraftPolicy','nextCraftAction','buildPolicyPlan','buildPlan','buildPerfectPlan','buildFinishPlan','buildJewelPlan',
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
   'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML',
-  'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS'];
+  'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -45,6 +45,7 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
   if (conflict) return {ok: false, reason: 'conflicting-modifiers', conflict: conflict.map(m => m.id)};
   E.resetLedger();
   if (typeof serlesTriumph !== 'boolean') throw Error('serlesTriumph must be a boolean');
+  if (serlesTriumph && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
   const C = E.planContext(base, [], [], mods, itemLevel, 'normal', mode, {extraSuffix: serlesTriumph});
   C.league = league;
   const result = E.autoSimulate(C, {seed, ...search});
