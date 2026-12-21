@@ -137,7 +137,7 @@ function shoppingListHTML(){
   let stockEx=0;
   const rows=entries.map(([k,v])=>{
     const {kind,key,name}=keyName(k); const qty=Math.ceil(v-1e-9);
-    const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : kind==="ess" ? `🟢 ${key}` : `🦴 ${key}`;
+    const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : kind==="ess" ? `🟢 ${key}` : kind==="rune" ? `🔷 ${key}` : `🦴 ${key}`;
     const unit=unitPrice(name,kind), isLive=live && PRICES.byName[name]!=null, guessed=priceGaps.has(name);
     stockEx+=unit*qty;
     const priceHtml=`<span class="price${isLive?"":" na"}" title="${isLive?"live price":guessed?"no price available — rough guess":"fallback price"}">≈ ${costDisp(unit*qty)}${isLive?"":guessed?" ?":" est."}</span>`;
@@ -195,10 +195,10 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(start.concat(targets).some(m=>m.unresolved)) return "Choose an actual tier for every selected modifier before Generate.";
   if(junk.some(m=>m.fractured)) return "A fractured modifier cannot be removed. Keep it or use a different item.";
   if(targets.some(m=>m.fractured)) return "Fractured marks an existing locked modifier; it cannot be promised for a new target.";
-  const cap=rarity==="magic"?1:3;
   for(const side of ["prefix","suffix"]){
+    const extra=side==="suffix"&&meta.extraSuffix?1:0, cap=rarity==="magic"?1:3+extra, goalCap=3+extra;
     if(start.filter(m=>m.type===side).length>cap) return `A ${rarity==="magic"?"Magic":"Rare"} item can already have at most ${cap} ${side}${cap===1?"":"es"}. Check its rarity and existing mods.`;
-    if(goal.filter(m=>m.type===side).length>3) return `Keepers + target ${side}es exceed 3. Remove or drop a target.`;
+    if(goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!extra?", or socket Serle's Triumph for a 4th suffix":""}.`;
   }
   for(const [label,mods] of [["starting item",start],["finished item",goal]]){
     if(mods.filter(m=>m.des).length>1) return `The ${label} can have only 1 desecrated modifier.`;
@@ -250,7 +250,7 @@ function craftLeagueKind(name){
 }
 // Essences and bones: the 1.0 client flags no essence or abyssal bone as Standard-only, so the whole kind is
 // available in both. A test checks every modelled essence and bone name against STANDARD_ONLY_NAMES.
-const KIND_AVAILABILITY={ess:"both",bone:"both"};
+const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both"};
 // Every modelled tool has an explicit disposition: ORBS/OMENS entries carry av, essences and bones use their kind.
 // Anything unclassified returns undefined and is treated as unavailable in every league (fail closed).
 function toolAvailability(ledgerKey){
@@ -356,8 +356,15 @@ const SIM_CAP_ACTIONS=60000;
 const SIM_MIN_COMPLETIONS=100;
 function mulberry(seed){ let a=seed>>>0; return ()=>{ a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
 
-function simCtx(base,itemLvl,start,targets,des,mode){
-  const cap=base.jewel?2:3, tabs={}, price={};
+// Rings, Amulets, Belts and Quivers (Craft of Exile base ids 1-4) and jewels cannot have an Augment Socket,
+// so no rune, including Serle's Triumph, can be placed in them.
+const NO_AUGMENT_SOCKET=new Set(["Ring","Amulet","Belt","Quiver"]);
+function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.has(base.name); }
+function simCtx(base,itemLvl,start,targets,des,mode,opts){
+  // Serle's Triumph (augment rune, any equipment): "+1 Suffix Modifier allowed". Socketed before or
+  // during crafting, it is permanent. Bases without an augment socket never get the extra slot.
+  const extraSuffix=!!(opts&&opts.extraSuffix)&&canSocketAugment(base);
+  const cap=base.jewel?2:extraSuffix?{prefix:3,suffix:4}:3, tabs={}, price={};
   const table=(side,minLvl)=>{
     const k=side+"|"+minLvl; if(tabs[k]) return tabs[k];
     const items=[],cum=[]; let tot=0;
@@ -370,7 +377,7 @@ function simCtx(base,itemLvl,start,targets,des,mode){
   const p=k=>{ if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
   // League mode follows the selected price league unless a caller sets C.league explicitly.
   const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
-  return {base,itemLvl,cap,start,targets:targets||[],des:des||[],mode,league,table,p};
+  return {base,itemLvl,cap,extraSuffix,start,targets:targets||[],des:des||[],mode,league,table,p};
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -385,10 +392,13 @@ function simSatisfies(x,t){
     && (!t.crafted || !!x.crafted) && (!t.fractured || !!x.fractured)
     && (!t.source || x.source===t.source);
 }
+// cap is a number (same prefix/suffix limit) or {prefix,suffix}; Serle's Triumph adds one suffix slot.
+function sideCap(cap,side){ return cap&&typeof cap==="object"?cap[side]:cap; }
 function legalAdd(st,mod,cap){
   if(!mod || !mod.id || !["prefix","suffix"].includes(mod.type)) return false;
-  const c=st.rarity==="magic"?1:st.rarity==="rare"?cap:0;
-  if(st.mods.length>=2*c || st.mods.filter(x=>x.type===mod.type).length>=c) return false;
+  const rare=st.rarity==="rare", c=st.rarity==="magic"?1:rare?sideCap(cap,mod.type):0;
+  const total=st.rarity==="magic"?2:rare?sideCap(cap,"prefix")+sideCap(cap,"suffix"):0;
+  if(st.mods.length>=total || st.mods.filter(x=>x.type===mod.type).length>=c) return false;
   if(mod.crafted && st.mods.some(x=>x.crafted)) return false;
   if(mod.des && st.mods.some(x=>x.des)) return false;
   if(mod.fractured && st.mods.some(x=>x.fractured)) return false;
@@ -855,7 +865,7 @@ function buildPolicyPlan(C, result){
   const starting=C.start.mods.map(m=>`${escapeHTML(m.name)}${m.fractured?" (fractured)":""}${m.crafted?" (crafted)":""}`).join("; ")||"no explicit modifiers";
   // Only the observed ordinary part is priced. The reveal is an explicit, separate one-attempt allowance.
   const finalMods=C.targets.concat((C.des||[]).filter(d=>d.keeper).map(d=>d.state));
-  const ds=desecrateStep(C.base,newDes,{mods:finalMods,itemLvl:C.itemLvl,rarity:"rare"});
+  const ds=desecrateStep(C.base,newDes,{mods:finalMods,itemLvl:C.itemLvl,rarity:"rare",extraSuffix:!!C.extraSuffix});
   if(ds) ds.stageId="desecration";
   // Only show opening moves that can apply to the item you actually start with: a found Rare never needs
   // Transmute/Regal/Magic-essence steps, and a Magic item never needs Transmute. (The executed policy is unchanged.)
@@ -863,7 +873,17 @@ function buildPolicyPlan(C, result){
   const notApplicable={rare:["transmute","anchor_cleanup","essence_upgrade","regal"],magic:["transmute"]}[startRarity]||[];
   const steps=policy.stages.filter(s=>!notApplicable.includes(s.kind))
     .map(s=>s.kind==="desecration"?ds:policyRecipeStep(s,C,policy)).filter(Boolean);
-  const ordinaryCost=ledgerPrice(result.counts||{}), attemptCost=ds&&ds.status==="ready"?ds.cost:0;
+  // Serle's Triumph is socketed once (before or during crafting) and cannot be removed afterwards.
+  let runeCost=0;
+  // A starting item that already holds 4 suffixes must already have the rune: do not list or charge another.
+  const runeSocketed=C.start.mods.filter(m=>m.type==="suffix").length>3;
+  if(C.extraSuffix&&!runeSocketed){
+    ledgerAdd(craftTally,"rune:Serle's Triumph",1); runeCost=unitPrice("Serle's Triumph","rune");
+    steps.unshift({stageId:"augment_serles",h:"Socket Serle's Triumph (+1 suffix allowed)",
+      p:`Place <b>Serle's Triumph</b> in an empty Augment Socket on the ${escapeHTML(C.base.name)}. It grants <b>+1 Suffix Modifier allowed</b>, so the item can hold 3 prefixes and <b>4 suffixes</b>. You can socket it now or at any point before the 4th suffix is added; it cannot be removed or replaced afterwards, and it uses the socket another rune could have taken.${startRarity==="normal"?"":" If your item already has it socketed, skip this step and its cost."}`,
+      why:"The planner treats the item as having 4 suffix slots for every step below. Without the rune, a Rare can hold only 3.",chips:[]});
+  }
+  const ordinaryCost=ledgerPrice(result.counts||{})+runeCost, attemptCost=ds&&ds.status==="ready"?ds.cost:0;
   const blockedDes=ds&&ds.status==="blocked";
   const estimate=ordinaryCost+attemptCost;
   const finishing={stageId:"optional_finishing",h:"Optional numeric rolls and final item locking",p:`Only after the entire modifier goal, including desecration, is present: ${ORB_CHIP("divine")} rerolls values within their existing tiers and cannot reroll fractured modifiers. Choose your own Divine allowance; no fixed number guarantees perfect values. Sanctification multiplies each mod's current value and then locks the item. ${C.base.jewel?"Vaal corruption is an optional final gamble; it can change the finished jewel and is outside this policy's success rate. ":""}These optional actions are excluded from the listed currency estimate.`,why:"The simulator checks modifier identities, tiers and legal item state; it does not simulate numeric perfection or corruption outcomes.",chips:[]};
@@ -876,9 +896,9 @@ function buildPolicyPlan(C, result){
     <p class="legend">${blockedDes?"No desecration attempt is scheduled or priced for this state. ":conditional?`Ordinary-stage mean: ${costDisp(ordinaryCost)}. One desecration attempt: ${costDisp(attemptCost)}. The attempt does not guarantee the chosen reveal. `:""}Unfinished-trial spending is reported separately, and base/replacement item prices are excluded. ${budgetNote()}</p>`;
 }
 // Compatibility entry points also use the shared simulator/policy; no separate analytic recipe exists.
-function planContext(base, keepers, junk, targets, itemLvl, rarity, mode){
+function planContext(base, keepers, junk, targets, itemLvl, rarity, mode, opts){
   const ordinary=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(m=>Object.assign({},m,{isKeeper:true})));
-  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx))},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode);
+  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx))},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode,opts);
   C.plan={keepers,junk,targets,itemLvl:C.itemLvl,rarity}; C.desTargets=keepers.concat(targets).filter(m=>m.des);
   return C;
 }
@@ -918,16 +938,16 @@ function desState(presentOrState, itemLvl, rarity){
 // is fabricated, no modifier is silently removed, and the supplied item state is never changed.
 function desAttempt(base, des, presentOrState, itemLvl, rarity){
   const targets=Array.isArray(des)?des:des?[des]:[], state=desState(presentOrState,itemLvl,rarity);
-  const m=targets[0]||null, cap=base.jewel?2:3;
+  const m=targets[0]||null, pcap=base.jewel?2:3, scap=pcap+(state.extraSuffix&&canSocketAugment(base)?1:0), caps={prefix:pcap,suffix:scap}, cap=pcap;
   const counts={prefix:state.mods.filter(x=>x.type==="prefix").length,suffix:state.mods.filter(x=>x.type==="suffix").length};
-  const r={status:"blocked",code:"",reason:"",target:m,state,cap,counts,ledger:{},successProbability:null};
+  const r={status:"blocked",code:"",reason:"",target:m,state,cap,caps,counts,ledger:{},successProbability:null};
   const block=(code,reason)=>Object.assign(r,{code,reason});
   if(!m) return Object.assign(r,{status:"none",code:"no_target"});
   if(targets.length!==1) return block("multiple_targets","An item can hold only one desecrated modifier. Choose a single final desecrated target.");
   if(!m.des || !["prefix","suffix"].includes(m.type)) return block("invalid_target","Choose a known desecrated prefix or suffix before scheduling a bone.");
   if(!Number.isInteger(state.itemLvl) || state.itemLvl<1 || state.itemLvl>100) return block("item_level","Enter the item's actual item level (1–100); a found item's level cannot be raised by crafting.");
   if(state.mods.some(x=>!["prefix","suffix"].includes(x.type))) return block("unknown_modifier","The recorded item has a modifier with an unknown prefix/suffix type. Resolve its occupied side before scheduling desecration.");
-  if(counts.prefix>cap || counts.suffix>cap) return block("invalid_capacity",`The supplied item exceeds its ${cap}-prefix/${cap}-suffix capacity. Correct its recorded modifiers first.`);
+  if(counts.prefix>pcap || counts.suffix>scap) return block("invalid_capacity",`The supplied item exceeds its ${pcap}-prefix/${scap}-suffix capacity. Correct its recorded modifiers first.`);
   if(state.rarity==="normal" && state.mods.length) return block("invalid_normal","A Normal item cannot already have explicit modifiers. Correct the recorded rarity or modifiers first.");
   if(state.rarity==="magic" && (counts.prefix>1 || counts.suffix>1)) return block("invalid_magic","A Magic item can have at most one prefix and one suffix. Correct its recorded rarity or modifiers first.");
   const existing=state.mods.filter(x=>x.des || x.unrevealedDesecrated);
@@ -943,10 +963,10 @@ function desAttempt(base, des, presentOrState, itemLvl, rarity){
   }
   if(state.rarity!=="rare") return block("rarity",`The supplied item is ${state.rarity}. A Preserved bone needs a Rare item; complete its rarity upgrade and record the resulting random modifiers before desecrating.`);
   if(Number.isFinite(m.ilvl) && m.ilvl>state.itemLvl) return block("target_level",`The selected tier is recorded at modifier level ${m.ilvl}, above this item's level ${state.itemLvl}. Its reveal eligibility here has not been verified, so no target-specific attempt is scheduled. The Preserved bone itself has no minimum item level.`);
-  if(counts[m.type]>=cap) return block("target_side_full",`All ${cap} ${m.type} slots are occupied. A free ${m.type} slot is required to add this target while preserving the recorded modifiers.`);
+  if(counts[m.type]>=caps[m.type]) return block("target_side_full",`All ${caps[m.type]} ${m.type} slots are occupied. A free ${m.type} slot is required to add this target while preserving the recorded modifiers.`);
   const conflict=findConflict([...state.mods,m]);
   if(conflict) return block("mod_conflict",`${conflict[0].name} and ${conflict[1].name} share a modifier group. The desecrated target cannot coexist with the recorded item.`);
-  const other=m.type==="prefix"?"suffix":"prefix", needSide=counts[other]<cap;
+  const other=m.type==="prefix"?"suffix":"prefix", needSide=counts[other]<caps[other];
   const {sk,omen:factionOmen}=desOmenFor(base,m), necromancy=needSide?(m.type==="prefix"?"sin_necro":"dex_necro"):null;
   const boneName="Preserved "+BONES[sk].bone, ledger={};
   ledgerAdd(ledger,"bone:"+boneName,1);
@@ -975,7 +995,7 @@ function desecrateStep(base, des, presentOrState, itemLvl, rarity){
   common.cost=Object.entries(a.ledger).reduce((sum,[key,qty])=>sum+spendExtra(key,qty),0);
   return Object.assign(common,{
     h:`Add your desecrated mod: ${m.name} — one attempt`,
-    p:`Use the existing <b>Rare ${base.name}, item level ${a.state.itemLvl}</b> (${a.counts.prefix}/${a.cap} prefixes, ${a.counts.suffix}/${a.cap} suffixes), <b>before any Sanctification or Vaal step</b>. ${a.needSide?`Both sides have room, so activate ${o(a.necromancy)} before the bone to reserve a <b>${m.type}</b> slot. `:`The ${a.other} side is full, so its only open side is ${m.type}; no Necromancy omen is needed. `}${a.factionOmen?`Activate ${o(a.factionOmen)} for this target's faction before the bone. `:""}Apply one <b>${a.boneName}</b>. Activate ${o("ab_echoes")} <b>before revealing</b> at the <b>Well of Souls</b> for one reroll of the three options, and select <b>${m.name}</b> only if it is offered. A missed reveal leaves the target unresolved; record the resulting item before planning another attempt.`,
+    p:`Use the existing <b>Rare ${base.name}, item level ${a.state.itemLvl}</b> (${a.counts.prefix}/${a.caps.prefix} prefixes, ${a.counts.suffix}/${a.caps.suffix} suffixes), <b>before any Sanctification or Vaal step</b>. ${a.needSide?`Both sides have room, so activate ${o(a.necromancy)} before the bone to reserve a <b>${m.type}</b> slot. `:`The ${a.other} side is full, so its only open side is ${m.type}; no Necromancy omen is needed. `}${a.factionOmen?`Activate ${o(a.factionOmen)} for this target's faction before the bone. `:""}Apply one <b>${a.boneName}</b>. Activate ${o("ab_echoes")} <b>before revealing</b> at the <b>Well of Souls</b> for one reroll of the three options, and select <b>${m.name}</b> only if it is offered. A missed reveal leaves the target unresolved; record the resulting item before planning another attempt.`,
     why:"This is the price of one attempt only. The target's reveal probability and the number of retries are unknown, so no success rate, full crafting budget, or guaranteed recovery is claimed. Preserved bones do not require item level 65.",
     chips:[`<span class="chip">🦴 ${a.boneName}</span>`,o("ab_echoes")].concat(a.necromancy?[o(a.necromancy)]:[],a.factionOmen?[o(a.factionOmen)]:[])
   });
@@ -1033,7 +1053,7 @@ function desecrationSection(base, desTargets, presentOrState, itemLvl, rarity){
     return `<tr${me?' class="hl"':''}><td>${omen(FACTIONS[k].omen)}${desPrice(OMENS[FACTIONS[k].omen].n)}</td><td>${FACTIONS[k].name} — ${FACTIONS[k].desc}${me?` <b style="color:var(--gold2)">· ${tgt?"your target's faction":"suggested"}</b>`:''}${omenOK?"":" · <i>weapons &amp; jewellery only</i>"}</td></tr>`;
   }).join("");
   const nec=tgt?(tgt.type==="prefix"?"sin_necro":"dex_necro"):null;
-  const stateNote=attempt?`<p class="legend"><b>Recorded state:</b> ${attempt.state.rarity}, item level ${attempt.state.itemLvl}; ${attempt.counts.prefix}/${attempt.cap} prefixes and ${attempt.counts.suffix}/${attempt.cap} suffixes. ${attempt.status==="ready"?"A one-attempt desecration action fits this state.":attempt.reason}</p>`:"";
+  const stateNote=attempt?`<p class="legend"><b>Recorded state:</b> ${attempt.state.rarity}, item level ${attempt.state.itemLvl}; ${attempt.counts.prefix}/${attempt.caps.prefix} prefixes and ${attempt.counts.suffix}/${attempt.caps.suffix} suffixes. ${attempt.status==="ready"?"A one-attempt desecration action fits this state.":attempt.reason}</p>`:"";
   const prereq=tgt?`Use a <b>Rare item with a free ${tgt.type} slot</b>, no existing desecrated modifier, and no Corrupted, Sanctified, or Mirrored state. Preserve the item's actual level; this Preserved bone does not require level 65.`:`Use a <b>Rare item with an open affix slot</b> and no existing desecrated modifier. Apply desecration before Sanctification or corruption. Preserved bones do not impose a minimum item level.`;
   const sideText=tgt?(attempt&&attempt.status==="ready"?(attempt.needSide?`Both sides have room: activate ${omen(nec)} <b>before applying the bone</b> to reserve the ${tgt.type} side.`:`The opposite side is full; a ${tgt.type} is the only open side, so no Necromancy omen is needed.`):`If the opposite side also has room, activate ${omen(nec)} <b>before applying the bone</b> to reserve a ${tgt.type}. If the ${tgt.type} side is full, resolve that capacity problem first.`):`For a specific prefix or suffix, use the matching Sinistral or Dextral Necromancy omen when both sides have room. A bone on a full item can remove an existing modifier.`;
   const factionText=recOmen?`For your target's faction, activate ${omen(recOmen)}${desPrice(OMENS[recOmen].n)} before applying the bone; it guarantees a ${FACTIONS[recFac].name.split(" ")[0]} modifier.`:omenOK?`Use a faction omen only when it matches your selected target; no faction is chosen by default.`:`Faction omens only work on weapons and jewellery; do not buy one for a ${bn.slot}.`;

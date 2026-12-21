@@ -8,7 +8,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'compileCraftPolicy','nextCraftAction','buildPolicyPlan','buildPlan','buildPerfectPlan','buildFinishPlan','buildJewelPlan',
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
   'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML',
-  'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS'];
+  'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -30,7 +30,8 @@ function createEngine({extra = ''} = {}) {
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
 // Runs the same strategy search as the app and returns plain data plus the engine's HTML recipe.
 // league: 'challenge' (default) or 'standard'. Challenge plans never use Standard-only tools.
-function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 12345, search = {}, league = 'challenge'}) {
+// serlesTriumph: true models the augment rune's '+1 Suffix Modifier allowed' (3 prefixes / 4 suffixes).
+function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 12345, search = {}, league = 'challenge', serlesTriumph = false}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -43,7 +44,9 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
   const conflict = E.findConflict(mods);
   if (conflict) return {ok: false, reason: 'conflicting-modifiers', conflict: conflict.map(m => m.id)};
   E.resetLedger();
-  const C = E.planContext(base, [], [], mods, itemLevel, 'normal', mode);
+  if (typeof serlesTriumph !== 'boolean') throw Error('serlesTriumph must be a boolean');
+  if (serlesTriumph && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
+  const C = E.planContext(base, [], [], mods, itemLevel, 'normal', mode, {extraSuffix: serlesTriumph});
   C.league = league;
   const result = E.autoSimulate(C, {seed, ...search});
   const choice = result.best || result.bestConditional || null;
