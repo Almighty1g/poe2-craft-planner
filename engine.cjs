@@ -30,7 +30,8 @@ function createEngine({extra = ''} = {}) {
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
 // Runs the same strategy search as the app and returns plain data plus the engine's HTML recipe.
 // league: 'challenge' (default) or 'standard'. Challenge plans never use Standard-only tools.
-function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 12345, search = {}, league = 'challenge'}) {
+// serlesTriumph: true models the augment rune's '+1 Suffix Modifier allowed' (3 prefixes / 4 suffixes).
+function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 12345, search = {}, league = 'challenge', serlesTriumph = false}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -43,7 +44,8 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
   const conflict = E.findConflict(mods);
   if (conflict) return {ok: false, reason: 'conflicting-modifiers', conflict: conflict.map(m => m.id)};
   E.resetLedger();
-  const C = E.planContext(base, [], [], mods, itemLevel, 'normal', mode);
+  if (typeof serlesTriumph !== 'boolean') throw Error('serlesTriumph must be a boolean');
+  const C = E.planContext(base, [], [], mods, itemLevel, 'normal', mode, {extraSuffix: serlesTriumph});
   C.league = league;
   const result = E.autoSimulate(C, {seed, ...search});
   const choice = result.best || result.bestConditional || null;

@@ -175,6 +175,7 @@
     <select id="base"></select>
     <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
+    <label id="serlesrow" class="ilvlrow" title="Serle's Triumph is an augment rune: '+1 Suffix Modifier allowed'. Socket it before or during crafting (it can't be removed). Not available on jewels."><input id="serles" type="checkbox"> Serle's Triumph socketed (+1 suffix · 4 suffixes max)</label>
     <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
     <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
     <div id="pastebox" style="display:none">
@@ -270,7 +271,7 @@ function renderMods(){
   resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
-  const craftEls=[$("#base"), $("#ilvlrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
+  const craftEls=[$("#base"), $("#ilvlrow"), $("#serlesrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
   if(refMode) $("#pastebox").style.display="none";
@@ -527,6 +528,7 @@ function setMode(m){
     : m==="finish" ? "Generate finishing plan →"
     : m==="jewel" ? "Generate jewel plan →" : "Generate crafting plan →";
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
+  $("#serlesrow").style.display = m==="jewel"||m==="ref" ? "none" : "";
   populateBases();
   renderMods();
 }
@@ -576,7 +578,8 @@ $("#go").addEventListener("click",()=>{
     const keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"), targets=rows.filter(r=>r.role==="add");
     if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
     const rarity=$("#rarity").value;
-    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,importMeta);
+    const extraSuffix=$("#serles").checked&&!b.jewel;
+    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{extraSuffix}));
     if(invalid){warn.textContent=invalid;return;}
     lastDesTargets=targets.filter(m=>m.des);
     lastItemMods=[...keepers,...targets];   // the finished item = kept mods + added targets
@@ -584,17 +587,17 @@ $("#go").addEventListener("click",()=>{
       mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=simCtx(b,itemLvl,start,simTargets,simDes,"finish");
+    const ctx=simCtx(b,itemLvl,start,simTargets,simDes,"finish",{extraSuffix});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     planWithSim(ctx); return;
   }
 
   const sel=selected();
   const pre=sel.filter(m=>m.type==="prefix"), suf=sel.filter(m=>m.type==="suffix");
-  const cap = mode==="jewel" ? 2 : 3;
+  const cap = mode==="jewel" ? 2 : 3, extraSuffix=$("#serles").checked&&mode!=="jewel"&&!b.jewel, sufCap=cap+(extraSuffix?1:0);
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
   if(pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
-  if(suf.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} suffixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
+  if(suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":extraSuffix?" (with Serle's Triumph)":" (socket Serle's Triumph for a 4th)"}.`;return;}
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
@@ -602,7 +605,7 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode);
+  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   planWithSim(ctx);
 });
@@ -627,7 +630,7 @@ function captureCraft(){
     });
   }
   return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
-    ilvl:$("#ilvl").value===""?null:+$("#ilvl").value,
+    ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, serles:$("#serles").checked,
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
 }
 
@@ -639,6 +642,7 @@ function applyCraft(c){
   }
   baseSel.value=c.base;
   $("#ilvl").value=c.ilvl==null?(c.version===2?"":String(DEFAULT_ILVL)):String(c.ilvl);
+  $("#serles").checked=!!c.serles;
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   $("#modsearch").value=""; applyFilter();
