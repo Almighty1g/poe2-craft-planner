@@ -1,0 +1,334 @@
+{
+ "note": "Recorded by tests/tools/record-golden-traces.cjs. One hash per craft over every trial: status, reason, cost, counts, each step and the item after it.",
+ "trialsPerCraft": 200,
+ "maxActions": 400,
+ "prices": "tests/support/fixed-prices.cjs (builtin-like)",
+ "totals": {
+  "kinds": {
+   "transmute": 2600,
+   "regal": 1440,
+   "annul": 302664,
+   "exalt": 302435,
+   "essence_upgrade": 1160,
+   "fracture": 336,
+   "essence_replace": 198
+  },
+  "ends": {
+   "censored:action_cap": 2894,
+   "completed:targets_satisfied": 222,
+   "failed:tool_unavailable_in_league": 200,
+   "conditional:new_desecration_unknown_odds": 41,
+   "failed:illegal_affix_state": 200,
+   "failed:unwanted_fractured_modifier": 200,
+   "unresolved:missing_crafted_keeper_provenance": 107,
+   "unresolved:lost_desecrated_keeper": 136
+  }
+ },
+ "crafts": [
+  {
+   "seed": 9,
+   "craft": "Sceptre, item level 82, normal, challenge, Serle's Triumph; 0 kept, 0 junk, 6 wanted",
+   "steps": 40107,
+   "kinds": {
+    "transmute": 200,
+    "regal": 200,
+    "annul": 19865,
+    "exalt": 19842
+   },
+   "ends": {
+    "censored:action_cap": 199,
+    "completed:targets_satisfied": 1
+   },
+   "sha256": "0e9730372633654e4d68eb07b3b8b1478c438c950a41b8aff3e6b7804e3b75b0"
+  },
+  {
+   "seed": 34,
+   "craft": "Body Armour (DEX/INT), item level 82, magic, challenge, Serle's Triumph; 1 kept, 0 junk, 1 wanted",
+   "steps": 0,
+   "kinds": {},
+   "ends": {
+    "failed:tool_unavailable_in_league": 200
+   },
+   "sha256": "094a96205e38d2dc6656abfdaaa3fa7e1b40943aa304a472b7c4a99ebdf0dfd8"
+  },
+  {
+   "seed": 74,
+   "craft": "Dagger, item level 82, normal, challenge; 0 kept, 0 junk, 5 wanted",
+   "steps": 38803,
+   "kinds": {
+    "transmute": 200,
+    "regal": 200,
+    "annul": 19108,
+    "exalt": 19295
+   },
+   "ends": {
+    "censored:action_cap": 181,
+    "conditional:new_desecration_unknown_odds": 19
+   },
+   "sha256": "d41e2cf54c748fc383824f6dc42863ec1a8fb059d37157c7faa8ba8675ab6eeb"
+  },
+  {
+   "seed": 76,
+   "craft": "Boots (STR), item level 82, normal, challenge; 0 kept, 0 junk, 4 wanted",
+   "steps": 0,
+   "kinds": {},
+   "ends": {
+    "failed:illegal_affix_state": 200
+   },
+   "sha256": "737234279485184f9985fbd8b365c6445ad85f2c78e6af46ea52490f7f6883c5"
+  },
+  {
+   "seed": 103,
+   "craft": "Two Hand Axe, item level 86, rare, standard, Serle's Triumph; 0 kept, 1 junk, 4 wanted",
+   "steps": 0,
+   "kinds": {},
+   "ends": {
+    "failed:unwanted_fractured_modifier": 200
+   },
+   "sha256": "8663216c4f5048b9a246249dd662eff3fe837827c8495848f9334294b1fd9d98"
+  },
+  {
+   "seed": 106,
+   "craft": "Wand, item level 75, normal, challenge, Serle's Triumph; 0 kept, 0 junk, 4 wanted",
+   "steps": 40200,
+   "kinds": {
+    "transmute": 200,
+    "regal": 200,
+    "annul": 19992,
+    "exalt": 19808
+   },
+   "ends": {
+    "censored:action_cap": 200
+   },
+   "sha256": "60b518501b96df79d9a14069a12f46c8c04008d66f32e8e40de311106a2e7517"
+  },
+  {
+   "seed": 107,
+   "craft": "Time-Lost Diamond, item level 50, normal, challenge; 0 kept, 0 junk, 3 wanted",
+   "steps": 39864,
+   "kinds": {
+    "transmute": 200,
+    "regal": 200,
+    "annul": 19822,
+    "exalt": 19642
+   },
+   "ends": {
+    "censored:action_cap": 197,
+    "completed:targets_satisfied": 3
+   },
+   "sha256": "57bbd2b5e692f0ce84a75976771969cf115920b0cd1d9bbe7c6ee342f07f3cf3"
+  },
+  {
+   "seed": 117,
+   "craft": "Two Hand Mace, item level 82, normal, standard; 0 kept, 0 junk, 2 wanted",
+   "steps": 37984,
+   "kinds": {
+    "transmute": 200,
+    "annul": 18882,
+    "essence_upgrade": 191,
+    "exalt": 18702,
+    "regal": 9
+   },
+   "ends": {
+    "censored:action_cap": 180,
+    "completed:targets_satisfied": 20
+   },
+   "sha256": "55966f02efb69821a62b3844c9bf599f176fb71dfcf526c504f9865e9a7849ca"
+  },
+  {
+   "seed": 127,
+   "craft": "Staff, item level 86, normal, challenge; 0 kept, 0 junk, 5 wanted",
+   "steps": 40051,
+   "kinds": {
+    "transmute": 200,
+    "regal": 200,
+    "annul": 19750,
+    "exalt": 19859,
+    "fracture": 42
+   },
+   "ends": {
+    "censored:action_cap": 197,
+    "completed:targets_satisfied": 3
+   },
+   "sha256": "744d0defdc857de121dcecfb1a9006a270ef4a0054fa8b65b7c9be57f2299ae6"
+  },
+  {
+   "seed": 138,
+   "craft": "Dagger, item level 82, normal, challenge; 0 kept, 0 junk, 5 wanted",
+   "steps": 40118,
+   "kinds": {
+    "transmute": 200,
+    "regal": 200,
+    "annul": 19950,
+    "exalt": 19768
+   },
+   "ends": {
+    "censored:action_cap": 199,
+    "completed:targets_satisfied": 1
+   },
+   "sha256": "00f2a0f0a738af749b8df1f280f56564754ac70c1c705ce0493dc3eaad140cfc"
+  },
+  {
+   "seed": 142,
+   "craft": "Helmet (INT), item level 70, normal, challenge; 0 kept, 0 junk, 6 wanted",
+   "steps": 39978,
+   "kinds": {
+    "transmute": 200,
+    "annul": 19864,
+    "essence_upgrade": 199,
+    "exalt": 19709,
+    "fracture": 5,
+    "regal": 1
+   },
+   "ends": {
+    "censored:action_cap": 196,
+    "completed:targets_satisfied": 4
+   },
+   "sha256": "68e302f7189217d7647420fff9a0fe567668229263a97dcb61c361b783e28998"
+  },
+  {
+   "seed": 159,
+   "craft": "Warstaff, item level 35, normal, challenge, Serle's Triumph; 0 kept, 0 junk, 6 wanted",
+   "steps": 39221,
+   "kinds": {
+    "transmute": 200,
+    "essence_upgrade": 191,
+    "exalt": 19459,
+    "annul": 19228,
+    "fracture": 134,
+    "regal": 9
+   },
+   "ends": {
+    "censored:action_cap": 189,
+    "completed:targets_satisfied": 11
+   },
+   "sha256": "10bd2f6fb467103781a5a7509aefe8f4681be36c96960d0bb92fa4441236581f"
+  },
+  {
+   "seed": 165,
+   "craft": "Body Armour (INT), item level 64, normal, challenge, Serle's Triumph; 0 kept, 0 junk, 5 wanted",
+   "steps": 34131,
+   "kinds": {
+    "transmute": 200,
+    "annul": 16616,
+    "essence_upgrade": 189,
+    "exalt": 16960,
+    "fracture": 155,
+    "regal": 11
+   },
+   "ends": {
+    "censored:action_cap": 126,
+    "completed:targets_satisfied": 74
+   },
+   "sha256": "f885d716521822d0bf6451b8cc2c741ac6a1f9997575ec56c4a56d3d3df4ff3c"
+  },
+  {
+   "seed": 225,
+   "craft": "Ring, item level 64, normal, standard; 0 kept, 0 junk, 4 wanted",
+   "steps": 39258,
+   "kinds": {
+    "transmute": 200,
+    "annul": 19443,
+    "essence_upgrade": 199,
+    "exalt": 19415,
+    "regal": 1
+   },
+   "ends": {
+    "censored:action_cap": 188,
+    "completed:targets_satisfied": 12
+   },
+   "sha256": "2f5f6ee4ad0d268003eafc9b1a87d9f9ccb64ff2add0c5c49d289641a0e9e17f"
+  },
+  {
+   "seed": 231,
+   "craft": "Time-Lost Emerald, item level 35, rare, challenge; 1 kept, 2 junk, 2 wanted",
+   "steps": 17813,
+   "kinds": {
+    "annul": 9145,
+    "exalt": 8668
+   },
+   "ends": {
+    "unresolved:missing_crafted_keeper_provenance": 107,
+    "censored:action_cap": 83,
+    "completed:targets_satisfied": 10
+   },
+   "sha256": "0435846d1ddd6c089d77afcde58f158e2e9cf519529d1f6c352f0b9ff8b64138"
+  },
+  {
+   "seed": 236,
+   "craft": "One Hand Sword, item level 64, normal, challenge; 0 kept, 0 junk, 3 wanted",
+   "steps": 38072,
+   "kinds": {
+    "transmute": 200,
+    "annul": 18912,
+    "essence_upgrade": 191,
+    "exalt": 18760,
+    "regal": 9
+   },
+   "ends": {
+    "censored:action_cap": 182,
+    "completed:targets_satisfied": 18
+   },
+   "sha256": "503c4fddcaf68c3ee5e87b4599cffd02cb198958e9de63e86cb09dbdcff61610"
+  },
+  {
+   "seed": 247,
+   "craft": "Amulet, item level 75, normal, challenge; 0 kept, 0 junk, 4 wanted",
+   "steps": 38190,
+   "kinds": {
+    "transmute": 200,
+    "regal": 200,
+    "annul": 18956,
+    "exalt": 18834
+   },
+   "ends": {
+    "censored:action_cap": 178,
+    "conditional:new_desecration_unknown_odds": 22
+   },
+   "sha256": "575136091abd8404fd3c09a3bf3aa745a2a733cf978fe6803cbd62bf5ae042c2"
+  },
+  {
+   "seed": 251,
+   "craft": "Two Hand Mace, item level 82, rare, standard; 2 kept, 2 junk, 2 wanted",
+   "steps": 12991,
+   "kinds": {
+    "annul": 6655,
+    "exalt": 6336
+   },
+   "ends": {
+    "unresolved:lost_desecrated_keeper": 136,
+    "censored:action_cap": 64
+   },
+   "sha256": "73a1c4b9bdf00ecccad05fd02a14a1059bff2e6bde797c33fb5ed968f5dd8b7e"
+  },
+  {
+   "seed": 382,
+   "craft": "Time-Lost Sapphire, item level 64, rare, standard; 1 kept, 0 junk, 3 wanted",
+   "steps": 36831,
+   "kinds": {
+    "exalt": 18628,
+    "annul": 18203
+   },
+   "ends": {
+    "censored:action_cap": 165,
+    "completed:targets_satisfied": 35
+   },
+   "sha256": "b38baf5dfe3c6a84daaae876ed96c5cd7da5fc5b7fa77443cb6f44df92a8f834"
+  },
+  {
+   "seed": 424,
+   "craft": "Boots (STR), item level 64, rare, standard; 1 kept, 0 junk, 5 wanted",
+   "steps": 37221,
+   "kinds": {
+    "exalt": 18750,
+    "essence_replace": 198,
+    "annul": 18273
+   },
+   "ends": {
+    "censored:action_cap": 170,
+    "completed:targets_satisfied": 30
+   },
+   "sha256": "d24a1bf165f3ad9dd70cdf3bd78d87a687ed3c240527f91f71c35a2640d56dae"
+  }
+ ]
+}
