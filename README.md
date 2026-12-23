@@ -17,10 +17,12 @@ poe2-craft-planner-app/
 ├─ renderer/          the actual app (the web UI)
 │  ├─ index.html      the UI
 │  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
-│  └─ data.js         mod database (from Craft of Exile)
+│  ├─ data.js         mod database (from Craft of Exile)
+│  └─ client-facts.js facts read from the game client: Standard-only items, minimum modifier levels, bones (generated)
 ├─ engine.cjs         runs the same engine in Node (used by tests and other tools)
 ├─ scripts/plan.cjs   command-line planner: JSON in, plan out
 ├─ build_data.py      regenerates renderer/data.js after a PoE2 patch
+├─ build_client_facts.py  regenerates renderer/client-facts.js from an export of the game client's tables
 └─ dist/              build output (the .exe) — git-ignored
 ```
 
@@ -44,6 +46,11 @@ project depends on the results.
    or `renderer/data.js`, close and `npm start` again to see changes. (All the app logic lives in
    `renderer/` — it's plain HTML/CSS/JS, no framework.)
 4. **Refresh the mod data after a patch:** `npm run refresh-data` (re-downloads Craft of Exile's dataset).
+5. **Refresh the client facts after a patch:** export the client's tables with the public `pathofexile-dat`
+   tool (the table list is at the top of `build_client_facts.py`), then run
+   `python3 build_client_facts.py --export <folder>`. The tables themselves are never committed; only the
+   small derived file `renderer/client-facts.js` is, and its header names the patch it came from.
+   With `POE2_CLIENT_EXPORT=<folder>` set, `npm test` also checks that the committed file matches the export.
 
 ## Build the Windows app
 - `npm run dist:dir` → builds the unpacked x64 app into `dist/win-unpacked/` (what we ship). **Run this on

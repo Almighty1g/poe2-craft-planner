@@ -1,5 +1,5 @@
 'use strict';
-// Node entry point for the planner's crafting engine (renderer/craft-engine.js + renderer/data.js).
+// Node entry point for the planner's crafting engine (renderer/craft-engine.js + renderer/data.js + renderer/client-facts.js).
 // Runs the same browser engine code in an isolated VM context, so the app and other tools share one engine.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), crypto = require('node:crypto');
 const DIR = path.join(__dirname, 'renderer');
@@ -8,23 +8,25 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'compileCraftPolicy','nextCraftAction','buildPolicyPlan','buildPlan','buildPerfectPlan','buildFinishPlan','buildJewelPlan',
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
   'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML',
-  'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment'];
+  'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
+  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
+  const facts = fs.readFileSync(path.join(DIR, 'client-facts.js'), 'utf8');
   const engine = fs.readFileSync(path.join(DIR, 'craft-engine.js'), 'utf8');
   const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-  return {data, engine, dataSha256: sha(data), engineSha256: sha(engine)};
+  return {data, facts, engine, dataSha256: sha(data), factsSha256: sha(facts), engineSha256: sha(engine)};
 }
 
 // extra: more source text run in the same context (the test harness adds UI-only helpers).
 function createEngine({extra = ''} = {}) {
   const src = sources();
   const ctx = vm.createContext({setTimeout, clearTimeout, console});
-  vm.runInContext([src.data, src.engine, extra,
+  vm.runInContext([src.data, src.facts, src.engine, extra,
     'globalThis.__E={' + EXPORTS.map(k => `${k}:typeof ${k}==="undefined"?undefined:${k}`).join(',') + '};'].join('\n'),
     ctx, {timeout: 10000});
-  return {...ctx.__E, context: ctx, dataSha256: src.dataSha256, engineSha256: src.engineSha256};
+  return {...ctx.__E, context: ctx, dataSha256: src.dataSha256, factsSha256: src.factsSha256, engineSha256: src.engineSha256};
 }
 
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
@@ -67,7 +69,7 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
   return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, itemLevel, league,
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel})),
     strategy: summary, budgetExalted: E.finalBudget(), recipeHtml,
-    engineSha256: E.engineSha256, dataSha256: E.dataSha256}));
+    engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
 }
 
 module.exports = {createEngine, planItem, sources};
