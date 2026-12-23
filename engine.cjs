@@ -36,23 +36,41 @@ function createEngine({extra = ''} = {}) {
 // Runs the same strategy search as the app and returns plain data plus the engine's HTML recipe.
 // league: 'challenge' (default) or 'standard'. Challenge plans never use Standard-only tools.
 // serlesTriumph: true models the augment rune's '+1 Suffix Modifier allowed' (3 prefixes / 4 suffixes).
-function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 12345, search = {}, league = 'challenge', serlesTriumph = false}) {
+// start: a half-finished item to plan from instead of a Normal base (what the app's Finish My Item tab does):
+//   {rarity: 'magic' | 'rare', keep: [{id, tier, crafted, fractured}], remove: [{id, tier, crafted, fractured}],
+//    corrupted, sanctified, mirrored}. keep = modifiers on the item that stay; remove = modifiers on it that must go.
+//   An item the planner cannot work on comes back as {ok: false, reason: 'invalid-item', message}.
+function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, start = null}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
-  const mods = targets.map(({id, tier = 0}) => {
+  const flat = ({id, tier = 0, crafted = false, fractured = false}) => {
     const raw = base.mods.find(m => m.id === id);
     if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
     if (!Number.isInteger(tier) || tier < 0 || tier >= raw.tiers.length) throw Error(`Bad tier ${tier} for ${id}`);
-    return E.flatten(raw, tier);
-  });
+    return Object.assign(E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {});
+  };
+  const mods = targets.map(({id, tier}) => flat({id, tier}));
+  if (start != null && (typeof start !== 'object' || Array.isArray(start))) throw Error('start must be an object');
+  const keepers = start ? (start.keep || []).map(flat) : [], junk = start ? (start.remove || []).map(flat) : [];
+  const rarity = start ? start.rarity : 'normal';
+  if (mode == null) mode = start ? 'finish' : 'custom';
   const conflict = E.findConflict(mods);
   if (conflict) return {ok: false, reason: 'conflicting-modifiers', conflict: conflict.map(m => m.id)};
   E.resetLedger();
   if (typeof serlesTriumph !== 'boolean') throw Error('serlesTriumph must be a boolean');
   if (serlesTriumph && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
-  const C = E.planContext(base, [], [], mods, itemLevel, 'normal', mode, {extraSuffix: serlesTriumph});
+  if (start) {
+    // The same checks the app makes before it plans a half-finished item.
+    const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
+    const invalid = E.finishInputError(keepers, junk, mods, rarity, itemLevel, {...flags, extraSuffix: serlesTriumph});
+    if (invalid) return {ok: false, reason: 'invalid-item', message: invalid};
+  }
+  const C = E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, {extraSuffix: serlesTriumph});
   C.league = league;
+  // The app's check allows three modifiers a side on every base; the base's own limits decide here (a jewel holds two).
+  if (start && E.simStateError(C.start, C.cap))
+    return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
   const result = E.autoSimulate(C, {seed, ...search});
   const choice = result.best || result.bestConditional || null;
   const recipeHtml = E.buildPolicyPlan(C, choice);
@@ -69,8 +87,10 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode = 'custom', seed = 1
     excludedCostExalted: choice.excludedCost, excludedCounts: choice.excludedCounts,
     p10CostExalted: choice.p10, medianCostExalted: choice.median, p90CostExalted: choice.p90};
   // JSON round trip: callers get plain data, not objects tied to the engine's VM context.
+  const shown = m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.crafted ? {crafted: true} : {}), ...(m.fractured ? {fractured: true} : {})});
   return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, itemLevel, league,
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel})),
+    start: start ? {rarity, keep: keepers.map(shown), remove: junk.map(shown)} : undefined,
     strategy: summary, budgetExalted: E.finalBudget(), recipeHtml,
     engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
 }
