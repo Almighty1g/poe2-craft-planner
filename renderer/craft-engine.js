@@ -425,19 +425,39 @@ function simSatisfies(x,t){
     && (!t.crafted || !!x.crafted) && (!t.fractured || !!x.fractured)
     && (!t.source || x.source===t.source);
 }
+/* ===================== ITEM STATE AND RULES =====================
+   What an item is, and what each crafting action needs and does. The trial loop, the staged policy and
+   callers outside the engine all ask these functions, so a rule is written once. (Two older checks still carry
+   their own copy of the limits: finishInputError for a pasted item and desAttempt for a desecration.)
+
+   Item state   {rarity:"normal"|"magic"|"rare", mods:[sMod(...)], corrupted, sanctified, mirrored}
+   Limits       how many prefixes and suffixes fit. They come from the craft context (C.cap) because nothing
+                the engine can do today changes them during a craft.
+   Action       {kind, side, minLvl, output, ledger} as the policy produces it. kind is one of CRAFT_KINDS.
+   Result       {rarity, removed, added, fractured}: the item's rarity afterwards and the modifiers involved. */
 // cap is a number (same prefix/suffix limit) or {prefix,suffix}; Serle's Triumph adds one suffix slot.
 function sideCap(cap,side){ return cap&&typeof cap==="object"?cap[side]:cap; }
-function legalAdd(st,mod,cap){
-  if(!mod || !mod.id || !["prefix","suffix"].includes(mod.type)) return false;
-  const rare=st.rarity==="rare", c=st.rarity==="magic"?1:rare?sideCap(cap,mod.type):0;
-  const total=st.rarity==="magic"?2:rare?sideCap(cap,"prefix")+sideCap(cap,"suffix"):0;
-  if(st.mods.length>=total || st.mods.filter(x=>x.type===mod.type).length>=c) return false;
-  if(mod.crafted && st.mods.some(x=>x.crafted)) return false;
-  if(mod.des && st.mods.some(x=>x.des)) return false;
-  if(mod.fractured && st.mods.some(x=>x.fractured)) return false;
-  const g=mod.groups||[];
-  return !st.mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg)));
+const MAGIC_SIDE=1;   // a Magic item holds one prefix and one suffix, whatever the base's cap
+// How many modifiers fit on each side at this rarity: the cap on a Rare item, one on a Magic item, none on a Normal one.
+function craftLimits(cap,rarity){
+  const rare=rarity==="rare", magic=rarity==="magic";
+  const prefix=magic?MAGIC_SIDE:rare?sideCap(cap,"prefix"):0, suffix=magic?MAGIC_SIDE:rare?sideCap(cap,"suffix"):0;
+  return {prefix,suffix,total:prefix+suffix};
 }
+// Why this modifier cannot be added to this item, or null when it can. (The limits are worked out in place
+// rather than through craftLimits: this runs for every candidate of every roll.)
+function addRefusal(st,mod,cap){
+  if(!mod || !mod.id || (mod.type!=="prefix" && mod.type!=="suffix")) return "not_a_modifier";
+  const rare=st.rarity==="rare", magic=st.rarity==="magic", c=magic?MAGIC_SIDE:rare?sideCap(cap,mod.type):0;
+  const total=magic?2*MAGIC_SIDE:rare?sideCap(cap,"prefix")+sideCap(cap,"suffix"):0;
+  if(st.mods.length>=total || st.mods.filter(x=>x.type===mod.type).length>=c) return "no_open_slot";
+  if(mod.crafted && st.mods.some(x=>x.crafted)) return "second_crafted_modifier";
+  if(mod.des && st.mods.some(x=>x.des)) return "second_desecrated_modifier";
+  if(mod.fractured && st.mods.some(x=>x.fractured)) return "second_fractured_modifier";
+  const g=mod.groups||[];
+  return st.mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg)))?"modifier_group_taken":null;
+}
+function legalAdd(st,mod,cap){ return addRefusal(st,mod,cap)===null; }
 function simStateError(st,cap){
   if(!st || !["normal","magic","rare"].includes(st.rarity) || !Array.isArray(st.mods)) return "invalid_item_state";
   const built={rarity:st.rarity,mods:[]};
@@ -458,6 +478,156 @@ function rollFrom(tab,st,cap,R){
   let tot=0; legal.forEach(c=>tot+=c.mod.tiers[c.ti].weight); let r=R()*tot;
   for(const c of legal){ r-=c.mod.tiers[c.ti].weight; if(r<=0) return c; }
   return legal[legal.length-1];
+}
+const CRAFT_KINDS=["transmute","regal","exalt","annul","essence_upgrade","essence_replace","fracture"];
+const pickUniform=(pool,R)=>pool[Math.min(pool.length-1,Math.floor(R()*pool.length))];
+// One action on one item: either why it cannot be used ({refusal}), or how its result is chosen:
+//   rarity    the item's rarity afterwards
+//   remove    {pool} one of these is removed, equal chances   |  {fixed} this one is removed
+//   add       {table} a weighted roll from this pool          |  {fixed} this modifier is added
+//   fracture  {pool} one of these is fractured, equal chances
+// keep (optional) says which modifiers the caller will not give up to a removal that is certain.
+function craftSpec(C,st,a,keep){
+  switch(a.kind){
+    case "transmute": case "regal": case "exalt":
+      return {rarity:a.kind==="transmute"?"magic":a.kind==="regal"?"rare":st.rarity,add:{table:C.table(a.side,a.minLvl)}};
+    case "annul": {
+      const pool=st.mods.filter(m=>m.type===a.side && !m.fractured);
+      return pool.length?{rarity:st.rarity,remove:{pool}}:{refusal:"no_removable_modifier"};
+    }
+    case "essence_upgrade": case "essence_replace": {
+      if(st.mods.some(m=>m.crafted)) return {refusal:"crafted_slot_occupied"};
+      let rarity=st.rarity,removed=null;
+      if(a.kind==="essence_upgrade"){
+        if(st.rarity!=="magic") return {refusal:"wrong_essence_rarity"}; rarity="rare";
+      } else {
+        if(st.rarity!=="rare") return {refusal:"wrong_essence_rarity"};
+        // The planner only swaps when exactly one modifier can be hit, so the removal is certain.
+        const pool=st.mods.filter(m=>m.type===a.side && !m.fractured);
+        if(pool.length!==1 || (keep && keep(pool[0]))) return {refusal:"unsafe_essence_replacement"};
+        removed=pool[0];
+      }
+      const added=sMod(a.output,a.output.ti,{crafted:true});
+      if(!legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return {refusal:"illegal_essence_output"};
+      return {rarity,remove:removed?{fixed:removed}:null,add:{fixed:added}};
+    }
+    case "fracture": {
+      // Patch 1.0: a Rare with at least four fracturable modifiers; desecrated modifiers are never fractured.
+      const pool=st.mods.filter(m=>!m.fractured&&!m.des&&!m.crafted);
+      if(st.rarity!=="rare" || pool.length<4 || st.mods.some(m=>m.fractured||m.crafted)) return {refusal:"ineligible_fracture"};
+      return {rarity:st.rarity,fracture:{pool}};
+    }
+  }
+  return {refusal:"unknown_policy_action"};
+}
+// One sampled result, or {refusal}. The random draws are made in a fixed order (removal, addition, fracture)
+// and a removal from a pool always draws, even from a pool of one, so a seed always replays the same craft.
+function craftDraw(C,st,a,R,keep){
+  const spec=craftSpec(C,st,a,keep); if(spec.refusal) return spec;
+  const removed=spec.remove?(spec.remove.fixed||pickUniform(spec.remove.pool,R)):null;
+  let added=null;
+  if(spec.add){
+    if(spec.add.fixed) added=spec.add.fixed;
+    else {
+      const rolled=rollFrom(spec.add.table,{rarity:spec.rarity,mods:st.mods},C.cap,R);
+      if(!rolled) return {refusal:"empty_eligible_pool"};
+      added=sMod(rolled.mod,rolled.ti);
+    }
+  }
+  return {rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
+}
+// Checks the trial loop has never made, because its own policy never asks for these: an item that can no longer
+// be changed, the wrong rarity for an orb, and a tiered orb on an item below its level. craftRefusal,
+// craftOutcomes and legalCraftActions apply them; craftDraw keeps the trial loop's behaviour as it was.
+function craftPrecheck(C,st,a){
+  if(!CRAFT_KINDS.includes(a.kind)) return "unknown_policy_action";
+  if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
+  const needs={transmute:"normal",regal:"magic",exalt:"rare"}[a.kind];
+  if(needs && st.rarity!==needs) return "wrong_rarity_for_orb";
+  if(a.kind==="annul" && st.rarity!=="magic" && st.rarity!=="rare") return "wrong_rarity_for_orb";
+  if(needs && !["any","prefix","suffix"].includes(a.side)) return "unknown_policy_action";
+  if(needs && !(a.minLvl>=0)) return "unknown_policy_action";
+  if(needs && C.itemLvl<a.minLvl) return "ineligible_currency";
+  if((a.kind==="essence_upgrade"||a.kind==="essence_replace") && !(a.output&&a.output.id)) return "unknown_policy_action";
+  return null;
+}
+// The modifiers a weighted roll can give on this item, with the total of their weights.
+function craftRollPool(C,st,spec){
+  const probe={rarity:spec.rarity,mods:st.mods},items=spec.add.table.items.filter(c=>legalAdd(probe,c.mod,C.cap));
+  return {items,tot:items.reduce((n,c)=>n+c.mod.tiers[c.ti].weight,0)};
+}
+// Why this action cannot be used on this item, or null when the rules allow it. No randomness.
+function craftRefusal(C,st,a,keep){
+  const early=craftPrecheck(C,st,a); if(early) return early;
+  const spec=craftSpec(C,st,a,keep); if(spec.refusal) return spec.refusal;
+  return spec.add&&spec.add.table&&!(craftRollPool(C,st,spec).tot>0)?"empty_eligible_pool":null;
+}
+const CRAFT_REFUSAL_TEXT={
+  unknown_policy_action:"This is not an action the planner knows.",
+  item_cannot_be_modified:"A corrupted, sanctified or mirrored item cannot be crafted on.",
+  wrong_rarity_for_orb:"This orb cannot be used on an item of this rarity.",
+  ineligible_currency:"The item's level is below this orb's minimum modifier level.",
+  empty_eligible_pool:"No modifier can be added: there is no open slot on that side, or nothing left that can roll.",
+  no_removable_modifier:"There is no modifier on that side that can be removed.",
+  crafted_slot_occupied:"The item already has a crafted modifier.",
+  wrong_essence_rarity:"This essence cannot be used on an item of this rarity.",
+  unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
+  illegal_essence_output:"The essence's modifier cannot go on this item.",
+  ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured or crafted one."};
+// Every result the action can have on this item, each with its exact chance. The chances add up to 1.
+// Throws when the rules refuse the action, so a wrong plan cannot run silently; ask craftRefusal first.
+function craftOutcomes(C,st,a,keep){
+  const refusal=craftRefusal(C,st,a,keep);
+  if(refusal) throw Object.assign(new Error(`${a.kind}: ${CRAFT_REFUSAL_TEXT[refusal]||refusal}`),{code:refusal});
+  const spec=craftSpec(C,st,a,keep), one={rarity:spec.rarity,removed:null,added:null,fractured:null};
+  if(spec.fracture) return spec.fracture.pool.map(m=>Object.assign({},one,{p:1/spec.fracture.pool.length,fractured:m}));
+  const removals=spec.remove?(spec.remove.fixed?[spec.remove.fixed]:spec.remove.pool):[null];
+  if(!spec.add || spec.add.fixed)
+    return removals.map(m=>Object.assign({},one,{p:1/removals.length,removed:m,added:spec.add?spec.add.fixed:null}));
+  const pool=craftRollPool(C,st,spec);
+  return pool.items.map(c=>Object.assign({},one,{p:c.mod.tiers[c.ti].weight/pool.tot,added:sMod(c.mod,c.ti)}));
+}
+// The item's modifiers after a result, as a new list.
+function craftResultMods(st,result){
+  let mods=result.removed?st.mods.filter(m=>m!==result.removed):st.mods.slice();
+  if(result.fractured) mods=mods.map(m=>m===result.fractured?Object.assign({},m,{fractured:true}):m);
+  if(result.added) mods.push(result.added);
+  return mods;
+}
+// The item after a result. The item passed in is not changed.
+function craftResultState(st,result){
+  return Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
+}
+// Every action the engine knows for this base, each with the currency it uses up. Built once per context.
+function craftMenu(C){
+  if(C.menu) return C.menu;
+  const sides=["prefix","suffix"],menu=[{kind:"transmute",side:"any",minLvl:0,ledger:{"orb:transmute":1}},
+    {kind:"regal",side:"any",minLvl:0,ledger:{"orb:regal":1}}];
+  sides.forEach(side=>menu.push({kind:"regal",side,minLvl:0,ledger:{"orb:regal":1,["omen:"+REGAL_OMEN[side]]:1}}));
+  Object.keys(MIN_MOD_LVL).forEach(orb=>{
+    menu.push({kind:"exalt",orb,side:"any",minLvl:MIN_MOD_LVL[orb],ledger:{["orb:"+orb]:1}});
+    sides.forEach(side=>menu.push({kind:"exalt",orb,side,minLvl:MIN_MOD_LVL[orb],ledger:{["orb:"+orb]:1,["omen:"+ADD_OMEN[side]]:1}}));
+  });
+  sides.forEach(side=>menu.push({kind:"annul",side,ledger:{"orb:annul":1,["omen:"+ANNUL_OMEN[side]]:1}}));
+  // Essences with one fixed outcome on this base (the same ones simEssenceRecipe offers).
+  C.base.mods.forEach(raw=>(raw.ess||[]).forEach(e=>{
+    if(raw.des || e.alt || !Number.isInteger(e.ti) || !raw.tiers[e.ti]) return;
+    const output=sMod(raw,e.ti,{crafted:true,source:"essence:"+e.n});
+    if(e.kind==="u") menu.push({kind:"essence_upgrade",targetId:raw.id,essence:e.n,output,ledger:{["ess:"+e.n]:1}});
+    else if(e.kind==="r") sides.forEach(side=>menu.push({kind:"essence_replace",targetId:raw.id,essence:e.n,side,output,
+      ledger:{["ess:"+e.n]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1}}));
+  }));
+  menu.push({kind:"fracture",ledger:{"orb:fracture":1}});
+  return C.menu=menu;
+}
+// The actions the rules allow on this item now. Tools the craft's league cannot obtain are left out.
+function legalCraftActions(C,st,keep){
+  const league=C.league||"challenge";
+  return craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league)) && !craftRefusal(C,st,a,keep));
+}
+// The item a craft starts from, as its own copy.
+function craftStart(C){
+  return simSnapshot({rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
 }
 function simEssenceRecipe(C,t,kind){
   if(!t || t.des) return null;
@@ -584,11 +754,13 @@ function policyAction(C,policy,st,rt){
           const cleanup=simCleanupAction(policy,st,stage.id); if(cleanup) return cleanup;
         }
         break;
-      case "essence_upgrade":
-        if(st.rarity==="magic" && !st.mods.some(m=>simSatisfies(m,stage.target)) && !st.mods.some(m=>m.crafted)
-          && legalAdd({rarity:"rare",mods:st.mods},stage.output,C.cap))
-          return action("essence_upgrade",{targetId:stage.targetId,output:stage.output,ledger:stage.ledger});
+      case "essence_upgrade": {
+        // The stage is for a Magic item that still lacks its target; the rules decide whether the essence can be used.
+        if(st.rarity!=="magic" || st.mods.some(m=>simSatisfies(m,stage.target))) break;
+        const a=action("essence_upgrade",{targetId:stage.targetId,output:stage.output,ledger:stage.ledger});
+        if(!craftSpec(C,st,a).refusal) return a;
         break;
+      }
       case "regal":
         if(st.rarity==="magic") return action("regal",{ledger:stage.ledger,side:stage.side||"any",minLvl:0});
         break;
@@ -601,22 +773,22 @@ function policyAction(C,policy,st,rt){
       }
       case "essence_replace": {
         const side=simSwapSide(C,policy,st,stage,rt); if(!side) break;
-        const sacrifice=st.mods.filter(m=>m.type===side && !m.fractured);
-        const junk=st.mods.filter(m=>!simKeeper(policy,m));
-        if(sacrifice.length===1 && junk.length===1 && !st.mods.some(m=>m.crafted)
-          && legalAdd({rarity:"rare",mods:st.mods.filter(m=>m!==sacrifice[0])},stage.output,C.cap))
-          return action("essence_replace",{targetId:stage.targetId,side,output:stage.output,
-            ledger:{["ess:"+stage.essence]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1}});
+        const a=action("essence_replace",{targetId:stage.targetId,side,output:stage.output,
+          ledger:{["ess:"+stage.essence]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1}});
+        // Only when the sacrifice is the last unwanted modifier and the rules make its removal certain.
+        if(st.mods.filter(m=>!simKeeper(policy,m)).length===1 && !craftSpec(C,st,a,m=>simKeeper(policy,m)).refusal) return a;
         break;
       }
       case "cleanup": {
         const cleanup=simCleanupAction(policy,st,stage.id); if(cleanup) return cleanup; break;
       }
-      case "fracture":
-        // Patch 1.0: needs four fracturable modifiers; desecrated ones can't be fractured and don't count.
-        if(st.rarity==="rare" && st.mods.filter(m=>!m.des).length>=4 && missing().length && !st.mods.some(m=>m.fractured||m.crafted)
-          && st.mods.every(m=>simKeeper(policy,m))) return action("fracture",{ledger:stage.ledger});
+      case "fracture": {
+        // Once every modifier on the item is wanted and something is still missing; the rules decide whether it can be used.
+        if(st.rarity!=="rare") break;
+        const a=action("fracture",{ledger:stage.ledger});
+        if(!craftSpec(C,st,a).refusal && missing().length && st.mods.every(m=>simKeeper(policy,m))) return a;
         break;
+      }
       case "recover_keeper":
       case "add_target": {
         const miss=missing(), recovery=stage.kind==="recover_keeper";
@@ -648,7 +820,7 @@ function simStopReason(opts){
 // Yields between small action batches so the browser can remain responsive inside a long trial.
 function* simTrialSteps(C,S,R,opts){
   opts=opts||{}; const policy=S&&S.version===1&&S.stages?S:compileCraftPolicy(C,S);
-  const st=simSnapshot({rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
+  const st=craftStart(C),keep=m=>simKeeper(policy,m);
   const counts={},rt={replUsed:false},trace=[]; let cost=0,actions=0,operations=0;
   const cap=opts.maxActions==null?SIM_CAP_ACTIONS:Math.max(0,opts.maxActions);
   const finish=(status,reason)=>({ok:status==="completed",completedOrdinary:status==="completed"||status==="conditional",
@@ -663,42 +835,18 @@ function* simTrialSteps(C,S,R,opts){
     if(Object.keys(a.ledger||{}).some(k=>!toolAvailable(k,C.league||"challenge"))) return finish("failed","tool_unavailable_in_league");
     const used=Object.values(a.ledger||{}).reduce((n,q)=>n+q,0);
     if(actions+used>cap) return finish("censored","action_cap");
-    let removed=null,added=null,fractured=null,nextRarity=st.rarity;
-    if(a.kind==="transmute" || a.kind==="regal" || a.kind==="exalt"){
-      nextRarity=a.kind==="transmute"?"magic":a.kind==="regal"?"rare":st.rarity;
-      const rolled=rollFrom(C.table(a.side,a.minLvl),{rarity:nextRarity,mods:st.mods},C.cap,R);
-      if(!rolled) return finish("failed","empty_eligible_pool");
-      added=sMod(rolled.mod,rolled.ti);
-    } else if(a.kind==="annul"){
-      const eligible=st.mods.filter(m=>m.type===a.side && !m.fractured);
-      if(!eligible.length) return finish("failed","no_removable_modifier");
-      removed=eligible[Math.min(eligible.length-1,Math.floor(R()*eligible.length))];
-    } else if(a.kind==="essence_upgrade" || a.kind==="essence_replace"){
-      if(st.mods.some(m=>m.crafted)) return finish("failed","crafted_slot_occupied");
-      if(a.kind==="essence_upgrade"){
-        if(st.rarity!=="magic") return finish("failed","wrong_essence_rarity"); nextRarity="rare";
-      } else {
-        if(st.rarity!=="rare") return finish("failed","wrong_essence_rarity");
-        const eligible=st.mods.filter(m=>m.type===a.side && !m.fractured);
-        if(eligible.length!==1 || simKeeper(policy,eligible[0])) return finish("failed","unsafe_essence_replacement");
-        removed=eligible[0];
-      }
-      added=sMod(a.output,a.output.ti,{crafted:true});
-      if(!legalAdd({rarity:nextRarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return finish("failed","illegal_essence_output");
-    } else if(a.kind==="fracture"){
-      // Patch 1.0: a Rare with at least four fracturable modifiers; desecrated modifiers are never fractured.
-      const eligible=st.mods.filter(m=>!m.fractured&&!m.des&&!m.crafted);
-      if(st.rarity!=="rare" || eligible.length<4 || st.mods.some(m=>m.fractured||m.crafted)) return finish("failed","ineligible_fracture");
-      fractured=eligible[Math.min(eligible.length-1,Math.floor(R()*eligible.length))];
-    } else return finish("failed","unknown_policy_action");
+    // The rules decide whether the action can be used and sample its result (craftDraw).
+    const result=craftDraw(C,st,a,R,keep);
+    if(result.refusal) return finish("failed",result.refusal);
     // Check cancellation/deadline again before committing a sampled transition or its currency.
     const interrupted=simStopReason(opts); if(interrupted) return finish("censored",interrupted);
-    const proposed={rarity:nextRarity,mods:st.mods.filter(m=>m!==removed).concat(added?[added]:[])};
-    if(simStateError(proposed,C.cap)) return finish("failed","illegal_result_state");
+    const mods=craftResultMods(st,result);
+    if(simStateError({rarity:result.rarity,mods},C.cap)) return finish("failed","illegal_result_state");
     for(const [k,q] of Object.entries(a.ledger||{})){ counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); }
-    st.rarity=nextRarity; st.mods=proposed.mods; if(fractured) fractured.fractured=true;
+    st.rarity=result.rarity; st.mods=mods;
     if(a.kind==="essence_replace") rt.replUsed=true;
     actions+=used; operations++;
+    const {removed,added,fractured}=result;
     if(opts.trace) trace.push({stageId:a.stageId,kind:a.kind,targetId:a.targetId||null,side:a.side||null,ledger:Object.assign({},a.ledger),
       removed:removed?sMod(removed,removed.ti):null,added:added?sMod(added,added.ti):null,
       fractured:fractured?fractured.id:null,state:simSnapshot(st)});
