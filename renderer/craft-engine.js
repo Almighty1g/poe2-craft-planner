@@ -1,6 +1,6 @@
 /* PoE2 Craft Planner engine: crafting rules, odds, costs and the strategy simulator.
  * No DOM access. Loaded by renderer/index.html (after data.js) and by engine.cjs in Node.
- * The UI may update PRICES in place (live poe2scout prices). */
+ * The UI may update PRICES in place (live or typed-in prices). */
 /* ===================== ORB & OMEN MECHANICS (patch 1.0) ===================== */
 /* Reference: each entry is what the currency/omen does to an item. Used to build steps. */
 const ORBS = {
@@ -79,15 +79,46 @@ function slotKeyOf(name){
 }
 /* ONE cost model. The simulator records a per-currency ledger; the recipe and shopping list read those
    quantities at the same prices. A separate desecration allowance prices one explicit attempt.
-   Live poe2scout prices win; until they load, these fallbacks (in Exalted) are used. Items with neither
+   The user's own prices win, then live ones; without either, these fallbacks (in Exalted) are used. Items with neither
    (most omens, essences, bones) get a nominal guess and are listed under the budget as unpriced. */
 const FALLBACK_EX={"Exalted Orb":1,"Greater Exalted Orb":4.5,"Perfect Exalted Orb":862,"Orb of Annulment":220,
   "Orb of Transmutation":0.4,"Regal Orb":1.5,"Divine Orb":375,"Vaal Orb":3,"Fracturing Orb":20,"Chaos Orb":0.6};
+const FALLBACK_DATE="3 December 2026";   // when FALLBACK_EX was last set; shown with every plan that uses it
 const GUESS_EX={omen:2, ess:6, bone:0};
 let priceGaps=new Set();
 function keyName(k){
   const i=k.indexOf(":"), kind=k.slice(0,i), key=k.slice(i+1);
   return {kind, key, name: kind==="orb"?ORBS[key].n : kind==="omen"?OMENS[key].n : key};
+}
+// Where a price comes from: "manual", "live", "builtin" (dated fallback), "guess" (no price at all), or "unit".
+function priceSource(name){
+  if(name==="Exalted Orb") return "unit";
+  if(typeof PRICES!=="undefined" && PRICES.loaded && PRICES.byName[name]!=null) return ((PRICES.meta||{})[name]||{}).source||"unknown";
+  return name in FALLBACK_EX?"builtin":"guess";
+}
+function ageText(ms){
+  if(!(ms>=0)) return "unknown age";
+  const m=Math.floor(ms/60000);
+  if(m<1) return "just now";
+  if(m<60) return `${m} min old`;
+  const h=Math.floor(m/60);
+  if(h<48) return `${h} hour${h===1?"":"s"} old`;
+  return `${Math.floor(h/24)} days old`;
+}
+// One plain line saying where the prices behind these items came from. The oldest live price sets the age shown.
+function priceSourceNote(names,now){
+  now=now==null?Date.now():now;
+  const by={}; for(const n of new Set(names)) (by[priceSource(n)]=by[priceSource(n)]||[]).push(n);
+  const list=a=>a.map(escapeHTML).join(", "), out=[];
+  if(by.manual) out.push(`your own price: ${list(by.manual)}`);
+  if(by.live){
+    const ts=by.live.map(n=>PRICES.meta[n].ts), oldest=ts.every(t=>t>0)?Math.min(...ts):NaN, age=now-oldest;
+    out.push(`live from poe.ninja (${ageText(age)}): ${list(by.live)}${age>864e5?" <b>⚠ over a day old</b>":""}`);
+  }
+  if(by.unknown) out.push(`unknown source: ${list(by.unknown)}`);
+  if(by.builtin) out.push(`<b>⚠ built-in estimate from ${FALLBACK_DATE}, may be far off</b>: ${list(by.builtin)}`);
+  if(by.guess) out.push(`<b>⚠ no price, rough guess</b>: ${list(by.guess)}`);
+  return out.length?`Prices (${escapeHTML(PRICES.league)}) — ${out.join(" · ")}.`:"";
 }
 function unitPrice(name, kind){
   if(typeof PRICES!=="undefined" && PRICES.loaded && PRICES.byName[name]!=null) return PRICES.byName[name];
@@ -122,7 +153,7 @@ function ledgerPrice(L){ let c=0; for(const k in L){ const {kind,name}=keyName(k
 function ledgerCost(){ return ledgerPrice(craftTally); }
 function budgetNote(){
   const optional="The selected policy's fracture actions are included when used. Optional Divines, Sanctification, corruption and Hinekora's Lock are excluded. A desecration is priced as one attempt; its success chance and retry cost are unknown. Base items and replacement items are not priced.";
-  return priceGaps.size ? `No live price for: ${[...priceGaps].join(", ")} — those use a rough guess. ${optional}` : optional;
+  return priceGaps.size ? `No price for: ${[...priceGaps].join(", ")} — those use a rough guess. ${optional}` : optional;
 }
 
 /* shopping-list tally — build functions add to this; renderPlan shows it. Keys like "orb:exalt" / "omen:sin_exalt". */
@@ -132,26 +163,26 @@ const T=(k,q)=>{ if(q>0) craftTally[k]=(craftTally[k]||0)+q; };
 function shoppingListHTML(){
   const entries=Object.entries(craftTally).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   if(!entries.length) return "";
-  // Priced exactly like the budget: same ledger (craftTally), same unitPrice() (live poe2scout, else fallback).
-  const live=!!(typeof PRICES!=="undefined" && PRICES.loaded);
+  // Priced exactly like the budget: same ledger (craftTally), same unitPrice() (yours, else live, else fallback).
+  const tag={manual:["","your price"," ✏️"],live:["","live price",""],unit:["","the unit prices are measured in",""],unknown:[" na","unknown source"," est."],
+    builtin:[" na",`built-in estimate from ${FALLBACK_DATE}`," est."],guess:[" na","no price available — rough guess"," ?"]};
   let stockEx=0;
   const rows=entries.map(([k,v])=>{
     const {kind,key,name}=keyName(k); const qty=Math.ceil(v-1e-9);
     const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : kind==="ess" ? `🟢 ${key}` : kind==="rune" ? `🔷 ${key}` : `🦴 ${key}`;
-    const unit=unitPrice(name,kind), isLive=live && PRICES.byName[name]!=null, guessed=priceGaps.has(name);
+    const unit=unitPrice(name,kind), [cls,why,mark]=tag[priceSource(name)]||tag.unknown;
     stockEx+=unit*qty;
-    const priceHtml=`<span class="price${isLive?"":" na"}" title="${isLive?"live price":guessed?"no price available — rough guess":"fallback price"}">≈ ${costDisp(unit*qty)}${isLive?"":guessed?" ?":" est."}</span>`;
+    const priceHtml=`<span class="price${cls}" title="${why}">≈ ${costDisp(unit*qty)}${mark}</span>`;
     return `<label class="shopitem"><input type="checkbox"><span class="qty">×${qty}</span><span>${label}</span>${priceHtml}</label>`;
   }).join("");
   const total=`<div class="shoptotal">Listed currency estimate: ≈ <b>${costDisp(ledgerCost())}</b> <span style="color:var(--muted);font-size:12.5px">(= the plan's currency estimate) · stocking the rounded-up amounts ≈ ${costDisp(stockEx)}</span></div>`;
-  const foot = live ? `Prices: live from poe2scout · ${PRICES.league}. “?” = no price anywhere, rough guess.`
-    : `Fallback prices (“est.”) — pick your league + “Get prices” above for live numbers. “?” = no price anywhere, rough guess.`;
+  const foot = priceSourceNote(entries.map(([k])=>keyName(k).name));
   return `<div class="shoplist"><h4>🛒 Shopping list <span style="color:var(--muted);font-weight:400">— rough amounts to stock before you start</span></h4>${rows}${total}
     <p class="legend" style="margin-top:8px">Quantities are averages over completed simulated trials, rounded up; any separate desecration allowance covers one attempt. Unfinished trials and replacement items are excluded. These quantities are not a success guarantee. ${foot}</p></div>`;
 }
 
 
-const PRICES={loaded:false, byName:{}, rates:{}, display:"exalted", league:"Conquerors of Wraeclast", ts:0};
+const PRICES={loaded:false, byName:{}, meta:{}, rates:{}, display:"exalted", league:"Conquerors of Wraeclast", ts:0};
 const escapeHTML=x=>String(x==null?"":x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 // Essences that GUARANTEE this target: a single fixed outcome (not one of several random
@@ -215,7 +246,7 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
 }
 /* ===================== EXPECTED-COST OPTIMIZER ===================== */
 // Picks the cheapest orb to add a target mod, by (avg attempts × orb price) + (misses × annulment).
-// Uses live poe2scout prices when loaded, else known-estimate fallbacks (all in Exalted).
+// Uses your own or live prices when loaded, else known-estimate fallbacks (all in Exalted).
 function exPrice(name, def){
   return (typeof PRICES!=="undefined" && PRICES.loaded && PRICES.byName[name]!=null) ? PRICES.byName[name] : def;
 }

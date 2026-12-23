@@ -70,48 +70,16 @@ ipcMain.handle("check-update", async () => {
 });
 ipcMain.handle("open-external", (_e, url) => { try { shell.openExternal(String(url)); } catch (e) {} });
 
-// Live prices from poe2scout (documented PoE2 economy API). Fetched in the MAIN
-// process — no CORS restrictions here. All prices are in Exalted Orbs (the base).
-const PS = "https://poe2scout.com/api";
-const PS_HEADERS = { "Accept": "application/json", "User-Agent": "PoE2CraftPlanner (desktop app)" };
-async function psGet(url) {
-  const r = await fetch(url, { headers: PS_HEADERS });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.json();
+// Live prices and the league list come from poe.ninja (price-source.js), cached in the user's app data.
+let priceSource = null;
+function prices() {
+  if (!priceSource) priceSource = require("./price-source.js").createPriceSource({
+    fetch, cacheFile: path.join(app.getPath("userData"), "price-cache.json"),
+    userAgent: `PoE2CraftPlanner/${APP_VERSION} (desktop app)` });
+  return priceSource;
 }
-
-// List of PoE2 leagues (current ones flagged) for the league picker.
-ipcMain.handle("fetch-leagues", async () => {
-  try { return await psGet(`${PS}/poe2/Leagues`); }
-  catch (err) { return { error: String(err) }; }
-});
-
-// Merged price map (orbs + omens + essences + fragments + runes) for one league.
-ipcMain.handle("fetch-prices", async (_e, league) => {
-  try {
-    let divinePrice = null;
-    try {
-      const leagues = await psGet(`${PS}/poe2/Leagues`);
-      const L = Array.isArray(leagues) && leagues.find(x => x.Value === league);
-      if (L) divinePrice = L.DivinePrice;
-    } catch (e) { /* non-fatal */ }
-
-    const byName = {};
-    for (const cat of ["currency", "ritual", "essences", "fragments", "runes"]) {
-      try {
-        const d = await psGet(`${PS}/poe2/Leagues/${encodeURIComponent(league)}`
-          + `/Currencies/ByCategory?Category=${cat}&page=1&perPage=300`);
-        (d.Items || []).forEach(it => { if (it.CurrentPrice != null) byName[it.Text] = it.CurrentPrice; });
-      } catch (e) { /* skip a failed category */ }
-    }
-    byName["Exalted Orb"] = 1;   // base currency
-
-    if (Object.keys(byName).length < 2) return { error: "no price data" };
-    return { byName, divinePrice };
-  } catch (err) {
-    return { error: String(err) };
-  }
-});
+ipcMain.handle("fetch-leagues", () => prices().leagues());
+ipcMain.handle("fetch-prices", (_e, league, force) => prices().prices(league, { force: force === true }));
 
 function createWindow() {
   const win = new BrowserWindow({

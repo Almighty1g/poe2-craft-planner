@@ -1,9 +1,9 @@
 // Exposes a tiny price-fetch bridge to the renderer. The fetch runs in the main
-// process (no CORS there), so the renderer can get poe.ninja prices safely.
+// process (no CORS there); see price-source.js for the caching and stop rules.
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("poeapi", {
   fetchLeagues: () => ipcRenderer.invoke("fetch-leagues"),
-  fetchPrices: (league) => ipcRenderer.invoke("fetch-prices", league),
+  fetchPrices: (league, force) => ipcRenderer.invoke("fetch-prices", league, force),
   appVersion: () => ipcRenderer.invoke("app-version"),
   checkUpdate: () => ipcRenderer.invoke("check-update"),
   openExternal: (url) => ipcRenderer.invoke("open-external", url)
