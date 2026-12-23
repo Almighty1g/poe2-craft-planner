@@ -7,7 +7,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'autoSimulate','candidateStrategies','runStrategy','simCtx','sMod','simTrial','legalAdd','mulberry','simSatisfies',
   'compileCraftPolicy','nextCraftAction','buildPolicyPlan','buildPlan','buildPerfectPlan','buildFinishPlan','buildJewelPlan',
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
-  'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML',
+  'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML','priceSource','priceSourceNote',
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
   'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor'];
 

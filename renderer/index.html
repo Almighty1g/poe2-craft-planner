@@ -110,6 +110,12 @@
   .desref td{padding:5px 8px;border-top:1px solid var(--line);color:var(--muted);vertical-align:middle}
   .desref tr.hl td{background:#1d1430;color:var(--txt)}
   .desref td:first-child{white-space:nowrap;color:var(--txt)}
+  .pricerow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+  .pricerow .pn{flex:1 1 210px}
+  .pricerow .pl{flex:0 1 170px;color:var(--muted);font-size:12.5px}
+  .pricerow input{width:110px;background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px;font:inherit}
+  .pricerow button:disabled{opacity:.35;cursor:default}
+  .pricerow select{width:auto}
   .pricebar select{flex:0 1 auto;min-width:120px}
   #pricestatus{font-size:12.5px}
   .tabs{display:flex;gap:8px;margin-bottom:16px}
@@ -201,7 +207,7 @@
       <button class="btn sm ghost" id="importbtn">📥 Import code</button>
     </div>
     <div class="savebar pricebar">
-      <span style="color:var(--muted);font-size:13px">💰 Live prices:</span>
+      <span style="color:var(--muted);font-size:13px">💰 Prices:</span>
       <select id="leaguesel" title="your league">
         <option value="Conquerors of Wraeclast">Conquerors of Wraeclast</option>
         <option value="HC Conquerors of Wraeclast">HC Conquerors of Wraeclast</option>
@@ -214,7 +220,17 @@
         <option value="chaos">in Chaos</option>
       </select>
       <button class="btn sm ghost" id="getprices">🔄 Get prices</button>
+      <button class="btn sm ghost" id="myprices">✏️ My prices</button>
       <span id="pricestatus" style="color:var(--muted)"></span>
+    </div>
+    <div id="pricebook" style="display:none;margin-top:12px">
+      <p class="legend">Type what an item costs you in this league. Your price is used instead of the live one until you clear it.</p>
+      <div class="savebar">
+        <input id="pricesearch" class="search" placeholder="find an orb, omen, essence or bone…" autocomplete="off">
+        <button class="btn sm ghost" id="clearmine">Clear all my prices</button>
+      </div>
+      <div id="pricerows"></div>
+      <p id="pricewarn" class="legend" role="status"></p>
     </div>
   </div>
 
@@ -235,6 +251,7 @@
 <script src="data.js"></script>
 <script src="client-facts.js"></script>
 <script src="craft-engine.js"></script>
+<script src="price-book.js"></script>
 <script>
 /* MOD DATA lives in data.js (BASES) — generated from Craft of Exile's 1.0 dataset. */
 
@@ -328,7 +345,7 @@ function renderReference(){
   const nOrb=Object.keys(ORBS).length, nOm=Object.keys(OMENS).length;
   const priced = typeof PRICES!=="undefined" && PRICES.loaded;
   return `<div class="refwrap">
-    <p class="legend" style="margin:0 0 12px">Everything the planner's logic uses: <b>${nOrb}</b> currency orbs, <b>${nOm}</b> omens, and the desecration bones. Prices ${priced?`live from poe2scout · ${PRICES.league}`:`appear once you load prices (Get prices on any craft tab)`}. <b>If something's missing, tell me and I'll add it.</b></p>
+    <p class="legend" style="margin:0 0 12px">Everything the planner's logic uses: <b>${nOrb}</b> currency orbs, <b>${nOm}</b> omens, and the desecration bones. Prices ${priced?`shown for ${escapeHTML(PRICES.league)}: yours where you typed one, live from poe.ninja otherwise`:`appear once they load (Get prices on any craft tab)`}. <b>If something's missing, tell me and I'll add it.</b></p>
     ${sec("💱 Currency — base orbs","the core affix currency",["transmute","augment","regal","alch","exalt","chaos","annul","divine","essence","fracture","vaal"],orbRow)}
     ${sec("🌟 Greater / ✨ Perfect orbs","minimum-modifier-level variants → fewer low tiers, never a guaranteed tier",["gexalt","pexalt","gregal","pregal","gchaos","pchaos","paug","ptransmute"],orbRow)}
     ${sec("🔮 Crafting tools","",["hinekora"],orbRow)}
@@ -796,7 +813,7 @@ function autoSimHTML(res){
       <div class="simstat"><b>${d(b.p90)}</b><span>90th percentile of completed trials</span></div>
       <div class="simstat"><b>${pct(ordinaryRate)}</b><span>${conditional?"ordinary stage completion":"observed trial completion"}</span></div>
     </div>${table}
-    <p class="legend" style="margin-top:8px">The mean, percentiles and shopping quantities all use completed trials. ${b.excludedTrials||b.failed||b.censored||b.unresolved?`<b>Unfinished trials are excluded from that estimate.</b> Their spent currency and the cost of replacing the starting item are not a forecast for eventual completion. `:""}No free restarts are assumed. ${conditional?"<b>Full craft success and total cost are unknown:</b> the new desecrated modifier is not simulated as a guaranteed reveal. ":""}${(typeof PRICES==="undefined"||!PRICES.loaded)?"Fallback prices are in use; loading live prices may change the selected policy.":"Using the loaded poe2scout prices."}</p>
+    <p class="legend" style="margin-top:8px">The mean, percentiles and shopping quantities all use completed trials. ${b.excludedTrials||b.failed||b.censored||b.unresolved?`<b>Unfinished trials are excluded from that estimate.</b> Their spent currency and the cost of replacing the starting item are not a forecast for eventual completion. `:""}No free restarts are assumed. ${conditional?"<b>Full craft success and total cost are unknown:</b> the new desecrated modifier is not simulated as a guaranteed reveal. ":""}${(typeof PRICES==="undefined"||!PRICES.loaded)?"Built-in estimates are in use; loading live prices may change the selected policy.":"The shopping list says where each price came from."}</p>
   </div>`;
 }
 // UI runs the same search in short async batches. A changed input cancels its stale result.
@@ -829,49 +846,102 @@ if(typeof document!=="undefined") ["input","change"].forEach(event=>document.add
   cancelPendingSimulation();
 }));
 
-/* ===================== LIVE PRICES (poe2scout via main process) ===================== */
-/* poe2scout prices everything in Exalted Orbs (the base). rates = exalted-per-divine / -chaos. */
-const PRICE_LS="poe2_prices_cache";
-function applyCachedPrices(){
-  try{
-    const c=JSON.parse(localStorage.getItem(PRICE_LS)||"{}"), lg=$("#leaguesel").value, e=c[lg];
-    if(e&&e.byName){ PRICES.byName=e.byName; PRICES.rates=e.rates; PRICES.league=lg; PRICES.ts=e.ts; PRICES.loaded=true; PRICES.display=$("#curdisplay").value;
-      $("#pricestatus").textContent="cached "+new Date(e.ts).toLocaleDateString(); return true; }
-  }catch(e){}
-  return false;
+/* ===================== LIVE PRICES (poe.ninja via main process) + the user's own ===================== */
+/* Main fetches and caches (price-source.js); price-book.js merges in manual prices. Everything is in Exalted. */
+const PRICE_LS="poe2_prices_cache", MANUAL_LS="poe2_manual_prices", LEAGUE_LS="poe2_league";
+const readLS=k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}")||{}; }catch(e){ return {}; } };
+const writeLS=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } };
+let manualAll=cleanManual(readLS(MANUAL_LS)), priceProblem="";
+const league=()=>$("#leaguesel").value;
+const replan=()=>{ if(out.style.display!=="none") $("#go").click(); };
+// Entries without per-item times were saved by versions that used an older price site: too old to trust.
+const liveSaved=()=>{ const e=readLS(PRICE_LS)[league()]; return e&&e.times?e:null; };
+function applyPrices(){
+  const lg=league(), m=mergePrices(liveSaved(), manualAll[lg]);
+  Object.assign(PRICES,{byName:m.byName, meta:m.meta, rates:m.rates, loaded:m.loaded, ts:m.ts, league:lg, display:$("#curdisplay").value});
+  const mine=Object.keys(manualAll[lg]||{}).length;
+  $("#pricestatus").textContent=[m.ts?`live prices ${ageText(Date.now()-m.ts)}`:"no live prices yet", mine?`${mine} of your own`:"", priceProblem].filter(Boolean).join(" · ");
+  $("#pricewarn").textContent=m.unusable.length?`Can't use yet, no exchange rate: ${m.unusable.join(", ")}. Price Divine or Chaos in Exalted first.`:"";
 }
-async function getPrices(){
-  const lg=$("#leaguesel").value, st=$("#pricestatus");
-  if(!window.poeapi){ st.textContent="(prices only in the desktop app)"; return; }
-  st.textContent="fetching…";
-  const d=await window.poeapi.fetchPrices(lg);
-  if(!d || d.error || !d.byName || Object.keys(d.byName).length<2){ st.textContent="couldn't fetch — try again"; return; }
-  const byName=d.byName;
-  const rates={ divine: byName["Divine Orb"]||d.divinePrice||null, chaos: byName["Chaos Orb"]||null };
-  PRICES.byName=byName; PRICES.rates=rates;
-  PRICES.league=lg; PRICES.ts=Date.now(); PRICES.loaded=true; PRICES.display=$("#curdisplay").value;
-  let cache={}; try{cache=JSON.parse(localStorage.getItem(PRICE_LS)||"{}");}catch(e){}
-  cache[lg]={byName, rates, ts:PRICES.ts}; localStorage.setItem(PRICE_LS,JSON.stringify(cache));
-  st.textContent="updated "+new Date().toLocaleTimeString()+" ✓";
-  if(out.style.display!=="none") $("#go").click();
+let priceCall=0;
+async function getPrices(force){
+  const lg=league(), call=++priceCall;
+  if(!window.poeapi){ priceProblem="live prices only work in the desktop app"; applyPrices(); return; }
+  $("#pricestatus").textContent="getting prices…";
+  let d; try{ d=await window.poeapi.fetchPrices(lg,force===true); }catch(e){ d={error:"failed"}; }
+  d=d||{error:"failed"};
+  if(d.ts){ const c=readLS(PRICE_LS); c[lg]={byName:d.byName, rates:d.rates, times:d.times, ts:d.ts}; writeLS(PRICE_LS,c); }
+  if(call!==priceCall) return;   // the league changed while this was loading; the newer request reports
+  const at=d.retryAt?` after ${new Date(d.retryAt).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}`:" later";
+  priceProblem=d.error==="refused"?`poe.ninja said no, trying again${at}`:d.error?`couldn't get new prices, try again${at}`
+    :d.missed&&d.missed.length?`some prices didn't update (${d.missed.join(", ")})`:"";
+  applyPrices(); renderPriceRows(); replan();
 }
 async function populateLeagues(){
   if(!window.poeapi || !window.poeapi.fetchLeagues) return;
   try{
     const lgs=await window.poeapi.fetchLeagues();
     if(!Array.isArray(lgs) || !lgs.length) return;
-    const cur=lgs.filter(l=>l.IsCurrent), rest=lgs.filter(l=>!l.IsCurrent);
-    const opt=l=>`<option value="${String(l.Value).replace(/"/g,"&quot;")}">${l.Value}${l.IsCurrent?" · current":""}</option>`;
-    $("#leaguesel").innerHTML=cur.map(opt).join("")+rest.map(opt).join("");
-    if(cur.length) $("#leaguesel").value=cur[0].Value;
-    applyCachedPrices();
+    const saved=localStorage.getItem(LEAGUE_LS), was=league();
+    $("#leaguesel").innerHTML=lgs.map(l=>`<option value="${escapeHTML(l.Value)}">${escapeHTML(l.Value)}${l.IsCurrent?" · current":""}</option>`).join("");
+    const pick=[saved,was,lgs[0].Value].find(v=>v && lgs.some(l=>l.Value===v));
+    $("#leaguesel").value=pick;
   }catch(e){}
 }
-$("#getprices").addEventListener("click",getPrices);
-$("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; if(out.style.display!=="none")$("#go").click(); });
-$("#leaguesel").addEventListener("change",()=>{ applyCachedPrices(); if(out.style.display!=="none")$("#go").click(); });
-populateLeagues();
-applyCachedPrices();
+
+/* ---------- "My prices" ---------- */
+let priceNames=null;
+function renderPriceRows(){
+  if($("#pricebook").style.display==="none") return;
+  priceNames=priceNames||pricedNames();
+  const mine=manualAll[league()]||{}, live=(liveSaved()||{}).byName||{};
+  const terms=$("#pricesearch").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const inPlan=new Set(Object.keys(craftTally).map(k=>keyName(k).name));
+  const show=(terms.length?priceNames.filter(n=>terms.every(t=>n.toLowerCase().includes(t)))
+    :[...new Set([...Object.keys(mine),...priceNames.filter(n=>inPlan.has(n)),...["Divine Orb","Chaos Orb","Orb of Annulment"]])]).slice(0,40);
+  $("#pricerows").innerHTML=show.map(n=>{
+    const m=mine[n], u=m?m.unit:"exalted";
+    return `<div class="pricerow" data-name="${escapeHTML(n)}"><span class="pn">${escapeHTML(n)}</span>
+      <span class="pl">${live[n]!=null?`live ≈ ${fmtEx(live[n])} ex`:"no live price"}</span>
+      <input type="number" min="0" step="any" aria-label="My price for ${escapeHTML(n)}" value="${m?m.amount:""}" placeholder="my price">
+      <select aria-label="Currency for ${escapeHTML(n)}">${MANUAL_UNITS.filter(x=>UNIT_ITEM[n]!==x).map(x=>`<option value="${x}"${x===u?" selected":""}>${x[0].toUpperCase()+x.slice(1)}</option>`).join("")}</select>
+      <button class="btn sm ghost" data-clear="1"${m?"":" disabled"}>Clear</button></div>`;
+  }).join("")||`<p class="legend">Nothing matches that.</p>`;
+}
+function setManual(name,entry){
+  const lg=league(), items={...(manualAll[lg]||{})};
+  if(entry) items[name]=entry; else delete items[name];
+  manualAll={...manualAll,[lg]:items};
+  const saved=writeLS(MANUAL_LS,manualAll);
+  applyPrices(); replan();
+  if(!saved) $("#pricewarn").textContent="Your price is used now, but it couldn't be saved for next time.";
+}
+$("#pricerows").addEventListener("change",e=>{
+  const row=e.target.closest(".pricerow"); if(!row) return;
+  const name=row.dataset.name, raw=row.querySelector("input").value.trim(), unit=row.querySelector("select").value;
+  const had=!!(manualAll[league()]||{})[name];
+  if(raw===""){ if(had && e.target.tagName==="INPUT"){ setManual(name,null); row.querySelector("[data-clear]").disabled=true; } return; }
+  const why=manualProblem(name,Number(raw),unit);
+  if(why){ $("#pricewarn").textContent=`${name}: ${why}`; return; }
+  setManual(name,{amount:Number(raw),unit,ts:Date.now()});
+  row.querySelector("[data-clear]").disabled=false;
+});
+$("#pricerows").addEventListener("click",e=>{
+  if(!e.target.closest("[data-clear]")) return;
+  setManual(e.target.closest(".pricerow").dataset.name,null); renderPriceRows();
+});
+$("#clearmine").addEventListener("click",()=>{
+  if(!Object.keys(manualAll[league()]||{}).length || !confirm(`Clear all your prices for ${league()}?`)) return;
+  const all={...manualAll}; delete all[league()]; manualAll=all; writeLS(MANUAL_LS,manualAll); applyPrices(); renderPriceRows(); replan();
+});
+$("#pricesearch").addEventListener("input",renderPriceRows);
+$("#myprices").addEventListener("click",()=>{ const p=$("#pricebook"); p.style.display=p.style.display==="none"?"":"none"; renderPriceRows(); });
+$("#getprices").addEventListener("click",()=>getPrices(true));
+$("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; replan(); });
+$("#leaguesel").addEventListener("change",()=>{ try{ localStorage.setItem(LEAGUE_LS,league()); }catch(e){} priceProblem=""; applyPrices(); renderPriceRows(); replan(); if(window.poeapi) getPrices(); });
+applyPrices();
+populateLeagues().then(()=>{ applyPrices(); if(window.poeapi) return getPrices(); });
+setInterval(applyPrices,60000);   // keeps the age shown honest while the app stays open
 
 // On launch, check the public version manifest and show a banner if a newer build exists.
 (async()=>{
