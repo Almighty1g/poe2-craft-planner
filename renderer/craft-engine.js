@@ -1,13 +1,16 @@
 /* PoE2 Craft Planner engine: crafting rules, odds, costs and the strategy simulator.
- * No DOM access. Loaded by renderer/index.html (after data.js) and by engine.cjs in Node.
+ * No DOM access. Loaded by renderer/index.html (after data.js and client-facts.js) and by engine.cjs in Node.
  * The UI may update PRICES in place (live or typed-in prices). */
+// CLIENT_FACTS (client-facts.js) holds what is read straight from the game client: the Standard-only
+// list and the minimum modifier levels. Fail loudly rather than run on missing or stale constants.
+if(typeof CLIENT_FACTS==="undefined") throw new Error("client-facts.js must be loaded before craft-engine.js");
 /* ===================== ORB & OMEN MECHANICS (patch 1.0) ===================== */
 /* Reference: each entry is what the currency/omen does to an item. Used to build steps. */
 const ORBS = {
   transmute:{av:"both",n:"Orb of Transmutation",e:"🔵",d:"Normal → Magic, adds 1 random affix"},
   augment:{av:"both",n:"Orb of Augmentation",e:"🔷",d:"Adds 1 affix to a Magic item"},
   regal:{av:"both",n:"Regal Orb",e:"🟡",d:"Magic → Rare, adds 1 random affix"},
-  alch:{av:"both",n:"Orb of Alchemy",e:"🟠",d:"Normal → Rare with 4 random affixes"},
+  alch:{av:"both",n:"Orb of Alchemy",e:"🟠",d:"Normal or Magic → Rare with 4 random affixes (a Magic item's current affixes are not kept)"},
   exalt:{av:"both",n:"Exalted Orb",e:"⭐",d:"Adds 1 random affix to a Rare item"},
   chaos:{av:"both",n:"Chaos Orb",e:"🌀",d:"Removes 1 random affix and adds 1 random affix"},
   annul:{av:"both",n:"Orb of Annulment",e:"🟣",d:"Removes 1 random affix"},
@@ -39,8 +42,8 @@ const OMENS = {
   whittle:{av:"both",n:"Omen of Whittling",d:"next Chaos Orb removes the LOWEST-level affix"},
   sin_erase:{av:"both",n:"Omen of Sinistral Erasure",d:"next Chaos Orb removes a PREFIX (then adds a random one)"},
   dex_erase:{av:"both",n:"Omen of Dextral Erasure",d:"next Chaos Orb removes a SUFFIX (then adds a random one)"},
-  sin_cryst:{av:"both",n:"Omen of Sinistral Crystallisation",d:"next Perfect/Corrupted Essence removes only a PREFIX"},
-  dex_cryst:{av:"both",n:"Omen of Dextral Crystallisation",d:"next Perfect/Corrupted Essence removes only a SUFFIX"},
+  sin_cryst:{av:"both",n:"Omen of Sinistral Crystallisation",d:"next Alloy, Perfect or Corrupted Essence removes only a PREFIX"},
+  dex_cryst:{av:"both",n:"Omen of Dextral Crystallisation",d:"next Alloy, Perfect or Corrupted Essence removes only a SUFFIX"},
   blessed:{av:"both",n:"Omen of the Blessed",d:"next Divine Orb re-rolls only the IMPLICIT modifiers"},
   sanctify:{av:"both",n:"Omen of Sanctification",d:"next Divine Orb on a Rare SANCTIFIES it: each mod's CURRENT value is multiplied by 78–122% (1.0 range; not a fresh roll), then the item is LOCKED from further crafting"},
   // Abyss / desecration omens (used at the Well of Souls)
@@ -52,7 +55,7 @@ const OMENS = {
   om_sovereign:{av:"both",n:"Omen of the Sovereign",d:"next WEAPON or JEWELLERY desecration guarantees a random Ulaman modifier"},
   om_blackblood:{av:"both",n:"Omen of the Blackblooded",d:"next WEAPON or JEWELLERY desecration guarantees a random Kurgal modifier"}
 };
-/* Abyssal bones — desecrate a Rare item by slot; tiers gate item/mod level. Names match poe2scout for pricing. */
+/* Abyssal bones — desecrate a Rare item by slot; tiers gate item/mod level. Names match the price feed. */
 const BONES = {
   weapon:{slot:"Weapon / Quiver", bone:"Jawbone"},
   armour:{slot:"Armour", bone:"Rib"},
@@ -264,17 +267,16 @@ function costDisp(ex){
    least this level, except if a specific modifier type would be excluded entirely" — so a mod whose
    every tier is below the minimum keeps its best tier the item can roll. A currency with a minimum
    modifier level can't be used on an item whose ITEM level is below that minimum. */
-const MIN_MOD_LVL={exalt:0, gexalt:35, pexalt:50};
+const MIN_MOD_LVL={exalt:0, gexalt:CLIENT_FACTS.minModLevel["Greater Exalted Orb"], pexalt:CLIENT_FACTS.minModLevel["Perfect Exalted Orb"]};   // 35 and 50 in 1.0
 const DEFAULT_ILVL=82;
 const ADD_OMEN={prefix:"sin_exalt",suffix:"dex_exalt"}, REGAL_OMEN={prefix:"sin_coronation",suffix:"dex_coronation"},
   ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"};
 /* ===================== LEAGUE AVAILABILITY (patch 1.0) =====================
-   The 1.0 client (1.0.0.3.3) CurrencyExchange table flags these crafting items EnabledInStandardLeague
-   but not EnabledInChallengeLeague: no longer obtainable in the challenge league, old copies still exist in
-   Standard. No item is challenge-only. Keyed by in-game name so tools modelled later are gated automatically. */
-const STANDARD_ONLY_NAMES=new Set(["Omen of Sinistral Alchemy","Omen of Dextral Alchemy","Omen of Sinistral Coronation",
-  "Omen of Dextral Coronation","Omen of Homogenising Coronation","Omen of Corruption","Omen of Homogenising Exaltation",
-  "Omen of Greater Annulment","Catha's Brilliance"]);
+   The client's CurrencyExchange table flags some items EnabledInStandardLeague but not
+   EnabledInChallengeLeague: no longer obtainable in the challenge league, old copies still exist in Standard.
+   No item is challenge-only. The list is generated from the client tables (client-facts.js names the patch),
+   never typed in here. Keyed by in-game name so tools modelled later are gated automatically. */
+const STANDARD_ONLY_NAMES=new Set(CLIENT_FACTS.standardOnly);
 // Permanent leagues (Standard, Hardcore and their SSF forms) are "standard"; every other league is "challenge".
 function craftLeagueKind(name){
   return /^(ssf |solo self-found )?(hc |hardcore )?(ssf |solo self-found )?(standard|hardcore)( ssf| solo self-found)?$/i.test(String(name||"").trim())?"standard":"challenge";
@@ -1103,6 +1105,6 @@ function desecrationSection(base, desTargets, presentOrState, itemLvl, rarity){
       <table><tbody>${boneRows}</tbody></table>
       <table style="margin-top:8px"><tbody>${facRows}</tbody></table>
     </div>
-    <p class="legend" style="margin-top:8px">Bone tiers: Gnawed (item level ≤64) · Preserved (no minimum item level) · Ancient (minimum modifier level 40). The displayed price covers one attempt only; reveal success odds, retries, and a completed-item budget are unknown. Prices ${typeof PRICES!=="undefined"&&PRICES.loaded?`live from poe2scout · ${PRICES.league}`:`appear once you load prices`}.</p>
+    <p class="legend" style="margin-top:8px">Bone tiers: Gnawed (item level ≤64) · Preserved (no minimum item level) · Ancient (minimum modifier level 40). The displayed price covers one attempt only; reveal success odds, retries, and a completed-item budget are unknown. Prices ${typeof PRICES!=="undefined"&&PRICES.loaded?`for ${escapeHTML(PRICES.league)}: yours where you typed one, live from poe.ninja otherwise`:`appear once you load prices`}.</p>
   </div>`;
 }

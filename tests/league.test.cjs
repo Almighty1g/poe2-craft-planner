@@ -27,9 +27,11 @@ test('league kind: permanent leagues are standard, everything else is challenge'
     assert.equal(E.craftLeagueKind(n), 'challenge', String(n));
 });
 
-test('the nine Standard-only 1.0 items are unavailable in challenge leagues and available in Standard', () => {
+test('the Standard-only items of the client list are unavailable in challenge leagues and available in Standard', () => {
   const E = createEngine();
-  assert.equal(E.STANDARD_ONLY_NAMES.size, 9);
+  // 14 exchange rows in client 1.0.0.5.3 (9 in 1.0.0.3.3); tests/client-facts.test.cjs pins the names.
+  assert.equal(E.STANDARD_ONLY_NAMES.size, E.CLIENT_FACTS.standardOnly.length);
+  assert.equal(E.STANDARD_ONLY_NAMES.size, 14);
   // Modelled omens that the client flags Standard-only must keep matching names, or the gate silently lapses.
   for (const k of ['greater_annul', 'homog_exalt']) {
     assert.ok(E.STANDARD_ONLY_NAMES.has(E.OMENS[k].n), k);

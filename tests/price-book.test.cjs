@@ -49,3 +49,6 @@ test('the price list covers every orb, omen, bone and essence the engine can spe
   for (const o of [...Object.values(E.ORBS), ...Object.values(E.OMENS)]) if (o.n !== 'Exalted Orb' && o.n !== 'Essence') assert.ok(names.has(o.n), o.n);
   for (const n of ['Preserved Collarbone', 'Essence of the Body']) assert.ok(names.has(n), n);
 });
+test('nothing on screen names the old price site', () => {
+  for (const f of ['../renderer/craft-engine.js', '../renderer/index.html', '../renderer/price-book.js', '../main.js', '../preload.js']) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /poe2scout/i, f);
+});

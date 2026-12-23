@@ -249,6 +249,7 @@
 </div>
 
 <script src="data.js"></script>
+<script src="client-facts.js"></script>
 <script src="craft-engine.js"></script>
 <script src="price-book.js"></script>
 <script>
@@ -812,7 +813,7 @@ function autoSimHTML(res){
       <div class="simstat"><b>${d(b.p90)}</b><span>90th percentile of completed trials</span></div>
       <div class="simstat"><b>${pct(ordinaryRate)}</b><span>${conditional?"ordinary stage completion":"observed trial completion"}</span></div>
     </div>${table}
-    <p class="legend" style="margin-top:8px">The mean, percentiles and shopping quantities all use completed trials. ${b.excludedTrials||b.failed||b.censored||b.unresolved?`<b>Unfinished trials are excluded from that estimate.</b> Their spent currency and the cost of replacing the starting item are not a forecast for eventual completion. `:""}No free restarts are assumed. ${conditional?"<b>Full craft success and total cost are unknown:</b> the new desecrated modifier is not simulated as a guaranteed reveal. ":""}${(typeof PRICES==="undefined"||!PRICES.loaded)?"Fallback prices are in use; loading live prices may change the selected policy.":"Using the loaded poe2scout prices."}</p>
+    <p class="legend" style="margin-top:8px">The mean, percentiles and shopping quantities all use completed trials. ${b.excludedTrials||b.failed||b.censored||b.unresolved?`<b>Unfinished trials are excluded from that estimate.</b> Their spent currency and the cost of replacing the starting item are not a forecast for eventual completion. `:""}No free restarts are assumed. ${conditional?"<b>Full craft success and total cost are unknown:</b> the new desecrated modifier is not simulated as a guaranteed reveal. ":""}${(typeof PRICES==="undefined"||!PRICES.loaded)?"Built-in estimates are in use; loading live prices may change the selected policy.":"The shopping list says where each price came from."}</p>
   </div>`;
 }
 // UI runs the same search in short async batches. A changed input cancels its stale result.
