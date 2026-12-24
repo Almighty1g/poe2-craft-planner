@@ -1096,7 +1096,7 @@ function essenceRecipes(C,t,kind){
   if(!t || t.des) return [];
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
   if(!raw) return [];
-  return (raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && e.ti<=simTier(t) && raw.tiers[e.ti] && (C.essencesBelowLevel || raw.tiers[e.ti].ilvl<=C.itemLvl))
+  return (raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && raw.tiers[e.ti] && (C.essencesBelowLevel || raw.tiers[e.ti].ilvl<=C.itemLvl))
     .sort((a,b)=>a.lvl-b.lvl).map(e=>({name:e.n,kind,ti:e.ti,output:essenceOutput(raw,e)})).filter(r=>simSatisfies(r.output,t));
 }
 // The one the tested strategies use: the essence named on the target (the lowest modifier level that is good enough).

@@ -657,6 +657,12 @@ test('the tested strategies know the rule too, and never roll for a modifier tha
   // Without the essence (a strategy the search does not offer): the trial ends with the reason instead of rolling for ever.
   const lost = E.simTrial(C, {anchor: null, repl: null}, E.mulberry(2), {});
   assert.deepEqual([lost.status, lost.reason], ['failed', 'target_cannot_roll']); assert.ok(lost.operations < 60, `${lost.operations} steps`);
+  // Beside a rarer wanted modifier that also has an essence but can be rolled at this level (Chaos Resistance T5), the
+  // one crafted slot is kept for the tier that only the essence gives. (Otherwise the rarest one gets the essence.)
+  const ring = C.base, chaos = ring.mods.find(m => m.name === '+#% to Chaos Resistance' && !m.des), pair = level => Object.assign(E.planContext(ring, [], [], [E.flatten(life, 2), E.flatten(chaos, 4)], level, 'normal', 'custom', {}), {league: 'challenge'});
+  assert.ok(chaos.tiers[4].weight < life.tiers[2].weight && chaos.tiers[4].ilvl === 30 && E.essenceRecipes(pair(30), pair(30).targets[1], 'u').length > 0);
+  assert.deepEqual([...new Set([...E.candidateStrategies(pair(30))].map(s => s.anchor))], [life.id]);
+  assert.deepEqual([...new Set([...E.candidateStrategies(pair(82))].map(s => s.anchor))], [null, chaos.id], 'at item level 82 both can be rolled');
   // The same for a modifier that only an essence gives at any level: each strategy has the swap.
   const {mace, skills} = maceSet(E), D = Object.assign(E.planContext(mace, [], [], [E.flatten(skills, 0)], 82, 'normal', 'custom', {}), {league: 'challenge'});
   assert.ok(E.candidateStrategies(D).length > 0 && [...E.candidateStrategies(D)].every(s => s.repl === skills.id));
