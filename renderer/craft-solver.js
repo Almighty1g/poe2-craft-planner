@@ -62,26 +62,50 @@ function solverModel(C){
     else { others.push(m); levels.forEach(L=>{ junk[L][m.type]+=weightAt(m,L); }); }
   }
   levels.forEach(L=>btypes.forEach((b,k)=>{ if(bw[k][L]==null) bw[k][L]=0; }));
-  // The other modifiers are only counted, so the solver cannot know which groups they take out of the pool. It uses
-  // the average: a modifier on side s that was rolled at random removes this much weight from a roll on side x.
-  // (Measured against real items the average is right to within about 1 per cent; on a very small pool, such as a
+  // The other modifiers are only counted, so the solver cannot know which of them are on the item. It takes them
+  // to be drawn at random. Other modifiers that cannot be on one item together (they share a group, directly or
+  // through a third) form a cluster. The chance that a cluster is taken when k other modifiers sit on a side is
+  // that of drawing it among the first k when clusters are drawn one after another in proportion to their weight,
+  // without putting one back (worked out exactly; k is at most the slots of a side). What can still roll on side
+  // x at level L, with kx other modifiers on that side and ky on the other, is then the weight of every cluster on
+  // side x times the chance that it is free: free[x][L][kx][ky].
+  // With one other modifier on the item this is the plain average. With several it can never take more out of the
+  // pool than is in it, which "the average times the count" did when one group holds most of the weight (on such
+  // a base the plan then met items it had no step for).
+  // (Measured against real items the result is right to within about 1 per cent; on a very small pool, such as a
   // Perfect orb on a wand with another prefix on it, it understates the chance of a hit by up to a tenth.)
-  const exc={};
-  sides.forEach(s=>{ exc[s]={}; const tot=junk[0][s];
-    sides.forEach(x=>{ exc[s][x]={}; levels.forEach(L=>{ let sum=0;
-      if(tot>0) for(const j of others){ if(j.type!==s) continue; const pj=weightAt(j,0)/tot; if(!pj) continue;
-        let gone=0; for(const m of others) if(m.type===x && (m===j || (m.groups||[]).some(g=>(j.groups||[]).includes(g)))) gone+=weightAt(m,L);
-        sum+=pj*gone; }
-      exc[s][x][L]=sum; }); }); });
+  const cluster=new Map(), find=m=>{ let r=m; while(cluster.get(r)!==r) r=cluster.get(r); cluster.set(m,r); return r; };
+  others.forEach(m=>cluster.set(m,m));
+  for(let i=0;i<others.length;i++) for(let j=i+1;j<others.length;j++)
+    if((others[i].groups||[]).some(g=>(others[j].groups||[]).includes(g))) cluster.set(find(others[i]),find(others[j]));
+  const roots=[...new Set(others.map(find))], cw=roots.map(()=>({prefix:{},suffix:{}}));
+  roots.forEach((r,c)=>sides.forEach(x=>levels.forEach(L=>{ cw[c][x][L]=others.reduce((sum,m)=>sum+(m.type===x && find(m)===r?weightAt(m,L):0),0); })));
+  const most=Math.max(craftLimits(C.cap,"rare").prefix,craftLimits(C.cap,"rare").suffix), taken={};
+  sides.forEach(x=>{
+    // taken[x][k][c]: the chance that cluster c is among the first k drawn on side x.
+    const w=cw.map(u=>u[x][0]), live=w.map((v,c)=>v>0?c:-1).filter(c=>c>=0), used=new Uint8Array(roots.length);
+    const spared=(c,k,total)=>{                    // the chance that c is not among the next k drawn
+      if(k===0) return 1;
+      let sum=0;
+      for(const h of live){ if(h===c || used[h]) continue; used[h]=1; sum+=(w[h]/total)*spared(c,k-1,total-w[h]); used[h]=0; }
+      return sum;                                  // (nothing else left to draw: c is drawn)
+    };
+    const total=live.reduce((sum,c)=>sum+w[c],0);
+    taken[x]=[...Array(most+1)].map((_,k)=>roots.map((_,c)=>w[c]>0?1-spared(c,k,total):0));
+  });
+  const free={};
+  sides.forEach((x,xi)=>{ const y=sides[1-xi]; free[x]={};
+    levels.forEach(L=>{ free[x][L]=[...Array(most+1)].map((_,kx)=>[...Array(most+1)].map((_,ky)=>
+      cw.reduce((sum,u,c)=>sum+u[x][L]*(1-taken[x][kx][c])*(1-taken[y][ky][c]),0))); }); });
   for(const [id,b] of mustGo) if(b<0) mustGo.delete(id);              // (not a modifier of this base's list: counted with the others)
-  // What a named modifier takes out of a roll while it is on the item: the other modifiers of its groups (own[k],
-  // per side and level) and the named modifiers of its groups (clash[k]).
-  const own={}, clash={};
+  // What a named modifier takes out of a roll while it is on the item: the clusters of other modifiers that share a
+  // group with it (hits[k]; they are out for certain) and the named modifiers of its groups (clash[k]).
+  const hits={}, clash={};
   for(const k of mustGo.values()){
-    const g=btypes[k].groups; own[k]={}; clash[k]=[...mustGo.values()].filter(q=>q!==k && btypes[q].groups.some(x=>g.includes(x)));
-    sides.forEach(x=>{ own[k][x]={}; levels.forEach(L=>{ own[k][x][L]=others.reduce((sum,m)=>sum+(m.type===x && (m.groups||[]).some(y=>g.includes(y))?weightAt(m,L):0),0); }); });
+    const g=btypes[k].groups; clash[k]=[...mustGo.values()].filter(q=>q!==k && btypes[q].groups.some(x=>g.includes(x)));
+    hits[k]=roots.map((r,c)=>others.some(m=>find(m)===r && (m.groups||[]).some(y=>g.includes(y)))?c:-1).filter(c=>c>=0);
   }
-  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,exc,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],own,clash};
+  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,clash};
   // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
   // before solving. They were not asked for, so they have to go.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d"); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
@@ -165,9 +189,12 @@ function solverAdd(M,s,sideList,L,rarity){
   const present=x=>s.j[x]+s.jc[x]+s.jf[x];                      // the others on side x that take groups out of the pool
   for(const x of sideList){
     if(solverCount(M,s,x)>=lim[x]) continue;
-    let jw=M.junk[L][x]-present("prefix")*M.exc.prefix[x][L]-present("suffix")*M.exc.suffix[x][L];
-    for(const k of M.named) if(s.b[k]) jw-=M.own[k][x][L];
-    jw=Math.max(0,jw);
+    const y=x==="prefix"?"suffix":"prefix", kx=Math.min(M.most,present(x)), ky=Math.min(M.most,present(y));
+    let jw=M.free[x][L][kx][ky];
+    // A named modifier on the item takes the clusters of its groups out of the pool for certain.
+    if(M.named.length){ let gone=null;
+      for(const k of M.named) if(s.b[k]) for(const c of M.hits[k]){ if(!gone) gone=new Set(); if(!gone.has(c)){ gone.add(c); jw-=M.cw[c][x][L]*(1-M.taken[x][kx][c])*(1-M.taken[y][ky][c]); } }
+      if(jw<1e-12) jw=0; }
     if(jw>0){ const u=solverClone(s); u.r=rarity; u.j[x]++; out.push([jw,u,"another "+x]); total+=jw; }
     M.T.forEach((t,i)=>{
       if(t.des || t.side!==x || s.t[i] || solverBlocked(M,s,i)) return;

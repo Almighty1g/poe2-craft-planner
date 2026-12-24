@@ -725,3 +725,35 @@ test('the isolation trick is found by the solver itself: a Fracturing Orb with u
   const model = E.solverModel(locked), listed = E.solverOutcomes(model, E.solverPosition(model, E.craftStart(locked)), annul(locked));
   assert.equal(listed.length, 1); assert.equal(listed[0][0], 1); assert.match(listed[0][2], /^removes /);
 });
+
+// ---------- 8. a base where one group holds most of the weight ----------
+
+test('other modifiers on the item never take more out of the pool than is in it (Grasping Mail: one group holds most of the prefix weight)', () => {
+  // Found by a random craft: a Rare Grasping Mail with two other prefixes and one prefix slot open. Most of the
+  // weight of its prefixes is in one group (the local defences). "The average times the count" took the whole pool
+  // away, so the plan said no further prefix could come, and when one did it had no step for the item.
+  const E = engineFor('BUILTIN_LIKE'), mail = baseNamed(E, 'Grasping Mail'), prefixes = mail.mods.filter(m => !m.des && m.type === 'prefix');
+  const life = mail.mods.find(m => m.name === LIFE && !m.des), suffix = mail.mods.find(m => !m.des && m.type === 'suffix');
+  const C = Object.assign(E.planContext(mail, [], [], [E.flatten(life, 4), E.flatten(suffix, suffix.tiers.length - 1)], 70, 'normal', 'custom'), {league: 'challenge'});
+  const M = E.solverModel(C), others = prefixes.filter(m => m.id !== life.id && !m.groups.some(g => life.groups.includes(g)));
+  const byGroup = {}; for (const m of others) byGroup[m.groups.join('+')] = (byGroup[m.groups.join('+')] || 0) + m.tiers.reduce((n, t) => n + (t.ilvl <= 70 && t.weight > 0 ? t.weight : 0), 0);   // the tiers an item of level 70 can roll
+  const weights = Object.values(byGroup), total = weights.reduce((n, w) => n + w, 0);
+  assert.ok(Math.max(...weights) > total / 2, `one group holds ${Math.max(...weights)} of ${total}`);
+  // The pool that is left: all of it with no other modifier on the item; the plain average with one; and with two
+  // or three still something, as long as more groups exist than modifiers on the item.
+  const free = k => M.free.prefix[0][k][0];
+  assert.ok(Math.abs(free(0) - total) < 1e-9);
+  assert.ok(Math.abs(free(1) - weights.reduce((n, w) => n + w * (1 - w / total), 0)) < 1e-9, 'one other modifier: the plain average');
+  assert.ok(free(2) > 0 && free(2) < free(1) && free(3) > 0 && free(3) < free(2), `${free(1)}, ${free(2)}, ${free(3)}`);
+  assert.ok(total - 2 * (total - free(1)) < 0, 'taking the average away twice would have left less than nothing');
+  // On a real item with two other prefixes of different groups the rules let another prefix come, and so does the plan.
+  const pickOf = group => others.find(m => m.groups.join('+') === group), names = Object.keys(byGroup).sort((a, b) => byGroup[b] - byGroup[a]);
+  const state = {rarity: 'rare', mods: [names[0], names[1]].map(g => { const m = pickOf(g); return E.sMod(E.flatten(m, m.tiers.length - 1), m.tiers.length - 1); })};
+  const exalt = E.craftMenu(C).find(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'prefix');
+  const real = [...E.craftOutcomes(C, state, exalt)].filter(o => o.added.id !== life.id).reduce((n, o) => n + o.p, 0);
+  const listed = E.solverOutcomes(M, E.solverPosition(M, state), exalt).filter(([, , why]) => why === 'another prefix').reduce((n, [p]) => n + p, 0);
+  assert.ok(real > 0.3 && listed > 0.3 && Math.abs(real - listed) < 0.15, `the rules: ${real.toFixed(3)}, the plan: ${listed.toFixed(3)}`);
+  // And the craft plays out.
+  const plan = E.solvePlan(C), sim = E.solverSimulate(C, plan.solution, 400, 7, GUARD);
+  assert.equal(plan.ok, true); assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons));
+});
