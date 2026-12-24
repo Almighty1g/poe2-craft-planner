@@ -1139,9 +1139,14 @@ function buildJewelPlan(base,pre,suf,itemLvl){return searchAndBuild(planContext(
 // Faction omens (Liege/Sovereign/Blackblooded) only work on WEAPON or JEWELLERY desecration (PoE2DB).
 function desOmenFor(base, tgt){
   const sk=base.jewel?"jewel":/\bfoc(?:us|i)\b/i.test(base.name)?"armour":/\btalisman\b/i.test(base.name)?"weapon":slotKeyOf(base.name);
-  const omenOK = sk==="weapon" || sk==="jewellery";
+  // The Liege, Sovereign and Blackblooded omens say "Weapon or Jewellery Desecration", and the glossary counts
+  // amulets and rings as Jewellery. Quivers take a weapon's bone but are not planned with these omens (the owner:
+  // probably not). Belts are planned with them on the owner's word; the plan says that this goes beyond the glossary.
+  const quiver=/\bquiver\b/i.test(base.name), belt=/\bbelt\b/i.test(base.name);
+  const omenOK = (sk==="weapon" && !quiver) || sk==="jewellery";
   const fac = omenOK && tgt ? (FAC_KEY[tgt.faction]||null) : null;
-  return {sk, omenOK, fac, omen: fac ? FACTIONS[fac].omen : null};
+  return {sk, omenOK, fac, omen: fac ? FACTIONS[fac].omen : null,
+    omenNote: fac&&belt ? "On a belt this omen is used on the owner's word; the game's glossary names only amulets and rings as Jewellery." : null};
 }
 // Accept both the original array-of-mods argument and an explicit item state. Preserved bones have
 // no item-level minimum. Target reveal eligibility is a separate, conservatively checked condition.
@@ -1182,17 +1187,21 @@ function desAttempt(base, des, presentOrState, itemLvl, rarity){
   }
   if(state.rarity!=="rare") return block("rarity",`The supplied item is ${state.rarity}. A Preserved bone needs a Rare item; complete its rarity upgrade and record the resulting random modifiers before desecrating.`);
   if(Number.isFinite(m.ilvl) && m.ilvl>state.itemLvl) return block("target_level",`The selected tier is recorded at modifier level ${m.ilvl}, above this item's level ${state.itemLvl}. Its reveal eligibility here has not been verified, so no target-specific attempt is scheduled. The Preserved bone itself has no minimum item level.`);
-  if(counts[m.type]>=caps[m.type]) return block("target_side_full",`All ${caps[m.type]} ${m.type} slots are occupied. A free ${m.type} slot is required to add this target while preserving the recorded modifiers.`);
+  // The glossary: "If modifiers are full then a random modifier is also removed." So a bone on an item with no
+  // open slot at all is legal, and risky. What it does when only the target's side is full is not documented.
+  const full=counts.prefix>=caps.prefix && counts.suffix>=caps.suffix;
+  if(counts[m.type]>=caps[m.type] && !full) return block("target_side_full",`All ${caps[m.type]} ${m.type} slots are occupied while the other side has room. What a bone does then is not documented, so a free ${m.type} slot is required before this target is attempted.`);
   const conflict=findConflict([...state.mods,m]);
   if(conflict) return block("mod_conflict",`${conflict[0].name} and ${conflict[1].name} share a modifier group. The desecrated target cannot coexist with the recorded item.`);
-  const other=m.type==="prefix"?"suffix":"prefix", needSide=counts[other]<caps[other];
-  const {sk,omen:factionOmen}=desOmenFor(base,m), necromancy=needSide?(m.type==="prefix"?"sin_necro":"dex_necro"):null;
+  const other=m.type==="prefix"?"suffix":"prefix", needSide=full || counts[other]<caps[other];
+  const {sk,omen:factionOmen,omenNote}=desOmenFor(base,m), necromancy=needSide?(m.type==="prefix"?"sin_necro":"dex_necro"):null;
+  const risk=full?"The item has no open slot, so the bone also removes one random modifier. That can be one you want to keep, and which modifiers it can pick while a Necromancy omen is active is not documented.":null;
   const boneName="Preserved "+BONES[sk].bone, ledger={};
   ledgerAdd(ledger,"bone:"+boneName,1);
   ledgerAdd(ledger,"omen:ab_echoes",1);
   if(factionOmen) ledgerAdd(ledger,"omen:"+factionOmen,1);
   if(necromancy) ledgerAdd(ledger,"omen:"+necromancy,1);
-  return Object.assign(r,{status:"ready",code:"ready",other,needSide,sk,boneName,factionOmen,necromancy,ledger});
+  return Object.assign(r,{status:"ready",code:"ready",other,needSide,sk,boneName,factionOmen,necromancy,ledger,removesRandom:full,risk,omenNote});
 }
 function spendDesecration(base, m, presentOrState, itemLvl, rarity){
   const attempt=desAttempt(base,m,presentOrState,itemLvl,rarity);
@@ -1214,7 +1223,7 @@ function desecrateStep(base, des, presentOrState, itemLvl, rarity){
   common.cost=Object.entries(a.ledger).reduce((sum,[key,qty])=>sum+spendExtra(key,qty),0);
   return Object.assign(common,{
     h:`Add your desecrated mod: ${m.name} — one attempt`,
-    p:`Use the existing <b>Rare ${base.name}, item level ${a.state.itemLvl}</b> (${a.counts.prefix}/${a.caps.prefix} prefixes, ${a.counts.suffix}/${a.caps.suffix} suffixes), <b>before any Sanctification or Vaal step</b>. ${a.needSide?`Both sides have room, so activate ${o(a.necromancy)} before the bone to reserve a <b>${m.type}</b> slot. `:`The ${a.other} side is full, so its only open side is ${m.type}; no Necromancy omen is needed. `}${a.factionOmen?`Activate ${o(a.factionOmen)} for this target's faction before the bone. `:""}Apply one <b>${a.boneName}</b>. Activate ${o("ab_echoes")} <b>before revealing</b> at the <b>Well of Souls</b> for one reroll of the three options, and select <b>${m.name}</b> only if it is offered. A missed reveal leaves the target unresolved; record the resulting item before planning another attempt.`,
+    p:`Use the existing <b>Rare ${base.name}, item level ${a.state.itemLvl}</b> (${a.counts.prefix}/${a.caps.prefix} prefixes, ${a.counts.suffix}/${a.caps.suffix} suffixes), <b>before any Sanctification or Vaal step</b>. ${a.removesRandom?`<b>Risky:</b> ${a.risk} Activate ${o(a.necromancy)} before the bone so that the new modifier is a <b>${m.type}</b>. `:a.needSide?`Both sides have room, so activate ${o(a.necromancy)} before the bone to reserve a <b>${m.type}</b> slot. `:`The ${a.other} side is full, so its only open side is ${m.type}; no Necromancy omen is needed. `}${a.factionOmen?`Activate ${o(a.factionOmen)} for this target's faction before the bone. ${a.omenNote?escapeHTML(a.omenNote)+" ":""}`:""}Apply one <b>${a.boneName}</b>. Activate ${o("ab_echoes")} <b>before revealing</b> at the <b>Well of Souls</b> for one reroll of the three options, and select <b>${m.name}</b> only if it is offered. A missed reveal leaves the target unresolved; record the resulting item before planning another attempt.`,
     why:"This is the price of one attempt only. The target's reveal probability and the number of retries are unknown, so no success rate, full crafting budget, or guaranteed recovery is claimed. Preserved bones do not require item level 65.",
     chips:[`<span class="chip">🦴 ${a.boneName}</span>`,o("ab_echoes")].concat(a.necromancy?[o(a.necromancy)]:[],a.factionOmen?[o(a.factionOmen)]:[])
   });

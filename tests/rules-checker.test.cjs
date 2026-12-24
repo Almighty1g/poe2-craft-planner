@@ -305,12 +305,35 @@ test('a Magic item with "+1 Suffix Modifier allowed" holds one prefix and two su
   assert.equal(E.simStateError(st, C.cap), null);
 });
 
-todo('a bone on a full item', 'a bone can be used when the target\'s side is full: the glossary says a random modifier is then removed', () => {
+test('a bone can be used on an item with no open slot: the glossary says a random modifier is then removed', () => {
   const des = AMULET.mods.find(m => m.des && m.type === 'prefix'), target = E.flatten(des, 0);
   const mods = [LIFE, MANA, SPIRIT, FIRE, COLD, STR].map(n => E.sMod(AMULET.mods.find(m => m.id === idOf(n)), 0));
   const attempt = E.desAttempt(AMULET, [target], {rarity: 'rare', itemLvl: 82, mods});
-  assert.notEqual(attempt.code, 'target_side_full');
-  assert.equal(attempt.status, 'ready');
+  assert.equal(attempt.status, 'ready'); assert.equal(attempt.removesRandom, true);
+  assert.match(attempt.risk, /removes one random modifier/);
+  E.resetLedger();
+  assert.match(E.desecrateStep(AMULET, [target], {rarity: 'rare', itemLvl: 82, mods}).p, /<b>Risky:<\/b>/);
+  // Only the target's side full, the other side open: not documented, so still not scheduled.
+  const sideFull = E.desAttempt(AMULET, [target], {rarity: 'rare', itemLvl: 82, mods: mods.slice(0, 4)});
+  assert.equal(sideFull.status, 'blocked'); assert.equal(sideFull.code, 'target_side_full');
+  assert.match(sideFull.reason, /not documented/);
+  // With room on the target's side nothing is removed.
+  const open = E.desAttempt(AMULET, [target], {rarity: 'rare', itemLvl: 82, mods: mods.slice(1)});
+  assert.equal(open.status, 'ready'); assert.equal(open.removesRandom, false); assert.equal(open.risk, null);
+});
+
+test('faction omens: offered on weapons, rings, amulets and (on the owner\'s word) belts; not on quivers', () => {
+  const byName = name => Object.values(E.BASES).find(b => b.name === name);
+  const withFaction = () => ({faction: 'Amanamu'});      // any target of one of the three lords
+  for (const name of ['Ring', 'Amulet', 'Two Hand Mace', 'Wand']) {
+    const base = byName(name), r = E.desOmenFor(base, withFaction(base));
+    assert.ok(r.omen, name); assert.equal(r.omenNote, null, name);
+  }
+  const belt = byName('Belt'), b = E.desOmenFor(belt, withFaction(belt));
+  assert.ok(b.omen); assert.match(b.omenNote, /owner's word/);
+  const quiver = byName('Quiver'), q = E.desOmenFor(quiver, withFaction(quiver));
+  assert.equal(q.omen, null); assert.equal(q.omenOK, false); assert.equal(q.sk, 'weapon', 'a quiver still takes a Jawbone');
+  for (const name of ['Helmet (STR)', 'Body Armour (INT)', 'Focus', 'Ruby']) assert.equal(E.desOmenFor(byName(name), withFaction(byName(name)) ).omen, null, name);
 });
 
 test('the trial loop carries out no step the checker refuses, whatever policy asks for it', () => {
