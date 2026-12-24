@@ -79,11 +79,30 @@ By default the search stops after 20 seconds and the playing-out after 3 (`maxMs
 that was cut short is valid and marked `provenCheapest: false`. Pass `maxMs: 0, simMs: 0` for an answer that
 repeats exactly for a fixed `seed` however long it takes.
 
+Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
+aim for every wanted modifier and remove everything else), and the answer says so in `goalNote`.
+- `leftovers: true`: modifiers that were not asked for may stay on the finished item. A modifier listed in
+  `start.remove` still goes, and goes again if it is rolled back; so does anything in a wanted modifier's way or in a
+  slot one needs. With this setting a locked (fractured) leftover is no longer the end of a craft.
+- `atLeast: n`: at least n of the wanted modifiers (`targets` and `start.keep` together) are enough. A modifier in
+  `start.keep` is a must unless it says `must: false`; a target is a must when it says `must: true`. The wanted
+  modifiers must still fit on one item together.
+
+`goal` gives the settings as used (`wanted`, `atLeast`, `must`, `leftovers`), `solver.goalNote` the goal of the
+solver's plan in a sentence. `solver.startOver` says on how many of the items the plan can reach it gives the item up
+for a fresh base; such an item is counted as worth nothing. On the page both settings are options of `simCtx`
+(`leftovers`, `atLeast`), and a wanted modifier carries `must`.
+
+`solver.simulated` has the played-out average with its margin (`marginExalted`, two standard errors), `agrees`, and
+when it does not agree, why: `verdict` is `cut-short` when only the limits of time or of steps cut tries off (that
+says nothing against the plan), `differs` when the two numbers are further apart than chance explains, `unsound`
+when a try ended without the wanted item for any other reason. `note` says it in a sentence.
+
 What the plan promises and what it does not: it finishes for certain (a craft that could only succeed by luck is
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
 modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
-numbers are given. Omen of Whittling and desecration are not part of the search yet.
+numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Omen of Whittling and desecration are not part of the search yet.
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
