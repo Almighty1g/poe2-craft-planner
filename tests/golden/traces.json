@@ -6,16 +6,16 @@
  "totals": {
   "kinds": {
    "transmute": 2800,
-   "regal": 1833,
-   "annul": 295029,
-   "exalt": 294386,
+   "regal": 1639,
+   "annul": 294856,
+   "exalt": 294260,
    "essence_replace": 198,
-   "essence_upgrade": 967,
-   "fracture": 204
+   "essence_upgrade": 1161,
+   "fracture": 349
   },
   "ends": {
-   "censored:action_cap": 2776,
-   "completed:targets_satisfied": 340,
+   "censored:action_cap": 2773,
+   "completed:targets_satisfied": 343,
    "failed:tool_unavailable_in_league": 200,
    "conditional:new_desecration_unknown_odds": 41,
    "failed:illegal_affix_state": 200,
@@ -206,18 +206,20 @@
   {
    "seed": 159,
    "craft": "Warstaff, item level 35, normal, challenge, Serle's Triumph; 0 kept, 0 junk, 6 wanted",
-   "steps": 39648,
+   "steps": 39494,
    "kinds": {
     "transmute": 200,
-    "regal": 200,
-    "annul": 19537,
-    "exalt": 19711
+    "essence_upgrade": 194,
+    "exalt": 19585,
+    "annul": 19364,
+    "fracture": 145,
+    "regal": 6
    },
    "ends": {
-    "censored:action_cap": 194,
-    "completed:targets_satisfied": 6
+    "censored:action_cap": 191,
+    "completed:targets_satisfied": 9
    },
-   "sha256": "ed1534f9e8180c739d67bb93ed3efa9c2518d440df5540c40aa6895647dd48c6"
+   "sha256": "68d80b05d07193a20e0067b7d07043a194b97f77ae5e2c0e6a29690e6065a5e5"
   },
   {
    "seed": 165,

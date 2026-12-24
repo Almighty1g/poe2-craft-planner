@@ -13,7 +13,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // item state and rules
   'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
-  'targetReachable','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
+  'targetReachable','targetRollable','aboveItemLevel','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
   // the solver (renderer/craft-solver.js)
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
@@ -42,6 +42,8 @@ function createEngine({extra = ''} = {}) {
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
 // Runs the same strategy search as the app and returns plain data plus the engine's HTML recipe.
 // league: 'challenge' (default) or 'standard'. Challenge plans never use Standard-only tools.
+// essencesBelowLevel: false keeps essences to items of at least their modifier's level. Without it the planner uses
+//   them on any item and says that this is not confirmed in patch 1.0.
 // serlesTriumph: true models the augment rune's '+1 Suffix Modifier allowed' (3 prefixes / 4 suffixes; 1 / 2 on a Magic item).
 // astridsCreativity: true models the augment rune's 'Can have 1 additional Crafted Modifier'.
 // start: a half-finished item to plan from instead of a Normal base (what the app's Finish My Item tab does):
@@ -95,7 +97,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, solver = {}}) {
+function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -118,10 +120,11 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (typeof astridsCreativity !== 'boolean') throw Error('astridsCreativity must be a boolean');
   if ((serlesTriumph || astridsCreativity) && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
   if (typeof leftovers !== 'boolean') throw Error('leftovers must be a boolean');
+  if (typeof essencesBelowLevel !== 'boolean') throw Error('essencesBelowLevel must be a boolean');
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
   if (desChance != null && !(typeof desChance === 'number' && desChance > 0 && desChance <= 1)) throw Error('desChance must be a number above 0 and up to 1');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
@@ -135,7 +138,7 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (stuck.length) return {ok: false, reason: 'target-cannot-roll',
     targets: stuck.map(t => ({id: t.id, name: t.name, tier: t.tierLabel, needsItemLevel: t.ilvl})),
     message: stuck.map(t => t.ilvl > itemLevel
-      ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence the planner uses gives it.`
+      ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence${essencesBelowLevel ? '' : ' within its level'} gives it.`
       : `${t.name} (${t.tierLabel}) cannot roll on a ${base.name}, and no modelled tool adds it.`).join(' ')};
   // A last check of the starting item against the rule functions themselves.
   if (start && E.simStateError(C.start, C.cap))

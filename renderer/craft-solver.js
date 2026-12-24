@@ -1122,8 +1122,15 @@ function solverBranches(R,opts,passing){
     if(R.done[i]) return Object.assign(entry,{done:true,toGo:0});
     if(!a) return Object.assign(entry,{stuck:true,toGo:R.V[i]});
     const step=R.menu[a.m], results=chain.results[v].map(([p,j,what])=>({chance:p,what,to:j,done:!!R.done[j]})).sort((x,y)=>y.chance-x.chance);
-    return Object.assign(entry,{step:solverStepText(step),kind:step.kind,tools:solverTools(step),ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results});
+    const open=solverUnconfirmed(R.C,step);
+    return Object.assign(entry,{step:solverStepText(step),kind:step.kind,tools:solverTools(step),ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results},open.length?{unconfirmed:open}:{});
   });
+}
+// What a step rests on that is not confirmed in game, as short codes (the plan's notes say each in a sentence):
+//   forgemark       the side and the weights of a reforged modifier
+//   essence_level   an essence on an item whose level is below that of the essence's modifier
+function solverUnconfirmed(C,a){
+  return [a.kind==="mark"||a.kind==="reforge"?"forgemark":null,essenceAboveLevel(C,a)?"essence_level":null].filter(Boolean);
 }
 // The steps (entries of the menu) the plan can take from the positions it can reach.
 function solverPlanMenu(R){
@@ -1190,6 +1197,7 @@ function solverCaveats(C,R){
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
   if(kinds.has("essence_replace")) out.push(ESSENCE_REMOVAL_NOTE);
+  const above=menu.filter(a=>essenceAboveLevel(C,a)); if(above.length) out.push(essenceLevelNote(C,above));
   if(kinds.has("mark")) out.push(FORGEMARK_NOTE+(R.marksPerItem===1?" For this craft it places one mark per item at most: with two the search grows past its limit.":" It places two marks per item at most."));
   if(R.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
   if(kinds.has("desecrate")){

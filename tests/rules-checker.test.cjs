@@ -225,7 +225,10 @@ test('checker: essences, with the cases players reported', () => {
   assert.equal(rule(item('rare', [[FIRE, 2]]), ['Essence of the Body']), 'wrong-rarity');
   assert.equal(rule(item('magic', [[FIRE, 2, {crafted: true}]]), ['Essence of the Body']), 'second-crafted', 'refused, not replaced');
   assert.equal(rule(item('magic', [[LIFE, 8]]), ['Essence of the Body']), 'same-group');
-  assert.equal(rule(item('magic', [[FIRE, 7]], {itemLevel: 30}), ['Essence of the Body']), 'B6', 'modifier level 38 on an item of level 30: open question');
+  // Modifier level 38 on an item of level 30: allowed, on a player's report, and named as an assumption. Within the item's level nothing is assumed.
+  const above = use(item('magic', [[FIRE, 7]], {itemLevel: 30}), ['Essence of the Body']);
+  assert.equal(above.results.length, 1); assert.deepEqual(above.assumed, ['an essence gives its modifier on an item below that modifier\'s level']);
+  assert.deepEqual(use(item('magic', [[FIRE, 7]], {itemLevel: 38}), ['Essence of the Body']).assumed, []);
   assert.equal(rule(item('magic', [[FIRE, 2]]), ['Essence of the Body', 'Omen of Dextral Crystallisation']), 'omen-does-not-apply');
   // On a Rare item: one modifier is replaced. On an amulet Essence of Hysteria gives "Damage taken Recouped as Life" (a suffix).
   const swap = ['Essence of Hysteria'], sin = swap.concat(['Omen of Sinistral Crystallisation']), dex = swap.concat(['Omen of Dextral Crystallisation']);
@@ -471,9 +474,24 @@ test('the trial loop carries out no step the checker refuses, whatever policy as
   }
 });
 
-test('no plan uses an essence whose modifier is above the item\'s level while that question is open', () => {
-  assert.equal(REPLAY.byRule['unsettled:B6'] || 0, 0, REPLAY.examples['unsettled:B6']);
-  assert.equal(COMPARE.kinds['engine-allows-unsettled/B6'] || 0, 0, COMPARE.examples['engine-allows-unsettled/B6']);
+test('an essence on an item below its modifier\'s level: the engine and the checker allow it with the same result; set to keep within the level, the engine refuses it', () => {
+  // (That the two agree on random items, essences above the item's level among them, is what the 1,500 walks above check.)
+  const raw = n => AMULET.mods.find(m => m.id === idOf(n)), at = (level, opts) => Object.assign(E.planContext(AMULET, [], [], [], level, 'normal', 'custom', opts || {}), {league: 'challenge'});
+  const magic = {rarity: 'magic', mods: [E.sMod(raw(FIRE), 7)]}, rare = {rarity: 'rare', mods: [E.sMod(raw(FIRE), 7), E.sMod(raw(LIFE), 8)]};
+  let above = 0, within = 0;
+  for (const level of [12, 30, 37, 38, 60, 82]) for (const [st, kind] of [[magic, 'essence_upgrade'], [rare, 'essence_replace']]) {
+    const free = at(level), kept = at(level, {essencesBelowLevel: false});
+    for (const a of E.craftMenu(free).filter(x => x.kind === kind && (kind === 'essence_upgrade' || x.random))) {
+      const r = bridge.compareAction(E, free, st, a), needs = raw2(a).tiers[a.output.ti].ilvl;
+      assert.equal(r.agree, true, `${a.essence} at item level ${level}: ${r.kind} ${r.engineReason || ''} ${r.rule || ''}`);
+      if (r.engineReason) continue;
+      const strict = E.craftRefusal(kept, st, E.craftMenu(kept).find(x => x.kind === a.kind && x.essence === a.essence && x.targetId === a.targetId && x.side === a.side && !!x.random === !!a.random));
+      assert.equal(strict, needs > level ? 'essence_above_item_level' : null, `${a.essence} (modifier level ${needs}) at item level ${level}`);
+      if (needs > level) above++; else within++;
+    }
+  }
+  assert.ok(above > 40 && within > 40, `${above} essence steps above the item's level, ${within} within it`);
+  function raw2(a) { return AMULET.mods.find(m => m.id === a.targetId); }
 });
 
 test('an essence swap is refused when the item already has a modifier of the essence\'s group, even the one it would remove', () => {

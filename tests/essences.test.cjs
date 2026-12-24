@@ -101,8 +101,9 @@ test('a Perfect Essence on a Rare item: one of the modifiers it can remove goes,
   assert.equal(refusal(item('magic', [p1]), plain), 'wrong_essence_rarity');
   assert.equal(refusal(item('rare', [p1, mod(suffixes[0], {crafted: true})]), plain), 'crafted_slot_occupied', 'it does not replace a crafted modifier');
   assert.equal(refusal(item('rare', [p1, s1], {corrupted: true}), plain), 'item_cannot_be_modified');
-  assert.equal(refusal(item('rare', [p1, s1]), plain, Object.assign(E.planContext(mace, [], [], [], 71, 'normal', 'custom', {}), {league: 'challenge'})), 'essence_above_item_level',
-    'not confirmed that an essence works below its modifier\'s level, so the planner does not use it there');
+  const at71 = opts => Object.assign(E.planContext(mace, [], [], [], 71, 'normal', 'custom', opts), {league: 'challenge'});
+  assert.equal(refusal(item('rare', [p1, s1]), plain, at71({})), null, 'one level below its modifier\'s: allowed (section 7)');
+  assert.equal(refusal(item('rare', [p1, s1]), plain, at71({essencesBelowLevel: false})), 'essence_above_item_level');
   assert.equal(refusal(item('rare', [p1, E.sMod(skills, 0, {crafted: false})]), plain), 'illegal_essence_output', 'a modifier of its group is on the item');
   // The new modifier needs a slot on its own side. With that side full the omen has to name it: an omen for the
   // other side is refused by the game, and without an omen the planner does not rely on the removal coming from it.
@@ -139,9 +140,11 @@ test('Essence of the Breach adds a modifier that is crafted and fractured: it us
   for (const a of E.legalCraftActions(C, four).filter(x => x.kind === 'annul' || x.kind === 'chaos')) for (const o of E.craftOutcomes(C, four, a)) assert.notEqual(o.removed, quality);
   // It is the crafted modifier: no other essence afterwards.
   assert.ok(E.legalCraftActions(C, after).every(a => a.kind !== 'essence_replace'));
-  // Below item level 72 (the level of its modifier in the game's own table) the planner does not use it.
-  const low = Object.assign(E.planContext(ring, [], [], [], 71, 'normal', 'custom', {}), {league: 'challenge'});
-  assert.equal(E.craftRefusal(low, st, stepFor(E, low, BREACH, 'suffix')), 'essence_above_item_level');
+  // Below item level 72 (the level of its modifier in the game's own table) it is a step too, unless the craft keeps
+  // essences within the item's level.
+  const low = opts => Object.assign(E.planContext(ring, [], [], [], 71, 'normal', 'custom', opts), {league: 'challenge'});
+  assert.equal(E.craftRefusal(low({}), st, stepFor(E, low({}), BREACH, 'suffix')), null);
+  const kept = low({essencesBelowLevel: false}); assert.equal(E.craftRefusal(kept, st, stepFor(E, kept, BREACH, 'suffix')), 'essence_above_item_level');
   // The checker, from the essence's own text: the added modifier is marked fractured.
   const says = checker.use({base: ring, itemLevel: 82, rarity: 'rare', mods: st.mods.map(m => ({id: m.id, tier: m.ti, crafted: false, fractured: false})),
     corrupted: false, sanctified: false, mirrored: false, plusSuffix: 0, plusCrafted: 0, pending: 0, owed: null}, [BREACH, DEXTRAL]);
@@ -564,4 +567,127 @@ test('every grade of an essence that gives the wanted tier or better competes on
   assert.deepEqual(used(solve({[GRADES[0]]: 0.2, [GRADES[1]]: 9, [GRADES[2]]: 0.5}, 7).plan), [GRADES[0]]);
   const sim = E.solverSimulate(C, plan.solution, 1500, 12, GUARD);
   assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
+});
+
+// ---------- 7. an essence on an item below its modifier's level ----------
+
+// A ring of item level 30: Life rolls up to the fifth tier (level 24) there. Essence of the Body gives a ring the third
+// tier, level 38. Other modifiers may stay; a fresh ring costs 5 ex.
+const BODY = 'Essence of the Body', MAXLIFE = '+# to maximum Life';
+function lowRing(o = {}) {
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [BODY]: 9.1, ...(o.prices || {})});
+  const ring = baseNamed(E, 'Ring'), life = ring.mods.find(m => m.name === MAXLIFE && !m.des), itemLevel = o.itemLevel || 30;
+  const C = Object.assign(E.planContext(ring, [], [], [E.flatten(life, o.tier == null ? 2 : o.tier)], itemLevel, 'normal', 'custom', {basePrice: 5, leftovers: true, ...(o.opts || {})}), {league: 'challenge'});
+  return {E, C, ring, life, itemLevel};
+}
+
+test('a wanted tier above the item\'s level is within reach when an essence gives it, and only then', () => {
+  const {E, ring, life} = lowRing(), baseId = Object.keys(E.BASES).find(k => E.BASES[k] === ring), flat = (tier, extra) => Object.assign(E.flatten(life, tier), extra || {});
+  assert.deepEqual([2, 4].map(i => life.tiers[i].ilvl), [38, 24]); assert.deepEqual([...life.ess].filter(e => e.n === BODY).map(e => [e.ti, e.lvl]), [[2, 38]]);
+  const reach = (tier, opts) => { const C = lowRing({tier, opts}).C; return [E.targetRollable(C, C.targets[0]), E.targetReachable(C, C.targets[0])]; };
+  assert.deepEqual(reach(2), [false, true], 'the third tier: not by a roll, but by the essence'); assert.deepEqual(reach(0), [false, false], 'no essence gives the first tier'); assert.deepEqual(reach(4), [true, true]);
+  assert.deepEqual(reach(2, {essencesBelowLevel: false}), [false, false], 'a craft set to keep essences within the item\'s level');
+  assert.deepEqual([E.aboveItemLevel(flat(2), 30), E.aboveItemLevel(flat(0), 30), E.aboveItemLevel(flat(2), 30, false), E.aboveItemLevel(flat(2), 38)], [false, true, true, false]);
+  // The Node API: planned, refused for a tier no essence gives, refused when set so, with the reason in the message.
+  const ask = (tier, more = {}) => planItem(E, {baseId, itemLevel: 30, targets: [{id: life.id, tier}], leftovers: true, basePrice: 5, solver: {trials: 0}, search: {screenN: 4, finalN: 8, screenMs: 0, finalMs: 0, minTrials: 2}, ...more});
+  assert.equal(ask(2).solver.ok, true);
+  assert.equal(ask(0).reason, 'target-cannot-roll'); assert.match(ask(0).message, /needs item level 54; this item is level 30, and no essence gives it/);
+  assert.equal(ask(2, {essencesBelowLevel: false}).reason, 'target-cannot-roll'); assert.match(ask(2, {essencesBelowLevel: false}).message, /no essence within its level gives it/);
+  assert.throws(() => ask(2, {essencesBelowLevel: 'no'}), /essencesBelowLevel must be a boolean/);
+  // An item in hand: a crafted modifier above the item's level is one an essence put there; an ordinary one is a wrong entry.
+  const check = (keep, meta) => E.finishInputError([keep], [], [], 'rare', 30, meta || {});
+  assert.equal(check(flat(2, {crafted: true})), null); assert.match(check(flat(2)), /needs item level 38/); assert.match(check(flat(0, {crafted: true})), /needs item level 54/);
+  assert.match(check(flat(2, {crafted: true}), {essencesBelowLevel: false}), /needs item level 38/);
+  assert.equal(E.finishInputError([], [], [flat(2)], 'magic', 30, {}), null); assert.match(E.finishInputError([], [], [flat(0)], 'magic', 30, {}), /needs item level 54, but your item is 30/);
+});
+
+test('its cost in closed form: Transmutation, start over when a Life modifier came, else the essence; the plan says what is not confirmed and marks the step', () => {
+  const {E, C, ring, life} = lowRing(), plan = E.solvePlan(C), S = plan.solution;
+  assert.equal(plan.ok, true, plan.reason); assert.deepEqual([...plan.tools].sort(), ['Orb of Transmutation', BODY, 'a fresh base'].sort());
+  // By hand, from the raw weights: p is the chance that the Transmutation gives a Life modifier (too low a tier, and in
+  // the way of the essence: "This item already has a mod of this type"). Each try costs the orb, and with chance p a
+  // fresh ring as well; one try in 1/(1-p) goes on to the essence.
+  const weight = m => m.tiers.filter(t => t.ilvl <= 30).reduce((n, t) => n + t.weight, 0), pool = ring.mods.filter(m => !m.des).reduce((n, m) => n + weight(m), 0);
+  const p = weight(life) / pool, orb = 0.4, base = 5, essence = 9.1;
+  assert.ok(Math.abs(p - 8 / 143) < 1e-12, `${weight(life)} of ${pool}`);
+  assert.ok(Math.abs(plan.expected - ((orb + p * base) / (1 - p) + essence)) < 1e-9, `${plan.expected}`);
+  // The step is marked, and the note says what it rests on, for which essence.
+  const step = plan.steps.find(s => s.kind === 'essence_upgrade');
+  assert.deepEqual([...step.unconfirmed], ['essence_level']); assert.ok(plan.steps.filter(s => s.kind !== 'essence_upgrade').every(s => !('unconfirmed' in s)));
+  const note = plan.caveats.find(c => /^Not confirmed in patch 1\.0: that an essence gives its modifier/.test(c));
+  assert.match(note, /Essence of the Body \(modifier level 38\) on this item of level 30/); assert.match(note, /raises the character level needed to equip the item/);
+  const sim = E.solverSimulate(C, S, 3000, 5, GUARD); assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
+  const policy = E.solverPolicy(C, S), rng = E.mulberry(6);
+  for (let i = 0; i < 50; i++) { const done = E.simTrial(C, policy, rng, {maxActions: 5000}); assert.equal(done.status, 'completed'); const m = done.terminalState.mods.find(x => x.id === life.id); assert.deepEqual([m.ti, m.crafted], [2, true]); }
+});
+
+test('two crafts that look alike: where the wanted tier can be rolled and the essence is dear it is not used; on an item of the modifier\'s level it is used and nothing is unconfirmed', () => {
+  const says = plan => plan.caveats.some(c => /gives its modifier on an item whose level is below/.test(c)), marked = plan => plan.steps.some(s => (s.unconfirmed || []).includes('essence_level'));
+  // The fifth tier of Life rolls on the ring of level 30. With the essence at 9.1 ex the plan still takes it (it gives
+  // the third tier), at 300 ex the plan rolls, and then neither the note nor the mark is there.
+  const cheap = lowRing({tier: 4}), dear = lowRing({tier: 4, prices: {[BODY]: 300}}), a = cheap.E.solvePlan(cheap.C), b = dear.E.solvePlan(dear.C);
+  assert.ok(a.tools.includes(BODY) && says(a) && marked(a), a.tools.join(', ')); assert.ok(!b.tools.includes(BODY) && !says(b) && !marked(b), b.tools.join(', '));
+  assert.ok(a.expected < b.expected);
+  // The third tier at 300 ex: nothing else gives it, so the plan pays.
+  const only = lowRing({prices: {[BODY]: 300}}), c = only.E.solvePlan(only.C); assert.ok(c.tools.includes(BODY) && c.expected > 300);
+  // Item level 38: the same steps, all of them within the rules everyone agrees on.
+  const at38 = lowRing({itemLevel: 38}), d = at38.E.solvePlan(at38.C); assert.ok(d.tools.includes(BODY) && !says(d) && !marked(d), d.tools.join(', '));
+  // Set to keep essences within the item's level: the fifth tier is rolled, the third is out of reach.
+  const kept = lowRing({tier: 4, opts: {essencesBelowLevel: false}}), e = kept.E.solvePlan(kept.C); assert.ok(!e.tools.includes(BODY)); assert.ok(e.expected >= a.expected);
+  const none = lowRing({opts: {essencesBelowLevel: false}}), f = none.E.solvePlan(none.C); assert.deepEqual([f.ok, f.reason, f.detail], [false, 'impossible-goal', 'target_cannot_roll']);
+});
+
+test('a Perfect Essence below its modifier\'s level: on a mace of item level 60 the swap costs the essence and its omen, as it does at 82', () => {
+  for (const [itemLevel, open] of [[60, true], [82, false]]) {
+    const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [BATTLE]: 300, [DEXTRAL]: 40, [SINISTRAL]: 40});
+    const {mace, skills, prefixes, suffixes} = maceSet(E), low = m => E.flatten(m, m.tiers.length - 1);
+    assert.equal(skills.tiers[0].ilvl, 72);
+    const C = Object.assign(E.planContext(mace, prefixes.map(low), [low(suffixes[0])], [E.flatten(skills, 0)], itemLevel, 'rare', 'finish', {}), {league: 'challenge'}), plan = E.solvePlan(C);
+    assert.equal(plan.ok, true, plan.reason); assert.ok(Math.abs(plan.expected - 340) < 1e-9, `${plan.expected}`);
+    assert.equal(plan.steps[0].step, 'Perfect Essence of Battle with Omen of Dextral Crystallisation'); assert.deepEqual([...(plan.steps[0].unconfirmed || [])], open ? ['essence_level'] : []);
+    assert.equal(plan.caveats.some(c => /Perfect Essence of Battle \(modifier level 72\) on this item of level 60/.test(c)), open);
+  }
+});
+
+test('the tested strategies know the rule too, and never roll for a modifier that no orb can give', () => {
+  const {E, C, life} = lowRing(), list = [...E.candidateStrategies(C)];
+  assert.ok(list.length > 0 && list.every(s => s.anchor === life.id), 'every strategy uses the essence, for nothing else gives the third tier');
+  const run = E.runStrategy(C, list[0], 300, 4, 0, 1, {maxActions: 2000}); assert.equal(run.statuses.completed, 300);
+  assert.ok([...E.oddsCaveats(C, run.policy)].some(c => /Essence of the Body \(modifier level 38\)/.test(c)));
+  // Without the essence (a strategy the search does not offer): the trial ends with the reason instead of rolling for ever.
+  const lost = E.simTrial(C, {anchor: null, repl: null}, E.mulberry(2), {});
+  assert.deepEqual([lost.status, lost.reason], ['failed', 'target_cannot_roll']); assert.ok(lost.operations < 60, `${lost.operations} steps`);
+  // The same for a modifier that only an essence gives at any level: each strategy has the swap.
+  const {mace, skills} = maceSet(E), D = Object.assign(E.planContext(mace, [], [], [E.flatten(skills, 0)], 82, 'normal', 'custom', {}), {league: 'challenge'});
+  assert.ok(E.candidateStrategies(D).length > 0 && [...E.candidateStrategies(D)].every(s => s.repl === skills.id));
+});
+
+test('on random crafts on items of low level, after a tier that only an essence can give there, the solver\'s number agrees with the plan played out', t => {
+  const R = prng(3838 + SHIFT), tally = {plans: 0, swaps: 0, upgrades: 0, drawn: 0, reasons: {}};
+  while (tally.plans < 14 && tally.drawn < 300) {
+    tally.drawn++;
+    const E = createEngine(), base = pick(R, Object.values(E.BASES).filter(b => !b.jewel && E.weightsKnown(b))), ilvl = pick(R, [12, 20, 30, 45, 60]);
+    // A modifier with an essence whose tier is above the item's level.
+    const given = base.mods.filter(m => !m.des).flatMap(m => (m.ess || []).filter(e => !e.alt && Number.isInteger(e.ti) && m.tiers[e.ti].ilvl > ilvl).map(e => ({m, e})));
+    if (!given.length) continue;
+    const {m: raw, e} = pick(R, given);
+    setPrices(E, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'CHEAP_OMENS'])], [e.n]: pick(R, [6, 60, 300]), [DEXTRAL]: pick(R, [2, 40]), [SINISTRAL]: pick(R, [2, 40])});
+    const targets = [E.flatten(raw, e.ti)], others = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0) && !m.groups.some(g => raw.groups.includes(g)));
+    if (R() < 0.6 && others.length) { const m = pick(R, others), tiers = m.tiers.map((x, i) => i).filter(i => m.tiers[i].ilvl <= ilvl); targets.push(E.flatten(m, tiers[tiers.length - 1])); }
+    const opts = {basePrice: pick(R, [1, 5, 40]), leftovers: R() < 0.6}, C = Object.assign(E.planContext(base, [], [], targets, ilvl, 'normal', 'custom', opts), {league: 'challenge'});
+    if (E.craftGoalError(C)) continue;
+    const plan = E.solvePlan(C, {maxMs: 20000}), what = `${base.name}, item level ${ilvl}, ${targets.map(x => `${x.name} (${x.tierLabel})`).join(' + ')}, ${JSON.stringify(opts)}`;
+    if (!plan.ok) { tally.reasons[plan.reason] = (tally.reasons[plan.reason] || 0) + 1; continue; }
+    const uses = E.context.solverPlanMenu(plan.solution).filter(a => /^essence_/.test(a.kind) && base.mods.find(m => m.id === a.targetId).tiers[a.output.ti].ilvl > ilvl);
+    assert.ok(uses.length > 0, `${what}: an essence above the item's level is in the plan`); assert.ok(plan.caveats.some(c => /gives its modifier on an item whose level is below/.test(c)), what);
+    const sim = E.solverSimulate(C, plan.solution, plan.expected > 3000 ? 250 : 600, 700 + tally.drawn, {maxActions: 400000, ...GUARD});
+    assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
+    assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    // The same craft with essences kept within the item's level has no plan at all: nothing else gives the tier.
+    const kept = Object.assign(E.planContext(base, [], [], targets, ilvl, 'normal', 'custom', {...opts, essencesBelowLevel: false}), {league: 'challenge'});
+    assert.equal(E.solvePlan(kept, {maxMs: 20000}).ok, false, what);
+    tally.plans++; if (uses.some(a => a.kind === 'essence_replace')) tally.swaps++; if (uses.some(a => a.kind === 'essence_upgrade')) tally.upgrades++;
+  }
+  t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans checked, ${tally.upgrades} with an essence on a Magic item, ${tally.swaps} with one on a Rare item; without a plan: ${JSON.stringify(tally.reasons)}`);
+  assert.equal(tally.plans, 14, JSON.stringify(tally));
 });

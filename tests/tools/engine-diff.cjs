@@ -13,6 +13,8 @@
 // It reaches the trial loop's failure paths that no real policy asks for.
 // --sided-annul with --scripted: every scripted Annulment carries a side omen. Use it when the older engine does
 // not know the Annulment without an omen (before the common-orbs branch it answered "nothing to remove").
+// --new-options '{"essencesBelowLevel":false}': options that every craft of the new engine gets (as simCtx takes them).
+// Use it to show that a new rule is the only difference: with the rule turned off the two engines have to agree.
 // --allow-refusals a,b with --scripted: when the new engine is meant to refuse more than the old one, a script
 // counts as "stricter as intended" if the new engine did exactly what the old one did up to a step that it
 // refuses with one of these reasons. Anything else is still a difference.
@@ -155,7 +157,9 @@ function runScript(E, craft, script) {
     baseConsumed: t.baseConsumed, end: t.terminalState, trace: t.trace, unread: E.context.__script.length, nextRandom: [R(), R(), R()]})};
 }
 
-const OLD = loadOld(), NEW = createEngine(scripted ? {extra: SCRIPTED} : {});
+const newOptions = opt('new-options', '');
+const WITH_OPTIONS = newOptions ? `{const make=simCtx; simCtx=function(b,l,s,t,d,m,o){ return make(b,l,s,t,d,m,Object.assign({},o,${JSON.stringify(JSON.parse(newOptions))})); };}` : '';
+const OLD = loadOld(), NEW = createEngine({extra: [scripted ? SCRIPTED : '', WITH_OPTIONS].join('\n')});
 let same = 0, differ = 0, errors = 0, stricter = 0, wording = 0; const differing = []; const shown = [], seen = {kinds: {}, ends: {}}, stricterBy = {};
 for (let seed = seed0; seed < seed0 + count; seed++) {
   const craft = randomCraft(NEW, seed), withSearch = searchEvery > 0 && seed % searchEvery === 0;
