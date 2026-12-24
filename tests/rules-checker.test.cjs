@@ -227,6 +227,12 @@ function compareOnWalks(seed, walks) {
       const legal = E.legalCraftActions(C, st); if (!legal.length) break;
       st = E.craftResultState(st, E.craftDraw(C, st, pick(R, legal), R));
       if (R() < 0.08 && st.mods.length) { const m = pick(R, st.mods), flag = pick(R, ['fractured', 'crafted']); if (!st.mods.some(x => x[flag])) st = Object.assign({}, st, {mods: st.mods.map(x => x === m ? Object.assign({}, x, {[flag]: true}) : x)}); }
+      // Now and then a desecrated modifier is on the item, as after a bone: the rules treat it differently (it cannot be fractured).
+      if (R() < 0.08 && st.rarity === 'rare' && !st.mods.some(x => x.des)) {
+        const des = base.mods.filter(m => m.des && m.tiers.some(t => t.ilvl <= C.itemLvl));
+        const raw = des.length ? pick(R, des) : null, added = raw && E.sMod(raw, raw.tiers.findIndex(t => t.ilvl <= C.itemLvl));
+        if (added && E.legalAdd(st, added, C.cap)) st = Object.assign({}, st, {mods: st.mods.concat([added])});
+      }
     }
   }
   return {kinds, examples, compared, agreedAllowed, agreedRefused};
