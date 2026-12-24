@@ -102,8 +102,10 @@ aim for every wanted modifier and remove everything else), and the answer says s
   `start.remove` still goes, and goes again if it is rolled back; so does anything in a wanted modifier's way or in a
   slot one needs. With this setting a locked (fractured) leftover is no longer the end of a craft.
 - `atLeast: n`: at least n of the wanted modifiers (`targets` and `start.keep` together) are enough. A modifier in
-  `start.keep` is a must unless it says `must: false`; a target is a must when it says `must: true`. The wanted
-  modifiers must still fit on one item together.
+  `start.keep` is a must unless it says `must: false`; a target is a must when it says `must: true`. With n below
+  the number of wanted modifiers the list may hold more than fits on one item ("any three of these four suffixes"):
+  some n of them that include every must have to fit together, and no two wanted modifiers may share a group. The
+  tested strategies have no plan for a list that does not fit; the solver has.
 
 `goal` gives the settings as used (`wanted`, `atLeast`, `must`, `leftovers`), `solver.goalNote` the goal of the
 solver's plan in a sentence. `solver.startOver` says on how many of the items the plan can reach it gives the item up

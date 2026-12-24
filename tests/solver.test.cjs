@@ -28,6 +28,10 @@ function ringCraft(E, opts = {}) {
 // Every playing-out in these tests gets a minute at most. A sound plan needs a few seconds; a broken one could run
 // for hours, and then the test should fail ("not every trial finished"), not hang.
 const GUARD = {maxMs: 60000};
+// How many modifiers of a position are only counted, not named: other modifiers, crafted, desecrated and fractured
+// ones among them. Each takes its group out of the pool for later rolls, and the search does not know which group, so
+// the chances it lists are exact only for a position without any.
+const onlyCounted = s => ['j', 'jc', 'jd', 'jf'].reduce((n, bag) => n + s[bag].prefix + s[bag].suffix, 0);
 // The solver's number and the simulated mean agree when they are within four standard errors plus 2 per cent.
 const agrees = (expected, sim) => Math.abs(sim.mean - expected) <= 4 * sim.standardError + 0.02 * expected;
 
@@ -259,7 +263,7 @@ test('on random crafts with awkward starting items (120 or more, until 90 of the
       for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
       for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
       for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
-      if (s === 'dead' || s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) {     // (an item that cannot be finished is started over)
+      if (s === 'dead' || onlyCounted(s) === 0) {     // (an item that cannot be finished is started over)
         exact++;
         for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`);
       }
@@ -926,7 +930,7 @@ test('the solver uses Omen of Greater Exaltation where it pays, and the plan pla
         for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
         for (const key of real.keys()) assert.ok(listed.has(key), 'the rules give a result the plan does not list');
         for (const [key, p] of listed) worst = Math.max(worst, Math.abs(p - (real.get(key) || 0)));
-        if (s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `chance ${p} against ${real.get(key) || 0}`); }
+        if (onlyCounted(s) === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `chance ${p} against ${real.get(key) || 0}`); }
       }
       const before = st.mods.length; st = E.craftResultState(st, E.craftDraw(C, st, a, R));
       if (a.two) {
@@ -1168,7 +1172,7 @@ test('on random crafts that start from a bought item (until 40 have a plan) the 
       for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
       for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
       if (a.kind === 'rebuy') { purchases++; assert.deepEqual([...listed.keys()], [E.solverKey(S.states[S.start])], what); assert.equal(listed.get(E.solverKey(S.states[S.start])), 1); }
-      if (s === 'dead' || s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
+      if (s === 'dead' || onlyCounted(s) === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
       st = E.craftResultState(st, E.craftDraw(C, st, a, R));
     }
   }
@@ -1416,7 +1420,7 @@ test('on random crafts that are after a desecrated modifier, with a chance for t
       for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
       for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
       if (a.kind === 'desecrate' || a.kind === 'reveal' || (a.kind === 'annul' && a.side === 'des')) desSteps++;
-      if (s === 'dead' || s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
+      if (s === 'dead' || onlyCounted(s) === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
       st = E.craftResultState(st, E.craftDraw(C, st, a, R));
     }
     // A better chance never makes the craft dearer.
