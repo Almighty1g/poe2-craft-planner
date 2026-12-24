@@ -6,8 +6,9 @@
 //   node docs/review/reproduce-remaining-mechanics.cjs                 every example
 //   node docs/review/reproduce-remaining-mechanics.cjs essence-level   one of them
 //
-// No dependencies, no network, no file writes. All prices are typed here (Exalted Orbs); a tool that is not named has
-// no price and is left out of the plan.
+// No dependencies, no network, no file writes. All prices are typed here (Exalted Orbs). A tool that is not named has no
+// price and is left out of the plan, except ten orbs of the planner's old built-in table (the Orb of Annulment at 220,
+// the Fracturing Orb at 20, the Chaos Orb at 0.6 and others); an example that they could change names their price.
 const path = require('node:path');
 const {createEngine} = require(path.resolve(__dirname, '../../engine.cjs'));
 
@@ -82,6 +83,24 @@ const EXAMPLES = {
     const plan = E.solvePlan(C); show(E, C, plan, oil + chaos / p);
     const at = plan.solution.start, other = E.solverFollow(plan.solution, (item, steps, id) => id === at ? steps.find(x => x.step.kind === 'chaos') : steps.find(x => x.act === plan.solution.choice[id]));
     say(`   With one Chaos Orb before the mark, and then the same plan: ${ex(other.expected)} (the orb takes Life one time in two, and the ring is bought again for ${again} ex).`);
+  },
+  'abyss-mark'() {
+    // A Rare ring with two prefixes to keep, a prefix slot open and three suffixes that may stay or go; it is after a
+    // desecrated suffix, with a typed chance of 0.3 that one reveal offers it.
+    const orb = 1, essence = 11.56, omen = 69.25, bone = 77.13, again = 50, q = 0.3;
+    const E = engine({'Essence of the Abyss': essence, 'Omen of Dextral Crystallisation': omen, 'Preserved Collarbone': bone, 'Omen of Dextral Necromancy': 46.43, 'Chaos Orb': 12.1, 'Orb of Annulment': 123.9, 'Fracturing Orb': 5000}), ring = baseNamed(E, 'Ring');
+    const des = ring.mods.find(m => m.des && m.type === 'suffix' && !m.faction && !ring.mods.some(x => !x.des && x.groups.some(g => m.groups.includes(g)))), taken = new Set(des.groups);
+    const pick = (side, n) => ring.mods.filter(m => !m.des && !m.essOnly && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n), low = (m, must) => Object.assign(E.flatten(m, m.tiers.length - 1), {must});
+    const C = context(E, ring, {keep: [...pick('prefix', 2).map(m => low(m, true)), ...pick('suffix', 3).map(m => low(m, false))], want: [Object.assign(E.flatten(des, 0), {must: true})], rarity: 'rare', leftovers: true, atLeast: 3, desChance: q, startPrice: again});
+    const tries = orb + essence + omen + bone;
+    say('Essence of the Abyss: a Rare ring with two prefixes to keep, a prefix slot open, three suffixes that may stay or go. Wanted: a desecrated suffix; one reveal offers it with the typed chance 0.3.',
+      '   The suffix side is full, so a bone with its Necromancy omen has no slot there.',
+      '   The essence with Omen of Dextral Crystallisation takes a suffix. The Mark then comes on either side, 50 to 50, while a prefix slot is open.',
+      '   So the Exalted Orb comes first: it can only add a prefix. With that side full the Mark is a suffix for certain, and the bone turns it into the desecrated suffix.',
+      `   One round: ${orb} + ${essence} + ${omen} + ${bone} = ${ex(tries)}. A miss (0.7) buys the ring again for ${again} ex: V = round + 0.7 x (${again} + V) = (${ex(tries)} + ${0.7 * again}) / 0.3`);
+    const plan = E.solvePlan(C); show(E, C, plan, (tries + (1 - q) * again) / q);
+    const at = plan.solution.start, atOnce = E.solverFollow(plan.solution, (item, steps, id) => id === at ? steps.find(x => x.step.abyss && x.step.side === 'suffix') : steps.find(x => x.act === plan.solution.choice[id]));
+    say(`   With the essence at once on every such ring, and then the same plan: ${ex(atOnce.expected)}.`);
   },
 };
 

@@ -179,13 +179,14 @@ function solverBlockerKind(M,m,mask){
 //  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated,
 //  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay),
 //  u: 1 while an Unrevealed Desecrated modifier is on the item that can still become the wanted one (on its side),
+//  am: the side of the Mark of the Abyssal Lord on the item ("" when there is none); it is a crafted modifier,
 //  mk: {prefix, suffix} the Forgemarks on each side, by grade [plain, Greater, Perfect],
 //  up: the wanted modifiers with an Upgrading Forgemark on them (on the tier just below the wanted one, or on one that
 //  is good enough), one bit each (0: none). The Reforge gives the wanted modifier, fractured, in both cases}
 const SOLVER_DEAD="dead";
-function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
+function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,am:"",t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
   j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0}; }
-function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
+function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,am:s.am,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
   mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
 // How many Forgemarks a plan places on one item. The game sets no limit; each further mark multiplies the items the
@@ -194,6 +195,8 @@ const SOLVER_GRADES=["plain","greater","perfect"];
 const SOLVER_MAX_MARKS=2;
 const solverMarks=(s,side)=>s.mk[side][0]+s.mk[side][1]+s.mk[side][2];
 const solverMarked=s=>s.up>0 || solverMarks(s,"prefix")+solverMarks(s,"suffix")>0;
+// The two steps that go with the Mark of the Abyssal Lord: the essence that gives it, and the bone that replaces it.
+const solverOnMark=a=>!!a.abyss || (a.kind==="desecrate" && a.side==="mark");
 const solverMarkCount=s=>{ let n=solverMarks(s,"prefix")+solverMarks(s,"suffix"); for(let u=s.up;u>0;u>>=1) n+=u&1; return n; };
 // The key is worked out once and kept on the position, so a position must not be changed after its key was asked for
 // (every step makes a copy first; solverClone does not copy the key).
@@ -203,7 +206,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"");
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"")+(s.am?"a"+s.am[0]:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -215,6 +218,7 @@ function solverPosition(M,st){
     // the minimum level of an Ancient bone); any other is a desecrated modifier that was not asked for.
     if(m.keeps){ const i=M.T.findIndex(t=>(t.nextType!=null || t.lockable) && t.id===m.keeps.id && t.side===m.type && m.keeps.ti-1<=t.tier); if(i<0) return SOLVER_DEAD; s.up|=1<<i; continue; }
     if(m.mark){ s.mk[m.type][SOLVER_GRADES.indexOf(m.mark)]++; continue; }
+    if(isAbyssMark(m) && !M.T.some(t=>t.id===m.id && t.side===m.type)){ if(m.fractured) return SOLVER_DEAD; s.am=m.type; continue; }
     if(m.unrevealed){ const D=M.des; if(D && m.type===D.side && (!m.lord || m.lord===T_LORD(M,D)) && D.level>=(m.minLvl||0)) s.u=1; else s.jd[m.type]++; continue; }
     const i=M.T.findIndex((t,k)=>!s.t[k] && simSatisfies(m,t.flat));
     if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted?1:0; continue; }
@@ -242,18 +246,20 @@ function solverPosition(M,st){
 // The lord of the wanted desecrated modifier, whether or not the item takes that lord's omen.
 const T_LORD=(M,D)=>M.T[D.i].flat.faction||null;
 function solverCount(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && M.des && M.des.side===side?1:0)+solverMarks(s,side);
+  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && M.des && M.des.side===side?1:0)+(s.am===side?1:0)+solverMarks(s,side);
   M.T.forEach((t,i)=>{ if((s.t[i] || s.up>>i&1) && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
 }
-const solverCrafted=(M,s)=>s.c.reduce((a,x)=>a+x,0)+s.jc.prefix+s.jc.suffix+M.btypes.reduce((a,b,k)=>a+(b.flag==="c"?s.b[k]:0),0);
+const solverCrafted=(M,s)=>s.c.reduce((a,x)=>a+x,0)+s.jc.prefix+s.jc.suffix+(s.am?1:0)+M.btypes.reduce((a,b,k)=>a+(b.flag==="c"?s.b[k]:0),0);
+// A desecrated modifier on the item, revealed or not.
+const solverDesecrated=(M,s)=>!!s.u || M.T.some((t,i)=>t.des && s.t[i]) || s.jd.prefix+s.jd.suffix>0 || M.btypes.some((b,k)=>b.flag==="d" && s.b[k]>0);
 const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i));
 // Finished: every must is on the item and at least M.need wanted modifiers in all; nothing that has to go is left
 // (a modifier marked for removal, a crafted or desecrated modifier that was not asked for); and no other modifier
 // at all, unless other modifiers may stay.
 function solverDone(M,s){
-  if(s===SOLVER_DEAD || s.pend!==0 || s.u || solverMarked(s)) return false;
+  if(s===SOLVER_DEAD || s.pend!==0 || s.u || s.am || solverMarked(s)) return false;
   // A desecrated modifier that is still to come needs a Rare item with a slot open on its side.
   if(M.reserve && (s.r!=="rare" || solverCount(M,s,M.reserve)>=craftLimits(M.C.cap,"rare")[M.reserve])) return false;
   let on=0; for(let i=0;i<M.n;i++){ if(s.t[i]) on++; else if(M.T[i].must) return false; }
@@ -305,6 +311,7 @@ function solverRemove(M,s,sideList){
     out.push([1,gone,"loses "+t.name]); count++;
   });
   M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.name?"removes "+b.name:"removes a blocker"]); count+=s.b[k]; } });
+  if(s.am && sideList.includes(s.am)){ const u=solverClone(s); u.am=""; out.push([1,u,"removes the Mark of the Abyssal Lord"]); count++; }
   for(const x of sideList) for(const [bag,what] of [["j","another "+x],["jc","a crafted "+x],["jd","a desecrated "+x]]){
     if(s[bag][x]){ const u=solverClone(s); u[bag][x]--; out.push([s[bag][x],u,"removes "+what]); count+=s[bag][x]; }
   }
@@ -313,7 +320,7 @@ function solverRemove(M,s,sideList){
 }
 // How many modifiers on one side a removal could take (everything there that is not fractured).
 function solverRemovable(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side];
+  let c=s.j[side]+s.jc[side]+s.jd[side]+(s.am===side?1:0);
   M.T.forEach((t,i)=>{ if(s.t[i] && !s.f[i] && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
@@ -431,9 +438,13 @@ function solverOutcomes(M,s,a){
     }
     case "desecrate": {
       const D=M.des;
-      if(!solverBoneFits(M,a) || s.r!=="rare") return null;
-      // No desecrated modifier on the item yet, and a slot open on that side.
-      if(M.T.some((t,i)=>t.des && s.t[i]) || s.jd.prefix+s.jd.suffix>0 || M.btypes.some((b,k)=>b.flag==="d" && s.b[k]>0)) return null;
+      if(!solverBoneFits(M,a) || s.r!=="rare" || solverDesecrated(M,s)) return null;       // (an item takes one desecrated modifier)
+      // On an item with the Mark of the Abyssal Lord the bone takes the Mark's place, on the Mark's side: that is of use
+      // on the wanted modifier's side; on the other the new modifier is one that was not asked for, whatever it is.
+      if((a.side==="mark")!==!!s.am) return null;
+      if(s.am){ const u=solverClone(s), x=s.am; u.am=""; if(x===D.side){ u.u=1; return [[1,u,"an Unrevealed Desecrated modifier in place of the Mark"]]; }
+        u.jd[x]++; return [[1,u,"a desecrated "+x+" that was not asked for in place of the Mark"]]; }
+      // Without the Mark: a slot open on that side.
       if(solverCount(M,s,D.side)>=craftLimits(C.cap,"rare")[D.side]) return null;
       const u=solverClone(s); u.u=1; return [[1,u,"an Unrevealed Desecrated modifier"]];
     }
@@ -442,6 +453,15 @@ function solverOutcomes(M,s,a){
       return solverChain(solverRemove(M,s,sidesOf(a.removal)),u=>solverAdd(M,u,both,a.minLvl,"rare"));
     }
     case "essence_upgrade": case "essence_replace": {
+      if(a.abyss){
+        // Essence of the Abyss: one modifier goes at random, the Mark comes on either side, or on the omen's side when
+        // the other one is full (the engine's rule). Not on an item with a desecrated modifier.
+        if(s.r!=="rare" || s.am || solverCrafted(M,s)>=craftedCap(C.cap) || solverDesecrated(M,s)) return null;
+        const lim=craftLimits(C.cap,"rare"), full=x=>solverCount(M,s,x)>=lim[x];
+        if(a.side==="any" && both.some(full)) return null;
+        const goes=a.side!=="any" && full(a.side==="prefix"?"suffix":"prefix")?[a.side]:both, p=abyssMarks(C).p;
+        return solverChain(solverRemove(M,s,sidesOf(a.side)),u=>goes.map(x=>{ const v=solverClone(u); v.am=x; return [goes.length>1?p[x]:1,v,"the Mark of the Abyssal Lord as a "+x]; }));
+      }
       const i=M.T.findIndex(t=>t.id===a.targetId && solverRecipe(t,a));
       if(i<0 || s.t[i] || solverBlocked(M,s,i) || solverCrafted(M,s)>=craftedCap(C.cap)) return null;
       const t=M.T[i], lim=craftLimits(C.cap,"rare"), recipe=solverRecipe(t,a);
@@ -468,7 +488,7 @@ function solverOutcomes(M,s,a){
       // any other modifier when none may stay) that ends the craft. Where other modifiers may stay, a locked one
       // stays for good and keeps its slot. A crafted modifier is in the draw like any other; a crafted one that was
       // not asked for always has to go, so locking it ends the craft. (Desecrated modifiers are not in the draw.)
-      let fatal=M.btypes.reduce((a,b,k)=>a+(b.flag==="d"?0:s.b[k]),0)+s.jc.prefix+s.jc.suffix;
+      let fatal=M.btypes.reduce((a,b,k)=>a+(b.flag==="d"?0:s.b[k]),0)+s.jc.prefix+s.jc.suffix+(s.am?1:0);
       for(const x of M.sides){
         if(!s.j[x]) continue;
         if(!M.leftovers){ fatal+=s.j[x]; continue; }
@@ -486,7 +506,7 @@ function solverOutcomes(M,s,a){
 // a lord whose omen the item takes, of a grade the item's level and the modifier's level allow.
 function solverBoneFits(M,a){
   const D=M.des, bone=CLIENT_FACTS.bones[a.bone], lvl=M.C.itemLvl;
-  return !!D && !!bone && a.side===D.side && (a.lord||null)===D.lord
+  return !!D && !!bone && (a.side===D.side || a.side==="mark") && (a.lord||null)===D.lord
     && !(bone.maxItemLevel!=null && lvl>bone.maxItemLevel) && bone.minModLevel<=lvl && bone.minModLevel<=D.level && D.level<=lvl;
 }
 // The engine notes every tool it had to price by a guess, for the staged plan's own warning. The solver prices tools
@@ -520,12 +540,17 @@ function solverGraphOf(C,opts){
     // A Forgemark of a grade this item's level does not take is no step, and is not named as left out.
     if(a.kind==="mark"){ const g=MARK_GRADES[a.grade]; if(g.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>g.maxItemLvl || M.ilvl<g.minLvl) return false;
       if(a.grade==="upgrading" && !M.T.some(t=>!t.des && (targetUpgradable(C,t.flat) || targetLockable(C,t.flat)))) return false; }      // no wanted modifier it could be put on
+    // Essence of the Abyss serves the bone that follows it: only in a craft that is after a desecrated modifier. Its Mark
+    // adds to the items to work out, so a search that grows too large is made again without it (opts.abyss: false).
+    if(a.abyss && !M.des) return false;
+    if(a.abyss && opts.abyss===false) return false;
     const essence=a.kind==="essence_upgrade"||a.kind==="essence_replace", missing=Object.keys(a.ledger).filter(k=>!priced(k));
     if(missing.length && !opts.guessed){
       // Essences are listed only when they could give a target: the others are of no use to this craft anyway.
-      if(!essence || M.T.some(t=>t.id===a.targetId)) missing.forEach(k=>leftOut.add(keyName(k).name));
+      if(!essence || a.abyss || M.T.some(t=>t.id===a.targetId)) missing.forEach(k=>leftOut.add(keyName(k).name));
       return false;
     }
+    if(a.abyss) return true;
     // An essence or alloy is a step only where it gives a wanted modifier (any other has no result in any position).
     // On a Rare item the step is the game's own, with its random removal; the tested strategies' "only when exactly
     // one modifier can be hit" is the same step in the positions where it applies.
@@ -538,6 +563,8 @@ function solverGraphOf(C,opts){
   const menu=offered.filter(a=>a.kind!=="reforge"||marks).flatMap(a=>a.kind!=="mark"?[a]:classes.filter(c=>solverLifts(c)===(a.grade==="upgrading")).map(c=>Object.assign({},a,c)));
   // (marks: how many Forgemarks per item this search allows, or null when no mark is a step of it.)
   const marksPerItem=marks?M.maxMarks:offered.some(a=>a.kind==="mark")?0:null;
+  // (abyss: whether Essence of the Abyss is a step of this search; false when it was left out for size.)
+  const abyss=menu.some(a=>a.abyss)?true:opts.abyss===false?false:null;
   const index=new Map(), states=[], acts=[];
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
   const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false, visited=0, ordinary=1;
@@ -571,7 +598,7 @@ function solverGraphOf(C,opts){
             const u=states[act.to[k]]; if(u===SOLVER_DEAD){ to[k]=act.to[k]; continue; }
             // The item in between shares its modifiers with the item underneath (a position is never changed once
             // it is made), and remembers which item that is.
-            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
+            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,am:u.am,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
             to[k]=fresh(z); underOf.set(to[k],act.to[k]);
           }
           list.push({m:m2,to,p:act.p,why:act.why});
@@ -610,7 +637,7 @@ function solverGraphOf(C,opts){
   }
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
-  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort(),marksPerItem};
+  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort(),marksPerItem,abyss};
 }
 const SOLVER_MAX_POSITIONS=40000;
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
@@ -927,6 +954,7 @@ function solverDescribe(M,s){
   for(const x of M.sides){ const n=s.j[x]+s.jc[x]+s.jd[x]; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(s.jd[x]?" (one desecrated)":""));
     if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
   if(s.u) parts.push("an Unrevealed Desecrated modifier");
+  if(s.am) parts.push(`the Mark of the Abyssal Lord (a ${s.am})`);
   for(const x of M.sides){ const n=solverMarks(s,x); if(n) parts.push(`${n} Forgemark${n>1?"s":""} in place of ${x}es`); }
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the last orb to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
@@ -943,6 +971,8 @@ function solverPositionData(M,s){
     blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k],hasToGo:!!b.go})).filter(b=>b.count>0 && b.blocks.length>0),
     toRemove:M.btypes.filter((b,k)=>b.name && s.b[k]>0).map(b=>b.name),
     others,pending:s.pend,unrevealed:!!s.u,
+    // The Mark of the Abyssal Lord: the side it is on (present only when it is on the item).
+    ...(s.am?{abyssalMark:s.am}:{}),
     // Forgemarks on the item, by side and grade (present only when there is one).
     ...(solverMarked(s)?{marks:{prefix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.prefix[i]])),suffix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.suffix[i]])),...(s.up?{upgrading:M.T.filter((t,i)=>s.up>>i&1).map(t=>t.name)}:{})}}:{})};
 }
@@ -959,7 +989,7 @@ function solverStepText(a){
   if(a.kind==="reforge") return "reforge at the Reforging Bench";
   if(a.kind==="mark") return solverTools(a).join(" + ")+" on "+(a.what||"a modifier of your choice");
   const names=solverTools(a), omens=names.filter(n=>/^Omen /.test(n)), rest=names.filter(n=>!/^Omen /.test(n));
-  return rest.join(" + ")+(omens.length?" with "+omens.join(" and "):"");
+  return rest.join(" + ")+(a.kind==="desecrate" && a.side==="mark"?" on the Mark of the Abyssal Lord":"")+(omens.length?" with "+omens.join(" and "):"");
 }
 // What was added between two positions, in words: "hits +# to maximum Life; another suffix".
 function solverAddedText(M,s,u){
@@ -1176,6 +1206,7 @@ function solverBranches(R,opts,passing){
 //   essence_level   an essence on an item whose level is below that of the essence's modifier
 //   upgrade_level   an Upgrading Forgemark that lifts a modifier to a tier above the item's level (or can: one that is
 //                   good enough can be of the best tier the item's level allows)
+//   abyss_mark      Essence of the Abyss, and the bone that replaces its Mark
 //   emotion_side    a Liquid Emotion on a jewel with no slot left on the new modifier's side: that the removal comes
 //                   from that side
 function solverUnconfirmed(M,s,a,locks){
@@ -1183,7 +1214,7 @@ function solverUnconfirmed(M,s,a,locks){
   // (The Reforge turns one mark after another: this step is about the first of those on the item.)
   const lifted=!live?-1:a.kind==="mark"&&solverLifts(a)?(a.cls.up!=null?a.cls.up:a.cls.lock):a.kind==="reforge"&&s.up?solverNextUpgrade(M,s):-1;
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
-  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,
+  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(C.cap,"rare")[side]?"emotion_side":null].filter(Boolean);
 }
 // The steps (entries of the menu) the plan can take from the positions it can reach.
@@ -1251,6 +1282,9 @@ function upgradeNote(M,steps){
   return "An Upgrading Forgemark comes only from Acts 1 and 2 and works up to item level 35. At the Reforge the modifier it is on comes back one tier better and fractured."
     +(relies.length?` Not confirmed in game: that the better tier can be above the item's level, which players report. On this item of level ${C.itemLvl} the plan relies on it ${relies.join(", and ")}.`:"");
 }
+// Said by a plan that uses Essence of the Abyss, or a bone on an item with its Mark (lich: with a lich omen).
+const abyssNote=lich=>"Essence of the Abyss puts the Mark of the Abyssal Lord on the item, as a prefix or a suffix with equal chances (the weights in the game's own table). The next bone always replaces the Mark (the game's glossary), so it needs no open slot and no Necromancy omen. Not confirmed in game: that the desecrated modifier comes on the Mark's side; that the Mark ends on the side the Crystallisation omen names when the other side has no slot left (players report that the game sometimes refuses the essence there and takes it on another try); "
+  +(lich?"that a lich omen works on that bone; ":"")+"and that the reveal then offers your modifier with the chance you typed (the glossary says the new modifier is “of a higher tier”).";
 const ESSENCE_REMOVAL_NOTE="A Perfect Essence, a Corrupted Essence or an Alloy removes one modifier before it adds its own: one on the side its Crystallisation omen names, or any one without an omen. Which one is assumed to be equally likely among those it can remove.";
 function solverCaveats(C,R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
@@ -1265,11 +1299,15 @@ function solverCaveats(C,R){
   const lifts=menu.filter(a=>a.kind==="mark" && a.grade==="upgrading"), perItem=R.marksPerItem===1?" For this craft it places one mark per item at most: with two the search grows past its limit.":" It places two marks per item at most.";
   if(menu.some(a=>a.kind==="mark" && a.grade!=="upgrading")) out.push(FORGEMARK_NOTE+perItem);
   if(lifts.length) out.push(upgradeNote(R.M,lifts)+(lifts.length===menu.filter(a=>a.kind==="mark").length?perItem:""));
+  if(R.abyss===false) out.push("Essence of the Abyss was not considered for this craft: with it it has more items to work out than the search allows. The plan is the best one without it.");
   if(R.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
   if(kinds.has("desecrate")){
     out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers the desecrated modifier you asked for`
       +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");
-    out.push("The plan names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented. A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
+    const onMark=menu.filter(a=>a.kind==="desecrate" && a.side==="mark");
+    if(menu.some(a=>a.kind==="desecrate" && a.side!=="mark")) out.push((onMark.length?"On an item without the Mark of the Abyssal Lord the plan":"The plan")+" names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented.");
+    if(onMark.length || menu.some(a=>a.abyss)) out.push(abyssNote(onMark.some(a=>a.lord)));
+    out.push("A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
     if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
@@ -1357,6 +1395,8 @@ function solverPlanOf(C,opts){
   // again with one, and then with none: a craft that can be worked out without marks always is, and the plan says
   // how many marks per item it considered.
   for(let fewer=(G.marksPerItem||0)-1; G.limited==="positions" && fewer>=0 && opts.maxMarks==null; fewer--) G=solverGraph(C,Object.assign({},opts,{maxMarks:fewer}));
+  // The same for Essence of the Abyss, last: a craft that can be worked out without it always is, and the plan says so.
+  if(G.limited==="positions" && G.abyss && opts.abyss==null) G=solverGraph(C,Object.assign({},opts,G.marksPerItem!=null?{maxMarks:0}:{},{abyss:false}));
   if(G.limited) return Object.assign({ok:false,reason:"search-limited",detail:G.limited,positions:G.positions},setting);
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
   const R=solverSolve(G,null,opts.maxMs>0?Object.assign({},opts,{maxMs:Math.max(1,opts.maxMs-(clock()-began))}):opts);
@@ -1371,6 +1411,9 @@ function solverPlanOf(C,opts){
     // Forgemarks: how many per item the search considered (two unless that made it too large; 0: left out for size;
     // null: not a step of this craft, or without a price).
     marksPerItem:G.marksPerItem,
+    // Essence of the Abyss: true when it was a step of the search, false when it was left out because the search grew too
+    // large with it, null when it is no step of this craft or has no price.
+    abyss:G.abyss,
     // Tools the solver has no model for (today: Omen of Whittling); the staged plans can use them, the solver cannot.
     notModelled:G.notModelled,
     // A desecrated modifier that has yet to be added is not part of the search: the plan covers the ordinary

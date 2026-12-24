@@ -510,7 +510,7 @@ test('the solver offers a bone exactly when the rules allow it and it can give t
       for (const a of menu.filter(x => x.kind === 'desecrate' || x.kind === 'reveal' || (x.kind === 'annul' && x.side === 'des'))) {
         const refused = E.craftRefusal(C, st, a), model = E.solverOutcomes(M, s, a), what = `${base.name}, item level ${ilvl}, ${E.solverStepText(a)} on ${E.solverDescribe(M, s)}`;
         if (a.kind === 'desecrate') {
-          const bone = E.CLIENT_FACTS.bones[a.bone], fits = a.side === wanted.type && (a.lord || null) === D.lord && bone.minModLevel <= level;
+          const bone = E.CLIENT_FACTS.bones[a.bone], fits = (a.side === wanted.type || a.side === 'mark') && (a.lord || null) === D.lord && bone.minModLevel <= level;
           assert.equal(!!model, !refused && fits, `${what}: rules ${refused || 'allow'}, the bone ${fits ? 'fits' : 'does not fit'} the wanted modifier`);
           if (model) bonesOffered++; else bonesRefused++;
         } else if (a.kind === 'reveal') { assert.equal(!!model, !refused && s.u === 1, what); if (model) reveals++; }

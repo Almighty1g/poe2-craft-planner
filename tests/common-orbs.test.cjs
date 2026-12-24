@@ -23,24 +23,24 @@ const total = list => list.reduce((n, o) => n + o.p, 0);
 const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why}: ${a} vs ${b}`);
 const levelOf = m => raw(AMULET.mods.find(x => x.id === m.id).name).tiers[m.ti].ilvl;
 
-test('the menu: 111 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
+test('the menu: 117 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
   const C = context(82, {basePrice: 5}), menu = [...E.craftMenu(C)], count = kind => menu.filter(a => a.kind === kind).length;
   assert.equal(count('transmute'), 3); assert.equal(count('augment'), 3); assert.equal(count('regal'), 9);
   assert.equal(count('exalt'), 18); assert.equal(count('annul'), 4); assert.equal(count('chaos'), 12);
-  assert.equal(count('desecrate'), 6); assert.equal(count('reveal'), 2);
+  assert.equal(count('desecrate'), 9); assert.equal(count('reveal'), 2);
   assert.equal(count('alch'), 1); assert.equal(count('roll'), 1); assert.equal(count('fracture'), 1); assert.equal(count('restart'), 1);
-  // Five essences and alloys work on a Rare amulet. Each comes twice as the tested strategies use it (with either
+  // Five essences and alloys with one outcome, and Essence of the Abyss, work on a Rare amulet. Each of the five comes twice as the tested strategies use it (with either
   // Crystallisation omen, only when exactly one modifier can be hit) and three times as the game has it (a random
-  // removal: with either omen, and with none).
+  // removal: with either omen, and with none). Essence of the Abyss comes only as the game has it.
   const swaps = menu.filter(a => a.kind === 'essence_replace'), random = swaps.filter(a => a.random);
-  assert.deepEqual([...new Set(swaps.map(a => a.essence))].sort(), ['Essence of Hysteria', 'Essence of the Breach', 'Perfect Essence of Enhancement', 'Runic Alloy', 'Sovereign Alloy']);
-  assert.equal(swaps.length, 25); assert.equal(random.length, 15);
-  assert.deepEqual(random.map(a => `${a.side} ${Object.keys(a.ledger).length}`).sort(), Array(5).fill(['any 1', 'prefix 2', 'suffix 2']).flat().sort());
+  assert.deepEqual([...new Set(swaps.map(a => a.essence))].sort(), ['Essence of Hysteria', 'Essence of the Abyss', 'Essence of the Breach', 'Perfect Essence of Enhancement', 'Runic Alloy', 'Sovereign Alloy']);
+  assert.equal(swaps.length, 28); assert.equal(random.length, 18);
+  assert.deepEqual(random.map(a => `${a.side} ${Object.keys(a.ledger).length}`).sort(), Array(6).fill(['any 1', 'prefix 2', 'suffix 2']).flat().sort());
   assert.ok(random.every(a => a.ledger['ess:' + a.essence] === 1 && (a.side === 'any' || a.ledger[a.side === 'prefix' ? 'omen:sin_cryst' : 'omen:dex_cryst'] === 1)));
   assert.equal(count('essence_upgrade'), 21);
   // A Forgemark of each grade (which modifier it replaces is chosen per item) and the Reforge.
   assert.equal(count('mark'), 4); assert.equal(count('reforge'), 1);
-  assert.equal(menu.length, 112); assert.equal(E.craftMenu(context()).length, 111);
+  assert.equal(menu.length, 118); assert.equal(E.craftMenu(context()).length, 117);
   // Every Exalted Orb comes alone, with a side omen, with Omen of Greater Exaltation, and with both.
   const twice = menu.filter(a => a.kind === 'exalt' && a.two);
   assert.equal(twice.length, 9); assert.ok(twice.every(a => a.ledger['omen:greater_exalt'] === 1));
@@ -321,7 +321,7 @@ test('desecration: a bone adds an Unrevealed Desecrated modifier on the side its
   assert.deepEqual({...bone('Preserved', 'suffix').ledger}, {'bone:Preserved Collarbone': 1, 'omen:dex_necro': 1});
   assert.deepEqual({...bone('Ancient', 'suffix', 'Kurgal').ledger}, {'bone:Ancient Collarbone': 1, 'omen:dex_necro': 1, 'omen:om_blackblood': 1});
   assert.deepEqual({...bone('Gnawed', 'prefix').ledger}, {'bone:Gnawed Collarbone': 1, 'omen:sin_necro': 1});
-  assert.equal(menu.filter(a => a.kind === 'desecrate' && a.lord).length, 2, 'the lich omen only on the wanted modifier\'s side, and not with a Gnawed bone');
+  assert.deepEqual(menu.filter(a => a.kind === 'desecrate' && a.lord).map(a => `${a.grade} ${a.side}`), ['Preserved suffix', 'Preserved mark', 'Ancient suffix', 'Ancient mark'], 'the lich omen only on the wanted modifier\'s side or on the Mark of the Abyssal Lord, and not with a Gnawed bone');
   const reveal = action(C, a => a.kind === 'reveal' && !a.echoes), echoes = action(C, a => a.kind === 'reveal' && a.echoes), light = action(C, a => a.kind === 'annul' && a.side === 'des');
   assert.deepEqual({...reveal.ledger}, {}); assert.deepEqual({...echoes.ledger}, {'omen:ab_echoes': 1}); assert.deepEqual({...light.ledger}, {'orb:annul': 1, 'omen:ab_light': 1});
   // The bone: a Rare item, no desecrated modifier yet, a slot open on the omen's side, the grade's limits.

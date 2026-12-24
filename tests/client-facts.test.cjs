@@ -18,7 +18,7 @@ test('the facts file says where it came from: generator, patch and tables', () =
   assert.match(text, /Do not edit by hand/);
   assert.equal(F.patch, '1.0.0.5.3');
   assert.ok(text.includes('Patch ' + F.patch + '.'), 'the header names the same patch as the data');
-  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily']));
+  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily', 'Essences', 'EssenceMods']));
   assert.ok(fs.existsSync(path.join(repo, 'build_client_facts.py')), 'the generator is in the repository');
 });
 
@@ -109,6 +109,12 @@ test('the bone the engine picks for each of its bases is one the client allows o
     }
   }
   assert.ok(checked >= Object.keys(E.BASES).length);
+});
+
+test('essences that add one of several modifiers with a weight for each: the Abyss (either side) and the Perfect one of the Infinite (three suffixes)', () => {
+  const shown = Object.fromEntries(Object.entries(F.weightedEssences).map(([name, list]) => [name, [...list].map(o => `${o.side} ${o.families} ${o.weight}`)]));
+  assert.deepEqual(shown, {'Essence of the Abyss': ['prefix EssenceAbyss 50', 'suffix EssenceAbyss 50'],
+    'Perfect Essence of the Infinite': ['suffix PercentageStrength 50', 'suffix PercentageDexterity 50', 'suffix PercentageIntelligence 50']});
 });
 
 test('Orb of Alchemy text: a Normal or Magic item, and a Magic item loses its affixes', () => {
