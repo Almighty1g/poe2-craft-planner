@@ -93,7 +93,7 @@ test('an emotion on a Rare jewel: one modifier goes at equal chances, from the n
   const full = says(ruby, [p1, p2, s1, s2], [DISGUST]); assert.deepEqual(full.results.map(r => r.removed.id).sort(), ids([s1, s2]));
   assert.ok(full.assumed.some(x => /the removal comes from that side/.test(x))); assert.ok(!says(ruby, [p1, s1], [DISGUST]).assumed.some(x => /from that side/.test(x)));
   assert.equal(says(ruby, [p1, s1], [DISGUST, 'Omen of Dextral Crystallisation']).rule, 'omen-with-emotion');
-  assert.equal(says(baseNamed(E, 'Time-Lost Ruby'), [], [DISGUST]).rule, 'unknown-tool'); assert.equal(says(ruby, [p1], [DISGUST], 'magic').rule, 'wrong-rarity');
+  assert.equal(says(baseNamed(E, 'Time-Lost Ruby'), [], [DISGUST]).rule, 'wrong-jewel'); assert.equal(says(ruby, [p1], ['Ancient ' + DISGUST]).rule, 'wrong-jewel'); assert.equal(says(baseNamed(E, 'Ring'), [], [DISGUST]).rule, 'wrong-jewel'); assert.equal(says(ruby, [p1], [DISGUST], 'magic').rule, 'wrong-rarity');
 });
 
 test('on 420 random walks over the seven jewels the engine and the checker agree on every step, emotions among them', () => {
@@ -171,6 +171,10 @@ test('the order matters: with a suffix slot open the plan fills it first, becaus
   assert.ok(!plan.caveats.some(c => /^A Perfect Essence, a Corrupted Essence or an Alloy/.test(c))); assert.ok(plan.caveats.some(c => /No weights are known for Ruby/.test(c)));
   checkListedSteps(assert, plan, 'the Ruby');
   const sim = E.solverSimulate(C, plan.solution, 3000, 8, GUARD); assert.equal(sim.completed, sim.trials, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `${plan.expected} and ${sim.mean}`);
+  // A jewel with one modifier, a prefix that may go: the emotion at once, with room on both sides. That is by the item's
+  // own text, so the step carries no mark (the note on emotions is there all the same).
+  const lone = ruby({[DISGUST]: price}, {suffixes: 0}), D = Object.assign(lone.E.planContext(lone.base, [Object.assign(lone.E.flatten(lone.prefixes[0], 0), {must: false})], [], [Object.assign(lone.E.flatten(lone.target, 0), {must: true})], 82, 'rare', 'finish', {leftovers: true, atLeast: 1}), {league: 'challenge'}), one = lone.E.solvePlan(D);
+  assert.equal(one.steps[0].step, DISGUST); assert.ok(Math.abs(one.expected - price) < 1e-9); assert.ok(!('unconfirmed' in one.steps[0])); assert.ok(one.caveats.some(c => /^A Liquid Emotion removes/.test(c)));
   // The same jewel with both suffixes there already: the emotion at once, at exactly its price.
   const full = ruby({[DISGUST]: price}, {suffixes: 2}), now = full.E.solvePlan(full.C); assert.equal(now.steps[0].step, DISGUST); assert.ok(Math.abs(now.expected - price) < 1e-9, `${now.expected}`);
 });
