@@ -316,6 +316,36 @@ function forgemark(item, tools, chosen) {
   return {assumed, results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: mark.grade, side: sideOf(item, chosen)}})]};
 }
 
+// ---------- the Mark of the Abyssal Lord ----------
+// The modifier "Bears the Mark of the Abyssal Lord", a prefix or a suffix, which only Essence of the Abyss gives.
+const MARK_FAMILY = 'EssenceAbyss';
+const isLordsMark = (item, m) => !unnamed(m) && !isDesecrated(item, m) && (rawOf(item, m).groups || []).includes(MARK_FAMILY);
+// Essence of the Abyss on an item. side: the side a Crystallisation omen names, or null.
+function abyssEssence(item, outcomes, side) {
+  // [item] "Removes a random modifier and augments a Rare item with a new guaranteed modifier".
+  if (item.rarity !== 'rare') return refuse('wrong-rarity', 'Essence of the Abyss needs a rare item.');
+  // [message] "This item already has a crafted Mod". [players] The Mark is a crafted modifier like other essences'.
+  if (item.mods.filter(m => m.crafted).length >= craftedLimit(item)) return refuse('second-crafted', 'This item already has a crafted modifier.');
+  if (item.mods.some(m => isLordsMark(item, m))) return refuse('same-group', 'This item already has a modifier of this type.');
+  // [a wiki] refused on an item with a desecrated modifier; [players] one got it on and was stuck with both.
+  if (item.mods.some(m => isDesecrated(item, m))) return unsettled('lords-mark-with-desecrated', 'Whether the Mark can come onto an item with a desecrated modifier is not settled.');
+  // [client table of the outcomes] the prefix and the suffix form have the same weight. [players] The side is random
+  // whichever side the removed modifier was on.
+  const lim = limits(item), room = (s, gone) => onSide(item, s).length - (gone && sideOf(item, gone) === s ? 1 : 0) < lim[s];
+  const can = item.mods.filter(m => !m.fractured && (!side || sideOf(item, m) === side)), assumed = [];
+  if (!side && !(room('prefix') && room('suffix'))) return unsettled('lords-mark-on-full-side', 'With a side full and no omen it is not known where the removed modifier comes from.');
+  if (!can.length) return refuse('nothing-to-remove', 'No modifier the essence can remove' + (side ? ` on the ${side} side.` : '.'));
+  if (can.length > 1) assumed.push('each removable modifier is equally likely to be the one replaced');
+  const results = [];
+  for (const gone of can) {
+    const open = outcomes.filter(o => room(sideOf(item, o), gone));
+    // [players] The game sometimes refuses the essence there and takes it on another try: it drew the side without room.
+    if (open.length < outcomes.length && !assumed.includes('with no slot left on one side the Mark ends on the other')) assumed.push('with no slot left on one side the Mark ends on the other');
+    for (const o of open) results.push(Object.assign(blank('rare'), {p: 1 / can.length / open.length, removed: gone, added: {id: o.id, tier: o.tier, crafted: true}}));
+  }
+  return {assumed, results};
+}
+
 // ---------- desecration ----------
 // A bone, or the reveal. wanted: {id, tier} of the desecrated modifier the craft is after, or null.
 function desecration(item, tools, wanted) {
@@ -352,6 +382,7 @@ function desecration(item, tools, wanted) {
   if (item.mods.some(m => isDesecrated(item, m))) return refuse('already-desecrated', 'The item already has a desecrated modifier.');
   const sideOmens = omens.filter(o => OMENS[o].side), lichOmens = omens.filter(o => OMENS[o].lord);
   if (sideOmens.length > 1 || lichOmens.length > 1) return refuse('two-omens', 'Two omens of one kind on one step.');
+  const mark = item.mods.find(m => isLordsMark(item, m));
   const lord = lichOmens.length ? OMENS[lichOmens[0]].lord : null, assumed = [];
   if (lord) {
     // [item] "Weapon or Jewellery Desecration". [glossary] "Amulets and Rings are considered Jewellery".
@@ -360,6 +391,18 @@ function desecration(item, tools, wanted) {
     if (/belt/i.test(item.base.name)) assumed.push('a belt takes the lich omens (the maintainer\'s word; the glossary names amulets and rings as Jewellery)');
     // (A reading of the client's table suggests the omens go with Preserved and Ancient bones only; no text says so.)
     if (/^Gnawed /.test(bones[0])) return unsettled('lich-omen-with-gnawed-bone', 'Whether a lich omen works with a Gnawed bone is not settled.');
+  }
+  // [glossary: Mark of the Abyssal Lord] "Desecrating an item with the Mark of the Abyssal Lord modifier always removes
+  // that modifier, replacing it with an Unrevealed Desecrated modifier of a higher tier."
+  if (mark) {
+    // [glossary: Fractured Modifiers] "It cannot be removed or altered." [a wiki] another modifier goes instead.
+    if (mark.fractured) return unsettled('fractured-lords-mark', 'What a bone does on an item whose Mark is fractured is not settled.');
+    // [players] an omen for the other side is "not valid" there. One for the Mark's own side: nobody says.
+    if (sideOmens.length) return OMENS[sideOmens[0]].side !== sideOf(item, mark) ? refuse('omen-points-away', 'The bone takes the place of the Mark, and the omen names the other side.')
+      : unsettled('necromancy-on-lords-mark', 'What a Necromancy omen does on an item with the Mark is not settled.');
+    assumed.push('the desecrated modifier comes on the side of the Mark it replaces');
+    if (lord) assumed.push('a lich omen works on the bone that replaces the Mark');
+    return {assumed, results: [Object.assign(blank('rare'), {p: 1, removed: mark, added: {unrevealed: true, side: sideOf(item, mark), lord, minLevel: bone.minLevel}})]};
   }
   // [glossary] "Desecrating an item adds an Unrevealed Desecrated modifier. If modifiers are full then a random
   // modifier is also removed." Which modifier, and what a Necromancy omen does when its side is full, is not
@@ -512,6 +555,7 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   // ---- essences ----
   // [glossary: Crafted Modifiers] the modifier an essence guarantees is a Crafted modifier, and an item has one at most.
   // [message] "This item already has a crafted Mod": the essence is refused, it does not replace the old one.
+  if (others[0] === 'Essence of the Abyss' && essence.length === 2) return abyssEssence(item, essence, side);
   if (essence.length > 1 || essence[0].oneOfSeveral) return unsettled('several-outcomes', `${others[0]} gives one of several modifiers on this base; the chances are not published.`);
   // [item: Essence of the Breach] "a new guaranteed Fractured Crafted modifier": crafted and fractured at once.
   const out = essence[0], add = Object.assign({id: out.id, tier: out.tier, crafted: true}, others[0] === 'Essence of the Breach' ? {fractured: true} : {}), addSide = sideOf(item, add);

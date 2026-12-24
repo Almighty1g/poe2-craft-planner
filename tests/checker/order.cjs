@@ -85,6 +85,7 @@ function labels(item, unit) {
   if (act === 'chaos' && step.tools.includes('Omen of Whittling')) set.add('whittling');
   if (act === 'exalt' && step.tools.includes('Omen of Greater Exaltation')) set.add('two-at-once');
   if (act === 'annul' && step.tools.includes('Omen of Light')) set.add('light');
+  if (step.tools.includes('Essence of the Abyss')) set.add('lords-mark');
   set.add('any-step');                               // what every step is; for the entries about an item that is replaced
   return set;
 }
@@ -127,6 +128,8 @@ const PRECEDENCE = [
   {id: 'DE2', first: 'bone', later: 'bone', relation: 'closes', text: 'Items with Desecrated Modifiers cannot be Desecrated again.', source: 'glossary: Desecrated Modifiers'},
   {id: 'DE3', first: 'light', later: 'bone', relation: 'first', text: 'An Orb of Annulment with Omen of Light removes the desecrated modifier, so that the item can be desecrated again.', source: 'item text; glossary: Desecrated Modifiers'},
   {id: 'DE7', first: 'reveal', later: 'removes', relation: 'undo', text: 'A random removal can take the desecrated modifier, revealed or not; which of the two it takes depends on whether the reveal came first.', source: 'item texts; player reports'},
+  {id: 'DE8', first: 'lords-mark', later: 'bone', relation: 'first', text: 'A bone takes the place of the Mark of the Abyssal Lord, whatever else is on the item; without the Mark it needs an open slot and a Necromancy omen. So the essence that gives the Mark comes before the bone.', source: 'glossary: Mark of the Abyssal Lord'},
+  {id: 'DE9', first: 'bone', later: 'lords-mark', relation: 'closes', text: 'On an item with a desecrated modifier no bone can turn the Mark any more, so the essence is of no use after the bone.', source: 'glossary: Desecrated Modifiers; a wiki; one player report'},
   {id: 'DE14', first: 'adds', later: 'reveal', relation: 'changes', text: 'A modifier of the wanted desecrated modifier\'s group on the item keeps that modifier out of the reveal.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE15', first: 'removes', later: 'reveal', relation: 'changes', text: 'Removing a modifier of the wanted desecrated modifier\'s group lets the reveal offer it.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE16', first: 'reveal', later: 'adds', relation: 'changes', text: 'A revealed modifier takes its group out of the pool for later adds; an unrevealed one takes none.', source: 'game message "This item already has a mod of this type"'},

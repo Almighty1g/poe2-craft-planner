@@ -72,7 +72,9 @@ chance of its own for a reveal. `desChance: 0.2` (also an option of `simCtx`) is
 the desecrated modifier you asked for. With it the solver plans the bone (a grade that fits the item, always with
 the Necromancy omen of that side, and with the lich omen when the modifier belongs to a lord and the item takes that
 omen), the reveal with or without Omen of Abyssal Echoes, and an Orb of Annulment with Omen of Light to clear a miss;
-a desecrated modifier that gets removed can then be desecrated again. Without it the solver's plan stops before the
+a desecrated modifier that gets removed can then be desecrated again. Essence of the Abyss is a second way in: it swaps
+one modifier for the Mark of the Abyssal Lord, and the bone then replaces the Mark, with no open slot and no Necromancy
+omen. That is how a full side takes the desecrated modifier. Without a chance the solver's plan stops before the
 bone, ends with a slot open on that side, and `solver.desecration` says what one try costs and what clearing a miss
 costs (`perTry`, `undo`, `note`). The tested strategies price one attempt, as before.
 
@@ -154,8 +156,17 @@ it. The modifiers that only an essence or alloy gives are in the data (`essOnly:
 roll) and are asked for like any other. The modifier of Essence of the Breach is crafted and fractured at once.
 Where several grades of an essence give the wanted tier or a better one, their prices decide which one is used. On an
 item below the level of its modifier an essence is a step like any other, and the plan says that this is not
-confirmed in patch 1.0 (code `essence_level` on the step). An essence that gives one of several modifiers (Essence
-of the Abyss) is not planned with.
+confirmed in patch 1.0 (code `essence_level` on the step). An essence that gives one of several modifiers (those of the
+Infinite) is not planned with.
+
+Essence of the Abyss is planned with in a craft that is after a desecrated modifier and has a chance for the reveal. The
+Mark comes as a prefix or a suffix with equal chances, by the client's own weights. When one side is full it can only
+take the other, so a plan often fills the side it does not want first, and names the other with a Crystallisation omen.
+The game's glossary says that a bone always replaces the Mark. **Not confirmed in game** (code `abyss_mark` on both
+steps): that the desecrated modifier comes on the Mark's side, that the Mark ends on the side that has room (players
+report that the game sometimes refuses the essence there and takes it on another try), that a lich omen works on that
+bone, and that the reveal then offers the modifier with the chance that was typed. The essence makes for more items to
+work out; a search that grows too large is made again without it, and the plan says so (`solver.caveats`).
 
 A Liquid Emotion on a Rare jewel is the same swap without an omen (the basic ones on Rubies, Emeralds and Sapphires,
 the Ancient ones on Time-Lost jewels): one modifier goes at random, the emotion's own comes as the crafted one. What

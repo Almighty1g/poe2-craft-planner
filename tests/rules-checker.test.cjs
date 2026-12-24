@@ -481,7 +481,7 @@ test('an essence on an item below its modifier\'s level: the engine and the chec
   let above = 0, within = 0;
   for (const level of [12, 30, 37, 38, 60, 82]) for (const [st, kind] of [[magic, 'essence_upgrade'], [rare, 'essence_replace']]) {
     const free = at(level), kept = at(level, {essencesBelowLevel: false});
-    for (const a of E.craftMenu(free).filter(x => x.kind === kind && (kind === 'essence_upgrade' || x.random))) {
+    for (const a of E.craftMenu(free).filter(x => x.kind === kind && (kind === 'essence_upgrade' || x.random) && !x.abyss)) {
       const r = bridge.compareAction(E, free, st, a), needs = raw2(a).tiers[a.output.ti].ilvl;
       assert.equal(r.agree, true, `${a.essence} at item level ${level}: ${r.kind} ${r.engineReason || ''} ${r.rule || ''}`);
       if (r.engineReason) continue;

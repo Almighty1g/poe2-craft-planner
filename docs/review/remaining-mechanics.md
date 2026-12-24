@@ -7,7 +7,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | 1 | Essences below the level of their modifier | #31 | `0a931a4` | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
 | 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
 | 3 | Forgemark upgrades (Upgrading Forgemarks) | #33 | `72108ae` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
-| 4 | Essence of the Abyss | | | to do | |
+| 4 | Essence of the Abyss | PR4 | `CODE4` | built, planned in crafts with a desecrated modifier and a typed chance; labelled "not confirmed" in part | does the desecrated modifier come on the Mark's side; does a lich omen work on that bone; what does "of a higher tier" do to the reveal |
 | 5 | Adding a rune socket as a plan step | | | to do | |
 | 6 | Omen of Whittling in the search | | | to do | |
 
@@ -42,6 +42,7 @@ Worked examples: `node docs/review/reproduce-remaining-mechanics.cjs` prints the
 
 - **The search knew only one grade of an essence** (fixed in section 1's pull request, first commit). In 1,552 of the 2,808 cases in the data, two or three grades give the wanted tier or a better one. The search took the one with the lowest modifier level, whatever it cost. With the Greater essence cheaper than the plain one, which is common, an amulet with Life T5 was planned at 9.05 ex instead of 0.77 ex.
 - **Patch 1.0.1 (23 December 2026)** came out after the modifier data was saved. By a news site's summary (the official post was not readable from here) it makes some modifiers on rings and amulets more or less frequent and changes their values. None of the six rules is affected; the weights in `data.js` are, and need a refresh by whoever owns that.
+- **Perfect Essence of the Infinite** adds one of three modifiers, and the client's table has a weight for each (50, 50, 50). It is not planned with, because the data marks it "one of several". The weights are now in `client-facts.js` (`weightedEssences`), so it could be a step with known chances. The lower grades of that essence have no weights in the table.
 
 ---
 
@@ -301,3 +302,99 @@ Not covered: Bloodmarks; the mark on crafted and desecrated modifiers.
 - **`upgrade_level`.** Locking a modifier that is already the best this item level allows always relies on it. If the game refuses there, those plans fall back to the odds of a Fracturing Orb. One try with any Sanguar currency on a level 30 item settles it.
 - **The price is a guess by whoever types it.** These drop in the first two acts only; a plan that needs several of them may be out of reach for a character that is past them.
 - **Try to break:** a wanted modifier with two groups under the mark together with a plain mark on the other side; an item that starts with a modifier exactly one tier short *and* marked for removal; the split of "too low" into two kinds on bases where the wanted tier is the lowest but one.
+
+---
+
+## 4. Essence of the Abyss
+
+Pull request PR4, branch `feat/essence-of-the-abyss`, on `feat/forgemark-upgrades` (#33). Last code commit `CODE4`.
+
+### 4.1 The rule
+
+| Claim | Mark | Where to check |
+|---|---|---|
+| The essence "removes a random modifier and augments a Rare item with a new guaranteed modifier"; that modifier is "Bears the Mark of the Abyssal Lord". | [game text] | Item text. |
+| The Mark is a prefix or a suffix, with the same weight for both. | [game text] | The client's table of outcomes; in `client-facts.js` as `weightedEssences`. |
+| "Desecrating an item with the Mark of the Abyssal Lord modifier always removes that modifier, replacing it with an Unrevealed Desecrated modifier of a higher tier." | [game text] | Glossary, *Mark of the Abyssal Lord* (new in the 1.0 client; the earlier notes had only a wiki for this). |
+| The Mark's side is random, whichever side the removed modifier was on. | [players], first-hand, and it fits the table | Official forum, thread 3857143: the omen worked, the Mark "randomly assigned itself to a prefix slot after removing the suffix". |
+| The Mark is a crafted modifier. | [players] | Forum thread 3960848. |
+| With a Crystallisation omen and no slot left on the other side, the game sometimes refuses the essence and takes it on another try. So the Mark ends on the side with room. | [players] | Forum threads 3858079 and 3864217; a wiki has the error message. |
+| The desecrated modifier comes on the Mark's side. | [players] | Thread 3857143: with the Mark on a prefix a Necromancy omen for suffixes is "not valid". "Replacing it" says nothing about the side in so many words. |
+| "Of a higher tier" has nothing to do with the modifier the essence removed. | [players] | Threads 3837122 and 3863423. What it does to the choice at the Well of Souls is not published. |
+| A lich omen works on the bone that replaces the Mark. | [assumed] | Its text is about "your next Weapon or Jewellery Desecration attempt", which this is. |
+| Which modifier the essence removes is equally likely among those it can remove. | [assumed] | As for every other essence. |
+| On an item with a desecrated modifier the essence is of no use. | [game text] for the bone ("cannot be Desecrated again") | A wiki says the essence is refused there; one player got it on and was stuck with both (thread 3867914). Not planned. |
+
+The chance of the reveal is the one the user types (`desChance`), after the Mark as after any other bone.
+
+### 4.2 What changed
+
+- `build_client_facts.py`, `client-facts.js`: `weightedEssences`, from two more tables.
+- `craft-engine.js`
+  - `abyssMarks(C)`: the two Marks of a base with their chances. `isAbyssMark(m)`.
+  - Menu: `essence_replace` with `abyss: true` and no `output`, with either Crystallisation omen or none; `desecrate` with `side: "mark"`, the bone alone or with the lich omen.
+  - `craftSpec`: both steps. Refusals `abyssal_mark_on_desecrated_item`, `abyssal_mark_takes_the_bone`, `no_abyssal_mark`, `abyssal_mark_fractured`.
+  - `craftGoalError`: `abyssal_mark_next_to_a_desecrated_modifier` when the Mark itself is on the wanted list next to a desecrated modifier to add.
+- `craft-solver.js`
+  - Position field `am`: the side of the Mark, or empty. It counts as a crafted modifier that has to go: in the slots, the crafted slot, the removals, the Fracturing Orb's draw and the finished item.
+  - The two steps in `solverOutcomes`; `solverDesecrated`.
+  - `opts.abyss: false` leaves the essence out. `solverPlanOf` does that by itself when the search grows past its limit, after it has tried fewer Forgemarks. `plan.abyss` says which it was.
+  - `abyssNote`, code `abyss_mark`. The sentence about Necromancy omens is only said when the plan uses one.
+- `tests/checker/rules.cjs`, `order.cjs`: the essence, the bone on the Mark, order entries DE8 and DE9.
+
+Tool keys: `ess:Essence of the Abyss`, the bones, the Crystallisation and lich omens; all of them had a price field already. For the page: `steps[].position.abyssalMark` is the Mark's side while it is on the item.
+
+### 4.3 Design choices
+
+- **A field of its own in the position, not "a crafted modifier".** The next bone depends on it, and with Astrid's Creativity another crafted modifier can sit next to it.
+- **Without an omen only where both sides have room.** With one side full nobody says where the removal then comes from. With the omen it is settled, so the plan names the side.
+- **The Mark on the wrong side is kept in the search.** A bone turns it into a desecrated modifier nobody asked for, which Omen of Light can take off. That is rarely the best way out, but it is a legal one.
+- **All steps stay open while the Mark is on the item.** Allowing only the bone and removals saved 6 per cent of the time and made one of seven plans dearer, so it was dropped.
+- **The cost of completeness:** crafts with a typed chance have a third more items to work out and take 30 to 55 per cent longer. Other crafts are not touched. Because of the growth there is a second search without the essence when the first one is too large.
+- **The tested strategies do not use it.** They price one ordinary attempt, as before.
+
+### 4.4 Order of operations
+
+- The essence comes before the bone: after it the bone needs neither an open slot nor a Necromancy omen (DE8). The bone first closes the essence off (DE9).
+- **Before the essence: fill the side the desecrated modifier should not go on.** Then the Mark has only one side left. An Exalted Orb does it for the price of the orb.
+- The essence also needs the crafted slot, so it comes before any other essence or after that one's modifier is gone. The bone frees the slot again: a desecrated modifier is not a crafted one. So an essence can still follow the bone.
+- Irreversible: the modifier the essence takes. In the state: `am`, the counts per side, the crafted slot; `solverDesecrated` closes the essence.
+
+### 4.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs abyss-mark`
+
+A Rare ring with two prefixes to keep, one prefix slot open, and three suffixes that may stay or go. Wanted: a desecrated suffix, typed chance 0.3. The suffix side is full, so a bone with its Necromancy omen has no slot.
+
+1. Exalted Orb (1 ex): the only open slot is a prefix.
+2. Essence of the Abyss with Omen of Dextral Crystallisation (11.56 + 69.25 ex): one of the three suffixes goes, one third each. The prefix side is full, so the Mark is a suffix.
+3. Preserved Collarbone (77.13 ex): the Mark becomes the Unrevealed Desecrated modifier.
+4. Reveal: 0.3 finished; 0.7 a miss, and the ring is bought again for 50 ex.
+
+V = 158.94 + 0.7 x (50 + V), so V = 193.94 / 0.3 = **646.4667 ex**. Solver: 646.4667. Played out 20,000 times: 650.55, standard error 4.15. With the essence at once on every such ring: 913.75 ex, because half the Marks land on the open prefix slot.
+
+### 4.6 Tests
+
+`tests/essence-of-the-abyss.test.cjs`, nine tests; all fail on #33:
+
+- *takes one modifier at random and puts the Mark on either side*: exact chances with room on both sides, with one side full, with each omen; every refusal; both Marks on every base that takes essences, none on jewels. Checker beside it.
+- *a bone on an item with the Mark*: on full items, both sides, with and without the lich omen; what is refused; the checker's assumptions by name; the order entry.
+- *on random walks that go through the Mark*: engine and checker agree on more than 5,000 steps.
+- *the search's summary*: every step of the search, exact, on every ring that eight named modifiers can make, with and without a Mark.
+- *the order*: the worked example to 1e-9; the essence at once costs more; codes, note, page data; 4,000 crafts played out.
+- *a similar ring where the essence is not used*: with a suffix slot open the bone goes in with its Necromancy omen; at 900 ex for that omen the plan turns to the essence; at 9,000 ex for the essence, or without a price, it does not. Crafts without a desecrated modifier never see it.
+- *a search that grows too large*: made again without the essence, with the sentence that says so.
+- *a ring that bears the Mark already*: the bone first; the goal that cannot be; `planItem`.
+- *on random crafts*: 14 plans or more agree with the plan played out, at least six of them with the essence.
+
+Three older tests that list the menu know the new entries.
+
+Verification: SEEDS4. DIFF4. MUT4.
+
+Not covered: the essence on an item with a desecrated modifier; a bone on a fractured Mark; whether a try that the game refuses costs anything (players say no).
+
+### 4.7 Weak points
+
+- **The Mark's side decides the plan.** If the desecrated modifier could come on the other side, filling a side first would be worth nothing. One bone on a marked item with a slot open on the other side settles it.
+- **The typed chance is used unchanged after the Mark.** If "of a higher tier" thins out the choice at the Well of Souls, the real chance is better or, for a wanted modifier of low level, zero.
+- **Try to break:** Astrid's Creativity with an essence modifier and the Mark on one item; a wanted desecrated modifier whose group blocks a wanted ordinary one; an item that starts with the Mark on the wrong side and has nothing else that can go.

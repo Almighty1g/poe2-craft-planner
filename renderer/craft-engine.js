@@ -608,6 +608,22 @@ const DES_UNREVEALED="desecrated:unrevealed", DES_OTHER="desecrated:other";
 const desStandIn=(id,side,extra)=>Object.assign({id,type:side,ti:0,tierIdx:0,groups:[],tags:[],des:true,crafted:false,fractured:false,faction:null,source:null},extra);
 function desUnrevealed(side,lord,minLvl){ return desStandIn(DES_UNREVEALED,side,{unrevealed:true,lord:lord||null,minLvl:minLvl||0,name:"Unrevealed Desecrated modifier"}); }
 function desOther(side){ return desStandIn(DES_OTHER,side,{unknown:true,name:"a desecrated modifier that was not asked for"}); }
+// ---------- the Mark of the Abyssal Lord ----------
+// Essence of the Abyss puts "Bears the Mark of the Abyssal Lord" on a Rare item, as a prefix or a suffix (the client's
+// table of outcomes has the same weight for both: CLIENT_FACTS.weightedEssences). Glossary: "Desecrating an item with the Mark of the Abyssal Lord modifier always
+// removes that modifier, replacing it with an Unrevealed Desecrated modifier of a higher tier." So the bone needs no
+// open slot and takes nothing else. Players report: the Mark counts as a crafted modifier; its side is random whichever
+// side the removed one was on; with no slot left on one side the game sometimes refuses the essence and takes it on
+// another try, so there it ends on the side that has room; the desecrated modifier comes on the Mark's side.
+const ABYSS_ESSENCE="Essence of the Abyss", ABYSS_GROUP="EssenceAbyss";
+const isAbyssMark=m=>!m.des && (m.groups||[]).includes(ABYSS_GROUP);
+// The two Marks of this base with their chances, {prefix, suffix, p: {prefix, suffix}}, or null (a jewel has none).
+function abyssMarks(C){
+  if(C.abyssMarks!==undefined) return C.abyssMarks;
+  const of=side=>C.base.mods.find(m=>m.type===side && !m.des && (m.ess||[]).some(e=>e.n===ABYSS_ESSENCE)), prefix=of("prefix"), suffix=of("suffix");
+  const weight=side=>(CLIENT_FACTS.weightedEssences[ABYSS_ESSENCE].find(o=>o.side===side)||{}).weight||0, total=weight("prefix")+weight("suffix");
+  return C.abyssMarks=prefix&&suffix?{prefix:sMod(prefix,0,{crafted:true}),suffix:sMod(suffix,0,{crafted:true}),p:{prefix:weight("prefix")/total,suffix:weight("suffix")/total}}:null;
+}
 // The one desecrated modifier this craft wants on the finished item: one kept from the starting item, or one to add.
 // (An item holds one desecrated modifier, so with more than one asked for there is no such modifier.)
 function craftDesWanted(C){
@@ -680,12 +696,18 @@ function craftSpec(C,st,a,keep){
       if(bone.maxItemLevel!=null && C.itemLvl>bone.maxItemLevel) return {refusal:"item_level_above_bone"};
       if(bone.minModLevel>C.itemLvl) return {refusal:"ineligible_currency"};
       if(st.mods.some(m=>m.des)) return {refusal:"already_desecrated"};
+      // On an item with the Mark of the Abyssal Lord the bone takes the Mark's place (side "mark"): no Necromancy omen,
+      // no open slot. (A Mark that is fractured cannot be taken; what the bone does then is one wiki's word.)
+      const mark=st.mods.find(isAbyssMark), lichFits=()=>!a.lord || !!desOmenFor(C.base,{faction:a.lord}).omen && a.grade!=="Gnawed";
+      if((a.side==="mark")!==!!mark) return {refusal:mark?"abyssal_mark_takes_the_bone":"no_abyssal_mark"};
+      if(mark) return mark.fractured?{refusal:"abyssal_mark_fractured"}:!lichFits()?{refusal:"omen_not_for_this_bone"}
+        :{rarity:st.rarity,remove:{fixed:mark},add:{fixed:desUnrevealed(mark.type,a.lord,bone.minModLevel)}};
       // The planner always names the side with a Necromancy omen, and only desecrates with a slot open on that
       // side: which modifier a bone removes from a full item, and what the omen does when its side is full, is
       // not documented.
       if(st.mods.filter(m=>m.type===a.side).length>=craftLimits(C.cap,st.rarity)[a.side]) return {refusal:"bone_needs_open_slot"};
       // "your next Weapon or Jewellery Desecration attempt will guarantee a random … modifier" (the three lich omens).
-      if(a.lord && !(desOmenFor(C.base,{faction:a.lord}).omen && a.grade!=="Gnawed")) return {refusal:"omen_not_for_this_bone"};
+      if(!lichFits()) return {refusal:"omen_not_for_this_bone"};
       return {rarity:st.rarity,add:{fixed:desUnrevealed(a.side,a.lord,bone.minModLevel)}};
     }
     case "reveal": {
@@ -743,6 +765,20 @@ function craftSpec(C,st,a,keep){
       if(a.kind==="essence_upgrade"){
         if(st.rarity!=="magic") return {refusal:"wrong_essence_rarity"}; rarity="rare";
       } else if(st.rarity!=="rare") return {refusal:"wrong_essence_rarity"};
+      if(a.abyss){
+        // The Mark of the Abyssal Lord. Never on an item with a desecrated modifier: no bone could turn it any more (a
+        // wiki says the game refuses, a player reports being stuck with both). One modifier goes at random, as for the
+        // other essences; the Mark then takes either side, or the only one with room. Without an omen and with a side
+        // full it is not known where the removal would come from: the planner names the side with the omen.
+        const marks=abyssMarks(C), lim=craftLimits(C.cap,"rare"), full=x=>st.mods.filter(m=>m.type===x).length>=lim[x];
+        if(!marks) return {refusal:"unknown_policy_action"};
+        if(st.mods.some(m=>m.des)) return {refusal:"abyssal_mark_on_desecrated_item"};
+        if(st.mods.some(isAbyssMark)) return {refusal:"illegal_essence_output"};
+        if(a.side==="any" && (full("prefix")||full("suffix"))) return {refusal:"essence_needs_room_on_its_side"};
+        const pool=st.mods.filter(m=>(a.side==="any"||m.type===a.side) && !m.fractured);
+        if(!pool.length) return {refusal:"no_removable_modifier"};
+        return {rarity,remove:{pool},add:a.side!=="any" && full(a.side==="prefix"?"suffix":"prefix")?{fixed:marks[a.side]}:{options:[[marks.p.prefix,marks.prefix],[marks.p.suffix,marks.suffix]]}};
+      }
       // An essence gives its modifier on an item of any level: a player's report that fits the game's numbers, not
       // confirmed in 1.0 (essenceLevelNote). A craft can be set to keep essences within the item's level.
       if(!C.essencesBelowLevel && modLevel(C,a.output)>C.itemLvl) return {refusal:"essence_above_item_level"};
@@ -841,12 +877,12 @@ function craftPrecheck(C,st,a){
   if(needs){
     if(!needs.includes(st.rarity)) return "wrong_rarity_for_orb";
     if(a.kind==="alch"||a.kind==="roll") return null;
-    if(a.kind==="desecrate") return a.side==="prefix"||a.side==="suffix"?null:"unknown_policy_action";
+    if(a.kind==="desecrate") return a.side==="prefix"||a.side==="suffix"||a.side==="mark"?null:"unknown_policy_action";
     if(!ADD_SIDES.includes(a.side) || !(a.minLvl>=0)) return "unknown_policy_action";
     if(a.kind==="chaos" && (a.side!=="any" || !CHAOS_REMOVALS.includes(a.removal))) return "unknown_policy_action";
     if(C.itemLvl<a.minLvl) return "ineligible_currency";
   }
-  if((a.kind==="essence_upgrade"||a.kind==="essence_replace") && !(a.output&&a.output.id)) return "unknown_policy_action";
+  if((a.kind==="essence_upgrade"||a.kind==="essence_replace") && !(a.output&&a.output.id) && !a.abyss) return "unknown_policy_action";
   if(a.kind==="essence_replace" && a.random && !ADD_SIDES.includes(a.side)) return "unknown_policy_action";
   return null;
 }
@@ -878,6 +914,10 @@ const CRAFT_REFUSAL_TEXT={
   empty_eligible_pool:"No modifier can be added: there is no open slot on that side, or nothing left that can roll.",
   no_removable_modifier:"There is no modifier on that side that can be removed.",
   crafted_slot_occupied:"The item already has a crafted modifier.",
+  abyssal_mark_on_desecrated_item:"With a desecrated modifier on the item no bone could turn the Mark of the Abyssal Lord any more.",
+  abyssal_mark_takes_the_bone:"The item bears the Mark of the Abyssal Lord: the bone takes its place, and no Necromancy omen goes with it.",
+  no_abyssal_mark:"Without a Necromancy omen the planner uses a bone only on an item that bears the Mark of the Abyssal Lord.",
+  abyssal_mark_fractured:"The Mark of the Abyssal Lord on this item is fractured, so a bone cannot replace it.",
   wrong_essence_rarity:"This essence cannot be used on an item of this rarity.",
   unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
   wrong_mark_for_item:"This Forgemark currency is not the one for this kind of item.",
@@ -986,6 +1026,9 @@ function craftMenu(C){
     }
   }));
   menu.push({kind:"fracture",ledger:{"orb:fracture":1}});
+  // Essence of the Abyss, on a base that has the Mark: with either Crystallisation omen, or without one.
+  if(abyssMarks(C)) sides.concat("any").forEach(side=>menu.push({kind:"essence_replace",essence:ABYSS_ESSENCE,abyss:true,side,random:true,
+    ledger:Object.assign({["ess:"+ABYSS_ESSENCE]:1},side==="any"?{}:{["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1})}));
   // Desecration, on a base that has desecrated modifiers: the bone of the item's class in each grade with the
   // Necromancy omen of either side, and with the lich omen as well when the wanted desecrated modifier belongs to a
   // lord and the item takes that omen; the reveal with and without Omen of Abyssal Echoes; an Orb of Annulment with
@@ -999,6 +1042,11 @@ function craftMenu(C){
         menu.push({kind:"desecrate",bone,grade,side,lord:null,ledger:{["bone:"+bone]:1,["omen:"+necro]:1}});
         if(lich && wanted.type===side && grade!=="Gnawed") menu.push({kind:"desecrate",bone,grade,side,lord:wanted.faction,ledger:{["bone:"+bone]:1,["omen:"+necro]:1,["omen:"+lich]:1}});
       });
+      // On an item with the Mark of the Abyssal Lord: the bone alone, or with the lich omen.
+      if(abyssMarks(C)){
+        menu.push({kind:"desecrate",bone,grade,side:"mark",lord:null,ledger:{["bone:"+bone]:1}});
+        if(lich && grade!=="Gnawed") menu.push({kind:"desecrate",bone,grade,side:"mark",lord:wanted.faction,ledger:{["bone:"+bone]:1,["omen:"+lich]:1}});
+      }
     });
     menu.push({kind:"reveal",echoes:false,ledger:{}},{kind:"reveal",echoes:true,ledger:{"omen:ab_echoes":1}});
     menu.push({kind:"annul",side:"des",ledger:{"orb:annul":1,"omen:ab_light":1}});
@@ -1073,6 +1121,8 @@ function craftGoalError(C){
   const wanted=policy.all.concat(policy.desTargets), must=m=>m.des?m.must!==false:(m.must!=null?!!m.must:!!m.isKeeper);
   const onItem=t=>sMod(t,simTier(t),!t.des && !t.crafted && (C.base.mods.find(x=>x.id===t.id && !x.des)||{}).essOnly?{crafted:true}:undefined);
   const together=!simStateError({rarity:"rare",mods:wanted.map(onItem)},C.cap);
+  // The bone that brings the desecrated modifier always takes the Mark of the Abyssal Lord away.
+  if(craftDesToAdd(C) && wanted.some(isAbyssMark)) return "abyssal_mark_next_to_a_desecrated_modifier";
   if(g.atLeast>=g.wanted) return policy.goalError || (together?null:"more_crafted_only_modifiers_than_one_item_holds");
   if(!policy.goalError && together) return null;
   if(findConflict(wanted)) return "wanted_modifiers_share_a_group";
