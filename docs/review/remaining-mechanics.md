@@ -8,7 +8,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
 | 3 | Forgemark upgrades (Upgrading Forgemarks) | #33 | `72108ae` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
 | 4 | Essence of the Abyss | #34 | `8b09481` | built, planned in crafts with a desecrated modifier and a typed chance; labelled "not confirmed" in part | does the desecrated modifier come on the Mark's side; does a lich omen work on that bone; what does "of a higher tier" do to the reveal |
-| 5 | Adding a rune socket as a plan step | PR5 | `CODE5` | built; used where the goal needs it or the craft asks for it | can both runes be in one item; should the plan use a rune unasked when that is cheaper |
+| 5 | Adding a rune socket as a plan step | #35 | `34af5d3` | built; used where the goal needs it or the craft asks for it | can both runes be in one item; should the plan use a rune unasked when that is cheaper |
 | 6 | Omen of Whittling in the search | | | to do | |
 
 A pull request cannot contain its own last commit hash. The table and the sections name the last commit that changes code or tests; the commit after it only touches this file.
@@ -403,7 +403,7 @@ Not covered: the essence on an item with a desecrated modifier; a bone on a frac
 
 ## 5. Rune sockets as steps: Serle's Triumph and Astrid's Creativity
 
-Pull request PR5, branch `feat/rune-sockets`, on `feat/essence-of-the-abyss` (#34). Last code commit `CODE5`.
+Pull request #35, branch `feat/rune-sockets`, on `feat/essence-of-the-abyss` (#34). Last code commit `34af5d3`.
 
 ### 5.1 The rule
 
@@ -467,21 +467,24 @@ V = (1.01 + 0.233577 x 175.90 + 0.969114 x 20) / 0.030886 = **1,990.48 ex**. Sol
 
 ### 5.6 Tests
 
-`tests/rune-sockets.test.cjs`, nine tests; all fail on #34:
+`tests/rune-sockets.test.cjs`, ten tests; all fail on #34:
 
 - *which items take a rune*: the number of sockets of every base against the checker's own list; the limits on Normal, Magic and Rare items; every refusal; what stays and what goes on starting over; the crafted slot; a Forgemark on the item.
 - *on random walks*: engine and checker agree on more than 4,000 steps, on items with up to four suffixes and two crafted modifiers.
 - *the runes are steps where the craft asks for one or cannot do without it*: every other craft is the very same object; missing prices; both runes on body armour, not on gloves.
-- *the search's summary*: every step, exact, on every item six named modifiers can make, with every set of runes.
+- *the search's summary*: every step, exact, on every item six named modifiers can make, with every set of runes; and the double add of Omen of Greater Exaltation on every item with a rune that the search comes to.
 - *when to socket*: the worked example to 1e-9; the rune first costs more than 1.5 times as much; the number of runes; note, page data; 1,500 crafts played out.
 - *similar gloves where the goal can do without the rune*: at 1 ex the plan buys a second try with it, at 174 ex it does not; the second search without it.
-- *an item that holds a rune already*: seen by its four suffixes, or named; `planItem`.
+- *a desecrated modifier as the fourth suffix*: the rune before the bone; without a typed chance the plan ends with the slot open.
+- *an item that holds a rune already*: seen by its four suffixes, or named; `planItem`; also when no other rune can be bought.
 - *both runes in one item*: planned, marked and noted.
 - *on random crafts*: 14 plans or more agree with the plan played out, seven of them with a rune.
 
-Changed: the test of two essence-only modifiers in `essences.test.cjs` (the plan now sockets Astrid's Creativity and pays for it), and the order test.
+Changed: the test of two essence-only modifiers in `essences.test.cjs` (the plan now sockets Astrid's Creativity and pays for it); the order test; three older tests that step through a plan by hand do so on `solution.C`; and one random test took a tool that none of 300 crafts happened to use for a fault (seed 502).
 
-Verification: SEEDS5. DIFF5. MUT5.
+Verification: whole suite with seeds 501 to 504. The first showed the three tests above, the second the fault in the random test, 503 and 504 are clean (401 tests, 400 pass, the other is the known defect of the bases without weights); 504 is the last commit but one, after which one line without effect was taken out. Against #34 the staged engine is identical on 200 random crafts and 6,000 scripts. With `runeSteps: false` the solver gives the same answer on 199 of 200 random crafts; the other starts from a staff with four suffixes, which #34 calls no legal item and this one an item with the rune in it. 36 planted mistakes: 33 caught at once, two after a test was added, and one sat in that line without effect.
+
+Solve times are unchanged on nine crafts without a rune (230 to 21,126 items). With the runes competing, gloves with three wanted modifiers go from 1,615 to 5,586 items and from 0.23 to 0.9 seconds.
 
 Not covered: bases with other limits or built-in sockets (29 base types, among them three jewellery bases with a socket); the data has none of them as a base of its own.
 
@@ -489,4 +492,4 @@ Not covered: bases with other limits or built-in sockets (29 base types, among t
 
 - **The number of sockets** decides whether both runes fit. It comes from guides.
 - **`C` and `R.C` are two contexts now** when runes are steps. Code that takes a solution and the craft it was asked for must use the solution's. `solverSimulate` and the trial loop do that themselves; a new caller has to know.
-- **Try to break:** a starting item with four suffixes and a rune that has no price; `atLeast` over more wanted modifiers than fit, with a rune as a step; a desecrated fourth suffix (the plan needs the rune before the bone); a craft that asks for one rune and needs the other.
+- **Try to break:** `atLeast` over more wanted modifiers than fit, with a rune as a step; a rune together with Forgemarks and Essence of the Abyss on one item (three things that each multiply the items); a starting item with a rune that the caller does not name and the item does not show.
