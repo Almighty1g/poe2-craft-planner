@@ -136,12 +136,12 @@ test('a step that adds two or four modifiers lists the items it ends on, never t
   assert.ok(ends.some(([, , what]) => /^hits .*; .*other/.test(what)), 'a result reads like "hits …; 2 other prefixes; another suffix"');
 });
 
-test('on 40 random crafts a price for Omen of Greater Exaltation never makes the plan dearer; where the plan uses it, the plan played out agrees', t => {
+test('on 40 random crafts or more a price for Omen of Greater Exaltation never makes the plan dearer; where the plan uses it, the plan played out agrees', t => {
   const {setPrices} = require('./support/fixed-prices.cjs');
   const E = createEngine(), R = prng(6161 + SHIFT); let used = 0, cheaper = 0, both = 0;
   const priced = () => setPrices(E, {...MARKETS.LIVE_LIKE, [GREATER]: 0.5});
   const unpriced = () => { setPrices(E, MARKETS.LIVE_LIKE); delete E.PRICES.byName[GREATER]; delete E.PRICES.meta[GREATER]; };
-  for (let n = 0; n < 40; n++) {
+  for (let n = 0; n < 40 || (n < 400 && !(both >= 25 && used >= 8 && cheaper >= 8)); n++) {      // (until the omen has been used often enough)
     priced();
     const craft = randomCraft(E, R), options = {basePrice: R() < 0.6 ? pick(R, [1, 5, 40]) : null, leftovers: R() < 0.6}, league = pick(R, ['challenge', 'standard']);
     const context = () => Object.assign(E.planContext(craft.base, [], [], craft.targets, craft.ilvl, 'normal', 'custom', options), {league});
@@ -293,9 +293,10 @@ test('a base with a fractured modifier, bought again when the craft goes wrong; 
   assert.equal('startPrice' in E.PRICES, false, 'the engine\'s prices are as they were');
 });
 
-test('on random crafts that start from a bought item (until 40 have a plan) the plan plays out cleanly, lists what the rules give, and buys again where that is cheaper', t => {
+test('on random crafts that start from a bought item (until 40 have a plan and 15 of those buy again) the plan plays out cleanly, lists what the rules give, and buys again where that is cheaper', t => {
   const E = engineFor('BUILTIN_LIKE'), tally = {}; let plans = 0, withPurchase = 0, exact = 0, purchases = 0, drawn = 0;
-  for (let n = 0; n < 500 && plans < 40; n++) {
+  // (Drawn until there is enough of everything the test is about, so that no choice of crafts makes it fail or pass by luck.)
+  for (let n = 0; n < 1500 && !(plans >= 40 && withPurchase >= 15 && purchases >= 5 && exact >= 60); n++) {
     const seed = 8000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 13 + 5);
     if (craft.rarity === 'normal') continue;
     drawn++;
@@ -366,7 +367,7 @@ test('an item that has lost a must which cannot be put back is one that cannot b
   const life = ring.mods.find(m => m.name === LIFE && !m.des);
   const back = Object.assign(E.planContext(ring, [flat(life, 2, {crafted: true})], [flat(other, 4)], [flat(fire, 3)], 82, 'rare', 'finish', {}), {league: 'challenge'});
   const M2 = E.solverModel(back), kept = M2.T.find(t => t.id === life.id), from = E.craftStart(back), annul = E.craftMenu(back).find(a => a.kind === 'annul' && a.side === 'any');
-  assert.ok(kept.essU || kept.essR, 'an essence gives it'); assert.equal(kept.lost, false);
+  assert.ok(kept.essU.length || kept.essR.length, 'an essence gives it'); assert.equal(kept.lost, false);
   const without = E.craftResultState(from, E.craftOutcomes(back, from, annul).find(o => o.removed.id === life.id));
   assert.notEqual(E.solverPosition(M2, without), 'dead', 'the item without it can still be finished');
   assert.ok(E.solverOutcomes(M2, E.solverPosition(M2, from), annul).every(([, u]) => u !== 'dead'), 'and no removal of the plan ends the craft');

@@ -109,9 +109,9 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
         if (a.kind === 'restart' && E.solverKey(s) === fresh) continue;                    // pointless, so not offered
         // Desecration is offered to a craft that is after a desecrated modifier and has a chance for the reveal; its own test is in section 11.
         if (a.kind === 'desecrate' || a.kind === 'reveal' || (a.kind === 'annul' && a.side === 'des')) continue;
-        if (a.kind === 'essence_upgrade' || a.kind === 'essence_replace') {                // only the essence the planner would use for a target
-          const t = M.T.find(x => x.id === a.targetId), recipe = t && (a.kind === 'essence_upgrade' ? t.essU : t.essR);
-          if (!recipe || recipe.name !== a.essence) continue;
+        if (a.kind === 'essence_upgrade' || a.kind === 'essence_replace') {                // only the essences that give a target at its tier or better
+          const t = M.T.find(x => x.id === a.targetId);
+          if (!t || !(a.kind === 'essence_upgrade' ? t.essU : t.essR).some(r => r.name === a.essence)) continue;
         }
         const refused = E.craftRefusal(C, st, a), model = E.solverOutcomes(M, s, a);
         compared++;
