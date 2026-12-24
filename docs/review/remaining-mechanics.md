@@ -6,7 +6,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 |---|---|---|---|---|---|
 | 1 | Essences below the level of their modifier | #31 | `0a931a4` | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
 | 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
-| 3 | Forgemark upgrades (Upgrading Forgemarks) | PR3 | `CODE3` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
+| 3 | Forgemark upgrades (Upgrading Forgemarks) | #33 | `7457540` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
 | 4 | Essence of the Abyss | | | to do | |
 | 5 | Adding a rune socket as a plan step | | | to do | |
 | 6 | Omen of Whittling in the search | | | to do | |
@@ -213,7 +213,7 @@ Verification: whole suite with seeds 211, 212 and 213, the last on `5819296` (37
 
 ## 3. Upgrading Forgemarks
 
-Pull request PR3, branch `feat/forgemark-upgrades`, on `feat/jewel-emotions` (#32). Last code commit `CODE3`.
+Pull request #33, branch `feat/forgemark-upgrades`, on `feat/jewel-emotions` (#32). Last code commit `7457540`.
 
 ### 3.1 The rule
 
@@ -278,19 +278,20 @@ Cost = 5 + 22.5 = **27.5 ex**. Solver: 27.5. Played out 20,000 times: 27.63, sta
 
 ### 3.6 Tests
 
-`tests/forgemark-upgrades.test.cjs`, seven tests; all fail on #32:
+`tests/forgemark-upgrades.test.cjs`, eight tests; all fail on #32:
 
 - *keeps the modifier ... one tier better and fractured*: every ordinary modifier and tier of every base at item level 35, engine and checker side by side: 3,919 upgrades, 1,234 of them past the item's level, 37 refusals at the highest tier.
 - *which currency goes on which item*: tools, item level 35 and 36, Magic, fractured, corrupted and crafted items; three marks of two grades in one Reforge; the checker's assumption, and only where it applies.
-- *the search's summary*: both classes and the Reforge against the rule functions on hand-made rings, up to two marks deep.
+- *the search's summary*: both classes and the Reforge against the rule functions on hand-made rings, up to two marks deep; and every ordinary step on rings whose modifiers the search knows by name, so the split of the low tiers is held against the real pool.
 - *the mark first*: the worked example to 1e-9, for both uses; a Chaos Orb first costs more; codes, note and page data; 4,000 crafts played out.
 - *the same ring where the mark is not used*: at 500 ex, at item level 36, without a price; and Light Radius, whose highest tier rolls at level 30.
+- *without a price for the mark ... changes no plan*: 25 or more crafts, fresh and bought, cost the same as in an engine that does not split the low tiers.
 - *two wanted modifiers marked before the one Reforge*: exactly two oils; a tier nothing else gives, through `planItem`; two tiers above the item's level refused.
 - *on random low-level crafts*: 16 plans or more agree with the plan played out, at least six of them with the mark.
 
 In the tests of #30 the menu has one grade more, and the helper that compares a search step with the rule functions moved to `tests/support/solver-kit.cjs`.
 
-Verification: SEEDS3. DIFF3. MUT3.
+Verification: whole suite with seeds 311 and 312 on the last code commit (381 tests, 380 pass, the other is the known defect of the bases without weights). Against #32 the staged engine is identical on 200 random crafts and 6,000 scripts, and the solver gives the same cost on 200 random crafts in markets that have no price for the mark (28 of them have no plan in either). 30 planted mistakes, all caught, four of them only after a test was added. One of those showed a slip, fixed in the last code commit: after the split only one of the two kinds of low tier was marked as having to go. A 31st sat in a check that could never act; the check is gone. Solve times are unchanged.
 
 Not covered: Bloodmarks; the mark on crafted and desecrated modifiers.
 
