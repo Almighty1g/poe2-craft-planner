@@ -216,3 +216,16 @@ test('a mod that only an essence or alloy gives says so in the picker, and two o
   const ctx = extra => Object.assign(E.planContext(b, [], [], two, 82, 'normal', 'custom', {leftovers: true, ...extra}), {league: 'challenge'});
   assert.match(goalProblem(ctx({})), /Astrid's Creativity/); assert.equal(goalProblem(ctx({extraCrafted: true})), null);
 });
+
+test('the cards tell how to finish: the owner\'s mace names its essence, and a Forgemark plan names the mark and the bench', () => {
+  const E = page(), V = E.context.V, b = Object.values(E.BASES).find(x => x.name === 'One Hand Mace');
+  setPrices(E, {...MARKETS.LIVE_LIKE, 'Perfect Essence of Abrasion': 3, 'Omen of Sinistral Crystallisation': 60}); E.PRICES.basePrice = 4;
+  const T = [E.flatten(b.mods.find(m => m.id === '5072'), 0), E.flatten(b.mods.find(m => m.essOnly && /Damage as Extra Physical/.test(m.name)), 0)];
+  const view = E.solverForPage(Object.assign(E.planContext(b, [], [], T, 81, 'normal', 'custom', {leftovers: true, basePrice: 4}), {league: 'challenge'}));
+  const shown = text(V.planViewHTML(view, {basePrice: 4}));
+  assert.match(shown, /Level of all Melee Skills.*Use Perfect Essence of Abrasion with Omen of Sinistral Crystallisation/);
+  const step = {kind: 'reforge', step: 'reforge at the Reforging Bench', price: 0, toGo: 1, chance: 1, results: [], item: 'x',
+    position: {rarity: 'rare', on: [], fractured: [], crafted: [], toRemove: [], blockers: [], others: {prefix: {plain: 0, crafted: 0, desecrated: 0}, suffix: {plain: 0, crafted: 0, desecrated: 0}}, marks: {prefix: {plain: 0, Greater: 1, Perfect: 0}, suffix: {plain: 0, Greater: 0, Perfect: 0}}}};
+  const words = V.planText({...view.plan, steps: [step]}, 'X');
+  assert.match(words, /a Forgemark in place of a prefix.*: reforge at the Reforging Bench/);
+});

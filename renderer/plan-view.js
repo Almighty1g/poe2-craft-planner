@@ -13,6 +13,10 @@ function planStop(plan){
 function pvExtras(p){
   const out=[];
   if(p.unrevealed) out.push("an unrevealed desecrated mod");
+  for(const side of ["prefix","suffix"]){
+    const n=p.marks?Object.values(p.marks[side]).reduce((a,b)=>a+b,0):0;
+    if(n) out.push(n===1?`a Forgemark in place of a ${side}`:`${n} Forgemarks in place of ${side}es`);
+  }
   if((p.toRemove||[]).length) out.push(`${pvJoin(p.toRemove)} (marked to remove)`);
   if(p.blockers.length) out.push(p.blockers.length===1?"1 mod in the way of one you want":p.blockers.length+" mods in the way of ones you want");
   for(const side of ["prefix","suffix"]){
@@ -27,7 +31,7 @@ function planCards(plan){
   const cards=new Map();
   for(const s of plan.steps){
     if(s.done || !s.step) continue;
-    const p=s.position, key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,s.step]);
+    const p=s.position, key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.marks||null,s.step]);
     const c=cards.get(key);
     if(!c) cards.set(key,{position:p,step:s.step,kind:s.kind,price:s.price||0,extras:[pvExtras(p)],weight:s.chance||0,toGo:s.toGo,results:s.results||[],merged:1});
     else {
@@ -47,8 +51,8 @@ function pvItem(c){
 }
 // The two ways to give an item up: a step of the player's, not a currency.
 const PV_AGAIN={restart:"Start over on a fresh base",rebuy:"Start over: buy another one like the item you started with"};
-// What to do, as a sentence. A reveal is something you do at the Well of Souls, not something you use up.
-const pvStep=c=>PV_AGAIN[c.kind]||(c.kind==="reveal"?c.step[0].toUpperCase()+c.step.slice(1):"Use "+c.step);
+// What to do, as a sentence. A reveal and a reforge are things you do at a place, not things you use up.
+const pvStep=c=>PV_AGAIN[c.kind]||(c.kind==="reveal"||c.kind==="reforge"?c.step[0].toUpperCase()+c.step.slice(1):"Use "+c.step);
 function planCardHTML(c,n){
   const also=c.position.rarity==="normal"||c.position.pending>0?"":`<p class="why">Also on it: ${escapeHTML(c.extras.length>3?"anything else":c.extras.join(", or "))}.</p>`;
   // Results are exact for one position; a merged card has several, so it only says what comes next.
