@@ -520,8 +520,10 @@ function rollFrom(tab,st,cap,R){
 }
 // transmute, augment, regal, exalt: add one random modifier.  annul: remove one.  chaos: remove one, then add one.
 // alch: the item becomes Rare with four new modifiers; the first comes with the orb and the other three as "roll"
-// steps that cost nothing and must follow at once (item.pending counts them).  essence_upgrade, essence_replace,
-// fracture: as named.  restart: put the item aside and take a fresh Normal base (needs a base price).
+// steps that cost nothing and must follow at once (item.pending counts them).  exalt with two: true (Omen of Greater
+// Exaltation): two modifiers, the second as one such "roll" step, drawn on the side and from the minimum level that
+// item.owed notes.  essence_upgrade, essence_replace, fracture: as named.  restart: put the item aside and take a
+// fresh Normal base (needs a base price).
 const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart"];
 // Is this modifier, or one of its group, among these modifiers?
 function sharesGroup(mods,mod){ const g=mod.groups||[]; return mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg))); }
@@ -538,19 +540,32 @@ const pickUniform=(pool,R)=>pool[Math.min(pool.length-1,Math.floor(R()*pool.leng
 //   remove    {pool} one of these is removed, equal chances   |  {fixed} this one is removed
 //   add       {table} a weighted roll from this pool          |  {fixed} this modifier is added
 //   fracture  {pool} one of these is fractured, equal chances
-//   pending   how many "roll" steps must follow at once
+//   pending   how many "roll" steps must follow at once;  owed: {side, minLvl} for those steps (absent: anywhere, any level)
 //   reset     true: the item is replaced by a fresh Normal base
 // keep (optional) says which modifiers the caller will not give up to a removal that is certain.
 function craftSpec(C,st,a,keep){
   switch(a.kind){
     case "transmute": case "augment":
       return {rarity:"magic",add:{table:C.table(a.side,a.minLvl)}};
-    case "regal": case "exalt":
-      return {rarity:a.kind==="regal"?"rare":st.rarity,add:{table:C.table(a.side,a.minLvl)}};
+    case "regal": case "exalt": {
+      const spec={rarity:a.kind==="regal"?"rare":st.rarity,add:{table:C.table(a.side,a.minLvl)}};
+      if(a.kind==="exalt" && a.two){
+        // Omen of Greater Exaltation: "your next Exalted Orb will add two random modifiers". It needs two open slots,
+        // on the side omen's side when one is used; with fewer the orb is refused and nothing is used up (players'
+        // reports). The second modifier follows at once as a step of its own, like the modifiers an Orb of Alchemy
+        // owes: on the same side and with the same minimum modifier level as the first.
+        const lim=craftLimits(C.cap,st.rarity), open=x=>lim[x]-st.mods.filter(m=>m.type===x).length;
+        if((a.side==="any"?open("prefix")+open("suffix"):open(a.side))<2) return {refusal:"needs_two_open_slots"};
+        spec.pending=1; spec.owed={side:a.side,minLvl:a.minLvl};
+      }
+      return spec;
+    }
     case "alch":      // "Upgrades a Normal or Magic item to a Rare item with 4 random modifiers. Current modifiers are not retained."
       return {rarity:"rare",clear:true,add:{table:C.table("any",0)},pending:3};
-    case "roll":
-      return {rarity:st.rarity,add:{table:C.table("any",0)},pending:st.pending-1};
+    case "roll": {    // a modifier the last orb still owes: any side and level for an Orb of Alchemy, else as noted in st.owed
+      const owed=st.owed||{side:"any",minLvl:0};
+      return {rarity:st.rarity,add:{table:C.table(owed.side,owed.minLvl)},pending:st.pending-1,owed:st.pending>1?st.owed||null:null};
+    }
     case "restart":
       return {rarity:"normal",reset:true};
     case "annul": {   // side "any": no omen, any modifier that is not fractured
@@ -619,7 +634,7 @@ function craftDraw(C,st,a,R,keep){
 function craftExtras(result,spec){
   if(spec.clear) result.cleared=true;
   if(spec.reset) result.reset=true;
-  if(spec.pending!=null) result.pending=spec.pending;
+  if(spec.pending!=null){ result.pending=spec.pending; if(spec.owed) result.owed=spec.owed; }
   return result;
 }
 // What holds for every action before its own rule is looked at: the action is one the engine knows, the item
@@ -663,6 +678,9 @@ function craftRefusal(C,st,a,keep){
   if(spec.add&&spec.add.table&&craftRemovals(spec).some(m=>!(craftRollPool(C,craftRollBase(st,spec,m),spec).tot>0))) return "empty_eligible_pool";
   return null;
 }
+// What the planner assumes about Omen of Greater Exaltation, said wherever a plan uses it. The item's own text is
+// only "your next Exalted Orb will add two random modifiers"; the rest is what players and guides report.
+const GREATER_EXALTATION_NOTE="Omen of Greater Exaltation: the plan uses it only when two slots are open, on the side omen's side when one is used with it (players report that the orb is refused otherwise; with a side omen that is not confirmed in game). Both modifiers are taken to follow the side omen and the orb's minimum modifier level, and to be drawn one after the other.";
 const CRAFT_REFUSAL_TEXT={
   unknown_policy_action:"This is not an action the planner knows.",
   item_cannot_be_modified:"A corrupted, sanctified or mirrored item cannot be crafted on.",
@@ -676,7 +694,8 @@ const CRAFT_REFUSAL_TEXT={
   essence_above_item_level:"The essence's modifier is above the item's level; not confirmed that the game allows this.",
   illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
   ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured one; desecrated modifiers do not count.",
-  roll_pending:"The Orb of Alchemy's remaining modifiers come first.",
+  roll_pending:"The modifiers the last orb still owes come first.",
+  needs_two_open_slots:"With Omen of Greater Exaltation an Exalted Orb needs two open modifier slots, on the side omen's side when one is used.",
   no_base_price:"Starting over needs the price of a fresh base."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
 // Throws when the rules refuse the action, so a wrong plan cannot run silently; ask craftRefusal first.
@@ -706,7 +725,8 @@ function craftResultMods(st,result){
 function craftResultState(st,result){
   const next=Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
   if(result.reset) next.corrupted=next.sanctified=next.mirrored=false;
-  if(result.pending>0) next.pending=result.pending; else delete next.pending;
+  if(result.pending>0){ next.pending=result.pending; if(result.owed) next.owed=result.owed; else delete next.owed; }
+  else { delete next.pending; delete next.owed; }
   return next;
 }
 // Every action the engine knows for this base, each with the currency it uses up. Built once per context.
@@ -723,6 +743,9 @@ function craftMenu(C){
   ORB_FAMILY.exalt.forEach(k=>{
     menu.push({kind:"exalt",...orb(k),side:"any",ledger:{["orb:"+k]:1}});
     sides.forEach(side=>menu.push({kind:"exalt",...orb(k),side,ledger:{["orb:"+k]:1,["omen:"+ADD_OMEN[side]]:1}}));
+    // With Omen of Greater Exaltation: two modifiers, alone or with a side omen.
+    menu.push({kind:"exalt",...orb(k),side:"any",two:true,ledger:{["orb:"+k]:1,"omen:greater_exalt":1}});
+    sides.forEach(side=>menu.push({kind:"exalt",...orb(k),side,two:true,ledger:{["orb:"+k]:1,["omen:"+ADD_OMEN[side]]:1,"omen:greater_exalt":1}}));
   });
   menu.push({kind:"annul",side:"any",ledger:{"orb:annul":1}});
   sides.forEach(side=>menu.push({kind:"annul",side,ledger:{"orb:annul":1,["omen:"+ANNUL_OMEN[side]]:1}}));
@@ -981,7 +1004,7 @@ function policyAction(C,policy,st,rt){
   return {stageId:"validate",kind:"terminal",status:"failed",reason:"incomplete_policy"};
 }
 
-function simSnapshot(st){ return Object.assign({rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?{pending:st.pending}:{}); }
+function simSnapshot(st){ return Object.assign({rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{}); }
 function simStopReason(opts){
   if(opts.signal && opts.signal.aborted) return "cancelled";
   if(opts.deadline && (opts.now||Date.now)()>=opts.deadline) return "deadline";
@@ -1014,8 +1037,8 @@ function* simTrialSteps(C,S,R,opts){
     if(simStateError({rarity:result.rarity,mods},C.cap)) return finish("failed","illegal_result_state");
     for(const [k,q] of Object.entries(a.ledger||{})){ counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); }
     st.rarity=result.rarity; st.mods=mods;
-    if(result.pending!=null) st.pending=result.pending;
-    if(result.reset){ st.corrupted=st.sanctified=st.mirrored=false; st.pending=0; rt.replUsed=false; }
+    if(result.pending!=null){ st.pending=result.pending; st.owed=result.pending>0?result.owed||null:null; }
+    if(result.reset){ st.corrupted=st.sanctified=st.mirrored=false; st.pending=0; st.owed=null; rt.replUsed=false; }
     if(a.kind==="essence_replace") rt.replUsed=true;
     actions+=used; operations++;
     const {removed,added,fractured}=result;

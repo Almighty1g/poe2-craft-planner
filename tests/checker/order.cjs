@@ -11,10 +11,11 @@
 const rules = require('./rules.cjs');
 
 // A step: {tools: [names], removed: {id, tier} | null, added: {id, tier} | null, fractured: id | null}
-// A unit is one step, or a list of steps that belong together (an Orb of Alchemy and its three further modifiers).
+// A unit is one step, or a list of steps that belong together (an Orb of Alchemy and its three further modifiers;
+// an Exalted Orb with Omen of Greater Exaltation and its second modifier).
 const key = m => m ? `${m.id}|${m.tier}` : '-';
 const resultKey = r => [r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
 // Everything a step could do at that point, with the chances, as one comparable line.
 const shapeOf = results => results.map(r => `${resultKey(r)}=${r.p.toFixed(12)}`).sort().join(' ; ');
 const stepsOf = unit => Array.isArray(unit) ? unit : [unit];
@@ -72,6 +73,7 @@ const LABELS = {
 function labels(item, unit) {
   const step = stepsOf(unit)[0], act = rules.actOf(item, step.tools), set = new Set(LABELS[act]);
   if (act === 'chaos' && step.tools.includes('Omen of Whittling')) set.add('whittling');
+  if (act === 'exalt' && step.tools.includes('Omen of Greater Exaltation')) set.add('two-at-once');
   return set;
 }
 
@@ -91,6 +93,7 @@ const PRECEDENCE = [
   {id: 'SL3', first: 'adds', later: 'adds', relation: 'changes', text: 'When one side is full an add without a side omen can only land on the other side.', source: 'glossary: Item Rarity'},
   {id: 'SL4', first: 'adds', later: 'removes', relation: 'undo', text: 'A random removal after an add can take the modifier that was just added.', source: 'item texts'},
   {id: 'SL5', first: 'removes', later: 'removes', relation: 'changes', text: 'Each removal changes which modifiers the next random removal can hit.', source: 'item texts'},
+  {id: 'SL6', first: 'removes', later: 'two-at-once', relation: 'first', text: 'Omen of Greater Exaltation needs two open slots, on the side omen\'s side when one is used with it; a removal that opens the second slot comes first.', source: 'item text; player reports and guides'},
   {id: 'SL7', first: 'adds', later: 'essence-swap', relation: 'changes', text: 'A replacing essence removes at random unless its own side is full; filling that side first narrows what it can remove.', source: 'player reports and guides'},
   {id: 'SL10', first: 'adds', later: 'whittling', relation: 'changes', text: 'Omen of Whittling removes the lowest-level modifier, so every add or removal before it can change which one that is.', source: 'item text; player reports'},
   {id: 'SL12', first: 'adds', later: 'removes', relation: 'first', text: 'A removal needs a modifier it is able to remove: not fractured, and on the omen\'s side.', source: 'item texts; glossary: Fractured Modifiers'},
