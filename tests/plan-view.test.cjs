@@ -67,7 +67,7 @@ test('the page passes both runes to the engine, saves them, and has dropped the 
   assert.match(html, /astrids:\$\("#astrids"\)\.checked/); assert.match(html, /checked=c\.astrids===true/);
   assert.doesNotMatch(html, /5th mod comes from/);
 });
-test('copied steps are the plan's own cards, as plain text', () => {
+test('copied steps are the cards of the plan, as plain text', () => {
   const E = page(), V = E.context.V, {plan} = E.solverForPage(ring(E, 5)), copied = V.planText(plan, 'Craft: Ring');
   assert.equal(copied.split('\n').filter(l => /^\d+\. /.test(l)).length, V.planCards(plan).length);
   assert.match(copied, /1\. A fresh Normal base: use Greater Orb of Transmutation/); assert.match(copied, /start over on a fresh base/);
