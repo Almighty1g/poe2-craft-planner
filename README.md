@@ -43,6 +43,12 @@ To plan from a half-finished item instead of a Normal base (what the Finish My I
 `start: {rarity: 'rare', keep: [{id, tier}], remove: [{id, tier}]}`; `crafted: true` and `fractured: true`
 mark such modifiers. An item the planner cannot work on comes back as `{ok: false, reason: 'invalid-item', message}`.
 
+Other inputs and answers of `planItem`: `serlesTriumph: true` (one more suffix) and `astridsCreativity: true` (a second
+crafted modifier) for the two augment runes; `{ok: false, reason: 'target-cannot-roll', message}` when a wanted
+modifier can never come onto the item (a tier above the item's level, or no spawn weight on that base);
+`oddsBasis` (`'community'` weights, or `'placeholder'` on the bases for which no weights are known) and `caveats`,
+the assumptions the plan makes, as plain sentences.
+
 The crafting rules themselves can be asked directly. With `C = E.planContext(...)` and an item
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`
 says why an action cannot be used, `E.craftOutcomes(C, item, action)` gives every result with its exact chance,
