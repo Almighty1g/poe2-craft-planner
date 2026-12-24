@@ -509,10 +509,18 @@ test('the listed steps tell how to finish: on the owner\'s mace, which uses up s
   // take the same step read as one, and every such kind of the long list is in the short one.
   const kinds = list => new Set(list.map(s => [...s.position.on].join('+') + '|' + [...s.position.blocked].join('+') + '|' + s.position.rarity + '|' + (s.done ? 'done' : s.step)));
   assert.ok(all.steps.length > plan.steps.length); assert.deepEqual([...kinds(plan.steps)].sort(), [...kinds(all.steps)].sort());
-  // With still less room the way to a finished mace is there all the same.
-  const short = E.solvePlan(C, {max: 6});
+  // With still less room the way to a finished mace is there all the same, and it is the likeliest finished mace.
+  const short = E.solvePlan(C, {max: 6}), likeliest = allFinished.slice().sort((x, y) => y.chance - x.chance)[0];
   assert.ok(short.steps.length < plan.steps.length, `${short.steps.length} items`);
   assert.ok(checkListedSteps(assert, short, 'the short list').has(ABRASION));
+  assert.ok(plan.steps.some(s => s.id === likeliest.id) && short.steps.some(s => s.id === likeliest.id), 'the likeliest finished item is listed');
+  assert.deepEqual([...short.steps].filter(s => s.done).map(s => s.id), [likeliest.id], 'and with so little room no other');
+  // The threshold: asked for the items that one craft in five passes through, the list holds every such item and
+  // fewer items than the list from one in a hundred.
+  const common = E.solvePlan(C, {max: 500, minChance: 0.2}), ids = new Set(common.steps.map(s => s.id));
+  assert.ok(common.steps.length < all.steps.length, `${common.steps.length} items from one in five, ${all.steps.length} from one in a hundred`);
+  for (const s of all.steps) if (s.chance >= 0.2) assert.ok(ids.has(s.id), s.item);
+  checkListedSteps(assert, common, 'the list from one in five');
   // Played out 2,500 times: for every listed item the share of finished maces that passed through it, and for every
   // tool the number a finished mace used, are what the plan says.
   const played = playedThrough(E, C, S, 2500, 41);

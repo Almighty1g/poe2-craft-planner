@@ -1015,11 +1015,10 @@ function solverBranches(R,opts,passing){
   const reach=new Float64Array(n), from=new Int32Array(n).fill(-1); reach[0]=1;
   for(let changed=true, pass=0; changed && pass<n; pass++){ changed=false;
     for(let u=0;u<n;u++) if(reach[u]>0) for(const [v,p] of chain.succ[u]) if(v!==u && reach[u]*p>reach[v]*(1+1e-12)){ reach[v]=reach[u]*p; from[v]=u; changed=true; } }
-  // The whole line from the start to every listed finished item: how a craft that ends there goes.
-  for(const v of [...listed]) if(isDone(v)) for(let u=from[v]; u>0; u=from[u]) listed.add(u);
-  // From every listed item to a finished one through listed items. The items on those lines have such a way
-  // already. Every other listed item gets the shortest way to one of them (often: start over, and on from the
-  // start), or to a finished item of its own.
+  // From every listed item to a finished one through listed items. A listed finished item comes with the whole line
+  // from the start (how a craft that ends there goes; listed below), and the items on such a line have their way.
+  // Every other listed item gets the shortest way to one of them (often: start over, and on from the start), or to
+  // a finished item of its own.
   const settled=new Set(); for(const d of listed) if(isDone(d)) for(let u=d; u>=0 && !settled.has(u); u=from[u]) settled.add(u);
   const far=new Int32Array(n).fill(-1), next=new Int32Array(n).fill(-1), queue=[];
   for(let v=0;v<n;v++) if(settled.has(v) || isDone(v)){ far[v]=0; queue.push(v); }
@@ -1027,7 +1026,7 @@ function solverBranches(R,opts,passing){
   for(let k=0;k<queue.length;k++){ const v=queue[k]; for(const [u] of before[v]) if(far[u]<0){ far[u]=far[v]+1; queue.push(u); } }
   for(let u=0;u<n;u++) if(far[u]>0){ let best=0; for(const [v,p] of chain.succ[u]) if(v!==u && far[v]===far[u]-1 && p>best){ best=p; next[u]=v; } }
   for(const v of [...listed].sort((x,y)=>far[x]-far[y] || x-y)) for(let w=v; w>=0 && !settled.has(w); w=next[w]){ settled.add(w); listed.add(w); }
-  // (A finished item that came into the list that way gets its line from the start as well.)
+  // The whole line from the start to every listed finished item.
   for(const v of [...listed]) if(isDone(v)) for(let u=from[v]; u>0; u=from[u]) listed.add(u);
   // In the order a craft comes to them: from the start, each step's likeliest result first.
   const order=[0], seen=new Set([0]);

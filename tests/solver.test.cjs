@@ -735,4 +735,8 @@ test('the chance that a craft passes through an item, restarts included: a made-
   const Q = E.context.solverPassing(R);
   near(Q.finishes, 1 / 17, 'an attempt finishes'); near(Q.chance[Q.chain.ids.indexOf(2)], 0.5, 'B'); near(Q.chance[Q.chain.ids.indexOf(1)], 1, 'A');
   near(Q.visits[Q.chain.ids.indexOf(1)], 2 / 0.8, 'visits to A'); near(Q.counts.second, 2.5, 'the second tool');
+  // Two results of one step that lead to the same item count together: B is back at A with 0.1 and with 0.2.
+  R.choice[1] = step(1, [3, 2], [0.5, 0.5]); R.choice[2] = step(2, [1, 1, 0], [0.1, 0.2, 0.7]);
+  const T = E.context.solverPassing(R);
+  near(T.finishes, 1 / 17, 'an attempt finishes'); near(T.chance[T.chain.ids.indexOf(2)], 0.5, 'B'); near(T.counts.third, 2, 'the third tool');
 });
