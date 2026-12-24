@@ -781,7 +781,7 @@ function renderPlan(html){
   out.innerHTML=`<div class="sharebar"><button class="btn sm" id="copysteps">📋 Copy steps</button>`+
     `<button class="btn sm ghost" id="copycode">🔗 Copy craft code</button>`+
     `<span class="copymsg" id="copymsg"></span></div>`+
-    itemPreviewHTML(lastBase,lastItemMods)+autoSimHTML(AUTOSIM)+html+
+    itemPreviewHTML(lastBase,lastItemMods)+autoSimHTML(AUTOSIM)+(SOLVED?SOLVED.html:"")+html+
     desecrationSection(lastBase,lastDesTargets)+shoppingListHTML();
   out.style.display="block";
   out.scrollIntoView({behavior:"smooth",block:"start"});
@@ -790,7 +790,7 @@ function renderPlan(html){
   out.querySelectorAll(".step .num").forEach(n=>n.onclick=()=>n.closest(".step").classList.toggle("done"));
 }
 // The auto-simulator's verdict describes a tested policy, including incomplete and unknown outcomes.
-let AUTOSIM=null, activeSimulation=null, planRun=0;
+let AUTOSIM=null, SOLVED=null, activeSimulation=null, planRun=0;   // SOLVED: the order worked out by craft-solver.js
 function cancelPendingSimulation(){
   if(!activeSimulation)return;
   activeSimulation.abort(); activeSimulation=null; planRun++;
@@ -821,7 +821,7 @@ function autoSimHTML(res){
 async function planWithSim(ctx){
   if(activeSimulation) activeSimulation.abort();
   const controller=new AbortController(), request=++planRun;
-  activeSimulation=controller; STRAT=null; SIMRES=null; AUTOSIM=null; resetLedger();
+  activeSimulation=controller; STRAT=null; SIMRES=null; AUTOSIM=null; SOLVED=null; resetLedger();
   out.style.display="block";
   out.innerHTML=`<div class="simbox"><h4>Testing crafting strategies…</h4><p class="legend" id="simprogress">Checking legal actions and comparing candidate policies.</p><button class="btn sm ghost" id="cancelsim">Cancel simulation</button></div>`;
   const cancel=$("#cancelsim");
@@ -833,9 +833,17 @@ async function planWithSim(ctx){
     }});
     if(request!==planRun||controller.signal.aborted)return;
     AUTOSIM=result;
+    // The order of steps worked out for this craft (craft-solver.js). It is shown above the tested strategy and
+    // changes nothing in it. The page is given one moment to show the note before the search starts.
+    if(typeof solverForPage==="function"){
+      const note=$("#simprogress"); if(note) note.textContent="Working out the order of steps for this craft…";
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if(request!==planRun||controller.signal.aborted)return;
+      SOLVED=solverForPage(ctx);
+    }
     const choice=result.best||result.bestConditional;
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
-    else {resetLedger(); out.innerHTML=autoSimHTML(result);}
+    else {resetLedger(); out.innerHTML=autoSimHTML(result)+(SOLVED?SOLVED.html:"");}
   }catch(e){
     if(request!==planRun||controller.signal.aborted)return;
     resetLedger(); out.innerHTML=`<div class="simbox"><h4>Could not complete the simulation</h4><p>${escapeHTML(e.message||e)}</p><p>No crafting recommendation was generated. Check the inputs and try again.</p></div>`;

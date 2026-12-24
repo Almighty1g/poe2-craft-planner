@@ -230,11 +230,18 @@ function solverOutcomes(M,s,a){
   return null;
 }
 
+// The engine notes every tool it had to price by a guess, for the staged plan's own warning. The solver prices tools
+// the staged plan may never touch, so whatever it does is kept out of that note.
+function solverApart(work){
+  const gaps=new Set(priceGaps), zero=new Set(priceZero);
+  try{ return work(); } finally{ priceGaps=gaps; priceZero=zero; }
+}
+
 // ---------- solving ----------
 // The positions that can come up, and every step that can be taken in each with where it leads. Prices play no
 // part here, so one graph serves every price table.
-function solverGraph(C,opts){
-  opts=opts||{};
+function solverGraph(C,opts){ return solverApart(()=>solverGraphOf(C,opts||{})); }
+function solverGraphOf(C,opts){
   const M=solverModel(C), league=C.league||"challenge", maxStates=opts.maxStates||SOLVER_MAX_POSITIONS;
   // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
   // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
@@ -251,7 +258,8 @@ function solverGraph(C,opts){
   });
   const index=new Map(), states=[], acts=[];
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
-  const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false;
+  const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false, visited=0;
+  const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity;
   while(queue.length){
     const i=queue.pop(), s=states[i];
     if(s!==SOLVER_DEAD && solverDone(M,s)){ acts[i]=[]; continue; }
@@ -263,7 +271,9 @@ function solverGraph(C,opts){
       list.push({m,to,p,why});
     }
     acts[i]=list;
-    if(states.length>maxStates){ limited=true; break; }
+    // Too many positions, or too long (opts.maxMs): nothing is claimed about such a craft.
+    if(states.length>maxStates){ limited="positions"; break; }
+    if((++visited&127)===0 && clock()>=until){ limited="time"; break; }
   }
   for(let i=0;i<states.length;i++) if(!acts[i]) acts[i]=[];
   const N=states.length, done=states.map(s=>s!==SOLVER_DEAD && solverDone(M,s));
@@ -284,7 +294,7 @@ function solverGraph(C,opts){
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
   return {C,M,menu,states,index,acts,done,safe,first,start,limited,positions:N,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort()};
 }
-const SOLVER_MAX_POSITIONS=60000;
+const SOLVER_MAX_POSITIONS=40000;
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
 // equations V(i) = price(i) + sum of chance x V(result), with V = 0 on a finished item.
 // The unknowns are eliminated one at a time, the one that ties the fewest others together first, so the work
@@ -434,7 +444,7 @@ function solverFirstPlan(G,live,usable,cost){
 function solverSolve(G,priceOf,opts){
   opts=opts||{}; priceOf=priceOf||G.C.p;
   const {states,acts,done,safe,menu}=G, N=states.length;
-  const trueCost=menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0));
+  const trueCost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
   // A step that costs nothing could be repeated for ever at no cost, and then a plan that never ends would look
   // as good as one that does. Every step is given a price of at least a billionth of an Exalted Orb while solving.
   const floored=trueCost.some(c=>!(c>=SOLVER_MIN_STEP)), cost=floored?trueCost.map(c=>c>=SOLVER_MIN_STEP?c:SOLVER_MIN_STEP):trueCost;
@@ -542,6 +552,17 @@ function solverDescribe(M,s){
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the Orb of Alchemy to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
+// The same position as data, for a page that wants to draw it: which wanted modifiers are on the item, missing or
+// blocked, and how many other modifiers sit on each side.
+function solverPositionData(M,s){
+  if(s===SOLVER_DEAD) return {dead:true};
+  const names=test=>M.T.filter((t,i)=>test(i)).map(t=>t.name), others={};
+  for(const x of M.sides) others[x]={plain:s.j[x],crafted:s.jc[x],desecrated:s.jd[x]};
+  return {rarity:s.r,on:names(i=>s.t[i]===1),missing:names(i=>!s.t[i] && !solverBlocked(M,s,i)),blocked:names(i=>!s.t[i] && solverBlocked(M,s,i)),
+    fractured:names(i=>s.f[i]===1),crafted:names(i=>s.c[i]===1),
+    blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k]})).filter(b=>b.count>0),
+    others,pending:s.pend};
+}
 // What a step uses up, by in-game name. A further modifier of an Orb of Alchemy uses up nothing.
 function solverTools(a){
   return Object.keys(a.ledger).map(k=>k===NEW_BASE?"a fresh base":keyName(k).name);
@@ -560,15 +581,16 @@ function solverBranches(R,opts){
   const reach=new Map([[R.start,1]]), order=[R.start], out=[];
   for(let n=0;n<order.length && out.length<max;n++){
     const i=order[n], a=R.choice[i], pr=reach.get(i);
-    if(R.done[i]){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),chance:pr,done:true,toGo:0}); continue; }
-    if(!a){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),chance:pr,stuck:true,toGo:R.V[i]}); continue; }
+    const position=solverPositionData(R.M,R.states[i]);
+    if(R.done[i]){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,done:true,toGo:0}); continue; }
+    if(!a){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,stuck:true,toGo:R.V[i]}); continue; }
     const step=R.menu[a.m], results=[];
     for(let k=0;k<a.to.length;k++){
       const j=a.to[k]; results.push({chance:a.p[k],what:a.why[k],to:j,done:!!R.done[j]});
       if(j!==i && !reach.has(j) && pr*a.p[k]>=minChance){ reach.set(j,pr*a.p[k]); order.push(j); }
     }
     results.sort((x,y)=>y.chance-x.chance);
-    out.push({id:i,item:solverDescribe(R.M,R.states[i]),chance:pr,step:solverStepText(step),kind:step.kind,tools:solverTools(step),
+    out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,step:solverStepText(step),kind:step.kind,tools:solverTools(step),
       ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results});
   }
   return out;
@@ -583,32 +605,42 @@ function solverPlanKeys(R){
 }
 // Play the plan on full items with the trial loop and the rule functions. Returns the mean cost with its standard
 // error, so that the solver's own number can be compared with it honestly.
+// opts.maxMs stops the playing-out after that time; opts.maxActions bounds one trial (the trial loop's own limit
+// otherwise). A trial cut short by either is counted in "cut", not in the mean: the mean of the finished trials
+// is then too low (the long, dear trials are the ones that were cut), and "allFinished" is false.
 function solverSimulate(C,R,n,seed,opts){
-  const policy=solverPolicy(C,R), rng=mulberry(seed==null?12345:seed), costs=[], reasons={}, counts={}; let trials=0;
-  for(let i=0;i<n;i++){
-    const t=simTrial(C,policy,rng,opts); trials++;
-    reasons[t.reason]=(reasons[t.reason]||0)+1;
-    if(t.status==="completed"){ costs.push(t.cost); for(const k in t.counts) counts[k]=(counts[k]||0)+t.counts[k]; }
-  }
+  opts=opts||{};
+  const policy=solverPolicy(C,R), rng=mulberry(seed==null?12345:seed), costs=[], reasons={}, counts={}; let trials=0, cut=0;
+  const clock=opts.now||Date.now, deadline=opts.maxMs>0?clock()+opts.maxMs:null, trialOpts=deadline?Object.assign({},opts,{deadline}):opts;
+  solverApart(()=>{
+    for(let i=0;i<n;i++){
+      if(deadline && clock()>=deadline) break;
+      const t=simTrial(C,policy,rng,trialOpts); trials++;
+      reasons[t.reason]=(reasons[t.reason]||0)+1;
+      if(t.status==="completed"){ costs.push(t.cost); for(const k in t.counts) counts[k]=(counts[k]||0)+t.counts[k]; }
+      else if(t.status==="censored") cut++;
+    }
+  });
   const m=costs.length, mean=m?costs.reduce((a,b)=>a+b,0)/m:Infinity;
   const variance=m>1?costs.reduce((a,b)=>a+(b-mean)*(b-mean),0)/(m-1):0;
   for(const k in counts) counts[k]/=m||1;
-  return {trials,completed:m,mean,standardError:m?Math.sqrt(variance/m):Infinity,reasons,counts};
+  return {asked:n,trials,completed:m,cut,allFinished:m===n,mean,standardError:m?Math.sqrt(variance/m):Infinity,reasons,counts};
 }
 // Solve a craft and describe the outcome. ok is false, with a reason, when there is nothing to plan:
 //   impossible-goal   the wanted item cannot exist, or a target can never come onto this item
 //   invalid-item      the starting item is not a legal item
 //   search-limited    more positions than the limit; nothing is claimed
 //   no-certain-plan   every plan can end on an item that cannot be finished (and no base price was given)
-function solvePlan(C,opts){
-  opts=opts||{};
+function solvePlan(C,opts){ return solverApart(()=>solverPlanOf(C,opts||{})); }
+function solverPlanOf(C,opts){
   const startError=simStateError(craftStart(C),C.cap);
   if(startError) return {ok:false,reason:"invalid-item",detail:startError};
   const goal=compileCraftPolicy(C,{}).goalError;
   if(goal) return {ok:false,reason:"impossible-goal",detail:goal};
-  const G=solverGraph(C,opts);
-  if(G.limited) return {ok:false,reason:"search-limited",positions:G.positions};
-  const R=solverSolve(G,null,opts);
+  const clock=opts.now||Date.now, began=clock(), G=solverGraph(C,opts);
+  if(G.limited) return {ok:false,reason:"search-limited",detail:G.limited,positions:G.positions};
+  // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
+  const R=solverSolve(G,null,opts.maxMs>0?Object.assign({},opts,{maxMs:Math.max(1,opts.maxMs-(clock()-began))}):opts);
   if(!R.certain) return {ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R};
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[k===NEW_BASE?"a fresh base":keyName(k).name]=sourceOf(k); });
@@ -628,7 +660,7 @@ function solvePlan(C,opts){
 // ---------- prices: what the plan hangs on ----------
 // The cost of keeping to a solved plan when the prices are different (every position keeps its step).
 function solverEvaluate(R,priceOf){
-  const cost=R.menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0));
+  const cost=solverApart(()=>R.menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
   return solverExactValues(R.states.length,i=>R.choice[i],cost)[R.start];
 }
 // Which prices decide the plan. One tool at a time, its price is moved to half, double, a tenth and ten times and
@@ -638,7 +670,8 @@ function solverEvaluate(R,priceOf){
 function solverSensitivity(R,opts){
   opts=opts||{};
   const used=new Set(); R.acts.forEach(list=>list.forEach(a=>Object.keys(R.menu[a.m].ledger).forEach(k=>used.add(k))));
-  const now=solverPlanKeys(R).join("|"), out=[], price=R.C.p;
+  const now=solverPlanKeys(R).join("|"), out=[], known={}; solverApart(()=>used.forEach(k=>{ known[k]=R.C.p(k); }));
+  const price=k=>k in known?known[k]:solverApart(()=>R.C.p(k));
   for(const key of [...used].sort()){
     if(!(price(key)>0)) continue;
     for(const direction of [[0.5,0.1],[2,10]]){
@@ -656,23 +689,42 @@ function solverSensitivity(R,opts){
 }
 
 // ---------- the smallest display ----------
+// Everything the page needs for one craft, in one call that never throws: the plan, the plan played out, and a
+// block of HTML. opts: maxMs for the search (default 6 s; a plan cut short is valid, only not proven cheapest),
+// trials and simMs for the playing-out (default 300 trials or 1.5 s, whichever comes first), seed.
+function solverForPage(C,opts){
+  opts=Object.assign({maxMs:6000,trials:300,simMs:1500,seed:12345},opts||{});
+  try{
+    const plan=solvePlan(C,{maxMs:opts.maxMs,guessed:!!opts.guessed});
+    const sim=plan.ok && opts.trials>0?solverSimulate(C,plan.solution,opts.trials,opts.seed,{maxMs:opts.simMs}):null;
+    return {plan,sim,html:solverPlanHTML(plan,sim)};
+  }catch(e){
+    const message=String(e&&e.message||e);
+    return {plan:{ok:false,reason:"error",detail:message},sim:null,
+      html:`<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">The order could not be worked out (${escapeHTML(message)}). The plan below is not affected.</p></div>`};
+  }
+}
 // The plan as a short block of HTML: its cost, what the number rests on, and the positions the craft most often
 // passes through with the step to take in each. simulated (optional) is the result of solverSimulate.
 function solverPlanHTML(plan,simulated){
   if(!plan || !plan.ok){
     const why={"impossible-goal":"the wanted item cannot be made as entered","invalid-item":"the starting item is not a legal item",
-      "search-limited":"the craft has more positions than the search limit","no-certain-plan":"every plan can end on an item that cannot be finished; with a base price the planner can start over instead"}[plan&&plan.reason]||"no plan";
+      "search-limited":"the craft is too large to work out in the time and size allowed","no-certain-plan":"every plan can end on an item that cannot be finished; with a base price the planner can start over instead"}[plan&&plan.reason]||"no plan";
     return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p></div>`;
   }
   const pct=x=>x>=0.995?"100%":x<0.005?"<1%":Math.round(x*100)+"%";
   const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>use <b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
     `<br><span class="legend">${(s.results||[]).slice(0,4).map(r=>pct(r.chance)+" "+escapeHTML(r.what)).join(" · ")}</span></li>`).join("");
-  const check=simulated&&simulated.completed?` Played out ${simulated.completed} times on full items: about <b>${costDisp(simulated.mean)}</b>.`:"";
-  const guess=(plan.guessedPrices.length?`<p class="legend"><b>⚠ Not reliable:</b> no price is known for ${plan.guessedPrices.map(escapeHTML).join(", ")}, so this plan rests on a rough guess.</p>`:"")
+  const played=!simulated||!simulated.completed?"":simulated.allFinished
+    ?` Played out ${simulated.completed} times on full items: about <b>${costDisp(simulated.mean)}</b> on average.`
+    :` Played out on full items, ${simulated.completed} of ${simulated.trials} tries finished in the time allowed; their average, ${costDisp(simulated.mean)}, leaves out the longest tries and is too low.`;
+  const notes=(plan.converged?"":`<p class="legend"><b>⚠ Search cut short:</b> this plan finishes for certain and its cost is exact, but a cheaper plan may exist.</p>`)
+    +(plan.guessedPrices.length?`<p class="legend"><b>⚠ Not reliable:</b> no price is known for ${plan.guessedPrices.map(escapeHTML).join(", ")}, so this plan rests on a rough guess.</p>`:"")
     +(plan.builtinPrices.length?`<p class="legend"><b>⚠ Dated prices:</b> ${plan.builtinPrices.map(escapeHTML).join(", ")} ${plan.builtinPrices.length>1?"are":"is"} priced from the built-in estimates of ${FALLBACK_DATE}, which may be far off.</p>`:"")
-    +(plan.leftOut.length?`<p class="legend"><b>Not considered, for lack of a price:</b> ${plan.leftOut.map(escapeHTML).join(", ")}. Enter a price for any of them and the planner will use it where it pays.</p>`:"");
+    +(plan.leftOut.length?`<p class="legend"><b>Not considered, for lack of a price:</b> ${plan.leftOut.map(escapeHTML).join(", ")}. Enter a price for any of them and the planner will use it where it pays.</p>`:"")
+    +(plan.notModelled.length?`<p class="legend"><b>Not considered:</b> ${plan.notModelled.map(escapeHTML).join(", ")} (the order search has no model for ${plan.notModelled.length>1?"them":"it"} yet; the tested strategies below may use ${plan.notModelled.length>1?"them":"it"}).</p>`:"");
   return `<div class="simbox"><h4>Order worked out for this craft</h4>
-    <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${check}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${guess}
+    <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${notes}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>
     <ol>${rows}</ol></div>`;
 }

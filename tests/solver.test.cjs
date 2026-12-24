@@ -282,7 +282,8 @@ test('a tool with no price is left out of the plan and named; asked to guess, th
   // With a price for everything nothing is left out and nothing is flagged.
   const priced = engineFor('BUILTIN_LIKE'), full = priced.solvePlan(ringCraft(priced));
   assert.equal(full.reliable, true); assert.deepEqual([full.guessedPrices, full.leftOut, full.builtinPrices].map(list => [...list]), [[], [], []]);
-  assert.doesNotMatch(priced.solverPlanHTML(full), /Not reliable|Not considered|Dated prices/);
+  assert.doesNotMatch(priced.solverPlanHTML(full), /Not reliable|Not considered, for lack of a price|Dated prices/);
+  assert.match(priced.solverPlanHTML(full), /<b>Not considered:<\/b> Omen of Whittling \(the order search has no model for it yet/);
 });
 
 test('which prices decide the plan: the Orb of Annulment at four prices, and the sensitivity list', () => {
@@ -339,4 +340,116 @@ test('a time limit leaves a plan that finishes for certain, marked as not proven
   const sim = E.solverSimulate(C, cut, 1500, 9);
   assert.equal(sim.completed, sim.trials, 'the unfinished plan still finishes every time');
   assert.ok(agrees(cut.expected, sim), `its cost is known: ${cut.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+});
+
+// ---------- 6. a large craft, limits of time, and the page ----------
+
+const MACE = ['#% increased Physical Damage', 'Adds # to # Physical Damage', '#% increased Physical Damage, +# to Accuracy Rating',
+  '#% increased Attack Speed', '#% increased Critical Hit Chance', '+# to Level of all Melee Skills'];
+// A two-hand mace of item level 79; tiers[i] is the wanted tier of MACE[i] (1 is the best), 0 leaves it out.
+function maceCraft(E, tiers, basePrice) {
+  const mace = baseNamed(E, 'Two Hand Mace');
+  const targets = MACE.map((name, i) => tiers[i] ? E.flatten(mace.mods.find(m => m.name === name && !m.des), tiers[i] - 1) : null).filter(Boolean);
+  return Object.assign(E.planContext(mace, [], [], targets, 79, 'normal', 'custom', {basePrice}), {league: 'challenge'});
+}
+
+test('a two-hand mace with six wanted modifiers (three physical prefixes, attack speed, critical chance, +4 melee) is worked out in seconds', () => {
+  const E = engineFor('LIVE_LIKE'), C = maceCraft(E, [5, 5, 5, 5, 4, 2], 5), began = Date.now(), plan = E.solvePlan(C), ms = Date.now() - began;
+  assert.equal(plan.ok, true); assert.equal(plan.converged, true, 'the plan is proven cheapest');
+  assert.ok(plan.positions > 3000 && plan.positions < 40000, `${plan.positions} positions`);
+  assert.ok(ms < 45000, `${ms} ms`);                                   // about 3 s on the machine it was written on; a minute would be a defect
+  assert.ok(Number.isFinite(plan.expected) && plan.expected > 1000, `${plan.expected} ex`);
+  assert.ok(plan.tools.includes('a fresh base'), 'six targets are not repaired on one base when a base costs 5 ex');
+  assert.match(plan.steps[0].item, /^Normal: /); assert.equal(plan.steps[0].position.rarity, 'normal');
+  assert.deepEqual([...plan.steps[0].position.missing], C.targets.map(t => t.name));
+  // The +4 is the second-best tier: the best needs item level 81 and cannot roll on this item at all.
+  const melee = baseNamed(E, 'Two Hand Mace').mods.find(m => m.name === MACE[5]);
+  assert.ok(melee.tiers[0].ilvl > 79 && melee.tiers[1].ilvl <= 79);
+  const best = E.solvePlan(maceCraft(E, [0, 0, 0, 0, 0, 1], 5));
+  assert.deepEqual([best.ok, best.reason, best.detail], [false, 'impossible-goal', 'target_cannot_roll']);
+  // With the item it is about to be played on: every step of the plan is one the rules allow there.
+  const R = prng(17), policy = E.solverPolicy(C, plan.solution); let st = E.craftStart(C), steps = 0;
+  for (; steps < 400; steps++) {
+    const a = E.nextCraftAction(C, policy, st, {});
+    if (a.kind === 'terminal') { assert.equal(a.status, 'completed'); break; }
+    assert.equal(E.craftRefusal(C, st, a), null, `step ${steps}: ${a.kind}`);
+    st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+  }
+  assert.ok(steps > 20, `${steps} steps played`);
+});
+
+test('three of the mace\'s modifiers: the solver\'s number agrees with the plan played out', () => {
+  const E = engineFor('LIVE_LIKE'), C = maceCraft(E, [0, 5, 0, 5, 0, 2], 5), plan = E.solvePlan(C);
+  assert.equal(plan.ok, true);
+  const sim = E.solverSimulate(C, plan.solution, 2500, 21);
+  assert.equal(sim.allFinished, true);
+  assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+});
+
+test('limits of time: a search or a playing-out that is cut short says so and claims nothing more', () => {
+  const E = engineFor('BUILTIN_LIKE'), C = ringCraft(E), plan = E.solvePlan(C);
+  // Playing out: with a time limit not every trial is run; with a limit on steps a trial is cut and left out of the mean.
+  let tick = 0; const clock = () => (tick += 1);
+  const short = E.solverSimulate(C, plan.solution, 5000, 1, {maxMs: 4000, now: clock});
+  assert.ok(short.trials > 0 && short.trials < 5000, `${short.trials} trials`); assert.equal(short.asked, 5000); assert.equal(short.allFinished, false);
+  const capped = E.solverSimulate(C, plan.solution, 300, 1, {maxActions: 6});
+  assert.ok(capped.cut > 0 && capped.completed + capped.cut === 300 && capped.allFinished === false, JSON.stringify(capped.reasons));
+  assert.ok(capped.mean < plan.expected, 'the mean of the trials that finished within six steps is too low, and is not offered as a check');
+  // The search: no time for the positions means no plan and no claim.
+  tick = 0;
+  const none = E.solvePlan(C, {maxMs: 1, now: clock});
+  assert.deepEqual([none.ok, none.reason, none.detail], [false, 'search-limited', 'time']);
+  // Time that runs out between two rounds leaves the plan of the last round: valid, exact, not proven cheapest.
+  const G = E.solverGraph(C), full = E.solverSolve(G); tick = 0;
+  const cut = E.solverSolve(G, null, {maxMs: 5, now: () => (tick += 2)});
+  assert.ok(full.rounds > 3, `${full.rounds} rounds when left alone`);
+  assert.deepEqual([cut.rounds, cut.converged, cut.certain], [3, false, true]);
+  assert.ok(cut.expected >= full.expected - 1e-9 && Number.isFinite(cut.expected));
+  assert.ok(Math.abs(E.solverEvaluate(cut, C.p) - cut.expected) < 1e-9 * cut.expected, 'the cost given for the plan in hand is its exact cost');
+  const early = E.solvePlan(C, {maxRounds: 1});
+  assert.equal(early.ok, true); assert.equal(early.converged, false);
+  assert.match(E.solverPlanHTML(early), /Search cut short:<\/b> this plan finishes for certain and its cost is exact, but a cheaper plan may exist/);
+  assert.doesNotMatch(E.solverPlanHTML(plan), /Search cut short/);
+});
+
+test('the solver leaves no trace in the staged plan: its price notes and its ledger are untouched', () => {
+  const vm = require('node:vm'), E = createEngine(), C = ringCraft(E);          // no price table: most tools are unpriced
+  E.resetLedger();
+  const before = vm.runInContext('budgetNote()', E.context);
+  const plan = E.solvePlan(C, {guessed: true}); E.solverSimulate(C, plan.solution, 50, 1); E.solverSensitivity(plan.solution);
+  assert.equal(vm.runInContext('budgetNote()', E.context), before);
+  assert.doesNotMatch(before, /No price for/);
+});
+
+test('one call for the page: the plan, the plan played out and a block of HTML; it never throws', () => {
+  const E = engineFor('BUILTIN_LIKE'), C = ringCraft(E, {basePrice: 5}), page = E.solverForPage(C, {trials: 200});
+  assert.equal(page.plan.ok, true); assert.equal(page.sim.allFinished, true);
+  assert.match(page.html, /<h4>Order worked out for this craft<\/h4>/);
+  assert.match(page.html, /Expected cost about <b>[^<]+<\/b>\. Played out 200 times on full items: about <b>[^<]+<\/b> on average\./);
+  assert.match(page.html, /start over on a fresh base/);
+  // A craft that cannot be planned gives a block that says why; a broken call gives a block that says so.
+  const ring = baseNamed(E, 'Ring'), high = Object.assign(E.planContext(ring, [], [], [E.flatten(ring.mods.find(m => m.name === FIRE), 0)], 60, 'normal', 'custom'), {league: 'challenge'});
+  assert.match(E.solverForPage(high).html, /No plan: the wanted item cannot be made as entered\./);
+  const broken = E.solverForPage({});
+  assert.deepEqual([broken.plan.ok, broken.plan.reason, broken.sim], [false, 'error', null]);
+  assert.match(broken.html, /The order could not be worked out \(.+\)\. The plan below is not affected\./);
+});
+
+test('the page works the order out after the tested strategies and shows its block with them', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.resolve(__dirname, '../renderer/index.html'), 'utf8');
+  const a = html.indexOf("// The auto-simulator's verdict"), b = html.indexOf('/* ===================== LIVE PRICES', a);
+  assert.ok(a >= 0 && b > a);
+  assert.match(html, /autoSimHTML\(AUTOSIM\)\+\(SOLVED\?SOLVED\.html:""\)\+html\+/, 'the block is drawn between the tested strategy and its steps');
+  assert.ok(html.indexOf('<script src="craft-engine.js"></script>') < html.indexOf('<script src="craft-solver.js"></script>'), 'the solver is loaded after the engine');
+  const E = createEngine({extra: html.slice(a, b) + '\nglobalThis.PAGE={planWithSim,state:()=>({AUTOSIM,SOLVED})};'});
+  market(E, 'BUILTIN_LIKE');
+  const shown = [], out = {style: {}, innerHTML: ''};
+  Object.assign(E.context, {out, $: () => null, setTimeout, AbortController,
+    renderPlan: steps => { const s = E.context.PAGE.state(); shown.push({strategy: !!s.AUTOSIM, solved: s.SOLVED, steps}); }});
+  await E.context.PAGE.planWithSim(ringCraft(E, {basePrice: 5}));
+  assert.equal(shown.length, 1); assert.equal(shown[0].strategy, true);
+  assert.equal(shown[0].solved.plan.ok, true);
+  assert.match(shown[0].solved.html, /Order worked out for this craft/);
+  assert.ok(shown[0].solved.plan.expected > 20 && shown[0].solved.plan.expected < 120, `${shown[0].solved.plan.expected}`);
 });

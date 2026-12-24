@@ -17,7 +17,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // the solver (renderer/craft-solver.js)
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
-  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName'];
+  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -50,9 +50,11 @@ function createEngine({extra = ''} = {}) {
 // prices: {name: Exalted Orbs} for this call only, by in-game name ("Orb of Annulment": 124). They count as the
 //   caller's own prices; a name that is not given falls back as usual (built-in estimate, then a guess).
 // basePrice: what a fresh base of the same kind costs, in Exalted Orbs. Without it the planner never starts over.
-// solver: {trials, maxStates, sensitivity, guessed} or false. The solver works out the order of steps for this craft
+// solver: {trials, maxStates, maxMs, simMs, sensitivity, guessed} or false. The solver works out the order of steps for this craft
 //   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
-//   check (default 400; 0 for none). sensitivity: true adds which prices the plan hangs on (slower). A tool with no
+//   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds. maxMs stops the
+//   search after that many milliseconds: the plan in hand is then valid, only not proven cheapest (provenCheapest
+//   false). sensitivity: true adds which prices the plan hangs on (slower). A tool with no
 //   price at all is left out of the plan and named in solver.leftOut; guessed: true keeps such tools in at the
 //   engine's rough guess, and the plan is then marked as not reliable.
 function planItem(E, args) {
@@ -147,14 +149,16 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
 }
 
 // The solver's answer for one craft, as plain data.
-function solverSummary(E, C, seed, {trials = 400, maxStates, sensitivity = false, guessed = false} = {}) {
-  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), guessed});
+function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs, simMs, sensitivity = false, guessed = false} = {}) {
+  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs ? {maxMs} : {}), guessed});
   if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut};
-  const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed) : null;
-  // The two numbers agree when they are within four standard errors plus 2 per cent of each other.
-  const agrees = sim && sim.completed === sim.trials && Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 0.02 * plan.expected;
+  const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs ? {maxMs: simMs} : {}) : null;
+  // The two numbers agree when every trial finished and they are within four standard errors plus 2 per cent of
+  // each other. With trials cut short the mean is too low, and nothing is claimed.
+  const agrees = sim && sim.allFinished && Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 0.02 * plan.expected;
   return {ok: true, expectedExalted: plan.expected, positions: plan.positions, conditional: plan.conditional,
-    simulated: sim && {trials: sim.trials, completed: sim.completed, meanExalted: sim.mean, standardErrorExalted: sim.standardError, reasons: sim.reasons, counts: sim.counts, agrees: !!agrees},
+    simulated: sim && {asked: sim.asked, trials: sim.trials, completed: sim.completed, cut: sim.cut, allFinished: sim.allFinished,
+      meanExalted: sim.mean, standardErrorExalted: sim.standardError, reasons: sim.reasons, counts: sim.counts, agrees: !!agrees},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
     leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, provenCheapest: plan.converged,
     steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined};
