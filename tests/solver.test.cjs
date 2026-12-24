@@ -1246,3 +1246,314 @@ test('a method given as a rule: a bought Magic weapon with the hard modifier, an
     assert.ok(plan.tools.includes(AGAIN) && plan.tools.includes('Greater Essence of Abrasion'), 'the plan uses the same start');
   }
 });
+
+// ---------- 11. desecration in the search ----------
+// What the Well of Souls offers is not published, so the planner has no chance of its own for a reveal. With a
+// chance typed by the user (desChance: that one reveal offers the desecrated modifier asked for) the bone, the
+// reveal and Omen of Light are steps of the search like any other. Without one the plan stops before the bone,
+// leaves the slot open that the bone needs, and says what a try costs.
+
+const BONE = 'Preserved Collarbone', NECRO = 'Omen of Dextral Necromancy', LIGHT = 'Omen of Light', ECHOES = 'Omen of Abyssal Echoes';
+// A ring that is after Life, Fire Resistance and a desecrated suffix of the lord Kurgal.
+function desRing(E, opts, more) {
+  const ring = baseNamed(E, 'Ring'), t = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  const wanted = E.flatten(ring.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Kurgal'), 0);
+  const C = Object.assign(E.planContext(ring, (more && more.keep) || [], [], ((more && more.targets) || [t(LIFE, 2), t(FIRE, 2)]).concat([wanted]), 82, (more && more.rarity) || 'normal', more && more.keep ? 'finish' : 'custom', opts), {league: 'challenge'});
+  return {C, wanted};
+}
+
+test('desecration with a typed chance: the bone, the reveal and Omen of Light are steps of the plan, and the cost is what the chance makes of it', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  // A Rare ring that has its Life and nothing else to add but the desecrated suffix. Clearing a miss with Omen of
+  // Light and an Orb of Annulment costs 4 ex here; a bone with its two omens 7 ex; Omen of Abyssal Echoes 2 ex.
+  for (const chance of [1, 0.5, 0.2, 0.05]) {
+    const E = createEngine(); setPrices(E, {...MARKETS.CHEAP_OMENS, 'Orb of Annulment': 3, [LIGHT]: 1});
+    const ring = baseNamed(E, 'Ring'), life = E.flatten(ring.mods.find(m => m.name === LIFE && !m.des), 2);
+    const {C, wanted} = desRing(E, {desChance: chance}, {keep: [life], targets: [], rarity: 'rare'}), plan = E.solvePlan(C);
+    assert.equal(plan.ok, true); assert.equal(plan.conditional, false, 'the desecrated modifier is part of the plan');
+    assert.deepEqual([plan.goal.wanted, plan.goal.atLeast], [2, 2]); assert.ok(plan.goal.must.includes(wanted.name), 'it is a must');
+    // The method "bone, reveal, clear a miss, again" as a rule, without and with the reroll: its cost in closed form.
+    const method = echoes => (item, steps) => item.unrevealed ? steps.find(x => x.step.kind === 'reveal' && x.step.echoes === echoes)
+      : item.others.suffix.desecrated ? steps.find(x => x.step.kind === 'annul' && x.step.side === 'des') : steps.find(x => x.step.kind === 'desecrate' && x.step.grade === 'Preserved');
+    const plainRule = E.solverFollow(plan.solution, method(false)), echoRule = E.solverFollow(plan.solution, method(true));
+    const hit = 1 - (1 - chance) * (1 - chance), closed = (7 + (1 - chance) * 4) / chance, closedEcho = (9 + (1 - hit) * 4) / hit;
+    assert.ok(Math.abs(plainRule.expected - closed) < 1e-9 * closed, `chance ${chance}: ${plainRule.expected} against ${closed}`);
+    assert.ok(Math.abs(echoRule.expected - closedEcho) < 1e-9 * closedEcho, `chance ${chance}, with the reroll: ${echoRule.expected} against ${closedEcho}`);
+    // The plan is the cheaper of the two, or cheaper still.
+    assert.ok(plan.expected <= Math.min(closed, closedEcho) * (1 + 1e-9), `chance ${chance}: plan ${plan.expected}, by the book ${Math.min(closed, closedEcho)}`);
+    assert.ok(plan.tools.includes(BONE) && plan.tools.includes(NECRO) && plan.tools.includes('Omen of the Blackblooded'), plan.tools.join(', '));
+    assert.equal(plan.tools.includes(ECHOES), chance < 1 && closedEcho < closed, 'the reroll is bought exactly when it pays');
+    assert.equal(plan.desecration.inPlan, true); assert.equal(plan.desecration.chance, chance); assert.equal(plan.desecration.perTry, 7); assert.equal(plan.desecration.undo, 4);
+    assert.match(plan.desecration.note, /at the chance you typed: .*% that one reveal offers it\. That number is yours, not the game's\./);
+    assert.ok(plan.caveats.some(c => /What the Well of Souls offers is not published\. The plan uses the chance you typed/.test(c)));
+    if (chance === 0.2) {
+      // Played out on full items: the engine reveals with the same typed chance.
+      const sim = E.solverSimulate(C, plan.solution, 4000, 9, GUARD);
+      assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
+      assert.ok(sim.counts['bone:' + BONE] > 2 && sim.counts['omen:ab_light'] > 1, JSON.stringify(sim.counts));
+      // The steps as listed: the bone, then the reveal on the item that carries the unrevealed modifier.
+      const bone = plan.steps.find(s => s.kind === 'desecrate'), reveal = plan.steps.find(s => s.kind === 'reveal');
+      assert.match(bone.step, /^Preserved Collarbone with Omen of Dextral Necromancy and Omen of the Blackblooded$/); assert.equal(bone.results[0].what, 'an Unrevealed Desecrated modifier');
+      assert.equal(reveal.position.unrevealed, true); assert.match(reveal.item, /an Unrevealed Desecrated modifier/); assert.match(reveal.step, /^reveal at the Well of Souls/);
+      assert.deepEqual([...reveal.results].map(r => r.what).sort(), ['reveals ' + wanted.name, 'reveals a desecrated modifier that was not asked for'].sort());
+      assert.match(E.solverPlanHTML(plan), /<b>Desecration:<\/b> The desecrated modifier is part of this plan/);
+    }
+  }
+});
+
+test('desecration without a chance: the bone is not planned, the plan ends with the slot open that the bone needs, and says what a try costs', () => {
+  const E = engineFor('LIVE_LIKE'), {C, wanted} = desRing(E, {basePrice: 5}), plan = E.solvePlan(C);
+  assert.equal(plan.ok, true); assert.equal(plan.conditional, true); assert.equal(C.desChance, null);
+  assert.ok(!plan.tools.includes(BONE) && !plan.steps.some(s => s.kind === 'desecrate' || s.kind === 'reveal'));
+  assert.deepEqual([plan.goal.wanted, plan.goal.must.includes(wanted.name)], [2, false], 'the goal of this plan is the two ordinary modifiers');
+  const d = plan.desecration;
+  assert.deepEqual([d.inPlan, d.chance, d.target, d.side, d.perTry, d.tryWith], [false, null, wanted.name, 'suffix', 7, 'Preserved Collarbone with Omen of Dextral Necromancy and Omen of the Blackblooded']);
+  assert.ok(Math.abs(d.undo - 125.9) < 1e-9); assert.equal(d.undoWith, 'Orb of Annulment with Omen of Light');
+  assert.match(d.note, /is not part of the cost above: what the Well of Souls offers is not published, so the planner has no chance for it\. The plan ends with a suffix slot left open for it\. Each try costs 7 ex/);
+  assert.match(d.note, /If one try in N succeeds, that is about N × 7 ex \+ \(N − 1\) × 126 ex\. Type the chance you expect/);
+  assert.match(E.solverPlanHTML(plan), /The desecrated modifier is not part of this number\./);
+  // With other modifiers allowed to stay the slot matters: every finished item has a suffix slot open and no desecrated modifier.
+  const loose = desRing(E, {basePrice: 5, leftovers: true}), free = E.solvePlan(loose.C), policy = E.solverPolicy(loose.C, free.solution), rng = E.mulberry(5);
+  assert.equal(free.ok, true); let finished = 0, withOthers = 0;
+  for (let i = 0; i < 300; i++) {
+    const trial = E.simTrial(loose.C, policy, rng, {maxActions: 5000}); if (trial.status !== 'completed') continue;
+    finished++; const mods = [...trial.terminalState.mods];
+    assert.equal(trial.terminalState.rarity, 'rare'); assert.ok(mods.filter(m => m.type === 'suffix').length <= 2, 'a suffix slot is open'); assert.ok(!mods.some(m => m.des));
+    if (mods.length > 2) withOthers++;
+  }
+  assert.ok(finished === 300 && withOthers > 30, `${finished} finished, ${withOthers} with other modifiers`);
+  // The same craft without the desecrated modifier may fill that slot, and is no dearer for it.
+  const ring = baseNamed(E, 'Ring'), t = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  const without = E.solvePlan(Object.assign(E.planContext(ring, [], [], [t(LIFE, 2), t(FIRE, 2)], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'}));
+  assert.ok(without.expected <= free.expected * (1 + 1e-9), `${without.expected.toFixed(2)} without the desecrated modifier, ${free.expected.toFixed(2)} with its slot kept open`);
+  assert.equal(without.desecration, null);
+});
+
+test('the better the chance of a reveal, the cheaper the craft; and a desecrated modifier that is lost can be desecrated again', () => {
+  const E = engineFor('LIVE_LIKE');
+  const costs = [1, 0.5, 0.2, 0.05].map(chance => E.solvePlan(desRing(E, {basePrice: 5, desChance: chance}).C).expected);
+  for (let i = 1; i < costs.length; i++) assert.ok(costs[i - 1] < costs[i], costs.map(c => c.toFixed(1)).join(' < '));
+  const ordinary = E.solvePlan(desRing(E, {basePrice: 5}).C).expected;
+  assert.ok(Math.abs(costs[0] - (ordinary + 7)) < 1e-6 * costs[0], `a certain reveal adds one bone with its omens: ${costs[0].toFixed(2)} against ${ordinary.toFixed(2)} + 7`);
+  // A Rare ring that already carries the desecrated suffix, with an unwanted prefix and an unwanted suffix to remove.
+  // Any removal on the suffix side can take the desecrated modifier. Without a chance it cannot come back, so there
+  // is no plan that finishes for certain; with one it can be desecrated again, and there is.
+  const ring = baseNamed(E, 'Ring'), flat = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  const kept = E.flatten(ring.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Kurgal'), 0);
+  const craft = opts => Object.assign(E.planContext(ring, [kept], [flat(MANA, 4), flat(COLD, 4)], [flat(LIFE, 2)], 82, 'rare', 'finish', opts), {league: 'challenge'});
+  const careful = E.solvePlan(craft({})), bold = E.solvePlan(craft({desChance: 0.5}));
+  assert.equal(careful.ok, false); assert.equal(careful.reason, 'no-certain-plan');
+  assert.equal(E.solverModel(craft({})).T.find(t => t.des).lost, true);
+  assert.equal(bold.ok, true); assert.equal(bold.solution.M.T.find(t => t.des).lost, false);
+  assert.equal(bold.desecration.inPlan, true); assert.ok(bold.tools.includes(BONE), 'the plan desecrates again when the modifier was taken');
+  const sim = E.solverSimulate(craft({desChance: 0.5}), bold.solution, 800, 31, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(bold.expected, sim), `solver ${bold.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+});
+
+test('the solver offers a bone exactly when the rules allow it and it can give the wanted modifier; its results for bone, reveal and Omen of Light are the rules\'', () => {
+  const E = engineFor('BUILTIN_LIKE'), R = prng(5150 + SHIFT), bases = Object.values(E.BASES).filter(b => E.weightsKnown(b) && b.mods.some(m => m.des));
+  let bonesOffered = 0, bonesRefused = 0, reveals = 0, lights = 0;
+  for (let n = 0; n < 120; n++) {
+    const base = pick(R, bases), ilvl = pick(R, [35, 50, 64, 82, 82]), pool = base.mods.filter(m => m.des && m.tiers.some(t => t.ilvl <= ilvl));
+    if (!pool.length) continue;
+    const raw = pick(R, pool), wanted = E.flatten(raw, pick(R, raw.tiers.map((t, i) => i).filter(i => raw.tiers[i].ilvl <= ilvl)));
+    const ordinary = base.mods.filter(m => !m.des && m.tiers.some(t => t.ilvl <= ilvl) && !(m.groups || []).some(g => (raw.groups || []).includes(g)));
+    const target = E.flatten(pick(R, ordinary), 0), chance = pick(R, [0.1, 0.5, 1]);
+    const C = Object.assign(E.planContext(base, [], [], [target, wanted], ilvl, 'normal', 'custom', {desChance: chance, basePrice: R() < 0.5 ? 5 : null}), {league: 'challenge'});
+    const M = E.solverModel(C), menu = E.craftMenu(C), D = M.des, level = raw.tiers[wanted.tierIdx].ilvl;
+    assert.ok(D, 'the wanted desecrated modifier is in the model'); assert.equal(D.chance, chance);
+    let st = E.craftStart(C);
+    for (let step = 0; step < 14; step++) {
+      const s = E.solverPosition(M, st); if (s === 'dead') break;
+      for (const a of menu.filter(x => x.kind === 'desecrate' || x.kind === 'reveal' || (x.kind === 'annul' && x.side === 'des'))) {
+        const refused = E.craftRefusal(C, st, a), model = E.solverOutcomes(M, s, a), what = `${base.name}, item level ${ilvl}, ${E.solverStepText(a)} on ${E.solverDescribe(M, s)}`;
+        if (a.kind === 'desecrate') {
+          const bone = E.CLIENT_FACTS.bones[a.bone], fits = a.side === wanted.type && (a.lord || null) === D.lord && bone.minModLevel <= level;
+          assert.equal(!!model, !refused && fits, `${what}: rules ${refused || 'allow'}, the bone ${fits ? 'fits' : 'does not fit'} the wanted modifier`);
+          if (model) bonesOffered++; else bonesRefused++;
+        } else if (a.kind === 'reveal') { assert.equal(!!model, !refused && s.u === 1, what); if (model) reveals++; }
+        // Omen of Light: on a desecrated modifier that has to go, never on the wanted one or on one that can still become it.
+        else { assert.equal(!!model, !refused && !st.mods.some(m => E.simSatisfies(m, wanted)) && s.u === 0, what); if (model) lights++; }
+        if (!model) continue;
+        const real = new Map(), mine = new Map();
+        for (const o of E.craftOutcomes(C, st, a)) { const k = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(k, (real.get(k) || 0) + o.p); }
+        for (const [p, u] of model) { const k = E.solverKey(u); mine.set(k, (mine.get(k) || 0) + p); }
+        assert.deepEqual([...mine.keys()].sort(), [...real.keys()].sort(), what);
+        for (const [k, p] of real) assert.ok(Math.abs(p - mine.get(k)) < 1e-12, `${what}: ${p} against ${mine.get(k)}`);
+      }
+      // Walk on: towards desecration more often than chance would.
+      const legal = E.legalCraftActions(C, st).filter(a => a.kind !== 'restart' || R() < 0.1); if (!legal.length) break;
+      const keen = legal.filter(a => a.kind === 'desecrate' || a.kind === 'reveal' || (a.kind === 'annul' && a.side === 'des') || a.kind === 'regal' || a.kind === 'transmute');
+      st = E.craftResultState(st, E.craftDraw(C, st, pick(R, keen.length && R() < 0.7 ? keen : legal), R));
+    }
+  }
+  assert.ok(bonesOffered > 60 && bonesRefused > 200 && reveals > 60 && lights > 20, `${bonesOffered} bones offered, ${bonesRefused} not, ${reveals} reveals, ${lights} uses of Omen of Light`);
+});
+
+test('on random crafts that are after a desecrated modifier, with a chance for the reveal (until 30 have a plan), the plan plays out cleanly and lists what the rules give', t => {
+  // (About one random craft in sixteen has a desecrated modifier among its wanted ones; the others are passed over.)
+  const E = engineFor('BUILTIN_LIKE'), tally = {}; let plans = 0, withBone = 0, exact = 0, desSteps = 0, drawn = 0;
+  for (let n = 0; n < 6000 && plans < 30; n++) {
+    const seed = 9000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 17 + 3);
+    if (!craft.targets.some(x => x.des) && !craft.keepers.some(x => x.des)) continue;
+    drawn++;
+    const make = chance => { const C = contextOf(E, craft); C.desChance = chance; if (basePrice != null) C.basePrice = basePrice; C.leftovers = leftovers; return C; };
+    const basePrice = R() < 0.4 ? pick(R, [1, 5, 40]) : null, leftovers = R() < 0.5, chance = pick(R, [0.1, 0.3, 0.6, 1]), C = make(chance);
+    const what = `seed ${seed}: ${craft.base}, item level ${craft.itemLvl}, ${craft.rarity}, kept ${JSON.stringify(craft.keepers)}, unwanted ${JSON.stringify(craft.junk)}, to add ${JSON.stringify(craft.targets)}, chance ${chance}, base price ${basePrice}`;
+    const plan = E.solvePlan(C, {maxStates: 2500});
+    tally[plan.ok ? 'plan' : plan.reason] = (tally[plan.ok ? 'plan' : plan.reason] || 0) + 1;
+    if (!plan.ok) { assert.ok(['impossible-goal', 'invalid-item', 'search-limited', 'no-certain-plan'].includes(plan.reason), `${what}: ${plan.reason}`); continue; }
+    plans++; assert.equal(plan.conditional, false, what); if (plan.tools.some(x => / (Jawbone|Rib|Collarbone|Cranium)$/.test(x))) withBone++;
+    const sim = E.solverSimulate(C, plan.solution, 8, seed, {maxActions: 3000, ...GUARD});
+    assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
+    const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S); let st = E.craftStart(C);
+    for (let step = 0; step < 40; step++) {
+      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
+      assert.equal(E.craftRefusal(C, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
+      const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s)), listed = new Map(), real = new Map();
+      for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
+      for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+      for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
+      if (a.kind === 'desecrate' || a.kind === 'reveal' || (a.kind === 'annul' && a.side === 'des')) desSteps++;
+      if (s === 'dead' || s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
+      st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+    }
+    // A better chance never makes the craft dearer.
+    if (chance < 1) { const sure = E.solvePlan(make(1), {maxStates: 2500}); if (sure.ok) assert.ok(sure.expected <= plan.expected * (1 + 1e-9) + 1e-9, `${what}: ${sure.expected} with a certain reveal, ${plan.expected} at ${chance}`); }
+  }
+  t.diagnostic(`${drawn} crafts drawn, ${plans} plans, ${withBone} with a bone; ${desSteps} desecration steps and ${exact} exact steps in the step-by-step crafts; ${JSON.stringify(tally)}`);
+  assert.ok(plans >= 30 && withBone >= 15 && desSteps >= 20, `${drawn} crafts drawn, ${plans} plans, ${withBone} with a bone, ${desSteps} desecration steps; ${JSON.stringify(tally)}`);
+});
+
+test('planItem takes the chance of a reveal: with it the solver\'s plan has the bone, without it the plan says what a try costs', () => {
+  const E = createEngine(), ring = Object.entries(E.BASES).find(([, b]) => b.name === 'Ring'), id = n => ring[1].mods.find(m => m.name === n && !m.des).id;
+  const des = ring[1].mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Kurgal');
+  const quick = {screenN: 12, finalN: 60, screenMs: 0, finalMs: 0, minTrials: 10}, everything = {...market(createEngine(), 'LIVE_LIKE')};
+  const ask = {baseId: ring[0], targets: [{id: id(LIFE), tier: 2}, {id: id(FIRE), tier: 2}, {id: des.id, tier: 0}], basePrice: 5, seed: 7, search: quick, prices: everything, solver: {trials: 400, simMs: 0, maxMs: 0}};
+  const without = planItem(E, ask), withChance = planItem(E, {...ask, desChance: 0.2});
+  assert.equal(without.solver.ok, true); assert.equal(without.solver.conditional, true);
+  assert.deepEqual([without.solver.desecration.inPlan, without.solver.desecration.perTry], [false, 7]); assert.ok(!without.solver.tools.includes(BONE));
+  assert.equal(withChance.solver.ok, true); assert.equal(withChance.solver.conditional, false);
+  assert.deepEqual([withChance.solver.desecration.inPlan, withChance.solver.desecration.chance], [true, 0.2]); assert.ok(withChance.solver.tools.includes(BONE));
+  assert.ok(withChance.solver.expectedExalted > without.solver.expectedExalted + 7, `${withChance.solver.expectedExalted} with the bone planned, ${without.solver.expectedExalted} up to the bone`);
+  assert.equal(withChance.solver.simulated.agrees, true, withChance.solver.simulated.note);
+  assert.deepEqual([withChance.goal.wanted, without.goal.wanted], [3, 2], 'with a chance the desecrated modifier is part of the goal');
+  for (const bad of [0, 1.2, -1, '20%']) assert.throws(() => planItem(E, {...ask, desChance: bad}), /desChance must be a number above 0 and up to 1/);
+  // The staged plan is as it was: its desecration is one priced attempt outside the simulation.
+  assert.equal(withChance.strategy && withChance.strategy.label, without.strategy && without.strategy.label);
+});
+
+test('a method given as a rule: a resistance ring with an essence, a desecrated suffix by bone, side omen and lich omen, and Exalted Orbs for the prefix', () => {
+  // What players describe for a resistance ring, as a rule for every item. The ring wants Fire Resistance, Life and
+  // a desecrated suffix of a lord; other modifiers may stay; a fresh ring costs 5 ex; the chance that a reveal
+  // offers the desecrated modifier is typed as one in four.
+  //   A fresh ring: Orb of Transmutation. A Magic ring: the Fire essence (start over if it does not fit).
+  //   A Rare ring without the desecrated suffix: a Preserved Collarbone with the suffix Necromancy omen and the lich
+  //   omen, then the reveal; a reveal that did not offer it: Orb of Annulment with Omen of Light, and again.
+  //   Then Exalted Orbs with the prefix omen until Life is there; prefixes full without it, or the suffix slot
+  //   taken before the bone: start over.
+  for (const chance of [0.25, 0.6]) {
+    const E = engineFor('CHEAP_OMENS'), {C, wanted} = desRing(E, {basePrice: 5, leftovers: true, desChance: chance});
+    const names = [...C.targets].filter(t => !t.des).map(t => t.name), [life, fire] = names, plan = E.solvePlan(C);
+    assert.equal(plan.ok, true);
+    const method = (item, steps) => {
+      const take = wanted => steps.find(x => wanted(x.step)), startOver = () => take(a => a.kind === 'restart');
+      if (item.dead) return startOver();
+      if (item.rarity === 'normal') return take(a => a.kind === 'transmute' && a.orb === 'transmute');
+      if (item.rarity === 'magic') return take(a => a.kind === 'essence_upgrade' && /Insulation/.test(a.essence)) || startOver();
+      if (!item.on.includes(fire)) return startOver();
+      if (item.unrevealed) return take(a => a.kind === 'reveal' && !a.echoes);
+      if (item.others.suffix.desecrated || item.others.prefix.desecrated) return take(a => a.kind === 'annul' && a.side === 'des') || startOver();
+      if (!item.on.includes(wanted.name)) return take(a => a.kind === 'desecrate' && a.grade === 'Preserved') || startOver();
+      return take(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'prefix' && !a.two) || startOver();
+    };
+    const followed = E.solverFollow(plan.solution, method);
+    assert.equal(followed.ok, true, `the method can be written with the steps the search knows: ${followed.reason} ${followed.item}`);
+    for (const tool of [BONE, NECRO, 'Omen of the Blackblooded', LIGHT, 'Orb of Annulment', 'Omen of Sinistral Exaltation']) assert.ok(followed.tools.includes(tool), `${tool} is part of the method`);
+    assert.ok(plan.expected <= followed.expected * (1 + 1e-9), `chance ${chance}: plan ${plan.expected.toFixed(1)}, method ${followed.expected.toFixed(1)}`);
+    assert.ok(plan.tools.includes(BONE), 'the plan desecrates too');
+    void life;
+  }
+});
+
+test('a desecrated modifier on the starting item that has to go: the plan can take it off with Omen of Light, and nothing else is at risk', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  // A Rare ring with Life and Fire Resistance to keep and a desecrated suffix nobody asked for.
+  const solve = light => {
+    const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Orb of Annulment': 10, [LIGHT]: light});
+    const ring = baseNamed(E, 'Ring'), flat = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+    const unwanted = E.flatten(ring.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Kurgal'), 0);
+    const C = Object.assign(E.planContext(ring, [flat(LIFE, 2), flat(FIRE, 2)], [unwanted], [], 82, 'rare', 'finish', {}), {league: 'challenge'});
+    return {E, C, plan: E.solvePlan(C)};
+  };
+  const cheap = solve(2), dear = solve(100000);
+  assert.equal(cheap.plan.ok, true);
+  assert.ok(Math.abs(cheap.plan.expected - 12) < 1e-9, `one Orb of Annulment and one Omen of Light: ${cheap.plan.expected}`);
+  assert.deepEqual([...cheap.plan.tools].sort(), ['Omen of Light', 'Orb of Annulment']);
+  const step = cheap.plan.steps[0];
+  assert.equal(step.step, 'Orb of Annulment with Omen of Light'); assert.deepEqual([...step.results].map(r => [r.chance, r.what, r.done]), [[1, 'removes the desecrated modifier', true]]);
+  assert.equal(cheap.plan.desecration, null, 'no bone is in question');
+  // With the omen out of reach the plan has to risk the two kept modifiers, and costs far more (or has no certain plan).
+  assert.ok(!dear.plan.ok || (dear.plan.expected > 50 && !dear.plan.tools.includes('Omen of Light')), dear.plan.ok ? `${dear.plan.expected}` : dear.plan.reason);
+  const sim = cheap.E.solverSimulate(cheap.C, cheap.plan.solution, 200, 3, GUARD);
+  assert.equal(sim.allFinished, true); assert.ok(Math.abs(sim.mean - 12) < 1e-9);
+});
+
+test('a method given as a rule: the physical weapon, carried on to the desecrated suffix', () => {
+  // The bought Magic mace of section 10 again, now with what players do next: once flat physical damage and Attack
+  // Speed are there, desecrate a suffix with a Preserved Jawbone and the suffix Necromancy omen (and the lich omen,
+  // which the item takes), reveal, and clear a miss with Omen of Light. Another mace on any other mishap. The chance
+  // of a good reveal is typed as three in ten; other modifiers may stay.
+  for (const price of [5, 60]) {
+    const E = engineFor('CHEAP_OMENS'), mace = baseNamed(E, 'Two Hand Mace'), t = (name, tier) => E.flatten(mace.mods.find(m => m.name === name && !m.des), tier);
+    const phys = t(MACE[0], 1), flat = t(MACE[1], 2), speed = t(MACE[3], 3), wanted = E.flatten(mace.mods.find(m => m.des && m.type === 'suffix' && m.faction), 0);
+    const C = Object.assign(E.planContext(mace, [phys], [], [flat, speed, wanted], 79, 'magic', 'finish', {startPrice: price, leftovers: true, desChance: 0.3}), {league: 'challenge'});
+    const plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason);
+    const method = (item, steps) => {
+      const take = w => steps.find(x => w(x.step)), again = () => take(a => a.kind === 'rebuy');
+      if (item.dead || !item.on.includes(phys.name)) return again();
+      if (item.rarity === 'magic') return take(a => a.kind === 'essence_upgrade' && /Abrasion/.test(a.essence)) || again();
+      if (!item.on.includes(flat.name)) return again();
+      if (item.unrevealed) return take(a => a.kind === 'reveal' && !a.echoes);
+      if (item.others.suffix.desecrated) return take(a => a.kind === 'annul' && a.side === 'des') || again();
+      const suffixes = item.on.filter(n => n === speed.name || n === wanted.name).length + item.blockers.filter(b => b.side === 'suffix').reduce((n, b) => n + b.count, 0) + Object.values(item.others.suffix).reduce((n, x) => n + x, 0);
+      if (!item.on.includes(speed.name)) return suffixes < 2 ? take(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'suffix' && !a.two) : again();   // keep a suffix slot for the bone
+      return take(a => a.kind === 'desecrate' && a.grade === 'Preserved') || again();
+    };
+    const followed = E.solverFollow(plan.solution, method);
+    assert.equal(followed.ok, true, `the method can be written with the steps the search knows: ${followed.reason} ${followed.item}`);
+    for (const tool of ['Preserved Jawbone', NECRO, LIGHT, 'Greater Essence of Abrasion', AGAIN]) assert.ok(followed.tools.includes(tool), `${tool} is part of the method`);
+    assert.ok(plan.expected <= followed.expected * (1 + 1e-9), `another mace at ${price} ex: plan ${plan.expected.toFixed(1)}, method ${followed.expected.toFixed(1)}`);
+    assert.ok(plan.tools.includes('Preserved Jawbone') || plan.tools.includes('Ancient Jawbone') || plan.tools.includes('Gnawed Jawbone'), 'the plan desecrates too');
+  }
+});
+
+test('a wanted modifier with two groups can have two blockers on the item at once, one of each group', () => {
+  // Found by the random crafts above (seed 9473). Some desecrated modifiers belong to two groups ("Dexterity and
+  // Intelligence"); no ordinary modifier does. An item can then carry a Dexterity modifier and an Intelligence
+  // modifier, both in the wanted one's way. The solver knew one kind of blocker per wanted modifier and side, so
+  // such an item was not in the plan ("position_not_in_plan"). A kind of blocker is now one group on one side.
+  const E = engineFor('BUILTIN_LIKE'), ring = baseNamed(E, 'Ring'), raw = name => ring.mods.find(m => m.name === name && !m.des);
+  const both = ring.mods.find(m => m.des && (m.groups || []).length === 2 && m.groups.includes('Dexterity') && m.groups.includes('Intelligence'));
+  assert.ok(both, 'a desecrated ring modifier of the groups Dexterity and Intelligence'); assert.equal(both.type, 'suffix');
+  const C = Object.assign(E.planContext(ring, [], [], [E.flatten(raw(LIFE), 3), E.flatten(both, 0)], 82, 'normal', 'custom', {desChance: 0.5, leftovers: true, basePrice: 5}), {league: 'challenge'});
+  const M = E.solverModel(C), at = M.T.findIndex(t => t.des), kinds = [...M.btypes.keys()].filter(k => M.btypes[k].side === 'suffix' && !M.btypes[k].flag && M.btypes[k].mask.includes(at));
+  assert.deepEqual(kinds.map(k => M.btypes[k].group).sort(), ['Dexterity', 'Intelligence'], 'two kinds of blocker on its side');
+  assert.ok(kinds.every(k => M.clash[k].includes(k)) && !M.clash[kinds[0]].includes(kinds[1]), 'one of a kind at most, and the two kinds do not exclude each other');
+  // An item with one of each: a position of its own, in the graph, with a step.
+  const dex = E.sMod(raw('+# to Dexterity'), 3), int = E.sMod(raw('+# to Intelligence'), 3), life = E.sMod(raw(LIFE), 3);
+  const two = E.solverPosition(M, {rarity: 'rare', mods: [life, dex, int]});
+  assert.notEqual(two, 'dead'); assert.deepEqual(kinds.map(k => two.b[k]), [1, 1]);
+  const plan = E.solvePlan(C), S = plan.solution; assert.equal(plan.ok, true);
+  assert.ok(S.index.has(E.solverKey(two)), 'the plan knows the item');
+  // With a Dexterity modifier on the item an Intelligence one can still be rolled, and the chances are the rules'.
+  const one = {rarity: 'rare', mods: [life, dex]}, exalt = S.menu.find(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'suffix' && !a.two), real = new Map(), mine = new Map();
+  for (const o of E.craftOutcomes(C, one, exalt)) { const k = E.solverKey(E.solverPosition(M, E.craftResultState(one, o))); real.set(k, (real.get(k) || 0) + o.p); }
+  for (const [p, u] of E.solverOutcomes(M, E.solverPosition(M, one), exalt)) { const k = E.solverKey(u); mine.set(k, (mine.get(k) || 0) + p); }
+  assert.ok(real.has(E.solverKey(two)) && real.get(E.solverKey(two)) > 0.01, 'the rules give the item with both');
+  assert.deepEqual([...mine.keys()].sort(), [...real.keys()].sort());
+  for (const [k, p] of real) assert.ok(Math.abs(p - mine.get(k)) < 1e-12, `${k}: ${p} against ${mine.get(k)}`);
+  // And the craft plays out.
+  const sim = E.solverSimulate(C, S, 400, 13, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+});
