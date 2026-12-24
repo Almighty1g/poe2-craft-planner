@@ -1207,6 +1207,14 @@ test('an item that has lost a must which cannot be put back is one that cannot b
   // Without a price for another item the plan takes no such risk, as before.
   const careful = E.solvePlan(craft({}));
   if (careful.ok) { const again = E.solverSimulate(craft({}), careful.solution, 200, 4, GUARD); assert.equal(again.allFinished, true, JSON.stringify(again.reasons)); }
+  // A kept crafted modifier that an essence does give is another matter: it can be put back, so losing it is not the end.
+  const life = ring.mods.find(m => m.name === LIFE && !m.des);
+  const back = Object.assign(E.planContext(ring, [flat(life, 2, {crafted: true})], [flat(other, 4)], [flat(fire, 3)], 82, 'rare', 'finish', {}), {league: 'challenge'});
+  const M2 = E.solverModel(back), kept = M2.T.find(t => t.id === life.id), from = E.craftStart(back), annul = E.craftMenu(back).find(a => a.kind === 'annul' && a.side === 'any');
+  assert.ok(kept.essU || kept.essR, 'an essence gives it'); assert.equal(kept.lost, false);
+  const without = E.craftResultState(from, E.craftOutcomes(back, from, annul).find(o => o.removed.id === life.id));
+  assert.notEqual(E.solverPosition(M2, without), 'dead', 'the item without it can still be finished');
+  assert.ok(E.solverOutcomes(M2, E.solverPosition(M2, from), annul).every(([, u]) => u !== 'dead'), 'and no removal of the plan ends the craft');
 });
 
 test('a method given as a rule: a bought Magic weapon with the hard modifier, an essence for the second, Exalted Orbs with a side omen, and another weapon on a miss', () => {
