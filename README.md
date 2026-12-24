@@ -39,6 +39,22 @@ From a shell: `node scripts/plan.cjs --bases`, `node scripts/plan.cjs --mods 2`,
 count-bounded search that repeats exactly for a fixed `seed`. Pin the engine and data hashes when another
 project depends on the results.
 
+To plan from a half-finished item instead of a Normal base (what the Finish My Item tab does), add
+`start: {rarity: 'rare', keep: [{id, tier}], remove: [{id, tier}]}`; `crafted: true` and `fractured: true`
+mark such modifiers. An item the planner cannot work on comes back as `{ok: false, reason: 'invalid-item', message}`.
+
+The crafting rules themselves can be asked directly. With `C = E.planContext(...)` and an item
+`{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`
+says why an action cannot be used, `E.craftOutcomes(C, item, action)` gives every result with its exact chance,
+and `E.craftResultState(item, result)` gives the item afterwards.
+
+### Changing the engine without changing what it does
+- `npm test` includes `tests/golden-traces.test.cjs`: 20 crafts, 4,000 simulated trials, every step pinned.
+  Re-record with `node tests/tools/record-golden-traces.cjs --keep` only when a change is meant to alter a trial.
+- `node tests/tools/engine-diff.cjs --old <older craft-engine.js>` compares two engine builds on seeded random
+  crafts; add `--scripted` to compare them on random items and random action lists, which reaches the
+  failure paths no real plan takes.
+
 ## Develop it (in VS Code)
 1. **Open the folder:** VS Code → File → Open Folder → `poe2-craft-planner-app`.
 2. **Install dependencies once:** open the built-in Terminal (Ctrl+`) and run `npm install`.
