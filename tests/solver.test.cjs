@@ -994,12 +994,15 @@ test('on 40 random crafts a price for Omen of Greater Exaltation never makes the
     assert.equal(without.ok, true, what); both++;
     assert.ok(!without.tools.includes(GREATER) && without.leftOut.includes(GREATER), what);
     assert.ok(withOmen.expected <= without.expected * (1 + 1e-9), `${what}: ${withOmen.expected} with the omen, ${without.expected} without`);
-    assert.equal(usesIt, withOmen.expected < without.expected * (1 - 1e-9), `${what}: the plan uses the omen exactly when that is cheaper`);
-    if (usesIt) cheaper++;
+    // A cheaper plan is cheaper because of the omen, and a plan that does not use it costs what the plan without it
+    // costs. (A plan can use the omen on an item it hardly ever comes to; the saving is then too small to see.)
+    const saves = withOmen.expected < without.expected * (1 - 1e-9);
+    if (saves) assert.ok(usesIt, `${what}: cheaper by ${without.expected - withOmen.expected} ex without using the omen`);
+    if (!usesIt) assert.ok(Math.abs(withOmen.expected - without.expected) <= 1e-9 * without.expected, `${what}: ${withOmen.expected} without using the omen, ${without.expected} without a price for it`);
+    if (saves) cheaper++;
   }
-  t.diagnostic(`${both} crafts solved both ways; the omen is used, and the plan cheaper, in ${used}`);
-  assert.ok(both >= 25 && used >= 8, `${both} crafts solved both ways, the omen used in ${used}`);
-  void cheaper;
+  t.diagnostic(`${both} crafts solved both ways; the omen is used in ${used}, and the plan is cheaper for it in ${cheaper}`);
+  assert.ok(both >= 25 && used >= 8 && cheaper >= 8, `${both} crafts solved both ways, the omen used in ${used}, cheaper in ${cheaper}`);
 });
 
 test('a method given as a rule: filling two open slots with one orb is within the search, pays at a low omen price, and the plan costs no more than it', () => {
