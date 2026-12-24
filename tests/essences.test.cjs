@@ -364,3 +364,119 @@ test('a modifier that never rolls does not tie the groups of other modifiers tog
   }
   assert.ok(compared >= 12, `${compared} steps compared`);
 });
+
+// ---------- 5. a craft from the owner's build ----------
+
+// A one-hand mace of item level 81 or higher (the level of "+4 to Level of all Melee Skills"), plain bases at 4 ex:
+// the +4 (a suffix) and "Gain 15-20% of Damage as Extra Physical Damage" from Perfect Essence of Abrasion (a prefix);
+// other modifiers may stay. The obvious route: roll the +4, then the essence with Omen of Sinistral Crystallisation,
+// so that only a prefix can go.
+const ABRASION = 'Perfect Essence of Abrasion', MELEE = '+# to Level of all Melee Skills', EXTRA = 'Gain #% of Damage as Extra Physical Damage', REQUIREMENTS = '#% reduced Attribute Requirements';
+function ownerMace(omens, withRequirements) {
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [ABRASION]: 60, [SINISTRAL]: omens, [DEXTRAL]: omens});
+  const mace = baseNamed(E, 'One Hand Mace'), raw = name => mace.mods.find(m => m.name === name && !m.des);
+  const targets = [E.flatten(raw(MELEE), 0), E.flatten(raw(EXTRA), 0)].concat(withRequirements ? [E.flatten(raw(REQUIREMENTS), 1)] : []);
+  const C = Object.assign(E.planContext(mace, [], [], targets, 82, 'normal', 'custom', {basePrice: 4, leftovers: true}), {league: 'challenge'});
+  const plan = E.solvePlan(C), S = plan.solution, M = S.M, at = name => M.T.findIndex(t => t.name === name);
+  return {E, C, mace, raw, plan, S, M, melee: at(targets[0].name), extra: at(targets[1].name), names: targets.map(t => t.name)};
+}
+// The route as a rule. Where the +4 is on the item and the essence's modifier is not: the essence, with the omen for
+// prefixes or with none; where that step cannot be used (no prefix to give up, the item not Rare yet) and everywhere
+// else: what the plan does.
+const routeOf = (o, side) => (item, steps, id) => {
+  const own = steps.find(x => x.act === o.S.choice[id]);
+  if (item.dead || !item.on.includes(o.names[0]) || item.on.includes(o.names[1])) return own;
+  return steps.find(x => x.step.kind === 'essence_replace' && x.step.essence === ABRASION && x.step.side === side) || own;
+};
+// The positions in which a plan uses the essence while the +4 is on the item and not locked.
+const essenceBesideSkills = o => o.S.states.map((s, i) => ({s, a: s !== 'dead' && o.S.choice[i] ? o.S.menu[o.S.choice[i].m] : null}))
+  .filter(x => x.a && x.a.kind === 'essence_replace' && x.s.t[o.melee] && !x.s.f[o.melee]);
+
+test('benchmark from the owner\'s build, a one-hand mace with +4 melee skills and the Abrasion prefix: the obvious route is the plan; without the omen the plan changes and costs more', () => {
+  const o = ownerMace(40, false), {E, mace, raw, plan} = o;
+  // What the route rests on, from the data: the +4 needs item level 81; the essence's modifier is a prefix of level 72.
+  assert.deepEqual([raw(MELEE).type, raw(MELEE).tiers[0].val, raw(MELEE).tiers[0].ilvl], ['suffix', '+4 to Level of all Melee Skills', 81]);
+  assert.deepEqual([raw(EXTRA).type, raw(EXTRA).essOnly, raw(EXTRA).tiers[0].val, raw(EXTRA).tiers[0].ilvl, raw(EXTRA).ess.map(e => e.n).join()], ['prefix', true, 'Gain 15–20% of Damage as Extra Physical Damage', 72, ABRASION]);
+  assert.equal(plan.ok, true, plan.reason);
+  assert.ok(plan.tools.includes(ABRASION) && plan.tools.includes(SINISTRAL) && !plan.tools.includes(DEXTRAL), plan.tools.join(', '));
+  // With the +4 on the item the plan uses the essence only with the omen for prefixes: only a prefix can go.
+  const beside = essenceBesideSkills(o);
+  assert.ok(beside.length >= 10 && beside.every(x => x.a.side === 'prefix' && x.a.random), `${beside.length} positions`);
+  // The omen needs a prefix to take: on a Rare mace with the +4 and no prefix the essence is no step, with or without
+  // the omen for prefixes, and the plan adds a modifier first.
+  const skills = E.sMod(raw(MELEE), 0), suffix = E.sMod(raw(REQUIREMENTS), 4), bare = {rarity: 'rare', mods: [skills, suffix]};
+  const withOmen = stepFor(E, o.C, ABRASION, 'prefix');
+  assert.equal(E.craftRefusal(o.C, bare, withOmen), 'no_removable_modifier');
+  assert.equal(E.solverOutcomes(o.M, E.solverPosition(o.M, bare), withOmen), null);
+  const next = o.S.menu[o.S.choice[o.S.index.get(E.solverKey(E.solverPosition(o.M, bare)))].m];
+  assert.equal(next.kind, 'exalt', 'a modifier is added first');
+  // The route, written as a rule, is expressible and costs what the plan costs: the plan is the route.
+  const route = E.solverFollow(o.S, routeOf(o, 'prefix'));
+  assert.equal(route.ok, true, route.reason);
+  assert.ok(Math.abs(route.expected - plan.expected) < 1e-6 * plan.expected, `route ${route.expected}, plan ${plan.expected}`);
+  assert.ok(plan.expected > 400 && plan.expected < 500, `${plan.expected.toFixed(1)} ex`);
+  // Played out: every finished mace has both, and the plan's number holds.
+  const sim = E.solverSimulate(o.C, o.S, 1500, 21, GUARD);
+  assert.equal(sim.completed, sim.trials, JSON.stringify(sim.reasons));
+  assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  const policy = E.solverPolicy(o.C, o.S), rng = E.mulberry(5);
+  for (let i = 0; i < 40; i++) {
+    const done = E.simTrial(o.C, policy, rng, {maxActions: 200000}); assert.equal(done.status, 'completed', done.reason);
+    const ids = [...done.terminalState.mods].map(m => m.id);
+    assert.ok(ids.includes(raw(MELEE).id) && ids.includes(raw(EXTRA).id));
+    assert.equal(done.terminalState.mods.find(m => m.id === raw(MELEE).id).ti, 0, '+4, not less');
+  }
+
+  // Without a Crystallisation omen (neither is to be had at any sensible price).
+  const w = ownerMace(1e7, false);
+  assert.equal(w.plan.ok, true, w.plan.reason);
+  assert.ok(!w.plan.tools.includes(SINISTRAL) && !w.plan.tools.includes(DEXTRAL) && w.plan.tools.includes(ABRASION), w.plan.tools.join(', '));
+  assert.ok(w.plan.expected > plan.expected * 1.1 && w.plan.expected < plan.expected * 1.5, `${w.plan.expected.toFixed(1)} ex without, ${plan.expected.toFixed(1)} ex with`);
+  // Beside an unlocked +4 the plan uses the essence only on a mace with two prefixes and three suffixes: as many
+  // modifiers as fit while a prefix slot is open, so that the +4 is the one to go one time in five.
+  const risky = essenceBesideSkills(w);
+  assert.ok(risky.length >= 1 && risky.every(x => x.a.side === 'any'), `${risky.length} positions`);
+  for (const x of risky) assert.deepEqual([E.context.solverCount(w.M, x.s, 'prefix'), E.context.solverCount(w.M, x.s, 'suffix')], [2, 3]);
+  // (One time in four where a Fracturing Orb has locked one of the others instead of the +4.)
+  const chances = risky.map(x => {
+    const lost = w.E.solverOutcomes(w.M, x.s, x.a).filter(([p, u]) => u !== 'dead' && !u.t[w.melee]).reduce((n, [p]) => n + p, 0), locked = x.s.jf.prefix + x.s.jf.suffix;
+    assert.ok(Math.abs(lost - 1 / (5 - locked)) < 1e-12, `the +4 goes with chance ${lost}, ${locked} of the others locked`);
+    return lost;
+  });
+  assert.ok(Math.abs(Math.min(...chances) - 0.2) < 1e-12);
+  // With three prefixes the essence without an omen is no step: players report that the removal then comes from the
+  // prefixes, which would make the omen needless here, but the planner does not rely on it.
+  const threePrefixes = {rarity: 'rare', mods: [E.sMod(raw(MELEE), 0)].concat(mace.mods.filter(m => !m.des && !m.essOnly && m.type === 'prefix').filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 3).map(m => E.sMod(m, m.tiers.length - 1)))};
+  assert.equal(w.E.craftRefusal(w.C, threePrefixes, stepFor(w.E, w.C, ABRASION, 'any')), 'essence_needs_room_on_its_side');
+  // The route without the omen (the essence as soon as the +4 is there) is expressible and costs more than the plan.
+  const plain = w.E.solverFollow(w.S, routeOf(w, 'any'));
+  assert.equal(plain.ok, true, plain.reason);
+  assert.ok(w.plan.expected < plain.expected, `plan ${w.plan.expected.toFixed(1)}, the essence at once ${plain.expected.toFixed(1)}`);
+  const simW = w.E.solverSimulate(w.C, w.S, 1500, 22, GUARD);
+  assert.equal(simW.completed, simW.trials, JSON.stringify(simW.reasons));
+  assert.ok(agrees(w.plan.expected, simW), `solver ${w.plan.expected.toFixed(1)}, played out ${simW.mean.toFixed(1)} ± ${simW.standardError.toFixed(1)}`);
+});
+
+test('the same mace with 30% reduced Attribute Requirements as well: dearer, and the omen saves more', () => {
+  const o = ownerMace(40, true), w = ownerMace(1e7, true), two = ownerMace(40, false);
+  assert.equal(o.raw(REQUIREMENTS).tiers[1].val, '30% reduced Attribute Requirements');
+  assert.equal(o.plan.ok, true, o.plan.reason); assert.equal(w.plan.ok, true, w.plan.reason);
+  assert.deepEqual({...o.plan.goal, must: o.plan.goal.must.length}, {wanted: 3, atLeast: 3, must: 0, leftovers: true});
+  assert.ok(o.plan.tools.includes(SINISTRAL) && !w.plan.tools.includes(SINISTRAL) && !w.plan.tools.includes(DEXTRAL));
+  assert.ok(o.plan.expected > two.plan.expected * 2, `${o.plan.expected.toFixed(1)} ex with the third modifier, ${two.plan.expected.toFixed(1)} ex without`);
+  assert.ok(w.plan.expected > o.plan.expected * 1.15, `${w.plan.expected.toFixed(1)} ex without the omen, ${o.plan.expected.toFixed(1)} ex with`);
+  // Beside an unlocked +4 the essence comes with the omen for prefixes, as in the route.
+  const beside = essenceBesideSkills(o);
+  assert.ok(beside.length >= 10 && beside.every(x => x.a.side === 'prefix'));
+  for (const [x, seed] of [[o, 31], [w, 32]]) {
+    const sim = x.E.solverSimulate(x.C, x.S, 600, seed, GUARD);
+    assert.equal(sim.completed, sim.trials, JSON.stringify(sim.reasons));
+    assert.ok(agrees(x.plan.expected, sim), `solver ${x.plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    const policy = x.E.solverPolicy(x.C, x.S), rng = x.E.mulberry(seed);
+    for (let i = 0; i < 20; i++) {
+      const done = x.E.simTrial(x.C, policy, rng, {maxActions: 400000}); assert.equal(done.status, 'completed', done.reason);
+      const requirement = done.terminalState.mods.find(m => m.id === x.raw(REQUIREMENTS).id);
+      assert.ok(requirement && requirement.ti <= 1, '30% or 35%');
+    }
+  }
+});
