@@ -87,3 +87,35 @@ test('both goal settings and the must-have marks are saved and loaded, and older
   // A must-have box is a flag, never a picked modifier.
   assert.equal(html.match(/input\[type=checkbox\]:checked"\)/g), null);
 });
+test('the craft is worked out in a worker, and on the page itself when a worker cannot run', async () => {
+  const E = page(), C = ring(E, 5), code = cut('// Works the order out in a background worker', '// UI runs the same search');
+  const vm = require('node:vm'), run = (Worker, ctx, signal) => { Object.assign(E.context, {Worker}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', E.context); return E.context.solveCraft(ctx, signal); };
+  const recipe = {base: '1', rest: [82, C.start, C.targets, [], 'custom', {basePrice: 5}]};
+  let sent, ended = 0;
+  class Good { postMessage(m) { sent = m; setTimeout(() => this.onmessage({data: {id: 1, solved: {plan: {ok: true, expected: 1}}}}), 0); } terminate() { ended++; } }
+  assert.equal((await run(Good, Object.assign(C, {recipe}))).plan.expected, 1); assert.equal(ended, 1);
+  assert.equal(sent.args.base, '1'); assert.equal(sent.league, 'challenge'); assert.equal(sent.prices.basePrice, 5); assert.ok(sent.prices.byName['Regal Orb'] > 0);
+  // Failing to start, failing to load and answering with an error all give the page's own answer.
+  class NoStart { constructor() { throw Error('blocked'); } }
+  class NoLoad { postMessage() { setTimeout(() => this.onerror({}), 0); } terminate() {} }
+  class Broken { postMessage() { setTimeout(() => this.onmessage({data: {id: 1, error: 'x'}}), 0); } terminate() {} }
+  for (const W of [undefined, NoStart, NoLoad, Broken]) assert.ok((await run(W, C)).plan.expected > 50);
+  const stop = new AbortController(); class Slow { postMessage() {} terminate() { ended++; } }
+  const waiting = run(Slow, C, stop.signal); stop.abort(); assert.equal(await waiting, null); assert.equal(ended, 2);
+});
+test('the worker loads the engine files in page order and gives the same answer', () => {
+  const vm = require('node:vm'), files = [], out = []; const box = vm.createContext({setTimeout, clearTimeout, console, postMessage: m => out.push(m)});
+  box.importScripts = (...names) => { files.push(...names); vm.runInContext(names.map(read).join('\n') + '\nglobalThis.PRICES=PRICES;', box); };
+  vm.runInContext(read('solve-worker.js'), box);
+  const order = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+  assert.deepEqual(files, order.filter(f => files.includes(f)));
+  const E = page(), C = ring(E, 5), {loaded, byName, meta, rates, display, league, ts, basePrice} = E.PRICES, same = E.solverForPage(C);
+  box.onmessage({data: {id: 7, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}]}, league: 'challenge', prices: plain({loaded, byName, meta, rates, display, league, ts, basePrice})}});
+  assert.equal(out[0].id, 7); assert.equal(out[0].error, undefined); assert.equal(out[0].solved.plan.expected, same.plan.expected); assert.equal(out[0].solved.sim.mean, same.sim.mean);
+  assert.equal(out[0].solved.plan.solution, undefined); structuredClone(out[0].solved);
+  // A desecrated target is not in the number, and the worker has to say so like the page does.
+  const des = E.flatten(E.BASES['1'].mods.find(m => m.des), 0);
+  box.onmessage({data: {id: 9, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}], desTargets: [des], plan: {targets: [...C.targets, des]}}, league: 'challenge', prices: {}}});
+  assert.equal(out[1].solved.plan.conditional, true);
+  box.onmessage({data: {id: 8, args: {base: 'nope', rest: []}, prices: {}}}); assert.ok(out[2].error);
+});

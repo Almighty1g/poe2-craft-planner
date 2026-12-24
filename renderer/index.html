@@ -615,6 +615,8 @@ function selectedFinish(){
   return rows;
 }
 
+// A craft for the engine, with the inputs it was made from so the background worker can make the same one.
+function craftCtx(...rest){ const ctx=simCtx(BASES[baseSel.value],...rest); ctx.recipe={base:baseSel.value,rest}; return ctx; }
 let lastBase=null, lastDesTargets=[], lastItemMods=[];   // remembered for the item preview + desecration section
 $("#go").addEventListener("click",()=>{
   const b=BASES[baseSel.value];
@@ -641,7 +643,7 @@ $("#go").addEventListener("click",()=>{
       mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=simCtx(b,itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length)});
+    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length)});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     planWithSim(ctx); return;
   }
@@ -659,7 +661,7 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted,...goalOptions(sel.filter(m=>!m.des).length)});
+  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted,...goalOptions(sel.filter(m=>!m.des).length)});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   planWithSim(ctx);
 });
@@ -862,6 +864,24 @@ function planAnswerHTML(recipe,desecration,shopping){
   return planViewHTML(SOLVED,{basePrice:PRICES.basePrice})+desecration+planShoppingHTML(SOLVED.sim,PRICES.basePrice)+
     `<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${shopping}</details>`;
 }
+// Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,
+// the page does the same work itself: slower to respond, same answer.
+function solveCraft(ctx,signal){
+  const here=()=>solverForPage(ctx);
+  if(typeof Worker==="undefined"||!ctx.recipe) return Promise.resolve(here());
+  return new Promise(resolve=>{
+    let worker, over=false;
+    const done=(value,fallback)=>{ if(over) return; over=true; if(worker) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
+    try{
+      worker=new Worker("solve-worker.js");
+      worker.onmessage=e=>done(e.data.solved,!e.data.solved);
+      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); done(null,true); };
+      if(signal) signal.addEventListener("abort",()=>done(null,false),{once:true});
+      const {loaded,byName,meta,rates,display,league,ts,basePrice}=PRICES;
+      worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice}});
+    }catch(error){ done(null,true); }
+  });
+}
 // UI runs the same search in short async batches. A changed input cancels its stale result.
 async function planWithSim(ctx){
   if(activeSimulation) activeSimulation.abort();
@@ -884,7 +904,9 @@ async function planWithSim(ctx){
       const note=$("#simprogress"); if(note) note.textContent="Working out the order of steps for this craft…";
       await new Promise(resolve=>setTimeout(resolve,0));
       if(request!==planRun||controller.signal.aborted)return;
-      SOLVED=solverForPage(ctx);
+      const solved=await solveCraft(ctx,controller.signal);
+      if(request!==planRun||controller.signal.aborted)return;
+      SOLVED=solved;
     }
     const choice=result.best||result.bestConditional;
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
