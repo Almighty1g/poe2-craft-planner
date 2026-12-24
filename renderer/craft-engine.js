@@ -240,7 +240,10 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   for(const side of ["prefix","suffix"]){
     const extra=side==="suffix"&&meta.extraSuffix?1:0, cap=rarity==="magic"?1+extra:rareSide+extra, goalCap=rareSide+extra;
     if(start.filter(m=>m.type===side).length>cap) return `A ${rarity==="magic"?"Magic":"Rare"} ${meta.jewel?"jewel":"item"} can already have at most ${cap} ${side}${cap===1?"":"es"}. Check its rarity and existing mods.`;
-    if(goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!extra&&!meta.jewel?", or socket Serle's Triumph for a 4th suffix":""}.`;
+    // meta.atLeast: "at least N of the wanted modifiers" with N below their number. The list may then hold more than
+    // fits on one item; whether N of them fit is checked when the craft is planned (craftGoalError).
+    const wishList=Number.isInteger(meta.atLeast) && meta.atLeast>=1 && meta.atLeast<goal.length;
+    if(!wishList && goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!extra&&!meta.jewel?", or socket Serle's Triumph for a 4th suffix":""}.`;
   }
   for(const [label,mods] of [["starting item",start],["finished item",goal]]){
     if(mods.filter(m=>m.des).length>1) return `The ${label} can have only 1 desecrated modifier.`;
@@ -915,10 +918,35 @@ function craftGoal(C){
   const wanted=ordinary.length+kept.length+(added?1:0), atLeast=C.atLeast==null?wanted:Math.max(must.length,Math.min(wanted,C.atLeast));
   return {wanted,atLeast,must,leftovers:!!C.leftovers};
 }
+// Can the goal be an item at all? For the order worked out per craft. When every wanted modifier is asked for they
+// have to make one legal item (the check the tested strategies use). With "at least N of the wanted modifiers" the
+// list may hold more than fits on one item ("any three of these four suffixes"): then some N of them that include
+// every must have to make one legal item, and no two wanted modifiers may share a group (the search does not
+// follow wanted modifiers that stand in each other's way). Returns null, or a code.
+function craftGoalError(C){
+  const policy=compileCraftPolicy(C,{}), g=craftGoal(C);
+  if(g.atLeast>=g.wanted || !policy.goalError) return policy.goalError;
+  const wanted=policy.all.concat(policy.desTargets), must=m=>m.des?m.must!==false:(m.must!=null?!!m.must:!!m.isKeeper);
+  if(findConflict(wanted)) return "wanted_modifiers_share_a_group";
+  if(policy.targets.some(t=>!t.isKeeper && !targetReachable(C,t))) return "target_cannot_roll";
+  // Without a chance for the reveal a desecrated modifier still to be added is not one of the N, but its slot is kept.
+  const later=C.desChance==null?policy.desTargets:[], counted=wanted.filter(m=>!later.includes(m)), n=counted.length;
+  if(n>16) return "too_many_wanted_modifiers";
+  const legal=list=>!simStateError({rarity:"rare",mods:list.concat(later).map(t=>sMod(t,simTier(t)))},C.cap);
+  if(!legal(counted.filter(must))) return "musts_do_not_fit_on_one_item";
+  for(let bits=0;bits<(1<<n);bits++){
+    const pick=counted.filter((m,i)=>bits>>i&1);
+    if(pick.length===g.atLeast && counted.every((m,i)=>!must(m) || (bits>>i&1)) && legal(pick)) return null;
+  }
+  return "at_least_more_than_fit_on_one_item";
+}
 // The goal in a sentence. Every plan says which settings it was made with: plan is "solver" for the order worked
 // out per craft, which follows them, and "staged" for the tested strategies, which do not.
 function craftGoalNote(C,plan){
   const g=craftGoal(C), all=g.atLeast>=g.wanted, mods=n=>n===1?"the wanted modifier":`all ${n} wanted modifiers`;
+  // (A list that does not fit on one item is something only the order worked out per craft can aim for.)
+  if(plan==="staged" && !all && compileCraftPolicy(C,{}).goalError==="illegal_affix_state" && !craftGoalError(C))
+    return "The tested strategies aim for every wanted modifier at once; this list does not fit on one item, so they have no plan for it.";
   // (With a chance for the reveal the desecrated modifier is part of the goal; the tested strategies stop before the bone.)
   const bone=C.desChance!=null&&craftDesToAdd(C)?" It does not plan the desecration: it prices one attempt and stops before the bone.":"";
   if(plan==="staged") return (all && !g.leftovers?(bone?"The tested strategy aims for the same ordinary modifiers.":"The tested strategy has the same goal.")

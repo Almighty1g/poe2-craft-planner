@@ -403,3 +403,93 @@ test('what the played-out number says about the expected cost: the margin, and w
   assert.match(r.solver.simulated.note, /^Only \d+ of 100000 tries finished within the limit of time\./);
   assert.ok(r.solver.simulated.marginExalted > 0);
 });
+
+// ---------- a list that does not fit on one item ----------
+// "Any three of these four suffixes." With "at least N" the wanted modifiers may be more than one item can hold.
+
+const LIGHTNING = '+#% to Lightning Resistance', CHAOS = '+#% to Chaos Resistance';
+
+test('any three of these four suffixes: the list does not fit on one item, the plan takes whichever three come, and costs less than any three named in advance', () => {
+  const E = engineFor('LIVE_LIKE'), ring = baseNamed(E, 'Ring'), flat = flatOf(E, ring), four = [FIRE, COLD, LIGHTNING, CHAOS];
+  const craft = (names, opts) => Object.assign(E.planContext(ring, [], [], names.map(n => flat(n, 3)), 82, 'normal', 'custom', {basePrice: 5, ...opts}), {league: 'challenge'});
+  // All four at once cannot be: a ring holds three suffixes.
+  const all = E.solvePlan(craft(four, {}));
+  assert.deepEqual([all.ok, all.reason, all.detail], [false, 'impossible-goal', 'illegal_affix_state']);
+  const C = craft(four, {atLeast: 3}), any = E.solvePlan(C);
+  assert.equal(any.ok, true, any.detail); assert.equal(E.craftGoalError(C), null);
+  assert.deepEqual({...any.goal, must: [...any.goal.must]}, {wanted: 4, atLeast: 3, must: [], leftovers: false});
+  assert.equal(any.goalNote, 'The finished item has at least 3 of the 4 wanted modifiers and nothing else.');
+  assert.equal(any.goalNotes[1], 'The tested strategies aim for every wanted modifier at once; this list does not fit on one item, so they have no plan for it.');
+  // Cheaper than each of the four ways to name three in advance.
+  const named = four.map(leftOut => E.solvePlan(craft(four.filter(n => n !== leftOut), {})).expected);
+  for (const cost of named) assert.ok(any.expected < cost * 0.8, `${any.expected.toFixed(1)} ex for any three, ${cost.toFixed(1)} ex for three named ones`);
+  // Played out: every finished ring has exactly three suffixes, all from the list, and nothing else.
+  const policy = E.solverPolicy(C, any.solution), rng = E.mulberry(11), seen = new Set(); let finished = 0;
+  for (let i = 0; i < 400; i++) {
+    const trial = E.simTrial(C, policy, rng, {maxActions: 20000});
+    assert.equal(trial.status, 'completed', trial.reason); finished++;
+    const names = [...trial.terminalState.mods].map(m => ring.mods.find(x => x.id === m.id).name).sort();
+    assert.equal(names.length, 3); assert.ok(names.every(n => four.includes(n)), names.join(', ')); seen.add(names.join(' + '));
+  }
+  assert.equal(finished, 400); assert.ok(seen.size >= 2, `the finished rings differ in which three they have: ${[...seen].join(' | ')}`);
+  const sim = E.solverSimulate(C, any.solution, 3000, 5, GUARD);
+  assert.ok(agrees(any.expected, sim), `solver ${any.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  // Fewer are cheaper still; with a must among them the must is on every finished item.
+  const two = E.solvePlan(craft(four, {atLeast: 2}));
+  assert.ok(two.expected < any.expected / 3, `${two.expected.toFixed(1)} ex for any two`);
+  const pinned = Object.assign(E.planContext(ring, [], [], [Object.assign(flat(FIRE, 3), {must: true})].concat([COLD, LIGHTNING, CHAOS].map(n => flat(n, 3))), 82, 'normal', 'custom', {basePrice: 5, atLeast: 3}), {league: 'challenge'});
+  const withMust = E.solvePlan(pinned), mustPolicy = E.solverPolicy(pinned, withMust.solution);
+  assert.ok(withMust.expected > any.expected && withMust.expected <= Math.min(...named.slice(1)) * (1 + 1e-9), `${withMust.expected.toFixed(1)} ex with Fire Resistance as a must`);
+  for (let i = 0; i < 100; i++) { const trial = E.simTrial(pinned, mustPolicy, rng, {maxActions: 20000}); assert.ok([...trial.terminalState.mods].some(m => ring.mods.find(x => x.id === m.id).name === FIRE)); }
+});
+
+test('what a list that does not fit may and may not ask for', () => {
+  const E = engineFor('LIVE_LIKE'), ring = baseNamed(E, 'Ring'), flat = flatOf(E, ring), four = [FIRE, COLD, LIGHTNING, CHAOS];
+  const error = (targets, opts, keepers = [], rarity = 'normal') => E.craftGoalError(Object.assign(E.planContext(ring, keepers, [], targets, 82, rarity, keepers.length ? 'finish' : 'custom', opts), {league: 'challenge'}));
+  const suffixes = four.map(n => flat(n, 3)), fifth = flat('+# to Strength', 3);
+  assert.equal(error(suffixes, {atLeast: 3}), null);
+  assert.equal(error(suffixes, {}), 'illegal_affix_state', 'without "at least" the whole list is the goal');
+  assert.equal(error(suffixes, {atLeast: 4}), 'illegal_affix_state', '"at least all of them" is the same');
+  assert.equal(error(suffixes.concat([fifth]), {atLeast: 4}), 'at_least_more_than_fit_on_one_item', 'four suffixes of five do not fit either');
+  assert.equal(error(suffixes.concat([fifth]), {atLeast: 3}), null);
+  assert.equal(error(suffixes.concat([flat(LIFE, 2), flat(MANA, 2)]), {atLeast: 5}), null, 'three suffixes and two prefixes');
+  assert.equal(error(suffixes.concat([flat(LIFE, 2), flat(MANA, 2)]), {atLeast: 6}), 'illegal_affix_state');
+  // Every must has to fit together.
+  assert.equal(error(suffixes.map(m => Object.assign({}, m, {must: true})).concat([fifth]), {atLeast: 4}), 'musts_do_not_fit_on_one_item');
+  assert.equal(error(suffixes.slice(0, 3).map(m => Object.assign({}, m, {must: true})).concat([suffixes[3], fifth]), {atLeast: 3}), null, 'three musts and two that will never be needed');
+  // Kept modifiers are musts: three kept suffixes leave no room for a fourth, but the goal is met as it stands.
+  assert.equal(error([suffixes[3]], {atLeast: 3}, suffixes.slice(0, 3), 'rare'), null);
+  assert.equal(error([suffixes[3], fifth], {atLeast: 4}, suffixes.slice(0, 3), 'rare'), 'at_least_more_than_fit_on_one_item');
+  // Two wanted modifiers of one group stand in each other's way: the search does not follow that, and says so.
+  const lowLife = flat(LIFE, 5), highLife = Object.assign(flat(LIFE, 1), {id: flat(LIFE, 1).id});
+  assert.equal(error(suffixes.concat([lowLife, highLife]), {atLeast: 3}), 'wanted_modifiers_share_a_group');
+  // A desecrated modifier that is wanted without a chance for its reveal is not one of the N, but its slot is kept:
+  // three suffixes and that slot do not fit. With a chance it is a wanted modifier (and a must): two suffixes and it.
+  const desSuffix = E.flatten(ring.mods.find(m => m.des && m.type === 'suffix'), 0);
+  assert.equal(error(suffixes.concat([desSuffix]), {atLeast: 3}), 'at_least_more_than_fit_on_one_item');
+  assert.equal(error(suffixes.concat([desSuffix]), {atLeast: 2}), null);
+  assert.equal(error(suffixes.concat([desSuffix]), {atLeast: 3, desChance: 0.5}), null);
+  assert.equal(error(suffixes.concat([desSuffix]), {atLeast: 4, desChance: 0.5}), 'at_least_more_than_fit_on_one_item');
+  // A modifier that cannot roll on the item is refused as before.
+  const tooHigh = ring.mods.find(m => !m.des && m.tiers[0].ilvl > 20 && m.type === 'prefix');
+  assert.equal(E.craftGoalError(Object.assign(E.planContext(ring, [], [], suffixes.concat([E.flatten(tooHigh, 0)]), 20, 'normal', 'custom', {atLeast: 3}), {league: 'challenge'})), 'target_cannot_roll');
+  // The sentence about the tested strategies says "does not fit" only when that is what is the matter.
+  const note = (targets, opts) => E.craftGoalNote(Object.assign(E.planContext(ring, [], [], targets, 82, 'normal', 'custom', opts), {league: 'challenge'}), 'staged');
+  assert.match(note(suffixes, {atLeast: 3}), /this list does not fit on one item, so they have no plan for it/);
+  assert.doesNotMatch(note(suffixes.slice(0, 3), {atLeast: 2}), /does not fit/); assert.match(note(suffixes.slice(0, 3), {atLeast: 2}), /does not follow this setting/);
+  assert.doesNotMatch(note(suffixes.concat([fifth]), {atLeast: 4}), /so they have no plan for it/, 'a list of which not even N fit is refused outright');
+  // The check a page or planItem makes on a half-finished item lets such a list through when "at least" is set.
+  const kept = [flat(LIFE, 2)], more = suffixes;
+  assert.match(E.finishInputError(kept, [], more, 'rare', 82, {}), /Keepers \+ target suffixes exceed 3/);
+  assert.equal(E.finishInputError(kept, [], more, 'rare', 82, {atLeast: 4}), null);
+  assert.match(E.finishInputError(kept, [], more, 'rare', 82, {atLeast: 5}), /Keepers \+ target suffixes exceed 3/, '"at least all five" is not a list to choose from');
+  // planItem: the tested strategies have no plan for it, the solver has, and the answer says which is which.
+  const id = n => ring.mods.find(m => m.name === n && !m.des).id, ringId = Object.keys(E.BASES).find(k => E.BASES[k] === ring);
+  const ask = {baseId: ringId, targets: four.map(n => ({id: id(n), tier: 3})), basePrice: 5, seed: 7, prices: {...market(createEngine(), 'LIVE_LIKE')},
+    search: {screenN: 8, finalN: 30, screenMs: 0, finalMs: 0, minTrials: 10}, solver: {trials: 200, simMs: 0, maxMs: 0}};
+  const r = planItem(E, {...ask, atLeast: 3});
+  assert.deepEqual([r.ok, r.reason], [false, 'no-reliable-strategy']); assert.equal(r.solver.ok, true); assert.equal(r.solver.simulated.agrees, true, r.solver.simulated.note);
+  assert.match(r.goalNote, /this list does not fit on one item, so they have no plan for it/);
+  const none = planItem(E, ask);
+  assert.deepEqual([none.solver.ok, none.solver.reason, none.solver.detail], [false, 'impossible-goal', 'illegal_affix_state']);
+});
