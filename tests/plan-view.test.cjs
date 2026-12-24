@@ -204,3 +204,15 @@ test('any three of these four: the page lets a longer list through when some are
   assert.match(html, /!fewer&&pre\.length>cap/); assert.match(html, /!fewer&&suf\.length>sufCap/);
   assert.match(html, /jewel:!!b\.jewel,atLeast:goalOptions\(/);
 });
+
+test('a mod that only an essence or alloy gives says so in the picker, and two of them on one item are explained', () => {
+  const E = page(), b = Object.values(E.BASES).find(x => x.name === 'One Hand Mace'), only = b.mods.filter(m => m.essOnly);
+  const essenceSources = new Function(cut('function essenceSources', 'function showDesRow') + '; return essenceSources;')();
+  assert.ok(only.length > 5); for (const m of only) assert.ok(essenceSources(m).length > 5, m.name);
+  assert.match(essenceSources(only.find(m => /Damage as Extra Physical/.test(m.name))), /Perfect Essence of Abrasion/);
+  assert.match(html, /only from \$\{escapeHTML\(essenceSources\(m\)\)\}/);
+  const goalProblem = new Function('craftGoalError', cut('function goalProblem', '// What gives a modifier that never rolls') + '; return goalProblem;')(E.craftGoalError);
+  const two = [only.find(m => m.type === 'prefix'), only.find(m => m.type === 'suffix')].map(m => E.flatten(m, 0));
+  const ctx = extra => Object.assign(E.planContext(b, [], [], two, 82, 'normal', 'custom', {leftovers: true, ...extra}), {league: 'challenge'});
+  assert.match(goalProblem(ctx({})), /Astrid's Creativity/); assert.equal(goalProblem(ctx({extraCrafted: true})), null);
+});

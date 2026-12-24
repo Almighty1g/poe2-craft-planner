@@ -318,8 +318,8 @@ function renderMods(){
   const perfect=mode==="perfect", finish=mode==="finish";
   const mustBox=m=>m.des?"":`<label class="mustlab"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="must"> must have</label>`;
   const row=m=>{
-    const sc=(m.name+" "+m.tags.join(" ")+(m.des?" desecrated "+(m.faction||""):"")).toLowerCase();
-    const pills=`${(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}`;
+    const sc=(m.name+" "+m.tags.join(" ")+(m.essOnly?" "+essenceSources(m):"")+(m.des?" desecrated "+(m.faction||""):"")).toLowerCase();
+    const pills=`${m.essOnly?`<span class="pill" title="It never rolls. It only comes from: ${escapeHTML(essenceSources(m))}">only from ${escapeHTML(essenceSources(m))}</span>`:(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}`;
     const dattr=`data-search="${sc}" data-id="${m.id}" data-groups="${(m.groups||[]).join(" ")}"`;
     if(finish){
       return `<div class="mod${m.des?" desmod":""}" ${dattr}><div class="modbody">
@@ -446,14 +446,17 @@ function readDesChance(){
 }
 // "At least N of my picks" with a longer list: can N of them be on one item at all? In the player's words, or null.
 function goalProblem(ctx){
-  if(ctx.atLeast==null) return null;
+  const code=craftGoalError(ctx); if(ctx.atLeast==null && code!=="more_crafted_only_modifiers_than_one_item_holds") return null;
   // (With every pick a must-have, "at least" asks for all of them.)
   return {illegal_affix_state:"The mods you marked as must-haves can't all be on one item. Unmark one.",
     at_least_more_than_fit_on_one_item:"That many of your picks can't be on one item together. Lower the number under “I need”, or pick a better mix of prefixes and suffixes.",
     musts_do_not_fit_on_one_item:"The mods you marked as must-haves can't all be on one item. Unmark one.",
     wanted_modifiers_share_a_group:"Two of your picks are the same kind of mod, so only one can be on the item. Drop one of them.",
-    too_many_wanted_modifiers:"Pick 16 mods or fewer."}[craftGoalError(ctx)]||null;
+    more_crafted_only_modifiers_than_one_item_holds:"Two of your picks only come from essences or alloys, and an item holds one of those. Drop one, or tick Astrid's Creativity.",
+    too_many_wanted_modifiers:"Pick 16 mods or fewer."}[code]||null;
 }
+// What gives a modifier that never rolls: the essences and alloys that name it.
+function essenceSources(m){ return [...new Set((m.ess||[]).map(e=>e.n))].join(" or "); }
 function showDesRow(){ $("#desrow").style.display=(BASES[baseSel.value]||{mods:[]}).mods.some(m=>m.des)?"":"none"; }
 function wantsDesecrated(list){ return list.some(m=>m.des); }
 // count: the ordinary picks. A desecrated mod to add counts as a pick once its chance is typed.
