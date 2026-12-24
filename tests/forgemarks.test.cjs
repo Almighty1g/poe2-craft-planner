@@ -4,6 +4,7 @@
 //
 // 1. The rule functions: which currency for which item, what a mark may replace, what the Reforge gives.
 // 2. The independent checker says the same, and names what no source settles.
+// 3. The search: its summary of both steps against the rule functions; a plan that uses a mark; random crafts.
 //
 // Not confirmed in game, and taken as the maintainers decided: the new modifier comes on the marked modifier's side,
 // with the usual weights.
@@ -12,6 +13,14 @@ const assert = require('node:assert/strict');
 const {createEngine} = require('../engine.cjs');
 const bridge = require('./checker/bridge.cjs');
 const checker = require('./checker/rules.cjs');
+const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
+const {MARKETS} = require('./support/markets.cjs');
+const {setPrices} = require('./support/fixed-prices.cjs');
+
+// POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
+const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
+const GUARD = {maxMs: 60000};
+const agrees = (expected, sim) => Math.abs(sim.mean - expected) <= 4 * sim.standardError + 0.02 * expected;
 
 const E = createEngine();
 const baseNamed = name => Object.values(E.BASES).find(b => b.name === name);
@@ -199,4 +208,142 @@ test('the checker says the same about every mark and every Reforge on a set of i
   // A prefix can be marked: the checker says on whose word.
   assert.deepEqual(asked(ring, 'rare', [p1, s1], 'Auric Gold', 0).assumed, ['a Forgemark can replace a prefix']);
   assert.deepEqual(asked(ring, 'rare', [p1, s1], 'Auric Gold', 1).assumed, []);
+});
+
+// ---------- 3. the search ----------
+
+const LIFE = '+# to maximum Life', FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance';
+// A ring with Life and Fire Resistance to keep and a Cold Resistance to remove; other modifiers may stay.
+function markedRing(prices = {}, opts = {}, more = {}) {
+  const P = createEngine(); setPrices(P, {...MARKETS.LIVE_LIKE, 'Auric Gold': 30, 'Eternal Gold': 120, ...prices});
+  const ring = Object.values(P.BASES).find(b => b.name === 'Ring'), flat = (name, tier) => P.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  const keep = more.keep || [flat(LIFE, 2), flat(FIRE, 2)], junk = more.junk || [flat(COLD, 6)];
+  const C = Object.assign(P.planContext(ring, keep, junk, more.targets || [], 82, 'rare', 'finish', {leftovers: true, basePrice: 5, ...opts}), {league: 'challenge'});
+  return {P, C, ring, flat};
+}
+// The search's results for one of its steps on a real item against the rule functions'. A mark step of the search
+// names a class of modifier; on the item it is the first modifier of that class.
+function searchAgainstRules(P, C, G, st, a) {
+  const M = G.M, s = P.solverPosition(M, st), mine = P.solverOutcomes(M, s, a), why = `${st.mods.map(m => m.name).join(' | ')}; ${P.solverStepText(a)}`;
+  let real = a;
+  if (a.kind === 'mark') { const m = P.context.solverMarkTarget(M, st, a.cls); if (!m) { assert.equal(mine, null, `no modifier of that class, so no step: ${why}`); return false; } real = Object.assign({}, a, {modId: m.id}); }
+  if (P.craftRefusal(C, st, real)) { assert.equal(mine, null, `refused by the rules, so no step: ${why}`); return false; }
+  assert.ok(mine, `allowed by the rules: ${why}`);
+  const want = new Map(), got = new Map();
+  for (const o of P.craftOutcomes(C, st, real)) { const k = P.solverKey(P.solverPosition(M, P.craftResultState(st, o))); want.set(k, (want.get(k) || 0) + o.p); }
+  for (const [p, u] of mine) { const k = P.solverKey(u); got.set(k, (got.get(k) || 0) + p); }
+  assert.deepEqual([...got.keys()].sort(), [...want.keys()].sort(), why);
+  for (const [k, p] of want) assert.ok(Math.abs(p - got.get(k)) < 1e-9, `${why}: ${got.get(k)} listed, ${p} by the rules`);
+  return true;
+}
+
+test('the search\'s summary of a mark and of the Reforge agrees with the rule functions, step by step, on hand-made rings', () => {
+  const {P, C, ring, flat} = markedRing(), G = P.solverGraph(C), M = G.M;
+  const marks = [...G.menu].filter(a => a.kind === 'mark'), reforge = [...G.menu].find(a => a.kind === 'reforge');
+  // The plain grade is no step on an item of level 82; the other two come once per class of modifier.
+  assert.deepEqual([...new Set(marks.map(a => a.tool))].sort(), ['Auric Gold', 'Eternal Gold']);
+  assert.ok(marks.every(a => a.cls && a.what) && reforge);
+  const sm = (name, tier, extra) => P.sMod(ring.mods.find(m => m.name === name && !m.des), tier, extra);
+  const other = side => ring.mods.filter(m => !m.des && !m.essOnly && m.type === side && ![LIFE, FIRE, COLD].includes(m.name)).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 2).map(m => P.sMod(m, m.tiers.length - 1));
+  const [op1] = other('prefix'), [os1] = other('suffix'), life = sm(LIFE, 2), fire = sm(FIRE, 2), cold = sm(COLD, 6), lowFire = sm(FIRE, 7);
+  const rare = mods => ({rarity: 'rare', mods});
+  // Every mark step on rings with and without modifiers of each class.
+  let compared = 0;
+  for (const st of [rare([life, fire, cold]), rare([life, fire, cold, op1, os1]), rare([life, lowFire, op1]), rare([life, fire]), rare([life, fire, sm(COLD, 6, {fractured: true})]), {rarity: 'magic', mods: [life]}])
+    for (const a of marks) if (searchAgainstRules(P, C, G, st, a)) compared++;
+  assert.ok(compared >= 10, `${compared} mark steps compared`);
+  // The Reforge on rings whose modifiers are all named (so the search's chances are exact): one mark, and two.
+  const place = (st, grade, mod) => P.craftResultState(st, P.craftOutcomes(C, st, Object.assign({}, marks.find(a => a.grade === grade), {modId: mod.id}))[0]);
+  const one = place(rare([life, fire, cold]), 'greater', cold), low = place(rare([life, lowFire]), 'perfect', lowFire), two = place(place(rare([life, lowFire, cold]), 'greater', cold), 'perfect', lowFire);
+  for (const st of [one, low, two]) assert.equal(searchAgainstRules(P, C, G, st, reforge), true);
+  // ... and on to the second mark, along every result of the first that left the ring with named modifiers only
+  // (after "another suffix, fractured" the search knows the new modifier by count alone, and its chances for the
+  // next draw are then an average, not exact).
+  let second = 0;
+  for (const o of P.craftOutcomes(C, two, reforge)) {
+    const next = P.craftResultState(two, o), pos = P.solverPosition(M, next);
+    if (pos !== 'dead' && pos.jf.prefix + pos.jf.suffix === 0) { assert.equal(searchAgainstRules(P, C, G, next, reforge), true); second++; }
+  }
+  assert.ok(second >= 1, 'the first Reforge can give Fire Resistance, and the second is then compared');
+  // On a marked ring nothing else is a step of the search, as in the rule functions.
+  const s = P.solverPosition(M, one);
+  for (const a of G.menu) if (!['mark', 'reforge', 'restart', 'rebuy'].includes(a.kind)) assert.equal(P.solverOutcomes(M, s, a), null, a.kind);
+  assert.equal(P.solverDone(M, s), false, 'an item with a mark is not finished');
+  // What the Reforge of the Cold Resistance mark leads to: another suffix that stays for good, or the end of this
+  // item (Cold Resistance again, now for good).
+  const results = P.solverOutcomes(M, s, reforge), dead = results.filter(([p, u]) => u === 'dead').reduce((n, [p]) => n + p, 0);
+  assert.ok(dead > 0 && dead < 0.2, `Cold Resistance comes back with chance ${dead}`);
+  assert.ok(results.filter(([p, u]) => u !== 'dead').every(([p, u]) => u.jf.suffix === 1 && P.solverDone(M, u)));
+});
+
+test('a plan that uses a Forgemark: the unwanted modifier is marked and reforged, the plan says what is not confirmed, and its number agrees with the plan played out', () => {
+  const {P, C, ring} = markedRing(), plan = P.solvePlan(C);
+  assert.equal(plan.ok, true, plan.reason);
+  assert.ok(plan.tools.includes('Auric Gold'), plan.tools.join(', '));
+  const S = plan.solution, first = S.menu[S.choice[S.start].m];
+  assert.deepEqual([first.kind, first.grade, first.tool], ['mark', 'greater', 'Auric Gold']);
+  assert.equal(P.solverStepText(first), 'Auric Gold on +#% to Cold Resistance');
+  const afterMark = S.states[S.choice[S.start].to[0]];
+  assert.equal(S.menu[S.choice[S.index.get(P.solverKey(afterMark))].m].kind, 'reforge', 'then the Reforge');
+  assert.ok(plan.caveats.some(c => /Forgemarks, not confirmed in game/.test(c)), 'every plan that uses a mark says what is not confirmed');
+  const html = P.solverPlanHTML(plan);
+  assert.match(html, /use <b>Auric Gold on \+#% to Cold Resistance/); assert.match(html, /<br><b>reforge at the Reforging Bench/); assert.doesNotMatch(html, /use <b>reforge/);
+  // The steps as data, for a page.
+  const kinds = plan.steps.map(x => x.kind);
+  assert.ok(kinds.includes('mark') && kinds.includes('reforge'), kinds.join(', '));
+  // Played out: the number holds; every finished ring has Life and Fire Resistance, no Cold Resistance, and nearly
+  // all of them the Fractured modifier of the Reforge.
+  const sim = P.solverSimulate(C, S, 3000, 17, GUARD);
+  assert.equal(sim.completed, sim.trials, JSON.stringify(sim.reasons));
+  assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  const policy = P.solverPolicy(C, S), rng = P.mulberry(8); let locked = 0;
+  const idOf = name => ring.mods.find(m => m.name === name && !m.des).id;
+  for (let i = 0; i < 200; i++) {
+    const done = P.simTrial(C, policy, rng, {maxActions: 20000}); assert.equal(done.status, 'completed', done.reason);
+    const ids = [...done.terminalState.mods].map(m => m.id);
+    assert.ok(ids.includes(idOf(LIFE)) && ids.includes(idOf(FIRE)) && !ids.includes(idOf(COLD)), 'Life and Fire Resistance, no Cold Resistance');
+    assert.ok(!done.terminalState.mods.some(m => m.mark), 'no mark left');
+    if (done.terminalState.mods.some(m => m.fractured)) locked++;
+  }
+  assert.ok(locked > 150, `${locked} of 200 finished rings carry the reforged modifier`);
+  // Without a price the marks are left out and named; the plan is then dearer.
+  const bare = markedRing({'Auric Gold': undefined, 'Eternal Gold': undefined}), without = bare.P.solvePlan(bare.C);
+  assert.equal(without.ok, true); assert.ok(without.leftOut.includes('Auric Gold') && without.leftOut.includes('Eternal Gold') && !without.leftOut.includes('Vermilion Gold'), without.leftOut.join(', '));
+  assert.ok(without.expected > plan.expected + 10, `${without.expected.toFixed(1)} ex without marks, ${plan.expected.toFixed(1)} ex with`);
+  assert.ok(!without.caveats.some(c => /Forgemarks/.test(c)));
+  // Where nothing else may stay, a mark only helps when the new modifier is a wanted one: this ring has none to add, so no plan with a mark.
+  const strict = markedRing({}, {leftovers: false}), tight = strict.P.solvePlan(strict.C);
+  assert.equal(tight.ok, true); assert.ok(!tight.tools.some(n => / Gold$/.test(n)), tight.tools.join(', '));
+});
+
+test('on random crafts with the Forgemark currencies priced, the solver\'s number agrees with the plan played out; some plans use a mark', t => {
+  const R = prng(5151 + SHIFT), tally = {plans: 0, withMark: 0, drawn: 0, reasons: {}};
+  while ((tally.plans < 14 || tally.withMark < 3) && tally.drawn < 300) {
+    tally.drawn++;
+    const P = createEngine(), base = pick(R, Object.values(P.BASES).filter(b => !b.timeless && P.weightsKnown(b))), ilvl = pick(R, [45, 60, 82]);
+    const tools = Object.values(P.context.markToolsFor(base)), price = Object.fromEntries(tools.map(n => [n, pick(R, [3, 15, 60])]));
+    setPrices(P, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS'])], ...price});
+    const start = randomStart(P, R, base, ilvl, {}); if (!start || start.rarity !== 'rare' || start.mods.some(m => m.crafted || m.fractured)) continue;
+    const usable = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(x => x.ilvl <= ilvl) && !start.mods.some(x => x.id === m.id || (x.groups || []).some(g => m.groups.includes(g))));
+    const targets = [];
+    for (let k = pick(R, [0, 1, 1, 2]); k > 0 && usable.length; k--) {
+      const m = pick(R, usable), tiers = m.tiers.map((x, i) => i).filter(i => m.tiers[i].ilvl <= ilvl);
+      if (targets.some(x => x.id === m.id || x.groups.some(g => m.groups.includes(g)))) continue;
+      targets.push(P.flatten(m, tiers[tiers.length - 1 - Math.floor(R() * Math.min(2, tiers.length))]));
+    }
+    // One of the item's modifiers is kept, the others are to go.
+    const keepN = Math.min(start.mods.length - 1, pick(R, [0, 1, 2])), keep = start.mods.slice(0, keepN), junk = start.mods.slice(keepN);
+    if (!junk.length) continue;
+    const opts = {basePrice: pick(R, [1, 5]), leftovers: R() < 0.7, startPrice: R() < 0.5 ? pick(R, [3, 20]) : null};
+    const C = Object.assign(P.planContext(base, keep, junk, targets, ilvl, 'rare', 'finish', opts), {league: 'challenge'});
+    if (P.craftGoalError(C)) continue;
+    const plan = P.solvePlan(C, {maxStates: 6000, maxMs: 20000}), what = `${base.name}, item level ${ilvl}, kept ${keep.map(x => x.name).join(' + ') || 'nothing'}, to remove ${junk.map(x => x.name).join(' + ')}, to add ${targets.map(x => x.name).join(' + ') || 'nothing'}, ${JSON.stringify(opts)}, ${JSON.stringify(price)}`;
+    if (!plan.ok) { tally.reasons[plan.reason] = (tally.reasons[plan.reason] || 0) + 1; continue; }
+    const sim = P.solverSimulate(C, plan.solution, plan.expected > 3000 ? 250 : 600, 500 + tally.drawn, {maxActions: 400000, ...GUARD});
+    assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
+    assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    tally.plans++; if (plan.tools.some(n => tools.includes(n))) { tally.withMark++; assert.ok(plan.caveats.some(c => /Forgemarks, not confirmed in game/.test(c)), what); }
+  }
+  t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans checked, ${tally.withMark} of them use a mark; without a plan: ${JSON.stringify(tally.reasons)}`);
+  assert.ok(tally.plans >= 14 && tally.withMark >= 3, JSON.stringify(tally));
 });
