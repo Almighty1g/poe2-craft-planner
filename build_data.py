@@ -8,8 +8,14 @@ Run this whenever PoE2 gets a patch and the mods/weights change:
 It downloads Craft of Exile's PoE2 data file, extracts every gear base's
 prefix/suffix pool (with real spawn weights, tiers, tags and Essence mappings),
 and writes data.js — which index.html loads. No API key needed.
+
+Without the network, from a copy of that data file saved earlier:
+    python3 build_data.py --source poec_data.json --as-of 2026-12-23
+The Time-Lost jewels (which come from poe2db) are then carried over from the
+data.js that is already there. --as-of is the day the copy was downloaded; it
+goes into the first line of data.js.
 """
-import json, re, urllib.request
+import argparse, datetime, json, re, urllib.request
 
 URL = "https://www.craftofexile.com/json/poe2/main/poec_data.json"
 UA = "poe2-craft-planner/1.7 (+https://github.com/Almighty1g/poe2-craft-planner)"  # honest, identifiable client
@@ -17,6 +23,11 @@ GEAR_GROUPS = {"1", "2", "3", "4", "5", "6", "7", "8"}  # jewellery, body, boots
 JEWEL_GROUP = "9"   # Emerald / Ruby / Sapphire — capped at 2 prefix + 2 suffix; 5th mod via Vaal corruption
 # Desecrated mods (Well of Souls) live in mgroup "10"; faction is a special mtype id.
 DESEC_MGROUP = "10"
+ESSENCE_MGROUP = "13"   # modifiers that only an essence or alloy gives
+# One modifier level in Craft of Exile's file differs from the game client's own table (patch 1.0.0.5.3, table
+# EssenceMods): the modifier of Essence of the Breach has modifier level 72 there, 1 here. The client's figure is
+# used. (The 188 other essence and alloy outcomes that could be compared agree on level and side.)
+LEVEL_FIX = {"EssenceBreach": 72}
 FACTION_MTYPE = {"39": "Amanamu", "40": "Kurgal", "41": "Ulaman"}  # defensive / ailment / offensive
 
 def truthy(x): return str(x) in ("1", "true", "True")
@@ -51,15 +62,16 @@ def build(d):
     # Essence outcomes per (base, mod): every essence that can put this mod on this base, with the
     # exact mod level it rolls at, whether it upgrades Magic→Rare ("u") or removes a random mod on a
     # Rare and replaces it ("r": Perfect + corrupted essences), and whether the outcome is one of
-    # several random alternatives (e.g. Essence of the Infinite = Str OR Dex OR Int). Alloys are
-    # crafted-mod currencies, not essences, so they're skipped.
+    # several random alternatives (e.g. Essence of the Infinite = Str OR Dex OR Int). Alloys work
+    # like Perfect essences ("Removes a random modifier and augments a Rare item with a new
+    # guaranteed modifier") and are stored with them, so they are kind "r" too.
     REPLACE_ESS = {"Essence of Delirium", "Essence of Horror", "Essence of Hysteria",
                    "Essence of Insanity", "Essence of the Abyss", "Essence of the Breach"}
-    essmap = {}
+    essmap = {}; level_fix = {}
     for e in d["essences"]["seq"]:
         nm = e.get("name_essence") or ""; t = e.get("tiers")
-        if not t or "Alloy" in nm: continue
-        kind = "r" if (nm.startswith("Perfect ") or nm in REPLACE_ESS) else "u"
+        if not t: continue
+        kind = "r" if (nm.startswith("Perfect ") or nm in REPLACE_ESS or nm.endswith(" Alloy")) else "u"
         try: tj = json.loads(t) if isinstance(t, str) else t
         except Exception: continue
         for base_id, arr in (tj or {}).items():
@@ -69,7 +81,8 @@ def build(d):
                     mid = entry.get("mod")
                     if not mid: continue
                     essmap.setdefault((str(base_id), str(mid)), []).append(
-                        {"n": nm, "lvl": int(float(entry.get("ilvl") or 0)), "kind": kind, "alt": alts})
+                        {"n": nm, "lvl": LEVEL_FIX.get(entry.get("id"), int(float(entry.get("ilvl") or 0))), "kind": kind, "alt": alts})
+                    if entry.get("id") in LEVEL_FIX: level_fix[(str(base_id), str(mid))] = LEVEL_FIX[entry.get("id")]
 
     def as_int(x):
         try: return int(float(x))
@@ -82,8 +95,12 @@ def build(d):
         bid = str(b["id_base"]); mods = []; seen = set()
         for mid in basemods.get(bid, []):
             m = mod(mid)
-            if not m or m.get("affix") not in ("prefix", "suffix") or m.get("id_mgroup") not in ("1", DESEC_MGROUP):
+            if not m or m.get("affix") not in ("prefix", "suffix") or m.get("id_mgroup") not in ("1", DESEC_MGROUP, ESSENCE_MGROUP):
                 continue
+            # A modifier that only an essence or alloy gives (it never rolls: its weight is 0) is kept for the
+            # bases where one of them gives it, and marked essOnly.
+            ess_only = m.get("id_mgroup") == ESSENCE_MGROUP
+            if ess_only and (bid, str(mid)) not in essmap: continue
             tl = tiers.get(str(mid), {}).get(bid)
             if not tl or mid in seen: continue
             # Build the full tier ladder, best (highest ilvl) first = T1.
@@ -91,8 +108,9 @@ def build(d):
             tiers_out = []
             for idx, t in enumerate(ladder):
                 w = as_int(t.get("weighting"))
-                if w <= 0: continue
-                tiers_out.append({"t": f"T{idx+1}", "ilvl": as_int(t.get("ilvl")),
+                if ess_only: w = 0
+                elif w <= 0: continue
+                tiers_out.append({"t": f"T{idx+1}", "ilvl": level_fix.get((bid, str(mid)), as_int(t.get("ilvl"))),
                                   "weight": w, "val": fill(m["name_modifier"], t.get("nvalues"))})
             if not tiers_out: continue
             seen.add(mid)
@@ -110,6 +128,7 @@ def build(d):
             entry = {"id": mid, "name": m["name_modifier"], "type": m["affix"], "groups": groups,
                      "tags": tags, "tiers": tiers_out}
             if ess: entry["ess"] = ess
+            if ess_only: entry["essOnly"] = True
             if m.get("id_mgroup") == DESEC_MGROUP:           # desecrated (Well of Souls) mod
                 entry["des"] = True
                 fac = next((FACTION_MTYPE[t] for t in mtids if t in FACTION_MTYPE), None)
@@ -187,16 +206,34 @@ def fetch_timeless():
     return out
 
 
+def timeless_from(path):
+    """The Time-Lost jewels of a data.js that is already there."""
+    js = open(path, encoding="utf-8").read()
+    i = js.index("const BASES = ") + len("const BASES = ")
+    return {k: v for k, v in json.loads(js[i:js.rindex(";")]).items() if v.get("timeless")}
+
+
 if __name__ == "__main__":
-    print("Downloading Craft of Exile PoE2 dataset…")
-    data = build(fetch())
-    print("Downloading Time-Lost jewels from poe2db…")
-    try:
-        data.update(fetch_timeless())
+    ap = argparse.ArgumentParser(description="Regenerate renderer/data.js.")
+    ap.add_argument("--source", help="a saved copy of Craft of Exile's PoE2 data file; nothing is downloaded")
+    ap.add_argument("--as-of", help="the day that copy was downloaded (YYYY-MM-DD); default: today")
+    args = ap.parse_args()
+    if args.source:
+        raw = open(args.source, encoding="utf-8").read()
+        data = build(json.loads(raw[raw.index("{"):]))
+        data.update(timeless_from("renderer/data.js"))
         data = {k: data[k] for k in sorted(data, key=lambda k: data[k]["name"])}
-    except Exception as e:
-        print("Time-Lost fetch skipped:", e)
-    js = "/* PoE2 1.0 mod data — generated by build_data.py from Craft of Exile (craftofexile.com). */\n"
+    else:
+        print("Downloading Craft of Exile PoE2 dataset…")
+        data = build(fetch())
+        print("Downloading Time-Lost jewels from poe2db…")
+        try:
+            data.update(fetch_timeless())
+            data = {k: data[k] for k in sorted(data, key=lambda k: data[k]["name"])}
+        except Exception as e:
+            print("Time-Lost fetch skipped:", e)
+    as_of = args.as_of or datetime.date.today().isoformat()
+    js = f"/* PoE2 1.0 mod data — generated by build_data.py from Craft of Exile (craftofexile.com), its data file as downloaded on {as_of}. */\n"
     js += "const BASES = " + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n"
     open("renderer/data.js", "w").write(js)
     total = sum(len(v["mods"]) for v in data.values())

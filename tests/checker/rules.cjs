@@ -409,7 +409,8 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null} = 
   // [glossary: Crafted Modifiers] the modifier an essence guarantees is a Crafted modifier, and an item has one at most.
   // [message] "This item already has a crafted Mod": the essence is refused, it does not replace the old one.
   if (essence.length > 1 || essence[0].oneOfSeveral) return unsettled('several-outcomes', `${others[0]} gives one of several modifiers on this base; the chances are not published.`);
-  const out = essence[0], add = {id: out.id, tier: out.tier, crafted: true}, addSide = sideOf(item, add);
+  // [item: Essence of the Breach] "a new guaranteed Fractured Crafted modifier": crafted and fractured at once.
+  const out = essence[0], add = Object.assign({id: out.id, tier: out.tier, crafted: true}, others[0] === 'Essence of the Breach' ? {fractured: true} : {}), addSide = sideOf(item, add);
   const needs = act === 'upgrade' ? 'magic' : 'rare';                                    // [notes 0.3.0] which essences work on which rarity
   if (item.rarity !== needs) return refuse('wrong-rarity', `${others[0]} needs a ${needs} item.`);
   if (item.mods.filter(m => m.crafted).length >= craftedLimit(item)) return refuse('second-crafted', 'This item already has a crafted modifier.');
@@ -446,7 +447,7 @@ function after(item, result) {
     corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null});
   const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
   const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
-  if (result.added) mods.push(unnamed(result.added) ? Object.assign({crafted: false, fractured: false}, result.added) : {id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: false});
+  if (result.added) mods.push(unnamed(result.added) ? Object.assign({crafted: false, fractured: false}, result.added) : {id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: !!result.added.fractured});
   return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 

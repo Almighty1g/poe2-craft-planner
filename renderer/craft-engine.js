@@ -664,13 +664,28 @@ function craftSpec(C,st,a,keep){
       } else if(st.rarity!=="rare") return {refusal:"wrong_essence_rarity"};
       // Not confirmed that an essence works when its modifier's level is above the item's level, so it is not used.
       if(modLevel(C,a.output)>C.itemLvl) return {refusal:"essence_above_item_level"};
+      const added=sMod(a.output,a.output.ti,{crafted:true});
+      if(a.kind==="essence_replace" && a.random){
+        // As the game has it: "Removes a random modifier and augments a Rare item with a new guaranteed modifier".
+        // Not a fractured one; with a Crystallisation omen, one on the omen's side. One is always removed, even
+        // with slots open (players' reports). The game refuses when a modifier of the essence's group is on the
+        // item, even if that one could be the one removed.
+        if(sharesGroup(st.mods,added)) return {refusal:"illegal_essence_output"};
+        // The new modifier needs a slot on its own side afterwards. When that side is full, an omen for the other
+        // side makes the game refuse; without an omen, players report that the removal then comes from the full
+        // side. The planner does not rely on that: it names the side with the omen.
+        if(st.mods.filter(m=>m.type===added.type).length>=craftLimits(C.cap,"rare")[added.type] && a.side!==added.type) return {refusal:"essence_needs_room_on_its_side"};
+        const pool=st.mods.filter(m=>(a.side==="any"||m.type===a.side) && !m.fractured);
+        if(!pool.length) return {refusal:"no_removable_modifier"};
+        if(!pool.every(m=>legalAdd({rarity,mods:st.mods.filter(x=>x!==m)},added,C.cap))) return {refusal:"illegal_essence_output"};
+        return {rarity,remove:{pool},add:{fixed:added}};
+      }
       if(a.kind==="essence_replace"){
-        // The planner only swaps when exactly one modifier can be hit, so the removal is certain.
+        // The tested strategies only swap when exactly one modifier can be hit, so the removal is certain.
         const pool=st.mods.filter(m=>m.type===a.side && !m.fractured);
         if(pool.length!==1 || (keep && keep(pool[0]))) return {refusal:"unsafe_essence_replacement"};
         removed=pool[0];
       }
-      const added=sMod(a.output,a.output.ti,{crafted:true});
       // The game refuses an essence when a modifier of its group is on the item, even the one it would replace
       // ("This item already has a mod of this type"). Otherwise the new modifier must fit once the old one is gone.
       if(sharesGroup(st.mods,added) || !legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return {refusal:"illegal_essence_output"};
@@ -746,6 +761,7 @@ function craftPrecheck(C,st,a){
     if(C.itemLvl<a.minLvl) return "ineligible_currency";
   }
   if((a.kind==="essence_upgrade"||a.kind==="essence_replace") && !(a.output&&a.output.id)) return "unknown_policy_action";
+  if(a.kind==="essence_replace" && a.random && !ADD_SIDES.includes(a.side)) return "unknown_policy_action";
   return null;
 }
 // The modifiers a weighted roll can give on this item, with the total of their weights.
@@ -778,6 +794,7 @@ const CRAFT_REFUSAL_TEXT={
   crafted_slot_occupied:"The item already has a crafted modifier.",
   wrong_essence_rarity:"This essence cannot be used on an item of this rarity.",
   unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
+  essence_needs_room_on_its_side:"The essence's modifier needs a slot on its own side: that side is full, and the removal is not named to come from it.",
   essence_above_item_level:"The essence's modifier is above the item's level; not confirmed that the game allows this.",
   illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
   ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured one; desecrated modifiers do not count.",
@@ -857,10 +874,16 @@ function craftMenu(C){
   // Essences with one fixed outcome on this base (the same ones simEssenceRecipe offers).
   C.base.mods.forEach(raw=>(raw.ess||[]).forEach(e=>{
     if(raw.des || e.alt || !Number.isInteger(e.ti) || !raw.tiers[e.ti]) return;
-    const output=sMod(raw,e.ti,{crafted:true,source:"essence:"+e.n});
+    const output=essenceOutput(raw,e);
     if(e.kind==="u") menu.push({kind:"essence_upgrade",targetId:raw.id,essence:e.n,output,ledger:{["ess:"+e.n]:1}});
-    else if(e.kind==="r") sides.forEach(side=>menu.push({kind:"essence_replace",targetId:raw.id,essence:e.n,side,output,
-      ledger:{["ess:"+e.n]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1}}));
+    else if(e.kind==="r"){
+      const withOmen=side=>({["ess:"+e.n]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1});
+      // With a Crystallisation omen, only when exactly one modifier can be hit (what the tested strategies use) ...
+      sides.forEach(side=>menu.push({kind:"essence_replace",targetId:raw.id,essence:e.n,side,output,ledger:withOmen(side)}));
+      // ... and as the game has it: one of the modifiers it can remove, at random. With an omen, or without one.
+      sides.forEach(side=>menu.push({kind:"essence_replace",targetId:raw.id,essence:e.n,side,random:true,output,ledger:withOmen(side)}));
+      menu.push({kind:"essence_replace",targetId:raw.id,essence:e.n,side:"any",random:true,output,ledger:{["ess:"+e.n]:1}});
+    }
   }));
   menu.push({kind:"fracture",ledger:{"orb:fracture":1}});
   // Desecration, on a base that has desecrated modifiers: the bone of the item's class in each grade with the
@@ -904,7 +927,8 @@ function targetReachable(C,t){
 }
 // (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
 // a base); the numbers are Craft of Exile's. For some bases there are none: every tier carries one placeholder weight.
-function weightsKnown(base){ const seen=new Set(); base.mods.forEach(m=>{ if(!m.des) m.tiers.forEach(t=>seen.add(t.weight)); }); return seen.size>1; }
+// (A modifier that only an essence or alloy gives has weight 0 and says nothing about that.)
+function weightsKnown(base){ const seen=new Set(); base.mods.forEach(m=>{ if(!m.des) m.tiers.forEach(t=>{ if(t.weight>0) seen.add(t.weight); }); }); return seen.size>1; }
 // What the finished item has to be: how many of the wanted modifiers it needs, which of them are a must, and whether
 // other modifiers may stay. A wanted modifier is a must when it is marked so (must: true); one kept from the
 // starting item is a must unless it is released (must: false); a desecrated modifier to keep always is.
@@ -925,14 +949,19 @@ function craftGoal(C){
 // follow wanted modifiers that stand in each other's way). Returns null, or a code.
 function craftGoalError(C){
   const policy=compileCraftPolicy(C,{}), g=craftGoal(C);
-  if(g.atLeast>=g.wanted || !policy.goalError) return policy.goalError;
+  // A wanted modifier that only an essence or alloy gives comes as the crafted modifier, and an item holds one (two
+  // with Astrid's Creativity). The check of the tested strategies does not know that; this one does.
   const wanted=policy.all.concat(policy.desTargets), must=m=>m.des?m.must!==false:(m.must!=null?!!m.must:!!m.isKeeper);
+  const onItem=t=>sMod(t,simTier(t),!t.des && !t.crafted && (C.base.mods.find(x=>x.id===t.id && !x.des)||{}).essOnly?{crafted:true}:undefined);
+  const together=!simStateError({rarity:"rare",mods:wanted.map(onItem)},C.cap);
+  if(g.atLeast>=g.wanted) return policy.goalError || (together?null:"more_crafted_only_modifiers_than_one_item_holds");
+  if(!policy.goalError && together) return null;
   if(findConflict(wanted)) return "wanted_modifiers_share_a_group";
   if(policy.targets.some(t=>!t.isKeeper && !targetReachable(C,t))) return "target_cannot_roll";
   // Without a chance for the reveal a desecrated modifier still to be added is not one of the N, but its slot is kept.
   const later=C.desChance==null?policy.desTargets:[], counted=wanted.filter(m=>!later.includes(m)), n=counted.length;
   if(n>16) return "too_many_wanted_modifiers";
-  const legal=list=>!simStateError({rarity:"rare",mods:list.concat(later).map(t=>sMod(t,simTier(t)))},C.cap);
+  const legal=list=>!simStateError({rarity:"rare",mods:list.concat(later).map(onItem)},C.cap);
   if(!legal(counted.filter(must))) return "musts_do_not_fit_on_one_item";
   for(let bits=0;bits<(1<<n);bits++){
     const pick=counted.filter((m,i)=>bits>>i&1);
@@ -967,6 +996,10 @@ function oddsCaveats(C,policy){
   if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
   return out;
 }
+// The modifier an essence or alloy gives, as it comes onto the item: a Crafted modifier. Essence of the Breach adds
+// "a new guaranteed Fractured Crafted modifier" (its own text): crafted and fractured at once.
+const ESSENCE_FRACTURES=new Set(["Essence of the Breach"]);
+function essenceOutput(raw,e){ return sMod(raw,e.ti,ESSENCE_FRACTURES.has(e.n)?{crafted:true,fractured:true,source:"essence:"+e.n}:{crafted:true,source:"essence:"+e.n}); }
 function simEssenceRecipe(C,t,kind){
   if(!t || t.des) return null;
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
@@ -977,7 +1010,7 @@ function simEssenceRecipe(C,t,kind){
     && raw.tiers[e.ti] && raw.tiers[e.ti].ilvl<=C.itemLvl && (!name || e.n===name));
   if(!recipes.length) return null;
   const e=recipes.reduce((a,b)=>b.lvl<a.lvl?b:a);
-  const output=sMod(raw,e.ti,{crafted:true,source:"essence:"+e.n});
+  const output=essenceOutput(raw,e);
   return simSatisfies(output,t)?{name:e.n,kind,ti:e.ti,output}:null;
 }
 

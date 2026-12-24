@@ -23,13 +23,22 @@ const total = list => list.reduce((n, o) => n + o.p, 0);
 const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why}: ${a} vs ${b}`);
 const levelOf = m => raw(AMULET.mods.find(x => x.id === m.id).name).tiers[m.ti].ilvl;
 
-test('the menu: 83 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
+test('the menu: 106 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
   const C = context(82, {basePrice: 5}), menu = [...E.craftMenu(C)], count = kind => menu.filter(a => a.kind === kind).length;
   assert.equal(count('transmute'), 3); assert.equal(count('augment'), 3); assert.equal(count('regal'), 9);
   assert.equal(count('exalt'), 18); assert.equal(count('annul'), 4); assert.equal(count('chaos'), 12);
   assert.equal(count('desecrate'), 6); assert.equal(count('reveal'), 2);
   assert.equal(count('alch'), 1); assert.equal(count('roll'), 1); assert.equal(count('fracture'), 1); assert.equal(count('restart'), 1);
-  assert.equal(menu.length, 84); assert.equal(E.craftMenu(context()).length, 83);
+  // Five essences and alloys work on a Rare amulet. Each comes twice as the tested strategies use it (with either
+  // Crystallisation omen, only when exactly one modifier can be hit) and three times as the game has it (a random
+  // removal: with either omen, and with none).
+  const swaps = menu.filter(a => a.kind === 'essence_replace'), random = swaps.filter(a => a.random);
+  assert.deepEqual([...new Set(swaps.map(a => a.essence))].sort(), ['Essence of Hysteria', 'Essence of the Breach', 'Perfect Essence of Enhancement', 'Runic Alloy', 'Sovereign Alloy']);
+  assert.equal(swaps.length, 25); assert.equal(random.length, 15);
+  assert.deepEqual(random.map(a => `${a.side} ${Object.keys(a.ledger).length}`).sort(), Array(5).fill(['any 1', 'prefix 2', 'suffix 2']).flat().sort());
+  assert.ok(random.every(a => a.ledger['ess:' + a.essence] === 1 && (a.side === 'any' || a.ledger[a.side === 'prefix' ? 'omen:sin_cryst' : 'omen:dex_cryst'] === 1)));
+  assert.equal(count('essence_upgrade'), 21);
+  assert.equal(menu.length, 107); assert.equal(E.craftMenu(context()).length, 106);
   // Every Exalted Orb comes alone, with a side omen, with Omen of Greater Exaltation, and with both.
   const twice = menu.filter(a => a.kind === 'exalt' && a.two);
   assert.equal(twice.length, 9); assert.ok(twice.every(a => a.ledger['omen:greater_exalt'] === 1));
@@ -407,7 +416,7 @@ test('desecration: a bone adds an Unrevealed Desecrated modifier on the side its
   assert.equal(E.craftMenu(H).filter(a => a.kind === 'desecrate' && a.lord).length, 0, 'no lich omen on armour');
 });
 
-test('the trial loop carries out the new actions: a random policy, 300 trials, every step replayed through the checker', () => {
+test('the trial loop carries out the new actions: a random policy, 300 trials or more, every step replayed through the checker', () => {
   // The policy is replaced by "any legal action, at random"; the loop itself (pending modifiers, starting over,
   // the ledger and its cost) is the engine's.
   const extra = `globalThis.__pick=null;nextCraftAction=function(C,P,st,rt){
@@ -419,8 +428,13 @@ test('the trial loop carries out the new actions: a random policy, 300 trials, e
   const S = createEngine({extra}), bases = Object.values(S.BASES), R = prng(31337 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003);
   S.context.__pick = R;
   const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'random'}, all: [], desTargets: []};
-  const kinds = {}; let steps = 0, restarts = 0, twice = 0, boughtAgain = 0;
-  for (let n = 0; n < 300; n++) {
+  const kinds = {}; let steps = 0, restarts = 0, twice = 0, boughtAgain = 0, trials = 0;
+  // 300 trials, and more (up to 1,500) until every kind of step has come up often enough: the more steps the rules
+  // allow on an item, the more rarely a random choice takes any one of them.
+  const KINDS = ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'essence_replace', 'restart', 'desecrate', 'reveal'];
+  const enough = () => KINDS.every(k => kinds[k] > 0) && kinds.desecrate > 40 && kinds.reveal > 3 && twice > 50 && boughtAgain > 5;
+  for (let n = 0; n < 1500 && (n < 300 || !enough()); n++) {
+    trials++;
     const base = bases[Math.floor(R() * bases.length)], itemLvl = [20, 44, 70, 82][Math.floor(R() * 4)];
     // A third of the crafts start from a bought item (Magic or Rare, sometimes with a fractured or crafted modifier)
     // that can be bought again; the others from a Normal base.
@@ -441,11 +455,11 @@ test('the trial loop carries out the new actions: a random policy, 300 trials, e
     assert.ok(!trial.terminalState.pending, 'no trial ends with modifiers still owed');
   }
   assert.ok(steps > 3000, `${steps} steps`);
-  for (const kind of ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'restart', 'desecrate', 'reveal']) assert.ok(kinds[kind] > 0, kind);
+  for (const kind of KINDS) assert.ok(kinds[kind] > 0, `${kind} in ${trials} trials`);
   assert.ok(kinds.desecrate > 40 && kinds.reveal > 3, `${kinds.desecrate} bones, ${kinds.reveal} reveals`);
   assert.ok(twice > 50, `${twice} Exalted Orbs with Omen of Greater Exaltation`);
   assert.equal(kinds.roll, 3 * kinds.alch + twice, 'three further modifiers for every Orb of Alchemy, one for every Greater Exaltation');
-  assert.equal(kinds.restart, restarts); assert.equal(kinds.rebuy, boughtAgain); assert.ok(boughtAgain > 5, `${boughtAgain} items bought again`);
+  assert.equal(kinds.restart, restarts); assert.equal(kinds.rebuy, boughtAgain); assert.ok(boughtAgain > 5, `${boughtAgain} items bought again in ${trials} trials`);
   void checker;
 });
 

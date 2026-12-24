@@ -119,21 +119,23 @@ test('1,400 random crafts: every exchange of two neighbouring steps that matters
 });
 
 test('the engine says the same as the checker about every exchange, apart from the known differences', () => {
-  // Known: an essence swap the engine refuses because more than one modifier could be hit (the planner's own choice).
-  const known = d => d.engine.kind === 'illegal' && d.engine.reason === 'unsafe_essence_replacement';
+  // Known, both the planner's own choice: an essence swap of the tested strategies that the engine refuses because
+  // more than one modifier could be hit, and one it refuses because the side of the essence's modifier is full and
+  // the omen does not name that side (the checker lets the removal come from that side, as players report).
+  const known = d => d.engine.kind === 'illegal' && (d.engine.reason === 'unsafe_essence_replacement' || d.engine.reason === 'essence_needs_room_on_its_side');
   const unexpected = SWAPS.disagreements.filter(d => !known(d));
   assert.deepEqual(unexpected.slice(0, 5).map(d => `${d.what}: engine ${JSON.stringify(d.engine)}, checker ${JSON.stringify(d.checker)}`), [], `${unexpected.length} unexpected`);
 });
 
 test('every entry of the precedence table is seen at work', () => {
   // Entries about two steps that cannot both be in one legal craft are checked directly, below.
-  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'DE2']);
+  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2']);
   const idle = order.PRECEDENCE.filter(e => !direct.has(e.id) && !SWAPS.used[e.id]).map(e => e.id);
   assert.deepEqual(idle, []);
 });
 
 test('steps that close a later step off: after the first, the second is refused on every item reached', () => {
-  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'DE2'];
+  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2'];
   const closes = order.PRECEDENCE.filter(e => e.relation === 'closes' && ids.includes(e.id)), seen = {};
   for (const w of WALKS.slice(0, 400)) {
     const item0 = bridge.itemOf(E, w.C, w.start), steps = w.units.flat(), replayed = order.replay(item0, steps, bridge.optionsOf(E, w.C));
@@ -187,4 +189,27 @@ test('SL6: Omen of Greater Exaltation needs two open slots, so the removal that 
     assert.ok(explained.includes('SL6'), `explained by ${explained.join(', ')}`);
     assert.ok(order.labels(item0, units[1]).has('two-at-once') && !order.labels(item0, [{tools: ['Exalted Orb']}]).has('two-at-once'));
   }
+});
+
+test('RS4: a reveal and then a fresh base cannot be exchanged: on the fresh base there is nothing to reveal (found by a verification round)', () => {
+  // The pair is rare in random crafts: a bone, the reveal, and starting over right after it.
+  const amulet = E.BASES['2'], wanted = E.flatten(amulet.mods.find(m => m.des && m.type === 'suffix'), 0);
+  const C = Object.assign(E.planContext(amulet, [], [], [wanted], 82, 'normal', 'custom', {basePrice: 5, desChance: 0.5}), {league: 'challenge'});
+  const menu = E.craftMenu(C), step = (st, a, pick) => { const r = pick(E.craftOutcomes(C, st, a));
+    return {action: a, result: resultKey(r), tools: bridge.toolsOf(E, a.ledger, a.kind), removed: r.removed ? {id: r.removed.id, tier: r.removed.ti} : null, added: r.added ? {id: r.added.id, tier: r.added.ti} : null, fractured: null, state: E.craftResultState(st, r)}; };
+  const first = list => list[0], units = []; let st = E.craftStart(C);
+  for (const a of [menu.find(x => x.kind === 'alch'), menu.find(x => x.kind === 'roll'), menu.find(x => x.kind === 'roll'), menu.find(x => x.kind === 'roll')]) {
+    // An Orb of Alchemy with three prefixes and one suffix, so that a suffix slot is open for the bone.
+    const s = step(st, a, list => list.find(o => o.added.type === (units.flat().filter(u => u.added && amulet.mods.find(m => m.id === u.added.id).type === 'suffix').length ? 'prefix' : 'suffix')) || first(list));
+    if (a.kind === 'roll') units[units.length - 1].push(s); else units.push([s]); st = s.state;
+  }
+  const bone = menu.find(x => x.kind === 'desecrate' && x.side === 'suffix' && !x.lord && E.craftRefusal(C, st, x) === null);
+  for (const a of [bone, menu.find(x => x.kind === 'reveal' && !x.echoes), menu.find(x => x.kind === 'restart')]) { const s = step(st, a, first); units.push([s]); st = s.state; }
+  const item0 = bridge.itemOf(E, C, E.craftStart(C)), opts = bridge.optionsOf(E, C), at = units.length - 2;
+  assert.deepEqual(units.slice(at).map(u => u[0].action.kind), ['reveal', 'restart']);
+  const theirs = order.swapped(item0, units, at, opts), mine = engineSwapped(C, E.craftStart(C), units, at);
+  assert.deepEqual([theirs.kind, theirs.rule], ['illegal', 'nothing-to-reveal']); assert.equal(mine.kind, 'illegal');
+  const before = order.replay(item0, units.slice(0, at).flat(), opts).item;
+  const entries = order.explains(order.labels(before, units[at]), order.labels(before, units[at + 1]), 'illegal').map(e => e.id);
+  assert.ok(entries.includes('RS4'), entries.join(', '));
 });

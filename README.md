@@ -81,7 +81,8 @@ r.solver.ok                      // false with a reason: 'impossible-goal', 'inv
 r.solver.expectedExalted         // the expected cost of the plan
 r.solver.simulated               // the same plan played out on full items: meanExalted, standardErrorExalted, agrees
 r.solver.steps                   // the items the craft most often passes through: item, position, step, tools, price,
-                                 // toGo, and for every result its chance and which item it leads to
+                                 // toGo, chance, and for every result its chance and which item it leads to
+r.solver.expectedCounts          // how many of each tool a finished craft uses on average, restarts included
 r.solver.tools, r.solver.priceSources
 r.solver.leftOut                 // tools that were not considered because they have no price at all
 r.solver.builtinPrices           // tools of the plan priced from the dated built-in table
@@ -107,6 +108,15 @@ aim for every wanted modifier and remove everything else), and the answer says s
   some n of them that include every must have to fit together, and no two wanted modifiers may share a group. The
   tested strategies have no plan for a list that does not fit; the solver has.
 
+What `steps` lists. `chance` is the chance that a craft passes through the item before it is finished, counting
+every time it starts over: on a craft that uses up fifty bases, the item with the hard modifier on it is rare per
+base and yet on the way of every finished craft. Items that show the same wanted modifiers and take the same step
+are one kind; the list holds the likeliest item of every kind first, then the likeliest of the rest, 24 in all
+(`solver: {max: n, minChance: p}` changes that; an item is listed from a chance of 1 in 100). On top of those come
+what three guarantees need: every tool of which a finished craft uses half a piece or more is in a listed step; a
+finished item is listed with the whole line of items that leads to it from the start; and from every listed item
+a way leads to a finished item through listed items.
+
 `goal` gives the settings as used (`wanted`, `atLeast`, `must`, `leftovers`), `solver.goalNote` the goal of the
 solver's plan in a sentence. `solver.startOver` says on how many of the items the plan can reach it gives the item up
 for a fresh base; such an item is counted as worth nothing. On the page both settings are options of `simCtx`
@@ -129,6 +139,16 @@ side when one is used with it; players report that the orb is refused otherwise,
 which parts of that are not confirmed in game. Omen of Catalysing Exaltation is not part of the planner yet.
 `positions` counts the items between steps.
 
+Perfect Essences, Corrupted Essences and Alloys are steps of the search as the game has them: on a Rare item one
+modifier is removed at random and the essence's own comes as the crafted one. With a Crystallisation omen the
+removal is on the omen's side; without one it is anywhere. Each modifier that can be removed is taken as equally
+likely, and a plan that uses the step says so. When the side of the new modifier is full the plan names that side
+with the omen; players report that the removal then comes from that side anyway, and the planner does not rely on
+it. The modifiers that only an essence or alloy gives are in the data (`essOnly: true`, weight 0: they never
+roll) and are asked for like any other. The modifier of Essence of the Breach is crafted and fractured at once.
+An essence that gives one of several modifiers (Essence of the Abyss) is not planned with, and an essence is not
+used below the level of its modifier (not confirmed that it works there).
+
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
 `E.solverForPage(C)`, which never throws and returns `{plan, sim, html}`.
@@ -137,7 +157,7 @@ A method of your own can be priced against the plan: `E.solverFollow(plan.soluti
 `rule(item, steps, id)` for a step on every item the method can come to and returns its expected cost, or says that
 the rule has no step for some item (`no-step`) or can go on for ever (`not-certain`). `item` is the position as data,
 `steps` the steps the search knows for it. The plan never costs more than a method that can be written this way;
-`tests/solver.test.cjs` holds methods players describe as such rules.
+`tests/solver.test.cjs`, `tests/solver-steps.test.cjs` and `tests/essences.test.cjs` hold methods players describe as such rules.
 
 The crafting rules themselves can be asked directly. With `C = E.planContext(...)` and an item
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`
@@ -165,7 +185,10 @@ and into the checker, each written from the source, not copied from the other. A
 3. **Run it live as a desktop app:** `npm start` — opens the app in a window. Edit `renderer/index.html`
    or `renderer/data.js`, close and `npm start` again to see changes. (All the app logic lives in
    `renderer/` — it's plain HTML/CSS/JS, no framework.)
-4. **Refresh the mod data after a patch:** `npm run refresh-data` (re-downloads Craft of Exile's dataset).
+4. **Refresh the mod data after a patch:** `npm run refresh-data` (re-downloads Craft of Exile's dataset). From a
+   copy of that file saved earlier, without the network: `python3 build_data.py --source poec_data.json --as-of
+   2026-12-23` (the Time-Lost jewels are then carried over from the `data.js` already there). The first line of
+   `data.js` names the day the file was downloaded.
 5. **Refresh the client facts after a patch:** export the client's tables with the public `pathofexile-dat`
    tool (the table list is at the top of `build_client_facts.py`), then run
    `python3 build_client_facts.py --export <folder>`. The tables themselves are never committed; only the
