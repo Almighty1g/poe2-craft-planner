@@ -964,6 +964,48 @@ function solverCompare(G,tables,opts){
   });
 }
 
+// ---------- a method given as a rule ----------
+// What a craft costs when every item is handled by a fixed rule instead of the solver's plan. This is how a method
+// that players describe is held against the plan at the same prices: the method has to be expressible with the steps
+// the search knows, and the plan must not cost more than it.
+// rule(item, steps, id) is asked for every item the method can come to that is not finished. item is the position
+// as data (solverPositionData; {dead: true} for an item that can no longer be finished); steps are the steps known
+// for it, each {step (the menu entry), text, tools, price, act}; id is the position's number in G.states. It returns
+// one of the steps, or nothing when the method has no answer for that item. Modifiers that an orb still owes are
+// added without asking.
+// G is a graph (solverGraph) or a solution. Returns {ok: true, expected, positions, tools}, or {ok: false, reason}
+// with reason "no-step" (item names the item the rule had no step for), "not-certain" (following the rule can
+// leave an item from which it never finishes) or "search-limited" (the craft was too large to list every item).
+function solverFollow(G,rule,priceOf){
+  if(G.limited) return {ok:false,reason:"search-limited",detail:G.limited};
+  priceOf=priceOf||G.C.p;
+  const {states,acts,done,menu}=G, N=states.length;
+  const cost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
+  const choice=new Array(N).fill(null), seen=new Uint8Array(N), queue=[G.start], reached=[]; seen[G.start]=1;
+  while(queue.length){
+    const i=queue.pop(); if(done[i]) continue;
+    let a=null;
+    if(G.through[i]) a=acts[i][0]||null;
+    else {
+      const options=acts[i].map(x=>({step:menu[x.m],text:solverStepText(menu[x.m]),tools:solverTools(menu[x.m]),price:cost[x.m],act:x}));
+      const picked=rule(solverPositionData(G.M,states[i]),options,i);
+      a=picked && acts[i].indexOf(picked.act)>=0?picked.act:null;
+    }
+    if(!a) return {ok:false,reason:"no-step",item:solverDescribe(G.M,states[i]),positions:reached.length};
+    choice[i]=a; reached.push(i);
+    for(let k=0;k<a.to.length;k++){ const j=a.to[k]; if(!seen[j]){ seen[j]=1; queue.push(j); } }
+  }
+  // Does it finish for certain? Every item it can come to must have a line of results that ends on a finished item.
+  const ends=new Uint8Array(N); for(let i=0;i<N;i++) if(done[i]) ends[i]=1;
+  for(let grew=true;grew;){ grew=false;
+    for(const i of reached){ if(ends[i]) continue; const a=choice[i]; for(let k=0;k<a.to.length;k++) if(ends[a.to[k]]){ ends[i]=1; grew=true; break; } } }
+  const stuck=reached.find(i=>!ends[i]);
+  if(stuck!=null) return {ok:false,reason:"not-certain",item:solverDescribe(G.M,states[stuck]),positions:reached.length};
+  const V=solverExactValues(N,i=>choice[i],cost,0,G.through), tools=new Set();
+  for(const i of reached) solverTools(menu[choice[i].m]).forEach(t=>tools.add(t));
+  return {ok:true,expected:V[G.start],positions:reached.length,tools:[...tools].sort()};
+}
+
 // ---------- the smallest display ----------
 // Everything the page needs for one craft, in one call that never throws: the plan, the plan played out, and a
 // block of HTML. opts: maxMs for the search (default 6 s; a plan cut short is valid, only not proven cheapest),

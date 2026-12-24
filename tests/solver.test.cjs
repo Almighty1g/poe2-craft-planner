@@ -970,3 +970,54 @@ test('on 40 random crafts a price for Omen of Greater Exaltation never makes the
   assert.ok(both >= 25 && used >= 8, `${both} crafts solved both ways, the omen used in ${used}`);
   void cheaper;
 });
+
+test('a method given as a rule: filling two open slots with one orb is within the search, pays at a low omen price, and the plan costs no more than it', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  // What players commonly do once the item is Rare with its hard modifier and an essence modifier on it: fill the
+  // open slots of one side with Exalted Orbs and that side's omen, two at once with Omen of Greater Exaltation.
+  // Here as a rule for every item of one craft. A ring that wants Mana (a prefix) and Fire and Cold Resistance
+  // (suffixes), other modifiers may stay, a fresh ring costs 5 ex:
+  //   a fresh ring: Orb of Transmutation. A Magic ring with the Mana roll: the Fire essence; any other: start over.
+  //   A Rare ring with both: an Exalted Orb with Omen of Dextral Exaltation while a suffix slot is open, and with
+  //   Omen of Greater Exaltation as well while two are; suffixes full and no Cold Resistance: start over.
+  const solve = omen => {
+    const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [GREATER]: omen});
+    const ring = baseNamed(E, 'Ring'), targets = [[MANA, 7], [FIRE, 3], [COLD, 3]].map(([name, tier]) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier));
+    const C = Object.assign(E.planContext(ring, [], [], targets, 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'});
+    return {E, C, plan: E.solvePlan(C), names: targets.map(x => x.name)};
+  };
+  const method = (names, twoAtOnce) => (item, steps) => {
+    const [mana, fire] = names, take = wanted => steps.find(x => wanted(x.step)), startOver = () => take(a => a.kind === 'restart');
+    if (item.dead) return startOver();
+    if (item.rarity === 'normal') return take(a => a.kind === 'transmute' && a.orb === 'transmute');
+    if (item.rarity === 'magic') return item.on.includes(mana) && !item.on.includes(fire) ? take(a => a.kind === 'essence_upgrade' && /Insulation/.test(a.essence)) || startOver() : startOver();
+    if (!item.on.includes(mana) || !item.on.includes(fire)) return startOver();
+    const suffixes = item.on.filter(name => name !== mana).length + item.blockers.filter(b => b.side === 'suffix').reduce((n, b) => n + b.count, 0) + Object.values(item.others.suffix).reduce((n, x) => n + x, 0);
+    if (twoAtOnce && suffixes <= 1) return take(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'suffix' && a.two);
+    if (suffixes <= 2) return take(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'suffix' && !a.two);
+    return startOver();
+  };
+  const seen = {};
+  for (const omen of [2, 50]) {
+    const {E, plan, names} = solve(omen), both = E.solverFollow(plan.solution, method(names, true)), single = E.solverFollow(plan.solution, method(names, false));
+    assert.equal(both.ok, true, `the method can be written with the steps the search knows: ${both.reason} ${both.item}`); assert.equal(single.ok, true);
+    assert.ok(both.tools.includes(GREATER) && both.tools.includes('Omen of Dextral Exaltation') && !single.tools.includes(GREATER));
+    // The plan costs no more than the method, either way.
+    assert.ok(plan.expected <= both.expected * (1 + 1e-9) && plan.expected <= single.expected * (1 + 1e-9), `plan ${plan.expected.toFixed(1)}, method ${both.expected.toFixed(1)} and ${single.expected.toFixed(1)}`);
+    seen[omen] = {plan: plan.expected, both: both.expected, single: single.expected};
+    // The plan itself, given as a rule, costs what the solver says; a rule with no answer, or one that never finishes, is told so.
+    const S = plan.solution, own = E.solverFollow(S, (item, steps, id) => steps.find(x => x.act === S.choice[id]));
+    assert.equal(own.ok, true); assert.ok(Math.abs(own.expected - plan.expected) <= 1e-9 * plan.expected, `${own.expected} against ${plan.expected}`);
+    assert.deepEqual([...own.tools].sort(), [...plan.tools].sort());
+    assert.equal(E.solverFollow(S, () => null).reason, 'no-step');
+    const circle = E.solverFollow(S, (item, steps) => steps.find(x => item.rarity === 'normal' ? x.step.kind === 'transmute' : x.step.kind === 'restart'));
+    assert.equal(circle.ok, false); assert.equal(circle.reason, 'not-certain');
+  }
+  // The claim itself: at 2 ex for the omen two at once is the cheaper way to follow the method, at 50 ex it is not.
+  assert.ok(seen[2].both < seen[2].single, `at 2 ex: ${seen[2].both.toFixed(1)} two at once, ${seen[2].single.toFixed(1)} one at a time`);
+  assert.ok(seen[50].both > seen[50].single, `at 50 ex: ${seen[50].both.toFixed(1)} two at once, ${seen[50].single.toFixed(1)} one at a time`);
+  assert.ok(Math.abs(seen[2].single - seen[50].single) < 1e-9 * seen[2].single, 'the omen\'s price does not touch the method without it');
+  // (The plan is some fifteen times cheaper than this method: it takes either resistance from an essence and does
+  // not wait for a rolled Mana. The method is a claim about one step, and that step is in the plan too.)
+  assert.ok(seen[2].plan < seen[2].both / 5);
+});
