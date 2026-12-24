@@ -1168,13 +1168,13 @@ function buildJewelPlan(base,pre,suf,itemLvl){return searchAndBuild(planContext(
 function desOmenFor(base, tgt){
   const sk=base.jewel?"jewel":/\bfoc(?:us|i)\b/i.test(base.name)?"armour":/\btalisman\b/i.test(base.name)?"weapon":slotKeyOf(base.name);
   // The Liege, Sovereign and Blackblooded omens say "Weapon or Jewellery Desecration", and the glossary counts
-  // amulets and rings as Jewellery. Quivers take a weapon's bone but are not planned with these omens (the owner:
-  // probably not). Belts are planned with them on the owner's word; the plan says that this goes beyond the glossary.
+  // amulets and rings as Jewellery. Quivers take a weapon's bone but are not planned with these omens (the maintainer:
+  // probably not). Belts are planned with them on the maintainer's word; the plan says that this goes beyond the glossary.
   const quiver=/\bquiver\b/i.test(base.name), belt=/\bbelt\b/i.test(base.name);
   const omenOK = (sk==="weapon" && !quiver) || sk==="jewellery";
   const fac = omenOK && tgt ? (FAC_KEY[tgt.faction]||null) : null;
   return {sk, omenOK, fac, omen: fac ? FACTIONS[fac].omen : null,
-    omenNote: fac&&belt ? "On a belt this omen is used on the owner's word; the game's glossary names only amulets and rings as Jewellery." : null};
+    omenNote: fac&&belt ? "On a belt this omen is reported to work by the planner's maintainer; the game's glossary names only amulets and rings as Jewellery." : null};
 }
 // Accept both the original array-of-mods argument and an explicit item state. Preserved bones have
 // no item-level minimum. Target reveal eligibility is a separate, conservatively checked condition.

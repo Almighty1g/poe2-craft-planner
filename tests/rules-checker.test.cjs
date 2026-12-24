@@ -322,7 +322,7 @@ test('a bone can be used on an item with no open slot: the glossary says a rando
   assert.equal(open.status, 'ready'); assert.equal(open.removesRandom, false); assert.equal(open.risk, null);
 });
 
-test('faction omens: offered on weapons, rings, amulets and (on the owner\'s word) belts; not on quivers', () => {
+test('faction omens: offered on weapons, rings, amulets and (on the maintainer\'s word) belts; not on quivers', () => {
   const byName = name => Object.values(E.BASES).find(b => b.name === name);
   const withFaction = () => ({faction: 'Amanamu'});      // any target of one of the three lords
   for (const name of ['Ring', 'Amulet', 'Two Hand Mace', 'Wand']) {
@@ -330,7 +330,7 @@ test('faction omens: offered on weapons, rings, amulets and (on the owner\'s wor
     assert.ok(r.omen, name); assert.equal(r.omenNote, null, name);
   }
   const belt = byName('Belt'), b = E.desOmenFor(belt, withFaction(belt));
-  assert.ok(b.omen); assert.match(b.omenNote, /owner's word/);
+  assert.ok(b.omen); assert.match(b.omenNote, /reported to work by the planner's maintainer/);
   const quiver = byName('Quiver'), q = E.desOmenFor(quiver, withFaction(quiver));
   assert.equal(q.omen, null); assert.equal(q.omenOK, false); assert.equal(q.sk, 'weapon', 'a quiver still takes a Jawbone');
   for (const name of ['Helmet (STR)', 'Body Armour (INT)', 'Focus', 'Ruby']) assert.equal(E.desOmenFor(byName(name), withFaction(byName(name)) ).omen, null, name);
