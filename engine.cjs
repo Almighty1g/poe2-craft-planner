@@ -18,7 +18,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck',
-  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER'];
+  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');

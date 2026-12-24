@@ -1015,7 +1015,7 @@ function solverPlanOf(C,opts){
   const setting={goal:craftGoal(C),goalNote:craftGoalNote(C,"solver"),goalNotes:[craftGoalNote(C,"solver"),craftGoalNote(C,"staged")]};
   if(C.atLeast!=null && C.atLeast>setting.goal.wanted) return Object.assign({ok:false,reason:"impossible-goal",detail:"at_least_more_than_wanted"},setting);
   if(startError) return Object.assign({ok:false,reason:"invalid-item",detail:startError},setting);
-  const goal=compileCraftPolicy(C,{}).goalError;
+  const goal=craftGoalError(C);
   if(goal) return Object.assign({ok:false,reason:"impossible-goal",detail:goal},setting);
   // A desecrated modifier above the item's level cannot be revealed on it.
   const hoped=C.desChance!=null?craftDesToAdd(C):null;
