@@ -1363,9 +1363,9 @@ function solverCaveats(C,R){
 // opts.maxMs stops the playing-out after that time; opts.maxActions bounds one trial (the trial loop's own limit
 // otherwise). A trial cut short by either is counted in "cut", not in the mean: the mean of the finished trials
 // is then too low (the long, dear trials are the ones that were cut), and "allFinished" is false.
-// (On the craft as the search took it: with the runes as steps where they are.)
+// (The trial loop plays it on the craft as the search took it: with the runes as steps where they are.)
 function solverSimulate(C,R,n,seed,opts){
-  opts=opts||{}; C=R.C;
+  opts=opts||{};
   const policy=solverPolicy(C,R), rng=mulberry(seed==null?12345:seed), costs=[], reasons={}, counts={}; let trials=0, cut=0;
   const clock=opts.now||Date.now, deadline=opts.maxMs>0?clock()+opts.maxMs:null, trialOpts=deadline?Object.assign({},opts,{deadline}):opts;
   solverApart(()=>{
