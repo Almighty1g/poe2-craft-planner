@@ -116,6 +116,7 @@ const PRECEDENCE = [
   {id: 'RS1', first: 'restart', later: 'needs-magic', relation: 'closes', text: 'After starting over the item is a Normal base again: what needs a Magic item comes after it has been made Magic again.', source: 'what starting over is'},
   {id: 'RS2', first: 'restart', later: 'needs-rare', relation: 'closes', text: 'After starting over the item is a Normal base again: what needs a Rare item comes after it has been made Rare again.', source: 'what starting over is'},
   {id: 'RS3', first: 'restart', later: 'annulment', relation: 'closes', text: 'After starting over there is nothing on the item to remove.', source: 'what starting over is'},
+  {id: 'RS4', first: 'restart', later: 'reveal', relation: 'closes', text: 'After starting over there is no Unrevealed Desecrated modifier on the item to reveal.', source: 'what starting over is'},
   {id: 'RS4', first: 'restart', later: 'from-normal', relation: 'first', text: 'Transmutation needs a Normal item and Alchemy a Normal or Magic one; starting over provides it.', source: 'item texts'},
   // Desecration: a bone, the reveal at the Well of Souls, and an Orb of Annulment with Omen of Light.
   {id: 'DE1', first: 'bone', later: 'reveal', relation: 'first', text: 'The reveal needs an Unrevealed Desecrated modifier on the item; a bone puts it there.', source: 'glossary: Desecrated Modifiers; the Well of Souls\' own text'},
