@@ -98,6 +98,15 @@ function randomStart(E, R, base, itemLvl, opts) {
   return null;
 }
 
+// A desecrated modifier a craft might be after, as the engine's flattened target, or null when the base has none
+// for this item level. With it a craft can reveal (the engine reveals only for a named modifier and a typed chance).
+function randomDesWanted(E, R, base, itemLvl) {
+  const pool = base.mods.filter(m => m.des && m.tiers.some(t => t.ilvl <= itemLvl));
+  if (!pool.length) return null;
+  const raw = pick(R, pool), tiers = raw.tiers.map((t, i) => i).filter(i => raw.tiers[i].ilvl <= itemLvl);
+  return E.flatten(raw, pick(R, tiers));
+}
+
 // Turn the plain problem into the engine's own objects.
 function contextOf(E, craft) {
   const base = E.BASES[craft.baseId];
@@ -121,4 +130,4 @@ function strategyOf(E, C, craft) {
   return S;
 }
 
-module.exports = {prng, pick, randomCraft, randomStart, contextOf, strategyOf};
+module.exports = {prng, pick, randomCraft, randomStart, randomDesWanted, contextOf, strategyOf};

@@ -13,11 +13,14 @@ const rules = require('./rules.cjs');
 // A step: {tools: [names], removed: {id, tier} | null, added: {id, tier} | null, fractured: id | null}
 // A unit is one step, or a list of steps that belong together (an Orb of Alchemy and its three further modifiers;
 // an Exalted Orb with Omen of Greater Exaltation and its second modifier).
-const key = m => m ? `${m.id}|${m.tier}` : '-';
+// A modifier as one word: its id and tier, or which of the two unnamed desecrated modifiers it is (rules.cjs).
+const key = m => !m ? '-' : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier}`;
+const itemModKey = m => (m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
 const resultKey = r => [r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ');
 // Everything a step could do at that point, with the chances, as one comparable line.
-const shapeOf = results => results.map(r => `${resultKey(r)}=${r.p.toFixed(12)}`).sort().join(' ; ');
+// (A reveal's results have no chance: what the Well of Souls offers is not published.)
+const shapeOf = results => results.map(r => `${resultKey(r)}=${r.p == null ? 'not known' : r.p.toFixed(12)}`).sort().join(' ; ');
 const stepsOf = unit => Array.isArray(unit) ? unit : [unit];
 const flat = units => units.flatMap(stepsOf);
 
@@ -70,11 +73,14 @@ const LABELS = {
   fracture: ['needs-rare', 'fracturing-orb', 'makes-fractured'],
   restart: ['restart', 'discards'],
   rebuy: ['buys-again', 'discards'],
+  desecrate: ['needs-rare', 'bone', 'adds'],
+  reveal: ['reveal'],
 };
 function labels(item, unit) {
   const step = stepsOf(unit)[0], act = rules.actOf(item, step.tools), set = new Set(LABELS[act]);
   if (act === 'chaos' && step.tools.includes('Omen of Whittling')) set.add('whittling');
   if (act === 'exalt' && step.tools.includes('Omen of Greater Exaltation')) set.add('two-at-once');
+  if (act === 'annul' && step.tools.includes('Omen of Light')) set.add('light');
   set.add('any-step');                               // what every step is; for the entries about an item that is replaced
   return set;
 }
@@ -111,6 +117,15 @@ const PRECEDENCE = [
   {id: 'RS2', first: 'restart', later: 'needs-rare', relation: 'closes', text: 'After starting over the item is a Normal base again: what needs a Rare item comes after it has been made Rare again.', source: 'what starting over is'},
   {id: 'RS3', first: 'restart', later: 'annulment', relation: 'closes', text: 'After starting over there is nothing on the item to remove.', source: 'what starting over is'},
   {id: 'RS4', first: 'restart', later: 'from-normal', relation: 'first', text: 'Transmutation needs a Normal item and Alchemy a Normal or Magic one; starting over provides it.', source: 'item texts'},
+  // Desecration: a bone, the reveal at the Well of Souls, and an Orb of Annulment with Omen of Light.
+  {id: 'DE1', first: 'bone', later: 'reveal', relation: 'first', text: 'The reveal needs an Unrevealed Desecrated modifier on the item; a bone puts it there.', source: 'glossary: Desecrated Modifiers; the Well of Souls\' own text'},
+  {id: 'DE2', first: 'bone', later: 'bone', relation: 'closes', text: 'Items with Desecrated Modifiers cannot be Desecrated again.', source: 'glossary: Desecrated Modifiers'},
+  {id: 'DE3', first: 'light', later: 'bone', relation: 'first', text: 'An Orb of Annulment with Omen of Light removes the desecrated modifier, so that the item can be desecrated again.', source: 'item text; glossary: Desecrated Modifiers'},
+  {id: 'DE7', first: 'reveal', later: 'removes', relation: 'undo', text: 'A random removal can take the desecrated modifier, revealed or not; which of the two it takes depends on whether the reveal came first.', source: 'item texts; player reports'},
+  {id: 'DE14', first: 'adds', later: 'reveal', relation: 'changes', text: 'A modifier of the wanted desecrated modifier\'s group on the item keeps that modifier out of the reveal.', source: 'game message "This item already has a mod of this type"'},
+  {id: 'DE15', first: 'removes', later: 'reveal', relation: 'changes', text: 'Removing a modifier of the wanted desecrated modifier\'s group lets the reveal offer it.', source: 'game message "This item already has a mod of this type"'},
+  {id: 'DE16', first: 'reveal', later: 'adds', relation: 'changes', text: 'A revealed modifier takes its group out of the pool for later adds; an unrevealed one takes none.', source: 'game message "This item already has a mod of this type"'},
+  {id: 'DE18', first: 'removes', later: 'reveal', relation: 'closes', text: 'A removal that takes the Unrevealed Desecrated modifier leaves nothing to reveal.', source: 'the Well of Souls\' own text'},
   // Buying another item like the starting one. What that item is differs from craft to craft, so these entries are
   // about every step: after the purchase the steps act on that item, not on the one worked on before.
   {id: 'RB1', first: 'buys-again', later: 'any-step', relation: 'first', text: 'After buying the starting item again a step can be one that the item worked on before would have refused; such a step comes after the purchase.', source: 'what buying the item again is'},

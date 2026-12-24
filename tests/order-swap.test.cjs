@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine} = require('../engine.cjs');
-const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
+const {prng, pick, randomStart, randomDesWanted} = require('./support/random-crafts.cjs');
 const checker = require('./checker/rules.cjs');
 const order = require('./checker/order.cjs');
 const bridge = require('./checker/bridge.cjs');
@@ -46,14 +46,17 @@ function engineSwapped(C, start, units, i) {
 // each, except that an Orb of Alchemy and the three modifiers that follow it at once are one unit.
 function walks(seed, count) {
   const R = prng(seed), bases = Object.values(E.BASES), out = [];
-  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart', 'rebuy'];
+  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart', 'rebuy', 'desecrate', 'reveal'];
   for (let n = 0; n < count; n++) {
     const base = pick(R, bases), opts = {extraSuffix: R() < 0.15 && E.canSocketAugment(base), basePrice: R() < 0.5 ? 5 : null}, itemLvl = pick(R, [20, 35, 50, 64, 82, 82]);
     // One craft in four starts from a bought item (Magic or Rare, sometimes with a fractured or crafted modifier)
     // that can be bought again.
     const bought = R() < 0.25 ? randomStart(E, R, base, itemLvl, opts) : null;
     if (bought) opts.startPrice = 7;
-    const C = Object.assign(E.planContext(base, bought ? bought.mods : [], [], [], itemLvl, bought ? bought.rarity : 'normal', bought ? 'finish' : 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
+    // Four crafts in ten are after a desecrated modifier and give a chance for the reveal.
+    const wanted = R() < 0.4 ? randomDesWanted(E, R, base, itemLvl) : null;
+    if (wanted) opts.desChance = pick(R, [0.2, 0.6]);
+    const C = Object.assign(E.planContext(base, bought ? bought.mods : [], [], wanted ? [wanted] : [], itemLvl, bought ? bought.rarity : 'normal', bought ? 'finish' : 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
     const start = E.craftStart(C); let st = start; const units = [];
     for (let k = 0, len = 3 + Math.floor(R() * 10); k < len || st.pending > 0; k++) {
       // Starting over is always possible once a base price is known; keep it occasional, or it crowds out the rest.
@@ -84,7 +87,7 @@ const SWAPS = (() => {
   const kinds = {same: 0, differs: 0, impossible: 0, illegal: 0}, unexplained = [], disagreements = [], used = {}, pairs = {};
   let total = 0;
   for (const w of WALKS) {
-    const item0 = bridge.itemOf(E, w.C, w.start), opts = {league: w.C.league, start: item0};
+    const item0 = bridge.itemOf(E, w.C, w.start), opts = bridge.optionsOf(E, w.C);
     const replayed = order.replay(item0, w.units.flat(), opts);
     assert.ok(replayed.ok, 'the walk itself is legal for the checker');
     let done = 0;
@@ -124,16 +127,16 @@ test('the engine says the same as the checker about every exchange, apart from t
 
 test('every entry of the precedence table is seen at work', () => {
   // Entries about two steps that cannot both be in one legal craft are checked directly, below.
-  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3']);
+  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'DE2']);
   const idle = order.PRECEDENCE.filter(e => !direct.has(e.id) && !SWAPS.used[e.id]).map(e => e.id);
   assert.deepEqual(idle, []);
 });
 
 test('steps that close a later step off: after the first, the second is refused on every item reached', () => {
-  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3'];
+  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'DE2'];
   const closes = order.PRECEDENCE.filter(e => e.relation === 'closes' && ids.includes(e.id)), seen = {};
   for (const w of WALKS.slice(0, 400)) {
-    const item0 = bridge.itemOf(E, w.C, w.start), steps = w.units.flat(), replayed = order.replay(item0, steps, {league: w.C.league, start: item0});
+    const item0 = bridge.itemOf(E, w.C, w.start), steps = w.units.flat(), replayed = order.replay(item0, steps, bridge.optionsOf(E, w.C));
     let st = w.start;
     steps.forEach((s, i) => {
       const before = i ? replayed.items[i - 1] : item0, la = order.labels(before, s);
@@ -146,7 +149,7 @@ test('steps that close a later step off: after the first, the second is refused 
           const tools = bridge.toolsOf(E, a.ledger, a.kind);
           if (a.kind === 'roll' || !Object.keys(a.ledger).every(k => E.toolAvailable(k, w.C.league))) continue;
           if (!order.labels(item, {tools}).has(e.later)) continue;
-          const verdict = checker.use(item, tools, {league: w.C.league, start: item0});
+          const verdict = checker.use(item, tools, bridge.optionsOf(E, w.C));
           assert.ok(!verdict.results, `${e.id}: the checker allows [${tools.join(' + ')}] right after [${s.tools.join(' + ')}]`);
           assert.notEqual(E.craftRefusal(w.C, st, a), null, `${e.id}: the engine allows [${tools.join(' + ')}] right after [${s.tools.join(' + ')}]`);
           seen[e.id] = (seen[e.id] || 0) + 1;

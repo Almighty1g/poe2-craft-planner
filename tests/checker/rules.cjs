@@ -63,6 +63,27 @@ const ORBS = {
   'Orb of Annulment': {act: 'annul'},
   'Fracturing Orb': {act: 'fracture'},
 };
+// [client table of the bones; glossary: Maximum Item Level, Minimum Modifier Level] A bone desecrates the items of
+// its kind: Jawbone weapons and quivers, Rib armour (shields, bucklers and foci among it), Collarbone amulets, rings
+// and belts, Cranium jewels. Gnawed: "You cannot use this currency on items above this level" (64). Ancient:
+// Minimum Modifier Level 40, so not on an item below item level 40.
+const BONES = {};
+for (const [bone, kind] of [['Jawbone', 'weapon'], ['Rib', 'armour'], ['Collarbone', 'jewellery']]) {
+  BONES['Gnawed ' + bone] = {kind, maxItemLevel: 64, minLevel: 0};
+  BONES['Preserved ' + bone] = {kind, maxItemLevel: null, minLevel: 0};
+  BONES['Ancient ' + bone] = {kind, maxItemLevel: null, minLevel: 40};
+}
+BONES['Preserved Cranium'] = {kind: 'jewel', maxItemLevel: null, minLevel: 0};
+// Which kind of item a base is, for the bones: from the base's name in the raw data. Each kind is listed; a base
+// that is in none of the lists has no bone here.
+function boneKind(base) {
+  const n = base.name.toLowerCase();
+  if (base.jewel) return 'jewel';
+  if (/\b(amulet|ring|belt)\b/.test(n)) return 'jewellery';
+  if (/\b(body armour|helmet|gloves|boots|shield|buckler|focus|foci|mail)\b/.test(n)) return 'armour';
+  if (/\b(claw|dagger|sword|axe|mace|sceptre|wand|bow|staff|warstaff|quarterstaff|spear|flail|crossbow|quiver|talisman|trap)\b/.test(n)) return 'weapon';
+  return null;
+}
 // Two steps that are not items. An Orb of Alchemy gives four modifiers at once, an Exalted Orb with Omen of Greater
 // Exaltation two; they are checked one at a time, the first with the orb and each further one as a step of its own
 // that must follow at once (NEXT_OWED; item.pending counts them, item.owed says on which side and from which
@@ -71,6 +92,10 @@ const ORBS = {
 // one the craft started from (a bought Magic base with a chosen modifier, a base with a fractured modifier). Both
 // are the planner's own steps, not the game's: what they need is a price, which is none of the checker's business.
 const NEXT_OWED = 'Next modifier the orb owes', NEW_BASE = 'New base', SAME_ITEM = 'Another item like the starting one';
+// The reveal of an Unrevealed Desecrated modifier is a step too; it uses up nothing but an omen, if one is active.
+// [Well of Souls] "Place an item with an Unrevealed Desecrated Modifier into the slot to reveal its options, then
+// select one to be placed on the item."
+const REVEAL = 'Reveal at the Well of Souls';
 // [item] Sinistral omens act on prefixes, Dextral omens on suffixes. The Coronation omens can no longer be
 // obtained in a challenge league (client exchange data, patch 1.0.0.5.3); old copies exist in Standard.
 const OMENS = {
@@ -88,6 +113,17 @@ const OMENS = {
   'Omen of Sinistral Erasure': {goesWith: 'chaos', side: 'prefix'},
   'Omen of Dextral Erasure': {goesWith: 'chaos', side: 'suffix'},
   'Omen of Whittling': {goesWith: 'chaos', whittling: true},
+  // [item] "your next Desecration attempt adds only a prefix / only a suffix".
+  'Omen of Sinistral Necromancy': {goesWith: 'desecrate', side: 'prefix'},
+  'Omen of Dextral Necromancy': {goesWith: 'desecrate', side: 'suffix'},
+  // [item] "your next Weapon or Jewellery Desecration attempt will guarantee a random Ulaman / Amanamu / Kurgal modifier".
+  'Omen of the Sovereign': {goesWith: 'desecrate', lord: 'Ulaman'},
+  'Omen of the Liege': {goesWith: 'desecrate', lord: 'Amanamu'},
+  'Omen of the Blackblooded': {goesWith: 'desecrate', lord: 'Kurgal'},
+  // [item] "the next time you reveal Desecrated modifiers you can reroll the options once".
+  'Omen of Abyssal Echoes': {goesWith: 'reveal'},
+  // [item] "your next Orb of Annulment removes only Desecrated modifiers".
+  'Omen of Light': {goesWith: 'annul', onlyDesecrated: true},
 };
 
 // ---------- reading the raw data ----------
@@ -99,11 +135,16 @@ const rawOf = (item, m) => {
   if (!raw) throw new Error(`modifier ${m.id} is not in the data for ${item.base.name}`);
   return raw;
 };
-const sideOf = (item, m) => rawOf(item, m).type;
-const levelOf = (item, m) => rawOf(item, m).tiers[m.tier].ilvl;
-const isDesecrated = (item, m) => !!rawOf(item, m).des;
+// Two modifiers of an item are not in the data, because nobody can say which modifier they are: an Unrevealed
+// Desecrated modifier ({unrevealed: true, side, lord, minLevel}) and a revealed desecrated modifier that is not the
+// one the craft wants ({unknownDesecrated: true, side}). Both hold a slot on their side and count as desecrated;
+// their group and level are not known.
+const unnamed = m => !!(m.unrevealed || m.unknownDesecrated);
+const sideOf = (item, m) => unnamed(m) ? m.side : rawOf(item, m).type;
+const levelOf = (item, m) => unnamed(m) ? null : rawOf(item, m).tiers[m.tier].ilvl;
+const isDesecrated = (item, m) => unnamed(m) || !!rawOf(item, m).des;
 const onSide = (item, side) => item.mods.filter(m => sideOf(item, m) === side);
-const groupsOn = item => item.mods.flatMap(m => rawOf(item, m).groups || []);
+const groupsOn = item => item.mods.flatMap(m => unnamed(m) ? [] : rawOf(item, m).groups || []);
 // What an essence does on this base: the raw data lists, per modifier, the essences that give it and at which tier.
 // kind "u": used on a Magic item, which becomes Rare. kind "r": used on a Rare item, where it replaces a modifier.
 function essenceOutcomes(base, name) {
@@ -135,7 +176,7 @@ function problems(item) {
   if (item.mods.some(m => m.fractured && isDesecrated(item, m))) out.push({rule: 'fractured-desecrated', text: 'a desecrated modifier is marked fractured'});
   // No limit on the number of fractured modifiers: a Reforged item has one for every Forgemark [glossary: Forgemarks].
   // A modifier cannot roll above the item's level. An essence's modifier may be an exception [open: question B6].
-  for (const m of item.mods) if (!m.crafted && levelOf(item, m) > item.itemLevel)
+  for (const m of item.mods) if (!m.crafted && !unnamed(m) && levelOf(item, m) > item.itemLevel)
     out.push({rule: 'above-item-level', text: `${rawOf(item, m).name} needs item level ${levelOf(item, m)}, the item is ${item.itemLevel}`});
   return out;
 }
@@ -143,7 +184,7 @@ function problems(item) {
 // ---------- a random roll ----------
 // The modifiers a random roll can give, each with its weight. side: null, "prefix" or "suffix".
 function rollPool(item, {side = null, minLevel = 0, rarity = item.rarity} = {}) {
-  const lim = limits(item, rarity), taken = new Set(groupsOn(item)), ids = new Set(item.mods.map(m => m.id)), out = [];
+  const lim = limits(item, rarity), taken = new Set(groupsOn(item)), ids = new Set(item.mods.filter(m => !unnamed(m)).map(m => m.id)), out = [];
   const used = {prefix: onSide(item, 'prefix').length, suffix: onSide(item, 'suffix').length};
   for (const raw of item.base.mods) {
     if (raw.des) continue;                                   // [glossary: Desecrated Modifiers] only desecration adds these
@@ -171,11 +212,67 @@ const blank = rarity => ({rarity, removed: null, added: null, fractured: null});
 function actOf(item, tools) {
   if (tools.length === 1 && tools[0] === NEW_BASE) return 'restart';
   if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
+  if (tools.includes(REVEAL)) return 'reveal';
+  if (tools.some(t => BONES[t])) return 'desecrate';
   if (tools.length === 1 && tools[0] === NEXT_OWED) return 'owed-next';
   const orb = tools.find(t => ORBS[t]);
   if (orb) return ORBS[orb].act;
   const essence = tools.find(t => !OMENS[t]), outcomes = essence ? essenceOutcomes(item.base, essence) : [];
   return outcomes.length ? (outcomes[0].kind === 'u' ? 'upgrade' : 'swap') : null;
+}
+
+// ---------- desecration ----------
+// A bone, or the reveal. wanted: {id, tier} of the desecrated modifier the craft is after, or null.
+function desecration(item, tools, wanted) {
+  const bones = tools.filter(t => BONES[t]), omens = tools.filter(t => OMENS[t]), reveal = tools.includes(REVEAL);
+  if (bones.length + (reveal ? 1 : 0) !== 1 || tools.length !== 1 + omens.length) return refuse('one-tool', 'A step uses exactly one bone, or is the reveal.');
+  const act = reveal ? 'reveal' : 'desecrate';
+  for (const o of omens) if (OMENS[o].goesWith !== act) return refuse('omen-does-not-apply', `${o} does not change this step.`);
+  if (reveal) {
+    if (omens.length > 1) return refuse('two-omens', 'Two omens of one kind on one step.');
+    const hidden = item.mods.find(m => m.unrevealed);
+    if (!hidden) return refuse('nothing-to-reveal', 'The item has no Unrevealed Desecrated modifier.');
+    // Three modifiers are offered and one has to be taken. Which are offered, and how likely each is, is not
+    // published; so the results carry no chance. What can be said: whether the modifier the craft wants can be
+    // among them at all. It has to be a desecrated modifier of this base on the hidden one's side, of the lord
+    // that a lich omen named, at a level the item and the bone allow, and of a group the item does not have yet.
+    const raw = wanted ? item.base.mods.find(x => x.id === wanted.id && x.des) : null, tier = raw && raw.tiers[wanted.tier];
+    const rest = Object.assign({}, item, {mods: item.mods.filter(m => m !== hidden)});
+    const can = !!tier && raw.type === hidden.side && (!hidden.lord || raw.faction === hidden.lord) && tier.ilvl <= item.itemLevel && tier.ilvl >= (hidden.minLevel || 0)
+      && !(raw.groups || []).some(g => groupsOn(rest).includes(g));
+    const results = [Object.assign(blank(item.rarity), {p: null, removed: hidden, added: {unknownDesecrated: true, side: hidden.side}})];
+    if (can) results.unshift(Object.assign(blank(item.rarity), {p: null, removed: hidden, added: {id: raw.id, tier: wanted.tier, crafted: false}}));
+    const assumed = ['one of the offered modifiers has to be taken'];
+    if (omens.length) assumed.push('a second set of three is as likely to hold a given modifier as the first');
+    return {oddsUnknown: true, assumed, results};
+  }
+  const bone = BONES[bones[0]];
+  // [glossary: Corrupted, Sanctified, Mirrored Items] refused before this function is reached.
+  if (item.rarity !== 'rare') return refuse('wrong-rarity', `${bones[0]} needs a Rare item.`);
+  if (!boneKind(item.base)) return unsettled('item-kind', `Which bone a ${item.base.name} takes is not known here.`);
+  if (bone.kind !== boneKind(item.base)) return refuse('wrong-bone', `${bones[0]} is not for a ${item.base.name}.`);
+  if (bone.maxItemLevel != null && item.itemLevel > bone.maxItemLevel) return refuse('item-level-above-maximum', `${bones[0]} cannot be used on an item above item level ${bone.maxItemLevel}.`);
+  if (item.itemLevel < bone.minLevel) return refuse('item-level-below-minimum', `${bones[0]} needs item level ${bone.minLevel}.`);
+  // [glossary: Desecrated Modifiers] "Items with Desecrated Modifiers cannot be Desecrated again."
+  if (item.mods.some(m => isDesecrated(item, m))) return refuse('already-desecrated', 'The item already has a desecrated modifier.');
+  const sideOmens = omens.filter(o => OMENS[o].side), lichOmens = omens.filter(o => OMENS[o].lord);
+  if (sideOmens.length > 1 || lichOmens.length > 1) return refuse('two-omens', 'Two omens of one kind on one step.');
+  const lord = lichOmens.length ? OMENS[lichOmens[0]].lord : null, assumed = [];
+  if (lord) {
+    // [item] "Weapon or Jewellery Desecration". [glossary] "Amulets and Rings are considered Jewellery".
+    if (bone.kind === 'armour' || bone.kind === 'jewel') return refuse('omen-does-not-apply', `${lichOmens[0]} is for the desecration of weapons and jewellery.`);
+    if (/quiver/i.test(item.base.name)) return unsettled('lich-omen-on-quiver', 'A quiver takes a weapon\'s bone; whether it counts as a weapon for this omen is not settled.');
+    if (/belt/i.test(item.base.name)) assumed.push('a belt takes the lich omens (the maintainer\'s word; the glossary names amulets and rings as Jewellery)');
+    // (A reading of the client's table suggests the omens go with Preserved and Ancient bones only; no text says so.)
+    if (/^Gnawed /.test(bones[0])) return unsettled('lich-omen-with-gnawed-bone', 'Whether a lich omen works with a Gnawed bone is not settled.');
+  }
+  // [glossary] "Desecrating an item adds an Unrevealed Desecrated modifier. If modifiers are full then a random
+  // modifier is also removed." Which modifier, and what a Necromancy omen does when its side is full, is not
+  // documented; nor is the side the modifier takes without that omen.
+  if (!sideOmens.length) return unsettled('desecration-side', 'Without a Necromancy omen the side of the new modifier is not documented.');
+  const side = OMENS[sideOmens[0]].side, lim = limits(item);
+  if (onSide(item, side).length >= lim[side]) return unsettled('bone-on-full-side', 'What a bone removes when its side is full is not documented.');
+  return {assumed, results: [Object.assign(blank('rare'), {p: 1, added: {unrevealed: true, side, lord, minLevel: bone.minLevel}})]};
 }
 
 // ---------- using a tool ----------
@@ -184,7 +281,8 @@ function actOf(item, tools) {
 // happens (the planner must not build on it), or {results: [{p, rarity, removed, added, fractured}], assumed: [...]}.
 // removed and fractured are modifiers of the item passed in; added is {id, tier, crafted}.
 // start (optional): the item the craft started from, for the step that takes another one like it.
-function use(item, tools, {league = 'challenge', start = null} = {}) {
+// wanted (optional): {id, tier} of the desecrated modifier the craft is after, for the reveal.
+function use(item, tools, {league = 'challenge', start = null, wanted = null} = {}) {
   // The modifiers an orb still owes come first, and only then: an Orb of Alchemy gives all four at once, an Exalted
   // Orb with Omen of Greater Exaltation both.
   const next = tools.length === 1 && tools[0] === NEXT_OWED;
@@ -208,6 +306,7 @@ function use(item, tools, {league = 'challenge', start = null} = {}) {
     return {assumed: [item.owed ? 'the two modifiers of a Greater Exaltation are drawn one after the other' : 'the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
       results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, pending: item.pending - 1, owed: item.pending > 1 ? item.owed || null : null}))};
   }
+  if (tools.includes(REVEAL) || tools.some(t => BONES[t])) return desecration(item, tools, wanted);
   const orbs = tools.filter(t => ORBS[t]), omens = tools.filter(t => OMENS[t]), others = tools.filter(t => !ORBS[t] && !OMENS[t]);
   if (orbs.length + others.length !== 1) return refuse('one-tool', 'A step uses exactly one orb or one essence.');
   const essence = others.length ? essenceOutcomes(item.base, others[0]) : null;
@@ -240,6 +339,7 @@ function use(item, tools, {league = 'challenge', start = null} = {}) {
     let can = item.mods.filter(m => !m.fractured && (!side || sideOf(item, m) === side));
     // [item: Omen of Whittling] the lowest-level modifier is the one removed. [players] the level is the modifier's
     // own level, and a tie is broken at random.
+    if (omen && omen.whittling && can.some(unnamed)) return unsettled('whittling-level-unknown', 'The level of an unrevealed desecrated modifier, or of one nobody named, is not known.');
     if (omen && omen.whittling && can.length) { const low = Math.min(...can.map(m => levelOf(item, m))); can = can.filter(m => levelOf(item, m) === low); }
     if (!can.length) return refuse('nothing-to-remove', 'No modifier the Chaos Orb can remove' + (side ? ` on the ${side} side.` : '.'));
     if (can.length > 1) assumed.push('each removable modifier is equally likely to be the one removed');
@@ -284,8 +384,9 @@ function use(item, tools, {league = 'challenge', start = null} = {}) {
     // [item] "Removes a random modifier from an item"; used on a Magic or Rare item.
     if (item.rarity !== 'magic' && item.rarity !== 'rare') return refuse('wrong-rarity', 'Orb of Annulment needs a Magic or Rare item.');
     // [glossary: Fractured Modifiers] "It cannot be removed or altered."
-    const can = item.mods.filter(m => !m.fractured && (!side || sideOf(item, m) === side));
-    if (!can.length) return refuse('nothing-to-remove', 'No modifier the Orb of Annulment can remove' + (side ? ` on the ${side} side.` : '.'));
+    // [item: Omen of Light] with it the orb "removes only Desecrated modifiers": revealed or not.
+    const can = item.mods.filter(m => !m.fractured && (!side || sideOf(item, m) === side) && (!(omen && omen.onlyDesecrated) || isDesecrated(item, m)));
+    if (!can.length) return refuse('nothing-to-remove', 'No modifier the Orb of Annulment can remove' + (side ? ` on the ${side} side.` : omen && omen.onlyDesecrated ? ': the item has no desecrated modifier.' : '.'));
     if (can.length > 1) assumed.push('each removable modifier is equally likely to be the one removed');
     return {assumed, results: even(can.map(m => Object.assign(blank(item.rarity), {removed: m})))};
   }
@@ -345,8 +446,8 @@ function after(item, result) {
     corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null});
   const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
   const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
-  if (result.added) mods.push({id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: false});
+  if (result.added) mods.push(unnamed(result.added) ? Object.assign({crafted: false, fractured: false}, result.added) : {id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: false});
   return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, ORBS, OMENS, NEXT_OWED, NEW_BASE, SAME_ITEM};
+module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, ORBS, OMENS, BONES, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL};

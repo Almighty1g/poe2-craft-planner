@@ -18,7 +18,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck',
-  'solverFollow'];
+  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -54,6 +54,10 @@ function createEngine({extra = ''} = {}) {
 // startPrice: what another item like the starting one (start) costs, in Exalted Orbs: a bought Magic base with a
 //   chosen modifier, a base with a fractured modifier. With it the solver can give an item up for another such
 //   item; the first one is not part of the cost. It needs a start.
+// desChance: for a craft that wants a desecrated modifier, the chance that one reveal at the Well of Souls offers it
+//   (above 0, up to 1). It is the caller's own estimate: the game does not publish what a reveal offers. With it
+//   the solver plans the bone, the reveal and the clearing of a miss; without it the solver's plan stops before the
+//   bone, keeps the slot open and says what a try costs (solver.desecration).
 // Two settings of the goal. The solver follows them; the staged strategies always aim for every wanted modifier and
 // remove everything else, and the result says so (goalNote).
 //   leftovers: true   modifiers that were not asked for may stay on the finished item. Those in start.remove still go.
@@ -91,7 +95,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, leftovers = false, atLeast = null, solver = {}}) {
+function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -116,7 +120,8 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (typeof leftovers !== 'boolean') throw Error('leftovers must be a boolean');
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, leftovers, atLeast};
+  if (desChance != null && !(typeof desChance === 'number' && desChance > 0 && desChance <= 1)) throw Error('desChance must be a number above 0 and up to 1');
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
@@ -189,7 +194,7 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
     leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, provenCheapest: plan.converged,
-    oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver,
+    oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,
     steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined,
     compare: compare ? E.solverCompare(plan.solution, compare).map(({solution, ...rest}) => rest) : undefined};
 }

@@ -23,20 +23,35 @@ function solverModel(C){
     needsCrafted:!!t.crafted,needsFractured:!!t.fractured,source:t.source||null,des:false,must:t.must!=null?!!t.must:!!t.isKeeper,flat:t}));
   (C.des||[]).filter(d=>d.keeper).forEach(d=>{ const m=d.state||d; want.push({id:m.id,side:m.type,tier:simTier(m),groups:m.groups||[],name:m.name,
     needsCrafted:false,needsFractured:false,source:null,des:true,must:true,flat:m}); });
+  // Desecration is part of the search when the user gave a chance for the reveal (C.desChance) and the craft wants
+  // one desecrated modifier: a bone can then add it, or add it again after it was lost. One still to be added is a
+  // wanted modifier like the others.
+  const toAdd=C.desChance!=null?craftDesToAdd(C):null;
+  if(toAdd) want.push({id:toAdd.id,side:toAdd.type,tier:simTier(toAdd),groups:toAdd.groups||[],name:toAdd.name,
+    needsCrafted:false,needsFractured:false,source:null,des:true,must:toAdd.must!==false,flat:toAdd});
   const T=want, n=T.length;
+  const desWanted=C.desChance!=null?craftDesWanted(C):null, desAt=desWanted?T.findIndex(t=>t.des && t.id===desWanted.id):-1;
+  // (The typed chance is taken to be for the reveal as the plan does it: with the lich omen when the modifier belongs
+  // to a lord and the item takes that omen.)
+  const des=desAt<0?null:{i:desAt,side:T[desAt].side,chance:C.desChance,level:desWantedLevel(C,desWanted),
+    lord:desWanted.faction&&desOmenFor(base,desWanted).omen?desWanted.faction:null};
   // "At least N of the wanted modifiers" (C.atLeast): the finished item needs every must and at least N wanted
   // modifiers in all. Without the setting it needs all of them.
   const need=craftGoal(C).atLeast;
   // Essences the planner would use for a target (the same choice as the staged policy makes).
   T.forEach(t=>{ t.essU=t.des?null:simEssenceRecipe(C,t.flat,"u"); t.essR=t.des?null:simEssenceRecipe(C,t.flat,"r"); });
-  // A must that cannot be put back once it is gone: a desecrated keeper, one that had to be crafted and has no
-  // essence, one that has to be fractured. An item without it cannot be finished.
-  T.forEach(t=>{ t.lost=!!(t.must && (t.des || ((t.needsCrafted||t.source) && !t.essU && !t.essR) || t.needsFractured)); });
+  // A must that cannot be put back once it is gone: a desecrated modifier when the search cannot desecrate, one that
+  // had to be crafted and has no essence, one that has to be fractured. An item without it cannot be finished.
+  T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.i===i)) || ((t.needsCrafted||t.source) && !t.essU && !t.essR) || t.needsFractured)); });
   // Every ordinary modifier of the base is a target, a blocker of one or more targets (same group), or "other".
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
   const hit=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];
   // A blocker that is crafted or desecrated can only be on the item the craft starts with; it is a type of its own.
-  const blockerType=(side,mask,flag,name)=>{ const k=side+"|"+mask.join(",")+"|"+(flag||""); if(!bindex.has(k)){ bindex.set(k,btypes.length); btypes.push({side,mask,flag:flag||"",key:k,name:name||""}); bw.push({}); } return bindex.get(k); };
+  // A kind of blocker is the modifiers of one group on one side: they cannot be on an item together, so at most one
+  // of a kind is there. A wanted modifier with two groups (some desecrated ones: "Dexterity and Intelligence") has
+  // two kinds of blocker on a side, and one of each can be on the item at once.
+  const groupKey=m=>[...(m.groups||[])].sort().join("+");
+  const blockerType=(side,mask,flag,name,group)=>{ const k=side+"|"+mask.join(",")+"|"+(flag||"")+"|"+(group||""); if(!bindex.has(k)){ bindex.set(k,btypes.length); btypes.push({side,mask,flag:flag||"",key:k,name:name||"",group:group||"",groups:group?group.split("+"):[]}); bw.push({}); } return bindex.get(k); };
   // The ordinary modifiers on the starting item that are to be removed are followed by name: each is a kind of its
   // own (flag "u" + id; its mask says which wanted modifiers it is in the way of, often none). The item's first
   // steps are then worked out with the real pool, not an average. They have to go ("go"), and to go again if they
@@ -47,7 +62,7 @@ function solverModel(C){
   // ones while it is there; the name is for the same modifier coming back as an ordinary one.)
   const leftovers=!!C.leftovers, mustGo=new Map(), isWanted=m=>T.some(t=>!t.des && t.id===m.id && t.side===m.type);
   for(const m of C.start.mods){ if(!T.some(t=>simSatisfies(m,t.flat)) && !isWanted(m)) mustGo.set(m.id,-1); }
-  T.forEach((t,i)=>{ if(!t.des) t.lowType=blockerType(t.side,[i]); });      // a worse tier of the target itself
+  T.forEach((t,i)=>{ if(!t.des) t.lowType=blockerType(t.side,[i],"","",groupKey(t)); });      // a worse tier of the target itself
   for(const m of C.start.mods){ const i=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type); if(i>=0 && !m.crafted && !simSatisfies(m,T[i].flat)) btypes[T[i].lowType].go=true; }
   const others=[];
   levels.forEach(L=>{ junk[L]=W(); T.forEach((t,i)=>{ hit[i][L]=0; low[i][L]=0; }); });
@@ -62,8 +77,8 @@ function solverModel(C){
       continue;
     }
     const mask=T.map((t,i)=>(m.groups||[]).some(g=>t.groups.includes(g))?i:-1).filter(i=>i>=0);
-    if(mustGo.has(m.id)){ const b=blockerType(m.type,mask,"u"+m.id,m.name); btypes[b].groups=m.groups||[]; btypes[b].go=true; mustGo.set(m.id,b); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
-    else if(mask.length){ const b=blockerType(m.type,mask); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
+    if(mustGo.has(m.id)){ const b=blockerType(m.type,mask,"u"+m.id,m.name,groupKey(m)); btypes[b].go=true; mustGo.set(m.id,b); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
+    else if(mask.length){ const b=blockerType(m.type,mask,"","",groupKey(m)); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
     else { others.push(m); levels.forEach(L=>{ junk[L][m.type]+=weightAt(m,L); }); }
   }
   levels.forEach(L=>btypes.forEach((b,k)=>{ if(bw[k][L]==null) bw[k][L]=0; }));
@@ -104,16 +119,22 @@ function solverModel(C){
       cw.reduce((sum,u,c)=>sum+u[x][L]*(1-taken[x][kx][c])*(1-taken[y][ky][c]),0))); }); });
   for(const [id,b] of mustGo) if(b<0) mustGo.delete(id);              // (not a modifier of this base's list: counted with the others)
   // What a named modifier takes out of a roll while it is on the item: the clusters of other modifiers that share a
-  // group with it (hits[k]; they are out for certain) and the named modifiers of its groups (clash[k]).
-  const hits={}, clash={};
+  // group with it (hits[k]; they are out for certain).
+  const hits={};
   for(const k of mustGo.values()){
-    const g=btypes[k].groups; clash[k]=[...mustGo.values()].filter(q=>q!==k && btypes[q].groups.some(x=>g.includes(x)));
+    const g=btypes[k].groups;
     hits[k]=roots.map((r,c)=>others.some(m=>find(m)===r && (m.groups||[]).some(y=>g.includes(y)))?c:-1).filter(c=>c>=0);
   }
-  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,clash};
+  // Without a chance for the reveal a desecrated modifier still to be added is not part of the search; the plan then
+  // ends on a Rare item that has a slot open for it on its side (reserve) and no desecrated modifier in the way.
+  const pending=C.desChance==null?craftDesToAdd(C):null;
+  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,
+    des,reserve:pending?pending.type:null};
   // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
   // before solving. They were not asked for, so they have to go.
-  for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d"); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
+  for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d","",groupKey(m)); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
+  // Which kinds of blocker cannot be on the item together: those that share a group (a kind with itself, always).
+  M.clash=btypes.map((b,k)=>btypes.map((x,q)=>q).filter(q=>q===k || btypes[q].groups.some(g=>b.groups.includes(g))));
   M.freshKey=solverKey(solverFresh(M));
   // The item the craft starts from, for the step that buys another one like it.
   M.startPosition=solverPosition(M,craftStart(C)); M.startKey=solverKey(M.startPosition);
@@ -132,11 +153,12 @@ function solverMask(M,m){
 //  t: per target 0 absent | 1 present, f: per target fractured, c: per target crafted,
 //  b: per blocker type how many are on the item, j: {prefix, suffix} other modifiers that are plain,
 //  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated,
-//  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay)}
+//  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay),
+//  u: 1 while an Unrevealed Desecrated modifier is on the item that can still become the wanted one (on its side)}
 const SOLVER_DEAD="dead";
-function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
+function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
   j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0}}; }
-function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf}}; }
+function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf}}; }
 // The key is worked out once and kept on the position, so a position must not be changed after its key was asked for
 // (every step makes a copy first; solverClone does not copy the key).
 function solverKey(s){
@@ -145,7 +167,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix;
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -153,6 +175,9 @@ function solverPosition(M,st){
   const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0;
   if(s.pend && st.owed){ s.os=st.owed.side; s.ol=st.owed.minLvl; }
   for(const m of st.mods){
+    // An Unrevealed Desecrated modifier that can still become the wanted one (its side, the lord a lich omen named,
+    // the minimum level of an Ancient bone); any other is a desecrated modifier that was not asked for.
+    if(m.unrevealed){ const D=M.des; if(D && m.type===D.side && (!m.lord || m.lord===T_LORD(M,D)) && D.level>=(m.minLvl||0)) s.u=1; else s.jd[m.type]++; continue; }
     const i=M.T.findIndex((t,k)=>!s.t[k] && simSatisfies(m,t.flat));
     if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted?1:0; continue; }
     const mask=solverMask(M,m);
@@ -165,7 +190,7 @@ function solverPosition(M,st){
     const marked=!m.crafted && !m.des?M.mustGo.get(m.id):undefined;
     if(marked!=null){ s.b[marked]++; continue; }                  // one of the starting item's modifiers that are to be removed
     if(mask){
-      const flag=m.crafted?"c":m.des?"d":"", k=M.btypes.findIndex(b=>b.side===m.type && b.flag===flag && b.mask.join(",")===mask.join(","));
+      const flag=m.crafted?"c":m.des?"d":"", group=[...(m.groups||[])].sort().join("+"), k=M.btypes.findIndex(b=>b.side===m.type && b.flag===flag && b.group===group && b.mask.join(",")===mask.join(","));
       if(k<0) return SOLVER_DEAD;                             // a blocker of a kind the plan does not know: no plan from here
       s.b[k]++; continue;
     }
@@ -176,8 +201,10 @@ function solverPosition(M,st){
   for(let i=0;i<M.n;i++) if(!s.t[i] && M.T[i].lost) return SOLVER_DEAD;
   return s;
 }
+// The lord of the wanted desecrated modifier, whether or not the item takes that lord's omen.
+const T_LORD=(M,D)=>M.T[D.i].flat.faction||null;
 function solverCount(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side];
+  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && M.des && M.des.side===side?1:0);
   M.T.forEach((t,i)=>{ if(s.t[i] && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
@@ -188,7 +215,9 @@ const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i)
 // (a modifier marked for removal, a crafted or desecrated modifier that was not asked for); and no other modifier
 // at all, unless other modifiers may stay.
 function solverDone(M,s){
-  if(s===SOLVER_DEAD || s.pend!==0) return false;
+  if(s===SOLVER_DEAD || s.pend!==0 || s.u) return false;
+  // A desecrated modifier that is still to come needs a Rare item with a slot open on its side.
+  if(M.reserve && (s.r!=="rare" || solverCount(M,s,M.reserve)>=craftLimits(M.C.cap,"rare")[M.reserve])) return false;
   let on=0; for(let i=0;i<M.n;i++){ if(s.t[i]) on++; else if(M.T[i].must) return false; }
   if(on<M.need) return false;
   if(s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix) return false;
@@ -217,8 +246,9 @@ function solverAdd(M,s,sideList,L,rarity){
     });
     M.btypes.forEach((b,k)=>{
       if(b.side!==x || !(M.bw[k][L]>0)) return;
-      if(b.mask.some(i=>s.t[i] || solverBlocked(M,s,i))) return;
-      if(b.name && (s.b[k]>0 || M.clash[k].some(q=>s.b[q]>0))) return;
+      // Not while a wanted modifier it would be in the way of is on the item, nor while a modifier of its own group is
+      // (one of its kind, on either side, crafted, desecrated or named).
+      if(b.mask.some(i=>s.t[i]) || M.clash[k].some(q=>s.b[q]>0)) return;
       const u=solverClone(s); u.r=rarity; u.b[k]++;
       out.push([M.bw[k][L],u,b.name?"brings back "+b.name+", which was marked for removal":"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and ")]); total+=M.bw[k][L];
     });
@@ -273,6 +303,16 @@ function solverOutcomes(M,s,a){
   // Modifiers the last orb still owes come first: the next one is drawn on the side and from the level noted.
   if(s!==SOLVER_DEAD && s.pend>0) return a.kind!=="roll"?null
     :solverAdd(M,Object.assign(solverClone(s),s.pend>1?{pend:s.pend-1}:{pend:0,os:"any",ol:0}),sidesOf(s.os),s.ol,"rare");
+  // With an Unrevealed Desecrated modifier on the item the plan reveals it at once. Nothing is gained by waiting: a
+  // removal can take it revealed or not, and no other step tells the two apart.
+  if(s!==SOLVER_DEAD && s.u){
+    if(a.kind!=="reveal") return null;
+    const D=M.des, hit=solverBlocked(M,s,D.i)?0:a.echoes?1-(1-D.chance)*(1-D.chance):D.chance, out=[];
+    if(hit>0){ const v=solverClone(s); v.u=0; v.t[D.i]=1; out.push([hit,v,"reveals "+M.T[D.i].name]); }
+    if(hit<1){ const w=solverClone(s); w.u=0; w.jd[D.side]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
+    return out;
+  }
+  if(a.kind==="reveal") return null;
   if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base"]];
   // Another item like the starting one: from any item but that one itself (and pointless when it cannot be finished).
   if(a.kind==="rebuy") return C.startPrice==null||solverKey(s)===M.startKey||M.startPosition===SOLVER_DEAD?null:[[1,solverClone(M.startPosition),"the starting item again"]];
@@ -296,7 +336,23 @@ function solverOutcomes(M,s,a){
       if(s.f.some(x=>x)) return null;                           // not modelled: an Orb of Alchemy on an item with a fractured modifier
       return solverAdd(M,Object.assign(solverFresh(M),{r:"rare",pend:3}),both,0,"rare");
     }
-    case "annul": return s.r==="normal"?null:solverRemove(M,s,sidesOf(a.side));
+    case "annul": {
+      if(a.side!=="des") return s.r==="normal"?null:solverRemove(M,s,sidesOf(a.side));
+      // Omen of Light: the Annulment takes the desecrated modifier and nothing else. The plan uses it on one that
+      // has to go, never on the one that was asked for.
+      for(const x of M.sides) if(s.jd[x]){ const u=solverClone(s); u.jd[x]--; return [[1,u,"removes the desecrated modifier"]]; }
+      const k=M.btypes.findIndex((b,q)=>b.flag==="d" && s.b[q]>0);
+      if(k>=0){ const u=solverClone(s); u.b[k]--; return [[1,u,"removes the desecrated modifier"]]; }
+      return null;
+    }
+    case "desecrate": {
+      const D=M.des;
+      if(!solverBoneFits(M,a) || s.r!=="rare") return null;
+      // No desecrated modifier on the item yet, and a slot open on that side.
+      if(M.T.some((t,i)=>t.des && s.t[i]) || s.jd.prefix+s.jd.suffix>0 || M.btypes.some((b,k)=>b.flag==="d" && s.b[k]>0)) return null;
+      if(solverCount(M,s,D.side)>=craftLimits(C.cap,"rare")[D.side]) return null;
+      const u=solverClone(s); u.u=1; return [[1,u,"an Unrevealed Desecrated modifier"]];
+    }
     case "chaos": {
       if(s.r!=="rare" || solverUnmodelled(a)) return null;
       return solverChain(solverRemove(M,s,sidesOf(a.removal)),u=>solverAdd(M,u,both,a.minLvl,"rare"));
@@ -334,6 +390,13 @@ function solverOutcomes(M,s,a){
   return null;
 }
 
+// A bone that can give the wanted desecrated modifier: on its side, with the lich omen exactly when the modifier has
+// a lord whose omen the item takes, of a grade the item's level and the modifier's level allow.
+function solverBoneFits(M,a){
+  const D=M.des, bone=CLIENT_FACTS.bones[a.bone], lvl=M.C.itemLvl;
+  return !!D && !!bone && a.side===D.side && (a.lord||null)===D.lord
+    && !(bone.maxItemLevel!=null && lvl>bone.maxItemLevel) && bone.minModLevel<=lvl && bone.minModLevel<=D.level && D.level<=lvl;
+}
 // The engine notes every tool it had to price by a guess, for the staged plan's own warning. The solver prices tools
 // the staged plan may never touch, so whatever it does is kept out of that note.
 function solverApart(work){
@@ -354,6 +417,12 @@ function solverGraphOf(C,opts){
   const menu=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
     // A step the solver has no model for is never offered (see solverOutcomes); it is named so the result can say so.
     if(solverUnmodelled(a)){ Object.keys(a.ledger).filter(k=>/^omen:/.test(k)).forEach(k=>notModelled.add(keyName(k).name)); return false; }
+    // Desecration is for a craft that is after a desecrated modifier and has a chance for the reveal: the bones that
+    // can give that modifier, and the reveal. Omen of Light also serves a craft that starts with a desecrated
+    // modifier to remove. For any other craft these steps are of no use, and are not named as left out.
+    if(a.kind==="reveal" && !M.des) return false;
+    if(a.kind==="desecrate" && !solverBoneFits(M,a)) return false;
+    if(a.kind==="annul" && a.side==="des" && !M.des && !C.start.mods.some(m=>m.des)) return false;
     const missing=Object.keys(a.ledger).filter(k=>!priced(k));
     if(!missing.length || opts.guessed) return true;
     // Essences are listed only when they could give a target: the others are of no use to this craft anyway.
@@ -720,6 +789,7 @@ function solverDescribe(M,s){
   M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(b.name?`${b.name} still to remove`:`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
   for(const x of M.sides){ const n=s.j[x]+s.jc[x]+s.jd[x]; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(s.jd[x]?" (one desecrated)":""));
     if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
+  if(s.u) parts.push("an Unrevealed Desecrated modifier");
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the last orb to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
@@ -733,7 +803,7 @@ function solverPositionData(M,s){
     fractured:names(i=>s.f[i]===1),crafted:names(i=>s.c[i]===1),
     blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k],hasToGo:!!b.go})).filter(b=>b.count>0 && b.blocks.length>0),
     toRemove:M.btypes.filter((b,k)=>b.name && s.b[k]>0).map(b=>b.name),
-    others,pending:s.pend};
+    others,pending:s.pend,unrevealed:!!s.u};
 }
 // What a ledger key stands for, by in-game name; the two items the planner buys to start over are named in words.
 function solverToolName(k){ return k===NEW_BASE?"a fresh base":k===SAME_ITEM?"another item like the starting one":keyName(k).name; }
@@ -742,6 +812,7 @@ function solverTools(a){ return Object.keys(a.ledger).map(solverToolName); }
 // The step in words: "Greater Chaos Orb with Omen of Dextral Erasure".
 function solverStepText(a){
   if(a.kind==="roll") return "the next modifier the orb still owes";
+  if(a.kind==="reveal") return "reveal at the Well of Souls"+(a.echoes?" with Omen of Abyssal Echoes":"");
   if(a.kind==="restart") return "start over on a fresh base";
   if(a.kind==="rebuy") return "start over on another item like the starting one";
   const names=solverTools(a), omens=names.filter(n=>/^Omen /.test(n)), rest=names.filter(n=>!/^Omen /.test(n));
@@ -829,6 +900,31 @@ function solverStartOver(C,R){
   // positions: how often for a fresh base; boughtAgain: how often for another item like the starting one.
   return {positions,basePrice:C.basePrice,boughtAgain:again,startPrice:C.startPrice,note:parts.length?parts.join(" "):"The plan never starts over."};
 }
+const pctText=x=>(Math.round(x*1000)/10)+"%";
+// What a plan says about the desecrated modifier of its craft: whether the bone is part of the plan (it is when the
+// user gave a chance for the reveal), what one try costs and what clearing a miss costs, at the craft's prices.
+// null when the craft wants no desecrated modifier that is still to be added or could have to be added again.
+function solverDesecration(C){
+  const wanted=craftDesWanted(C), toAdd=craftDesToAdd(C);
+  if(!wanted || !(toAdd || C.desChance!=null)) return null;
+  const cost=a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*C.p(k),0), lord=wanted.faction&&desOmenFor(C.base,wanted).omen?wanted.faction:null, level=desWantedLevel(C,wanted);
+  // The steps the craft's league has and that have a price (a plan with a chance may leave unpriced ones out too).
+  const league=C.league||"challenge", usable=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league) && priceSource(keyName(k).name)!=="guess"));
+  // The bones that can give it, as the search uses them; the cheapest is the try.
+  const bones=usable.filter(a=>{ const b=CLIENT_FACTS.bones[a.bone]; return a.kind==="desecrate" && a.side===wanted.type && (a.lord||null)===lord && b
+    && !(b.maxItemLevel!=null && C.itemLvl>b.maxItemLevel) && b.minModLevel<=C.itemLvl && b.minModLevel<=level && level<=C.itemLvl; }).sort((x,y)=>cost(x)-cost(y));
+  const light=usable.find(a=>a.kind==="annul"&&a.side==="des"), echoes=usable.find(a=>a.kind==="reveal"&&a.echoes);
+  const tryStep=bones[0]||null, perTry=tryStep?cost(tryStep):null, undo=light?cost(light):null;
+  const out={target:wanted.name,side:wanted.type,chance:C.desChance,inPlan:C.desChance!=null,
+    perTry,tryWith:tryStep?solverStepText(tryStep):null,undo,undoWith:light?solverStepText(light):null,echoes:echoes?cost(echoes):null};
+  const each=perTry==null?"No bone for this item has a price, so a try cannot be priced."
+    :`Each try costs ${costDisp(perTry)} (${out.tryWith})`+(undo==null?"; clearing a reveal that does not offer it cannot be priced (Omen of Light or the Orb of Annulment has no price).":`; a reveal that does not offer it costs ${costDisp(undo)} more to clear (${out.undoWith}).`);
+  out.note=out.inPlan
+    ?`The desecrated modifier is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers it. That number is yours, not the game's. ${each}`
+    :`The desecrated modifier (${wanted.name}) is not part of the cost above: what the Well of Souls offers is not published, so the planner has no chance for it. The plan ends with a ${wanted.type} slot left open for it. ${each}`
+      +(perTry!=null&&undo!=null?` If one try in N succeeds, that is about N × ${costDisp(perTry)} + (N − 1) × ${costDisp(undo)}.`:"")+" Type the chance you expect and the planner works the bone into the order of steps.";
+  return out;
+}
 // What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
 // the solver's.
 function solverCaveats(C,R){
@@ -838,6 +934,16 @@ function solverCaveats(C,R){
   if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
+  if(kinds.has("desecrate")){
+    out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers the desecrated modifier you asked for`
+      +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");
+    out.push("The plan names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented. A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
+    if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
+    if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
+    // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
+    const belt=menu.some(a=>a.kind==="desecrate"&&a.lord)?desOmenFor(C.base,craftDesWanted(C)).omenNote:null;
+    if(belt) out.push(belt);
+  }
   if(menu.some(a=>a.two)) out.push(GREATER_EXALTATION_NOTE);
   if(menu.some(a=>a.minLvl>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
   if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
@@ -911,6 +1017,9 @@ function solverPlanOf(C,opts){
   if(startError) return Object.assign({ok:false,reason:"invalid-item",detail:startError},setting);
   const goal=compileCraftPolicy(C,{}).goalError;
   if(goal) return Object.assign({ok:false,reason:"impossible-goal",detail:goal},setting);
+  // A desecrated modifier above the item's level cannot be revealed on it.
+  const hoped=C.desChance!=null?craftDesToAdd(C):null;
+  if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"},setting);
   const clock=opts.now||Date.now, began=clock(), G=solverGraph(C,opts);
   if(G.limited) return Object.assign({ok:false,reason:"search-limited",detail:G.limited,positions:G.positions},setting);
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
@@ -926,7 +1035,10 @@ function solverPlanOf(C,opts){
     notModelled:G.notModelled,
     // A desecrated modifier that has yet to be added is not part of the search: the plan covers the ordinary
     // modifiers, as the staged plan does. (One that is already on the item and must stay is part of it.)
-    conditional:((C.plan&&C.plan.targets)||C.targets||[]).some(t=>t.des),
+    // (With a chance for the reveal, C.desChance, the bone is part of the search and the plan is not conditional.)
+    conditional:C.desChance==null && !!craftDesToAdd(C),
+    // What the plan says about the desecrated modifier: one try, clearing a miss, and whether the bone is in the plan.
+    desecration:solverDesecration(C),
     steps:solverBranches(R,opts),tools:Object.keys(sources),priceSources:sources,
     oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
@@ -1050,7 +1162,7 @@ function solverPlanHTML(plan,simulated){
     return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p>${plan&&plan.goalNotes?`<p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>`:""}</div>`;
   }
   const pct=x=>x>=0.995?"100%":x<0.005?"<1%":Math.round(x*100)+"%";
-  const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>${s.kind==="restart"||s.kind==="rebuy"?"":"use "}<b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
+  const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>${s.kind==="restart"||s.kind==="rebuy"||s.kind==="reveal"?"":"use "}<b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
     `<br><span class="legend">${(s.results||[]).slice(0,4).map(r=>pct(r.chance)+" "+escapeHTML(r.what)).join(" · ")}</span></li>`).join("");
   // The played-out average with its margin, and what the two numbers say about each other.
   const check=simulated?solverCheck(plan.expected,simulated):null;
@@ -1065,7 +1177,8 @@ function solverPlanHTML(plan,simulated){
     <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${notes}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>
     <ol>${rows}</ol>
-    <p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>${plan.startOver.positions||plan.startOver.boughtAgain?`
+    <p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>${plan.desecration?`
+    <p class="legend"><b>Desecration:</b> ${escapeHTML(plan.desecration.note)}</p>`:""}${plan.startOver.positions||plan.startOver.boughtAgain?`
     <p class="legend"><b>Starting over:</b> ${escapeHTML(plan.startOver.note)}</p>`:""}
     <p class="legend">${plan.oddsBasis==="placeholder"?"<b>⚠ </b>":""}${plan.caveats.map(escapeHTML).join(" ")}</p></div>`;
 }

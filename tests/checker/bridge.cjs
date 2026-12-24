@@ -8,26 +8,33 @@ function itemOf(E, C, st) {
   return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0, plusCrafted: C.extraCrafted ? 1 : 0, pending: st.pending || 0,
     owed: st.pending > 0 && st.owed ? {side: st.owed.side === 'any' ? null : st.owed.side, minLevel: st.owed.minLvl} : null,
     corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
-    mods: st.mods.map(m => ({id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured}))};
+    mods: st.mods.map(modOf)};
 }
-// The in-game names of what a step uses up, from the engine's ledger of that step. Three steps use up no currency:
-// a further modifier that the last orb owes (kind "roll", empty ledger), a fresh base (ledger "base:new") and
-// another item like the starting one (ledger "base:start").
+// One modifier. The engine's two stand-ins (an Unrevealed Desecrated modifier, and a revealed one that was not asked
+// for) become the checker's.
+const modOf = m => m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
+  : m.unknown ? {unknownDesecrated: true, side: m.type, crafted: !!m.crafted, fractured: !!m.fractured} : {id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured};
+// The in-game names of what a step uses up, from the engine's ledger of that step. Four steps use up no currency:
+// a further modifier that the last orb owes (kind "roll", empty ledger), a fresh base (ledger "base:new"), another
+// item like the starting one (ledger "base:start") and the reveal at the Well of Souls (kind "reveal"; an omen at most).
 function toolsOf(E, ledger, kind) {
   if (kind === 'roll') return [checker.NEXT_OWED];
-  return Object.keys(ledger || {}).map(key => {
+  return (kind === 'reveal' ? [checker.REVEAL] : []).concat(Object.keys(ledger || {}).map(key => {
     const i = key.indexOf(':'), what = key.slice(0, i), name = key.slice(i + 1);
     if (what === 'orb') return E.ORBS[name] ? E.ORBS[name].n : 'unknown orb ' + name;
     if (what === 'omen') return E.OMENS[name] ? E.OMENS[name].n : 'unknown omen ' + name;
     if (what === 'base') return name === 'start' ? checker.SAME_ITEM : checker.NEW_BASE;
-    return name;                                     // essences are entered under their own name
-  });
+    return name;                                     // essences and bones are entered under their own name
+  }));
 }
-// What the checker is told about the craft besides the item: the league, and the item the craft started from (for
-// the step that takes another one like it).
-const optionsOf = (E, C) => ({league: C.league || 'challenge', start: itemOf(E, C, E.craftStart(C))});
-const modKey = m => m ? `${m.id}|${m.tier == null ? m.ti : m.tier}` : '-';
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+// What the checker is told about the craft besides the item: the league, the item the craft started from (for the
+// step that takes another one like it), and the desecrated modifier the craft is after (for the reveal).
+const optionsOf = (E, C) => { const wanted = E.craftDesWanted(C), tier = wanted && (Number.isInteger(wanted.tierIdx) ? wanted.tierIdx : wanted.ti || 0);
+  return {league: C.league || 'challenge', start: itemOf(E, C, E.craftStart(C)), wanted: wanted ? {id: wanted.id, tier} : null}; };
+// A modifier as one word, the same for the engine's and the checker's: its id and tier, or which stand-in it is.
+const modKey = m => !m ? '-' : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.unknown || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier == null ? m.ti : m.tier}`;
+const itemModKey = m => (m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
 const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
 const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? r.fractured.id : '-'].join(' ');
@@ -73,9 +80,16 @@ function compareAction(E, C, st, action) {
   if (verdict.unsettled) return {agree: false, kind: 'engine-allows-unsettled', ...base};
   const mine = new Map(E.craftOutcomes(C, st, action).map(o => [engineResultKey(o), o.p]));
   const theirs = new Map(verdict.results.map(r => [checkerResultKey(r), r.p]));
+  // The reveal: the rules say what can come, not how likely it is. The engine's chances are the user's own (a
+  // typed chance of 1 leaves one result); they have to be chances, and for results the rules allow.
+  if (verdict.oddsUnknown) {
+    for (const k of mine.keys()) if (!theirs.has(k)) return {agree: false, kind: 'chances-differ', result: k, engine: mine.get(k), checker: 0, ...base};
+    const total = [...mine.values()].reduce((n, p) => n + p, 0);
+    return Math.abs(total - 1) < 1e-9 ? {agree: true, results: theirs.size, oddsUnknown: true, ...base} : {agree: false, kind: 'chances-differ', result: 'all', engine: total, checker: 1, ...base};
+  }
   for (const [k, p] of theirs) if (!(Math.abs((mine.get(k) || 0) - p) < 1e-9)) return {agree: false, kind: 'chances-differ', result: k, engine: mine.get(k) || 0, checker: p, ...base};
   for (const k of mine.keys()) if (!theirs.has(k)) return {agree: false, kind: 'chances-differ', result: k, engine: mine.get(k), checker: 0, ...base};
   return {agree: true, results: theirs.size, ...base};
 }
 
-module.exports = {itemOf, toolsOf, optionsOf, itemKey, replayTrial, compareAction, engineResultKey, checkerResultKey};
+module.exports = {itemOf, modOf, toolsOf, optionsOf, itemKey, modKey, replayTrial, compareAction, engineResultKey, checkerResultKey};

@@ -134,6 +134,7 @@ test('the starting item\'s modifiers to remove are followed by name, so the firs
         const t = M.T.find(x => x.id === a.targetId), recipe = t && (a.kind === 'essence_upgrade' ? t.essU : t.essR);
         if (!recipe || recipe.name !== a.essence) continue;
       }
+      if (a.kind === 'desecrate' || a.kind === 'reveal' || (a.kind === 'annul' && a.side === 'des')) continue;   // only for a craft that is after a desecrated modifier (solver.test)
       const model = E.solverOutcomes(M, s, a), refused = E.craftRefusal(C, start, a);
       assert.equal(!!model, !refused, `${a.kind}: rules ${refused || 'allow'}`);
       if (!model) continue;
