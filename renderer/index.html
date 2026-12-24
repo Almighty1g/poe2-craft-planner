@@ -183,6 +183,7 @@
     <label class="lbl" for="base">1 · Choose a base type</label>
     <select id="base"></select>
     <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
+    <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set" style="width:90px"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
     <label id="serlesrow" class="ilvlrow" title="Serle's Triumph is an augment rune: '+1 Suffix Modifier allowed'. Socket it before or during crafting (it can't be removed). Not available on rings, amulets, belts, quivers or jewels, which have no augment socket."><input id="serles" type="checkbox"> Serle's Triumph socketed (+1 suffix · 4 suffixes max)</label>
     <label id="astridsrow" class="ilvlrow" title="Astrid's Creativity is an augment rune: 'Can have 1 additional Crafted Modifier', so two essence modifiers can be on the item. It can't be removed, and only one item with it can be worn at a time."><input id="astrids" type="checkbox"> Astrid's Creativity socketed (2 crafted mods)</label>
@@ -280,7 +281,7 @@ let importIssues=[]; // an imported line must be mapped or explicitly skipped be
 const inputEscape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 function resetImportedState(){
-  importFlags={}; importMeta={}; importIssues=[];
+  importFlags={}; importMeta={}; importIssues=[]; clearStartPrice();
   const review=$("#importreview"); if(review){ review.innerHTML=""; review.style.display="none"; }
   const message=$("#pastemsg"); if(message) message.textContent="";
 }
@@ -582,6 +583,7 @@ function setMode(m){
     : m==="finish" ? "Generate finishing plan →"
     : m==="jewel" ? "Generate jewel plan →" : "Generate crafting plan →";
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
+  $("#startrow").style.display = m==="finish" ? "" : "none"; clearStartPrice();   // another tab or item, another price
   populateBases();
   renderMods();
   if(pricesReady) applyBasePrice();   // a tab change can pick another base without a change event
@@ -618,6 +620,17 @@ function selectedFinish(){
 // A craft for the engine, with the inputs it was made from so the background worker can make the same one.
 function craftCtx(...rest){ const ctx=simCtx(BASES[baseSel.value],...rest); ctx.recipe={base:baseSel.value,rest}; return ctx; }
 let lastBase=null, lastDesTargets=[], lastItemMods=[];   // remembered for the item preview + desecration section
+// What another item like the starting one costs (Finish tab). It belongs to one item, so it is saved with the craft
+// and cleared when the base, the tab or the pasted item changes.
+function clearStartPrice(){ $("#startprice").value=""; $("#startunit").value="exalted"; $("#startwarn").textContent=""; }
+function startEntry(){ const raw=$("#startprice").value.trim(); return raw===""?null:{amount:Number(raw),unit:$("#startunit").value}; }
+function readStartPrice(){
+  const field=$("#startprice"), entry=startEntry(), bad=!!(field.validity&&field.validity.badInput);
+  if(!entry&&!bad) return {ex:null};
+  if(bad||baseProblem(entry.amount,entry.unit)) return {why:"Enter a price of 0 or more for another item like yours, or leave it empty."};
+  const ex=basePriceExalted(entry,PRICES.rates);
+  return ex==null?{why:"No exchange rate for that currency yet. Press Get prices, or give the price of another item in Exalted."}:{ex};
+}
 $("#go").addEventListener("click",()=>{
   const b=BASES[baseSel.value];
   lastBase=b; lastDesTargets=[]; lastItemMods=[];
@@ -637,13 +650,15 @@ $("#go").addEventListener("click",()=>{
     const extraSuffix=$("#serles").checked&&canSocketAugment(b), extraCrafted=$("#astrids").checked&&canSocketAugment(b);
     const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{extraSuffix,extraCrafted,jewel:!!b.jewel}));
     if(invalid){warn.textContent=invalid;return;}
+    const again=readStartPrice();
+    if(again.why){warn.textContent=again.why;return;}
     lastDesTargets=targets.filter(m=>m.des);
     lastItemMods=[...keepers,...targets];   // the finished item = kept mods + added targets
     const start={rarity,corrupted:!!importMeta.corrupted,sanctified:!!importMeta.sanctified,mirrored:!!importMeta.mirrored,
       mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length)});
+    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length),startPrice:again.ex});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     planWithSim(ctx); return;
   }
@@ -687,7 +702,7 @@ function captureCraft(){
   }
   return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, serles:$("#serles").checked, astrids:$("#astrids").checked,
-    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value,
+    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null,
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
 }
 
@@ -703,6 +718,7 @@ function applyCraft(c){
   $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
+  if(nextMode==="finish"&&c.startPrice&&!baseProblem(c.startPrice.amount,c.startPrice.unit)){ $("#startprice").value=String(c.startPrice.amount); $("#startunit").value=c.startPrice.unit; }
   $("#modsearch").value=""; applyFilter();
   const stored=c.importState||{}, meta=stored.meta||{};
   importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
@@ -861,7 +877,8 @@ function planAnswerHTML(recipe,desecration,shopping){
   const solved=SOLVED&&SOLVED.plan&&SOLVED.plan.ok, choice=AUTOSIM&&(AUTOSIM.best||AUTOSIM.bestConditional);
   if(!solved) return (SOLVED?SOLVED.html:"")+autoSimHTML(AUTOSIM)+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
-  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice})+desecration+planShoppingHTML(SOLVED.sim,PRICES.basePrice)+
+  const startPrice=SOLVED.startPrice;
+  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true})+desecration+planShoppingHTML(SOLVED.sim,PRICES.basePrice,startPrice)+
     `<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${shopping}</details>`;
 }
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,
@@ -906,7 +923,7 @@ async function planWithSim(ctx){
       if(request!==planRun||controller.signal.aborted)return;
       const solved=await solveCraft(ctx,controller.signal);
       if(request!==planRun||controller.signal.aborted)return;
-      SOLVED=solved;
+      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish"});
     }
     const choice=result.best||result.bestConditional;
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
@@ -918,7 +935,7 @@ async function planWithSim(ctx){
   }finally{if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
-  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, .importresolve") || modcols.contains(e.target)))return;
+  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, .importresolve") || modcols.contains(e.target)))return;
   cancelPendingSimulation();
 }));
 
@@ -958,7 +975,7 @@ function saveBasePrice(){
 }
 $("#baseprice").addEventListener("change",saveBasePrice);
 $("#baseunit").addEventListener("change",()=>{ if($("#baseprice").value.trim()!=="") saveBasePrice(); });
-baseSel.addEventListener("change",applyBasePrice);
+baseSel.addEventListener("change",()=>{ clearStartPrice(); applyBasePrice(); });
 let priceCall=0;
 async function getPrices(force){
   const lg=league(), call=++priceCall;

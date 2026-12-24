@@ -119,3 +119,28 @@ test('the worker loads the engine files in page order and gives the same answer'
   assert.equal(out[1].solved.plan.conditional, true);
   box.onmessage({data: {id: 8, args: {base: 'nope', rest: []}, prices: {}}}); assert.ok(out[2].error);
 });
+
+test('another item like the starting one: its own card, its own shopping row, and a tip only where it helps', () => {
+  const E = page(), V = E.context.V, b = E.BASES['1'], pick = (id, tier) => E.flatten(b.mods.find(m => m.id === id), tier);
+  setPrices(E, MARKETS.LIVE_LIKE);
+  const solve = startPrice => Object.assign(E.solverForPage(Object.assign(E.planContext(b, [pick('5042', 2)], [], [pick('5037', 2), pick(b.mods.find(m => !m.des && /to Cold Resistance/.test(m.name)).id, 2)], 82, 'magic', 'finish', {startPrice, leftovers: true}), {league: 'challenge'})), {startPrice, finish: true});
+  const view = solve(5), shown = text(V.planViewHTML(view, {basePrice: null, startPrice: 5, finish: true}));
+  assert.ok(view.sim.counts['base:start'] > 0, 'the plan buys again');
+  assert.match(shown, /average cost, from the item you have/);
+  assert.match(shown, /Start over: buy another one like the item you started with/);
+  assert.doesNotMatch(shown, /Tip:|Use start over|first base not counted/);
+  const list = text(V.planShoppingHTML(view.sim, null, 5));
+  assert.match(list, /About \d+ items like the one you start with, counting the first: ≈ \d+ ex at your price of 5 ex each/);
+  assert.doesNotMatch(list, /base:start|fresh base|No price|NaN/);
+  assert.match(V.planText(view.plan, 'Ring'), /start over: buy another one like the item you started with/);
+  const none = solve(null);
+  assert.match(text(V.planViewHTML(none, {basePrice: 5, startPrice: null, finish: true})), /Tip: if you can buy another item like this one, type what it costs/);
+  assert.ok(none.plan.expected > view.plan.expected, 'buying again made this craft cheaper');
+});
+test('the page sends the price of another item to the engine, saves it with the craft, and forgets it for another item', () => {
+  assert.match(html, /"finish",\{extraSuffix,extraCrafted,\.\.\.goalOptions\([^{}]*\),startPrice:again\.ex\}/);
+  assert.match(html, /startPrice:mode==="finish"\?startEntry\(\):null/);
+  assert.match(html, /baseSel\.addEventListener\("change",\(\)=>\{ clearStartPrice\(\); applyBasePrice\(\); \}\)/);
+  assert.match(cut('function setMode', '\n}\n'), /clearStartPrice\(\)/);
+  assert.match(cut('function resetImportedState', '\n}\n'), /clearStartPrice\(\)/);
+});

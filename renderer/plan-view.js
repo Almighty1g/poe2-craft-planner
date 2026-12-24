@@ -44,26 +44,33 @@ function pvItem(c){
   const mark=n=>escapeHTML(n)+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"");
   return `${rarity} item with ${p.on.length?pvJoin(p.on.map(mark)):"none of your mods"}`;
 }
+// The two ways to give an item up: a step of the player's, not a currency.
+const PV_AGAIN={restart:"Start over on a fresh base",rebuy:"Start over: buy another one like the item you started with"};
 function planCardHTML(c,n){
   const also=c.position.rarity==="normal"||c.position.pending>0?"":`<p class="why">Also on it: ${escapeHTML(c.extras.length>3?"anything else":c.extras.join(", or "))}.</p>`;
   // Results are exact for one position; a merged card has several, so it only says what comes next.
-  const results=c.merged>1||c.kind==="restart"||!c.results.length?"":`<p class="why">Then: ${c.results.slice(0,5).map(r=>`${pvChance(r.chance)} ${escapeHTML(r.what)}`).join(" · ")}</p>`;
-  const step=c.kind==="restart"?"Start over on a fresh base":"Use "+c.step;
+  const results=c.merged>1||PV_AGAIN[c.kind]||!c.results.length?"":`<p class="why">Then: ${c.results.slice(0,5).map(r=>`${pvChance(r.chance)} ${escapeHTML(r.what)}`).join(" · ")}</p>`;
+  const step=PV_AGAIN[c.kind]||"Use "+c.step;
   return `<div class="step"><div class="num">${n}</div><div><h4>${pvItem(c)}</h4>${also}
     <p><b>${escapeHTML(step)}</b> <span class="price">${costDisp(c.price)}</span></p>${results}</div></div>`;
 }
 // What an average craft uses up, from the plan played out on full items.
-function planShoppingHTML(sim,basePrice){
+function planShoppingHTML(sim,basePrice,startPrice){
   if(!sim || !sim.completed) return "";
-  const counts=Object.assign({},sim.counts), bases=counts["base:new"]||0; delete counts["base:new"];
+  const counts=Object.assign({},sim.counts), bases=counts["base:new"]||0, again=counts["base:start"]||0; delete counts["base:new"]; delete counts["base:start"];
   const saved=craftTally, gaps=new Set(priceGaps), zero=new Set(priceZero); craftTally=counts;
   let html; try{ html=shoppingListHTML(); } finally { craftTally=saved; priceGaps=gaps; priceZero=zero; }
-  if(bases>0) html=`<div class="shoplist"><h4>🧱 Bases</h4><p style="margin:0">About <b>${Math.ceil(bases)+1}</b> bases in all, counting the first: ≈ ${costDisp(basePrice*(bases+1))} at your price of ${costDisp(basePrice)} each.</p></div>`+html;
+  // With a price for another starting item, the first item is that one and not a fresh base.
+  const bought=Number.isFinite(startPrice), rows=[];
+  if(again>0) rows.push(`About <b>${Math.ceil(again)+1}</b> items like the one you start with, counting the first: ≈ ${costDisp(startPrice*(again+1))} at your price of ${costDisp(startPrice)} each.`);
+  if(bases>0) rows.push(bought?`About <b>${Math.ceil(bases)}</b> fresh bases: ≈ ${costDisp(basePrice*bases)} at your price of ${costDisp(basePrice)} each.`:`About <b>${Math.ceil(bases)+1}</b> bases in all, counting the first: ≈ ${costDisp(basePrice*(bases+1))} at your price of ${costDisp(basePrice)} each.`);
+  if(rows.length) html=`<div class="shoplist"><h4>🧱 Bases</h4>${rows.map(x=>`<p style="margin:0">${x}</p>`).join("")}</div>`+html;
   return html;
 }
-// view: {plan, sim} from solverForPage. options: {basePrice, oldCost}.
+// view: {plan, sim} from solverForPage. options: {basePrice, startPrice, finish, oldCost}.
 function planViewHTML(view,options){
   const {plan,sim}=view, o=options||{}, hasBase=Number.isFinite(o.basePrice)&&o.basePrice>=0;
+  const bought=Number.isFinite(o.startPrice);
   const cards=planCards(plan), done=planStop(plan), spread=sim&&sim.completed&&sim.allFinished&&sim.standardError>0?2*sim.standardError:null;
   const check=!sim||!sim.completed?"Not played out.":sim.allFinished
     ?`Checked by playing it ${sim.completed} times: ${costDisp(sim.mean)} on average${spread?`, give or take ${costDisp(spread)}`:""}.`
@@ -74,10 +81,11 @@ function planViewHTML(view,options){
   if(plan.builtinPrices.length) warn.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
   if(!plan.converged) warn.push("<b>⚠ Stopped early:</b> this plan works, but a cheaper one may exist.");
   if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> See the desecration section below.");
-  if(!hasBase) warn.push("<b>Tip:</b> type what a new base costs, next to the prices above. Starting over is often much cheaper than fixing a bad item.");
+  if(o.finish){ if(!bought) warn.push("<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item."); }
+  else if(!hasBase) warn.push("<b>Tip:</b> type what a new base costs, next to the prices above. Starting over is often much cheaper than fixing a bad item.");
   const left=plan.leftOut.length?`<p class="legend"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(plan.leftOut))}. Add one under My prices to include it.</p>`:"";
   return `<div class="simbox planview"><h4>Cheapest plan for this craft</h4>
-    <div class="simgrid"><div class="simstat hl"><b>${costDisp(plan.expected)}</b><span>average cost, start to finish${hasBase?"":" (first base not counted)"}</span></div></div>
+    <div class="simgrid"><div class="simstat hl"><b>${costDisp(plan.expected)}</b><span>average cost, ${o.finish?"from the item you have":`start to finish${hasBase?"":" (first base not counted)"}`}</span></div></div>
     <p class="legend">${check} Any one craft can cost much less or much more.</p>
     ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
     <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>
@@ -91,7 +99,7 @@ function planText(plan,title){
   const bare=h=>h.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
   const lines=[title,`Average cost: about ${costDisp(plan.expected)}. After every step, find the line that matches your item.`,""];
   planCards(plan).forEach((c,i)=>lines.push(`${i+1}. ${bare(pvItem(c))}${c.position.rarity==="normal"||c.position.pending>0?"":` (also on it: ${c.extras.length>3?"anything else":c.extras.join(", or ")})`}: `+
-    `${c.kind==="restart"?"start over on a fresh base":"use "+c.step} (${costDisp(c.price)})`));
+    `${PV_AGAIN[c.kind]?PV_AGAIN[c.kind].replace(/^./,x=>x.toLowerCase()):"use "+c.step} (${costDisp(c.price)})`));
   lines.push("",planStop(plan));
   return lines.join("\n");
 }
