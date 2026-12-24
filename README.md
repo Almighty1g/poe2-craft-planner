@@ -129,6 +129,16 @@ side when one is used with it; players report that the orb is refused otherwise,
 which parts of that are not confirmed in game. Omen of Catalysing Exaltation is not part of the planner yet.
 `positions` counts the items between steps.
 
+Perfect Essences, Corrupted Essences and Alloys are steps of the search as the game has them: on a Rare item one
+modifier is removed at random and the essence's own comes as the crafted one. With a Crystallisation omen the
+removal is on the omen's side; without one it is anywhere. Each modifier that can be removed is taken as equally
+likely, and a plan that uses the step says so. When the side of the new modifier is full the plan names that side
+with the omen; players report that the removal then comes from that side anyway, and the planner does not rely on
+it. The modifiers that only an essence or alloy gives are in the data (`essOnly: true`, weight 0: they never
+roll) and are asked for like any other. The modifier of Essence of the Breach is crafted and fractured at once.
+An essence that gives one of several modifiers (Essence of the Abyss) is not planned with, and an essence is not
+used below the level of its modifier (not confirmed that it works there).
+
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
 `E.solverForPage(C)`, which never throws and returns `{plan, sim, html}`.
@@ -137,7 +147,7 @@ A method of your own can be priced against the plan: `E.solverFollow(plan.soluti
 `rule(item, steps, id)` for a step on every item the method can come to and returns its expected cost, or says that
 the rule has no step for some item (`no-step`) or can go on for ever (`not-certain`). `item` is the position as data,
 `steps` the steps the search knows for it. The plan never costs more than a method that can be written this way;
-`tests/solver.test.cjs` holds methods players describe as such rules.
+`tests/solver.test.cjs`, `tests/solver-steps.test.cjs` and `tests/essences.test.cjs` hold methods players describe as such rules.
 
 The crafting rules themselves can be asked directly. With `C = E.planContext(...)` and an item
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`
@@ -165,7 +175,10 @@ and into the checker, each written from the source, not copied from the other. A
 3. **Run it live as a desktop app:** `npm start` — opens the app in a window. Edit `renderer/index.html`
    or `renderer/data.js`, close and `npm start` again to see changes. (All the app logic lives in
    `renderer/` — it's plain HTML/CSS/JS, no framework.)
-4. **Refresh the mod data after a patch:** `npm run refresh-data` (re-downloads Craft of Exile's dataset).
+4. **Refresh the mod data after a patch:** `npm run refresh-data` (re-downloads Craft of Exile's dataset). From a
+   copy of that file saved earlier, without the network: `python3 build_data.py --source poec_data.json --as-of
+   2026-12-23` (the Time-Lost jewels are then carried over from the `data.js` already there). The first line of
+   `data.js` names the day the file was downloaded.
 5. **Refresh the client facts after a patch:** export the client's tables with the public `pathofexile-dat`
    tool (the table list is at the top of `build_client_facts.py`), then run
    `python3 build_client_facts.py --export <folder>`. The tables themselves are never committed; only the

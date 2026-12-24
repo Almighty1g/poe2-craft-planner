@@ -1,0 +1,93 @@
+'use strict';
+// What the three files of solver tests share: the engines per market, the crafts they keep coming back to, and the
+// two measures of agreement. (tests/solver.test.cjs, tests/solver-random.test.cjs, tests/solver-steps.test.cjs)
+const {createEngine, planItem} = require('../../engine.cjs');
+const {prng, pick, randomCraft: awkwardCraft, contextOf} = require('./random-crafts.cjs');
+const {market, MARKETS} = require('./markets.cjs');
+
+// POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
+const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
+const engineFor = name => { const E = createEngine(); market(E, name); return E; };
+const baseNamed = (E, name) => Object.values(E.BASES).find(b => b.name === name);
+const LIFE = '+# to maximum Life', FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance', MANA = '+# to maximum Mana';
+const GREATER = 'Omen of Greater Exaltation';
+function ringCraft(E, opts = {}) {
+  const ring = baseNamed(E, 'Ring'), t = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  return Object.assign(E.planContext(ring, [], [], [t(LIFE, 2), t(FIRE, 2)], 82, 'normal', 'custom', opts), {league: 'challenge'});
+}
+// Every playing-out in these tests gets a minute at most. A sound plan needs a few seconds; a broken one could run
+// for hours, and then the test should fail ("not every trial finished"), not hang.
+const GUARD = {maxMs: 60000};
+// How many modifiers of a position are only counted, not named: other modifiers, crafted, desecrated and fractured
+// ones among them. Each takes its group out of the pool for later rolls, and the search does not know which group, so
+// the chances it lists are exact only for a position without any.
+const onlyCounted = s => ['j', 'jc', 'jd', 'jf'].reduce((n, bag) => n + s[bag].prefix + s[bag].suffix, 0);
+// The solver's number and the simulated mean agree when they are within four standard errors plus 2 per cent.
+const agrees = (expected, sim) => Math.abs(sim.mean - expected) <= 4 * sim.standardError + 0.02 * expected;
+
+function randomCraft(E, R) {
+  const bases = Object.values(E.BASES).filter(b => E.weightsKnown(b)), base = pick(R, bases), ilvl = pick(R, [44, 64, 75, 82, 82]), side = base.jewel ? 2 : 3;
+  const usable = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
+  for (let tries = 0, want = 1 + Math.floor(R() * 3); tries < 30 && targets.length < want; tries++) {
+    const m = pick(R, usable);
+    if (targets.some(t => t.id === m.id || (t.groups || []).some(g => (m.groups || []).includes(g))) || targets.filter(t => t.type === m.type).length >= side) continue;
+    // Not the very rarest tiers, so that the plan can be played out a few hundred times in a test.
+    const tiers = m.tiers.map((t, i) => i).filter(i => m.tiers[i].ilvl <= ilvl), from = Math.min(tiers.length - 1, 1 + Math.floor(R() * 3));
+    targets.push(E.flatten(m, tiers[from]));
+  }
+  return {base, ilvl, targets};
+}
+
+const MACE = ['#% increased Physical Damage', 'Adds # to # Physical Damage', '#% increased Physical Damage, +# to Accuracy Rating',
+  '#% increased Attack Speed', '#% increased Critical Hit Chance', '+# to Level of all Melee Skills'];
+// A two-hand mace of item level 79; tiers[i] is the wanted tier of MACE[i] (1 is the best), 0 leaves it out.
+function maceCraft(E, tiers, basePrice) {
+  const mace = baseNamed(E, 'Two Hand Mace');
+  const targets = MACE.map((name, i) => tiers[i] ? E.flatten(mace.mods.find(m => m.name === name && !m.des), tiers[i] - 1) : null).filter(Boolean);
+  return Object.assign(E.planContext(mace, [], [], targets, 79, 'normal', 'custom', {basePrice}), {league: 'challenge'});
+}
+
+// Every step the plan can take from the items it can reach: [{rarity, kind, tools}].
+function stepsOf(E, plan) {
+  const R = plan.solution, seen = new Set([R.start]), queue = [R.start], out = [];
+  while (queue.length) {
+    const i = queue.pop(), a = R.choice[i]; if (!a) continue;
+    out.push({rarity: R.states[i].r, kind: R.menu[a.m].kind, tools: E.solverTools(R.menu[a.m])});
+    for (let k = 0; k < a.to.length; k++) if (!seen.has(a.to[k])) { seen.add(a.to[k]); queue.push(a.to[k]); }
+  }
+  return out;
+}
+
+// A method is a claim to check, never a rule. The solver is not told about it: the test states a craft and prices
+// under which the method should pay, and asserts that the plan the solver finds contains it and costs less with it.
+
+// One Exalted Orb adds two modifiers. The solver keeps the item in between (it owes one more modifier and has a
+// single, forced step) as a position of its own, builds the step from the plain orb's and lists only where it ends.
+
+const modifiersOn = s => s.t.reduce((n, x) => n + x, 0) + s.b.reduce((n, x) => n + x, 0) + ['j', 'jc', 'jd', 'jf'].reduce((n, f) => n + s[f].prefix + s[f].suffix, 0);
+
+// Players rarely roll the hard modifier themselves: they buy a Magic base that has it, or a base with a fractured
+// modifier, and when the craft goes wrong they buy another. With a typed price for "another item like the starting
+// one" the search can do the same.
+
+const AGAIN = 'another item like the starting one';
+function boughtRing(E, opts, lifeExtra) {
+  const ring = baseNamed(E, 'Ring'), t = (name, tier, extra) => Object.assign(E.flatten(ring.mods.find(m => m.name === name && !m.des), tier), extra || {});
+  return Object.assign(E.planContext(ring, [t(LIFE, 1, lifeExtra)], [], [t(FIRE, 3), t(COLD, 3)], 82, lifeExtra && lifeExtra.rare ? 'rare' : 'magic', 'finish', opts), {league: 'challenge'});
+}
+
+// What the Well of Souls offers is not published, so the planner has no chance of its own for a reveal. With a
+// chance typed by the user (desChance: that one reveal offers the desecrated modifier asked for) the bone, the
+// reveal and Omen of Light are steps of the search like any other. Without one the plan stops before the bone,
+// leaves the slot open that the bone needs, and says what a try costs.
+
+const BONE = 'Preserved Collarbone', NECRO = 'Omen of Dextral Necromancy', LIGHT = 'Omen of Light', ECHOES = 'Omen of Abyssal Echoes';
+// A ring that is after Life, Fire Resistance and a desecrated suffix of the lord Kurgal.
+function desRing(E, opts, more) {
+  const ring = baseNamed(E, 'Ring'), t = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  const wanted = E.flatten(ring.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Kurgal'), 0);
+  const C = Object.assign(E.planContext(ring, (more && more.keep) || [], [], ((more && more.targets) || [t(LIFE, 2), t(FIRE, 2)]).concat([wanted]), 82, (more && more.rarity) || 'normal', more && more.keep ? 'finish' : 'custom', opts), {league: 'challenge'});
+  return {C, wanted};
+}
+
+module.exports = {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};

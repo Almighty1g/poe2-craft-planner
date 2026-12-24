@@ -89,7 +89,7 @@ function runOne(E, craft, withSearch) {
 // and actions on the wrong item, to reach every failure path.
 function randomScript(E, craft, seed) {
   const R = prng(seed ^ 0x5bd1e995), base = E.BASES[craft.baseId], chance = p => R() < p, tame = chance(0.5);
-  const usable = base.mods.filter(m => m.tiers.length), des = usable.filter(m => m.des), plainMods = usable.filter(m => !m.des);
+  const usable = base.mods.filter(m => m.tiers.length && !m.essOnly), des = usable.filter(m => m.des), plainMods = usable.filter(m => !m.des);
   const anyMod = () => pick(R, chance(0.1) && des.length ? des : plainMods.length ? plainMods : usable);
   const cap = base.jewel ? 2 : 3, mods = [];
   let rarity = pick(R, ['normal', 'magic', 'rare', 'rare', 'rare']);
@@ -113,7 +113,7 @@ function randomScript(E, craft, seed) {
     if (!mods.length && chance(0.5)) rarity = 'normal';
   }
   const start = {rarity, mods, corrupted: !tame && chance(0.04), sanctified: !tame && chance(0.03), mirrored: !tame && chance(0.03)};
-  const sides = ['prefix', 'suffix'], essences = [...new Set(base.mods.flatMap(m => (m.ess || []).map(e => e.n)))];
+  const sides = ['prefix', 'suffix'], essences = [...new Set(base.mods.filter(m => !m.essOnly).flatMap(m => (m.ess || []).map(e => e.n)))];
   const output = () => { const raw = anyMod(); return {id: raw.id, ti: Math.floor(R() * raw.tiers.length), name: essences.length ? pick(R, essences) : 'Essence'}; };
   const makers = {
     transmute: () => ({kind: 'transmute', side: 'any', minLvl: 0, ledger: {'orb:transmute': 1}}),

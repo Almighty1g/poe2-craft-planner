@@ -29,7 +29,8 @@ const names = (it, list) => list.map(r => r.added ? it.base.mods.find(m => m.id 
 // Differences between engine and checker that are not defects. Anything not listed here fails a test.
 const PLANNER_CHOICES = {
   // The game allows the swap with several modifiers that could be hit; the planner only swaps when the removal is certain.
-  'engine-refuses-allowed/unsafe_essence_replacement': 'the planner swaps a modifier for an essence only when exactly one modifier can be hit',
+  'engine-refuses-allowed/unsafe_essence_replacement': 'the tested strategies swap a modifier for an essence only when exactly one modifier can be hit',
+  'engine-refuses-allowed/essence_needs_room_on_its_side': 'when the side of the essence\'s modifier is full the planner names that side with the omen, rather than rely on the removal coming from it',
   // The game reveals whatever the item holds; the planner only for a craft that names the desecrated modifier it is after and the chance of it.
   'engine-refuses-allowed/reveal_needs_a_chance': 'the planner reveals only for a named desecrated modifier and a typed chance',
 };
@@ -371,7 +372,7 @@ function compareItems(seed, count) {
     const base = pick(R, bases), plus = R() < 0.2 && E.canSocketAugment(base), astrid = R() < 0.15 && E.canSocketAugment(base), itemLvl = pick(R, [35, 64, 82, 86]);
     const C = Object.assign(E.planContext(base, [], [], [], itemLvl, 'normal', 'custom', {extraSuffix: plus, extraCrafted: astrid}), {league: 'challenge'});
     const rarity = pick(R, ['normal', 'magic', 'rare', 'rare', 'rare']), n = rarity === 'normal' ? (R() < 0.1 ? 1 : 0) : Math.floor(R() * (rarity === 'magic' ? 4 : 8));
-    const usable = base.mods.filter(m => m.tiers.some(t => t.ilvl <= itemLvl)), mods = [];
+    const usable = base.mods.filter(m => !m.essOnly && m.tiers.some(t => t.ilvl <= itemLvl)), mods = [];
     for (let k = 0; k < n && usable.length; k++) {
       const raw = pick(R, usable), tiers = raw.tiers.map((t, ti) => ti).filter(ti => raw.tiers[ti].ilvl <= itemLvl);
       mods.push(E.sMod(raw, pick(R, tiers), {crafted: !raw.des && R() < 0.12, fractured: !raw.des && R() < 0.15}));
