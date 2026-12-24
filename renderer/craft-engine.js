@@ -521,10 +521,12 @@ function runeContext(C,usable){
   const view=steps=>{ const fixed=asked.filter(r=>!steps.includes(r));
     return Object.assign({},C,{runeSteps:runeKeysOf(steps),runesFixed:fixed,runeCaps:null,menu:null,startLegal:null,againItem:null,cap:limitsWith(C.base,fixed.includes("serles"),fixed.includes("astrids"))}); };
   let steps=C.runes===true?can:asked.filter(r=>can.includes(r));
-  // The goal cannot be an item: is it one with a rune that was not asked for? The fewest that make it one. (Whether they
-  // fit into the item's sockets is part of that check: runeSets.)
-  if(C.runes==null && craftGoalError(steps.length?Object.assign(view(steps),{startRunes:[]}):C))
-    steps=[["serles"],["astrids"],["serles","astrids"]].map(x=>runeKeysOf(x.concat(steps))).find(x=>x.length>steps.length && x.every(r=>can.includes(r)) && !craftGoalError(view(x)))||steps;
+  // Can the goal be an item that holds some of these runes, as many as fit into its sockets? (Whatever is in the starting
+  // item: a fresh base has none.)
+  const goalFits=runes=>[[],...runes.map(r=>[r]),runes].some(set=>{ const has=r=>set.includes(r) || asked.includes(r) && !runes.includes(r);
+    return set.length<=augmentSockets(C.base) && !craftGoalError(Object.assign({},C,{runeSteps:null,cap:limitsWith(C.base,has("serles"),has("astrids"))})); });
+  // It cannot: with a rune that was not asked for? The fewest that make it an item.
+  if(C.runes==null && !goalFits(steps)) steps=[["serles"],["astrids"],["serles","astrids"]].map(x=>runeKeysOf(x.concat(steps))).find(x=>x.length>steps.length && x.every(r=>can.includes(r)) && goalFits(x))||steps;
   return steps.length || startRunesOf(C).length?view(steps):C;
 }
 function sMod(mod,ti,extra){

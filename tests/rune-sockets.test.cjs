@@ -129,6 +129,8 @@ test('the search\'s summary of the step, and of every step on items with a rune,
       const s = E.solverPosition(M, st); if (s === 'dead') continue; assert.equal(s.rn, (runes.includes('serles') ? 1 : 0) + (runes.includes('astrids') ? 2 : 0));
       for (const a of G.menu) if (!['restart', 'rebuy', 'roll', 'mark'].includes(a.kind) && !a.two && stepAgainstRules(assert, E, C, G, st, a)) { steps++; if (runes.length) withRune++; if (a.kind === 'socket') sockets++; }
     }
+    // The average pool is worked out for as many others as a side can hold: four suffixes here.
+    assert.equal(M.most, 4);
     // Omen of Greater Exaltation needs two open slots; the rune gives the second.
     const twice = [...G.menu].find(a => a.kind === 'exalt' && a.two && a.side === 'suffix' && !a.minLvl), pair = [S[0], S[1]].map(low); assert.equal(E.solverOutcomes(M, E.solverPosition(M, item('rare', pair)), twice), null); assert.ok(E.solverOutcomes(M, E.solverPosition(M, item('rare', pair, ['serles'])), twice));
     // (The graph makes that step from the plain orb's; it has to offer it on the same items as the rules do.)
@@ -205,9 +207,9 @@ test('an item that holds a rune already: it is not paid for again, and a fresh b
   assert.deepEqual([[...X.runeSteps], [...E.craftStart(X).runes]], [['serles'], ['serles']]); const plan = E.solvePlan(has4); assert.equal(plan.ok, true, plan.reason);
   assert.ok(['exalt', 'essence_replace'].includes(plan.steps[0].kind), plan.steps[0].step); assert.deepEqual([...plan.steps[0].position.runes], [SERLE]); assert.equal(E.solverPosition(plan.solution.M, item('normal', [], [])).rn, 0);
   // Such an item is one also when no other rune can be bought: the plan then works on it alone.
-  const poor = createEngine(); setPrices(poor, {...MARKETS.LIVE_LIKE, [SOCKET]: 0.89, [SERLE]: undefined}); const gem = baseNamed(poor, 'Gloves (STR)'), its = n => poor.flatten(gem.mods.find(m => m.name === n && !m.des), gem.mods.find(m => m.name === n && !m.des).tiers.length - 1);
+  const poor = createEngine(); setPrices(poor, {...MARKETS.LIVE_LIKE, [SOCKET]: 0.89, [SERLE]: undefined, [ASTRID]: 450}); const gem = baseNamed(poor, 'Gloves (STR)'), its = n => poor.flatten(gem.mods.find(m => m.name === n && !m.des), gem.mods.find(m => m.name === n && !m.des).tiers.length - 1);
   const only = Object.assign(poor.planContext(gem, [FIRE, COLD, STORM, CHAOS].map(its), [], [poor.flatten(gem.mods.find(m => m.id === q.id), q.tiers.length - 1)], 82, 'rare', 'finish', {leftovers: true, basePrice: 5}), {league: 'challenge'}), alone = poor.solvePlan(only);
-  assert.equal(alone.reason === 'no-certain-plan' || alone.ok, true, `${alone.reason} ${alone.detail}`); assert.deepEqual([...poor.craftStart(poor.solverContext(only)).runes], ['serles']);
+  assert.equal(alone.reason === 'no-certain-plan' || alone.ok, true, `${alone.reason} ${alone.detail}`); const own = poor.solverContext(only); assert.deepEqual([[...(own.runeSteps || ['none'])], [...(poor.craftStart(own).runes || ['none'])]], [[], ['serles']], 'the other rune is of no use to it');
   // Through the Node API: with the rune named the first step is the orb for the fourth suffix; without it the rune comes first.
   const baseId = Object.keys(E.BASES).find(k => E.BASES[k] === base), {prefixes: P} = apart(base, [...KEEP, ...WANT].map(named), 3), prices = {...MARKETS.LIVE_LIKE, ...RUNES}, id = n => ({id: named(n).id, tier: named(n).tiers.length - 1});
   const ask = (runes, more = {}) => planItem(createEngine(), {baseId, targets: [id(CHAOS)], leftovers: true, start: {rarity: 'rare', keep: [...P.map(m => ({id: m.id, tier: m.tiers.length - 1})), ...[FIRE, COLD, STORM].map(id)], ...(runes ? {runes} : {})}, startPrice: 60, prices, solver: {trials: 300}, ...more});
