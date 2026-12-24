@@ -225,11 +225,14 @@ test('the solver\'s plan never costs more than the staged plan for the same craf
   assert.ok(cheaper >= compared / 2, `${cheaper} of ${compared} are at least a fifth cheaper`);
 });
 
-test('on 120 random crafts with awkward starting items the plan never leaves its own positions and never asks for a step the rules refuse', () => {
+test('on random crafts with awkward starting items (120 or more, until 90 of them have a plan) the plan never leaves its own positions and never asks for a step the rules refuse', t => {
   // The starting items come from the generator of the engine comparison: Magic and Rare items with kept, unwanted,
   // fractured, crafted and desecrated modifiers, low item levels, full items, some of them not legal at all.
-  const E = engineFor('BUILTIN_LIKE'), tally = {}; let played = 0, exact = 0;
-  for (let n = 0; n < 120; n++) {
+  // How many of the crafts drawn are too large for the small limit used here, or have no plan, depends on the seed;
+  // so crafts are drawn until 90 plans have been played and a craft without a certain plan has been seen.
+  const E = engineFor('BUILTIN_LIKE'), tally = {}; let played = 0, exact = 0, drawn = 0;
+  for (let n = 0; n < 600 && (n < 120 || played < 90 || !tally['no-certain-plan']); n++) {
+    drawn++;
     const seed = 3000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 7 + 1), C = contextOf(E, craft);
     if (R() < 0.4) C.basePrice = pick(R, [1, 5, 40]);
     const what = `seed ${seed}: ${craft.base}, ${craft.rarity}, kept ${JSON.stringify(craft.keepers)}, unwanted ${JSON.stringify(craft.junk)}, ${craft.targets.length} to add, base price ${C.basePrice}`;
@@ -257,7 +260,8 @@ test('on 120 random crafts with awkward starting items the plan never leaves its
       st = E.craftResultState(st, E.craftDraw(C, st, a, R));
     }
   }
-  assert.ok(played >= 80 && exact >= 200, `${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
+  t.diagnostic(`${drawn} crafts drawn, ${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
+  assert.ok(played >= 90 && exact >= 200, `${drawn} crafts drawn, ${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
   assert.ok(tally['no-certain-plan'] > 0, JSON.stringify(tally));
 });
 

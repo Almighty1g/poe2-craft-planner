@@ -202,9 +202,11 @@ test('with other modifiers allowed to stay, a locked leftover is not the end: th
   assert.equal(stays.jf.suffix, 1); assert.equal(stays.j.suffix, 0);
 });
 
-test('on 100 random crafts with awkward starting items, other modifiers allowed to stay and in half of them an "at least" goal, every plan plays out cleanly and ends on an item that meets the goal', () => {
-  const E = engineFor('BUILTIN_LIKE'), tally = {}; let played = 0, withOthers = 0, cheaper = 0, compared = 0, fewer = 0;
-  for (let n = 0; n < 100; n++) {
+test('on random crafts with awkward starting items (100 or more, until 60 of them have a plan), other modifiers allowed to stay and in half of them an "at least" goal, every plan plays out cleanly and ends on an item that meets the goal', t => {
+  // How many of the crafts drawn fit the small limit used here depends on the seed, so crafts are drawn until 60 have a plan.
+  const E = engineFor('BUILTIN_LIKE'), tally = {}; let played = 0, withOthers = 0, cheaper = 0, compared = 0, fewer = 0, drawn = 0;
+  for (let n = 0; n < 500 && (n < 100 || !(tally.plan >= 60)); n++) {
+    drawn++;
     const seed = 5000 + n + SHIFT, craft = randomCraft(E, seed), R = prng(seed * 11 + 3);
     const wantedCount = craft.targets.filter(t => !t.des).length + craft.keepers.length, atLeast = R() < 0.5 && wantedCount > 1 ? 1 + Math.floor(R() * (wantedCount - 1)) : null;
     const context = leftovers => { const C = contextOf(E, craft); C.leftovers = leftovers; C.atLeast = atLeast; return C; };
@@ -236,7 +238,8 @@ test('on 100 random crafts with awkward starting items, other modifiers allowed 
       }
     }
   }
-  assert.ok(played >= 300 && withOthers >= 50 && fewer >= 20, `${played} finished items, ${withOthers} with other modifiers, ${fewer} with fewer than all wanted modifiers; ${JSON.stringify(tally)}`);
+  t.diagnostic(`${drawn} crafts drawn; ${played} finished items, ${withOthers} with other modifiers, ${fewer} with fewer than all wanted modifiers; ${JSON.stringify(tally)}`);
+  assert.ok(played >= 300 && withOthers >= 50 && fewer >= 20, `${drawn} crafts drawn; ${played} finished items, ${withOthers} with other modifiers, ${fewer} with fewer than all wanted modifiers; ${JSON.stringify(tally)}`);
   assert.ok(compared >= 50 && cheaper >= 20, `${cheaper} of ${compared} crafts are cheaper with others allowed to stay`);
 });
 
