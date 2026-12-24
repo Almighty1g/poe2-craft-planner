@@ -173,14 +173,14 @@ function actOf(item, tools) {
 // happens (the planner must not build on it), or {results: [{p, rarity, removed, added, fractured}], assumed: [...]}.
 // removed and fractured are modifiers of the item passed in; added is {id, tier, crafted}.
 function use(item, tools, {league = 'challenge'} = {}) {
+  // The modifiers an Orb of Alchemy still owes come first, and only then: the orb gives all four at once.
+  const next = tools.length === 1 && tools[0] === NEXT_ALCHEMY;
+  if (next !== (item.pending > 0)) return next ? refuse('nothing-pending', 'No Orb of Alchemy is in progress.') : refuse('alchemy-unfinished', 'The Orb of Alchemy\'s remaining modifiers come first.');
   // Starting over: any item can be put aside for a fresh Normal base of the same kind and level. Nothing carries over.
   if (tools.length === 1 && tools[0] === NEW_BASE) return {assumed: [], results: [Object.assign(blank('normal'), {p: 1, reset: true})]};
   // [glossary: Corrupted Items, Sanctified Items, Mirrored Items] "Most methods of item crafting and modification
   // cannot be used on" such items. None of the tools here is an exception.
   if (item.corrupted || item.sanctified || item.mirrored) return refuse('locked-item', 'A corrupted, sanctified or mirrored item cannot be crafted on.');
-  // The modifiers an Orb of Alchemy still owes come first, and only then.
-  const next = tools.length === 1 && tools[0] === NEXT_ALCHEMY;
-  if (next !== (item.pending > 0)) return next ? refuse('nothing-pending', 'No Orb of Alchemy is in progress.') : refuse('alchemy-unfinished', 'The Orb of Alchemy\'s remaining modifiers come first.');
   if (next) {
     const pool = rollPool(item, {}), total = pool.reduce((n, c) => n + c.weight, 0);
     if (!(total > 0)) return refuse('nothing-can-roll', 'No modifier is left that can roll.');

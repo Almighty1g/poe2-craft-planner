@@ -13,7 +13,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // item state and rules
   'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
-  'targetReachable','weightsKnown','oddsCaveats'];
+  'targetReachable','weightsKnown','oddsCaveats','ORB_FAMILY','ORB_MIN_LVL'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -42,7 +42,31 @@ function createEngine({extra = ''} = {}) {
 //   {rarity: 'magic' | 'rare', keep: [{id, tier, crafted, fractured}], remove: [{id, tier, crafted, fractured}],
 //    corrupted, sanctified, mirrored}. keep = modifiers on the item that stay; remove = modifiers on it that must go.
 //   An item the planner cannot work on comes back as {ok: false, reason: 'invalid-item', message}.
-function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null}) {
+// prices: {name: Exalted Orbs} for this call only, by in-game name ("Orb of Annulment": 124). They count as the
+//   caller's own prices; a name that is not given falls back as usual (built-in estimate, then a guess).
+// basePrice: what a fresh base of the same kind costs, in Exalted Orbs. Without it the planner never starts over.
+function planItem(E, args) {
+  const {prices = null, basePrice = null} = args;
+  if (prices != null && (typeof prices !== 'object' || Array.isArray(prices))) throw Error('prices must be an object of name: Exalted Orbs');
+  if (basePrice != null && !(typeof basePrice === 'number' && Number.isFinite(basePrice) && basePrice >= 0)) throw Error('basePrice must be a number of Exalted Orbs, 0 or more');
+  if (prices == null && basePrice == null) return planWith(E, args);
+  // The engine reads prices through its PRICES object: put the caller's in for this call and take them out again.
+  const P = E.PRICES, saved = {loaded: P.loaded, byName: P.byName, meta: P.meta, basePrice: P.basePrice};
+  try {
+    if (prices) {
+      const byName = {...P.byName}, meta = {...(P.meta || {})};
+      for (const [name, ex] of Object.entries(prices)) {
+        if (!(typeof ex === 'number' && Number.isFinite(ex) && ex >= 0)) throw Error(`Bad price for ${name}: ${ex}`);
+        byName[name] = ex; meta[name] = {source: 'manual', ts: 0};
+      }
+      byName['Exalted Orb'] = 1; delete meta['Exalted Orb'];
+      Object.assign(P, {loaded: true, byName, meta});
+    }
+    if (basePrice != null) P.basePrice = basePrice;
+    return planWith(E, args);
+  } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
+}
+function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -63,7 +87,7 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (typeof serlesTriumph !== 'boolean') throw Error('serlesTriumph must be a boolean');
   if (typeof astridsCreativity !== 'boolean') throw Error('astridsCreativity must be a boolean');
   if ((serlesTriumph || astridsCreativity) && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
@@ -106,6 +130,7 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
     // What the numbers rest on: 'community' weights (Craft of Exile's) or 'placeholder' (none known for this base),
     // and every assumption the plan makes, as plain sentences.
     oddsBasis: E.weightsKnown(base) ? 'community' : 'placeholder', caveats: choice ? E.oddsCaveats(C, choice.policy) : E.oddsCaveats(C, null),
+    basePriceExalted: C.basePrice == null ? undefined : C.basePrice,
     engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
 }
 

@@ -620,11 +620,12 @@ const ORB_RARITY={transmute:["normal"],augment:["magic"],regal:["magic"],exalt:[
 const ADD_SIDES=["any","prefix","suffix"], CHAOS_REMOVALS=["any","prefix","suffix","whittle"];
 function craftPrecheck(C,st,a){
   if(!CRAFT_KINDS.includes(a.kind)) return "unknown_policy_action";
+  // The three modifiers still owed by an Orb of Alchemy come before anything else, and only then: the orb gives
+  // all four at once, so nothing can happen in between.
+  if(st.pending>0 ? a.kind!=="roll" : a.kind==="roll") return st.pending>0?"roll_pending":"unknown_policy_action";
   // A fresh base can replace any item, whatever state it is in; it only needs a price.
   if(a.kind==="restart") return C.basePrice==null?"no_base_price":null;
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
-  // The three modifiers still owed by an Orb of Alchemy come before anything else, and only then.
-  if(st.pending>0 ? a.kind!=="roll" : a.kind==="roll") return st.pending>0?"roll_pending":"unknown_policy_action";
   const needs=ORB_RARITY[a.kind];
   if(needs){
     if(!needs.includes(st.rarity)) return "wrong_rarity_for_orb";

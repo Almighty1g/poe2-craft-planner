@@ -49,6 +49,10 @@ modifier can never come onto the item (a tier above the item's level, or no spaw
 `oddsBasis` (`'community'` weights, or `'placeholder'` on the bases for which no weights are known) and `caveats`,
 the assumptions the plan makes, as plain sentences.
 
+Prices for one call: `prices: {'Orb of Annulment': 124, ...}` (Exalted Orbs, by in-game name; they count as the
+caller's own prices and are gone after the call) and `basePrice: 5`, what a fresh base of the same kind costs.
+Without a base price the planner never starts over. The page sets the same through `PRICES.basePrice`.
+
 The crafting rules themselves can be asked directly. With `C = E.planContext(...)` and an item
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`
 says why an action cannot be used, `E.craftOutcomes(C, item, action)` gives every result with its exact chance,
