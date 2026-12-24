@@ -5,17 +5,17 @@
  "prices": "tests/support/fixed-prices.cjs (builtin-like)",
  "totals": {
   "kinds": {
-   "transmute": 2600,
-   "regal": 1440,
-   "annul": 302664,
-   "exalt": 302435,
-   "essence_upgrade": 1160,
-   "fracture": 336,
-   "essence_replace": 198
+   "transmute": 2800,
+   "regal": 1831,
+   "annul": 294735,
+   "exalt": 294100,
+   "essence_replace": 198,
+   "essence_upgrade": 969,
+   "fracture": 202
   },
   "ends": {
-   "censored:action_cap": 2894,
-   "completed:targets_satisfied": 222,
+   "censored:action_cap": 2771,
+   "completed:targets_satisfied": 345,
    "failed:tool_unavailable_in_league": 200,
    "conditional:new_desecration_unknown_odds": 41,
    "failed:illegal_affix_state": 200,
@@ -40,6 +40,23 @@
     "completed:targets_satisfied": 1
    },
    "sha256": "0e9730372633654e4d68eb07b3b8b1478c438c950a41b8aff3e6b7804e3b75b0"
+  },
+  {
+   "seed": 25,
+   "craft": "Body Armour (STR/INT), item level 82, normal, challenge; 0 kept, 0 junk, 3 wanted",
+   "steps": 20796,
+   "kinds": {
+    "transmute": 200,
+    "regal": 200,
+    "annul": 10035,
+    "essence_replace": 198,
+    "exalt": 10163
+   },
+   "ends": {
+    "completed:targets_satisfied": 158,
+    "censored:action_cap": 42
+   },
+   "sha256": "de5adfd7a8ba25fcabe0525b9154a422f87ca2d76968396bc529666029a16be0"
   },
   {
    "seed": 34,
@@ -189,20 +206,18 @@
   {
    "seed": 159,
    "craft": "Warstaff, item level 35, normal, challenge, Serle's Triumph; 0 kept, 0 junk, 6 wanted",
-   "steps": 39221,
+   "steps": 39648,
    "kinds": {
     "transmute": 200,
-    "essence_upgrade": 191,
-    "exalt": 19459,
-    "annul": 19228,
-    "fracture": 134,
-    "regal": 9
+    "regal": 200,
+    "annul": 19537,
+    "exalt": 19711
    },
    "ends": {
-    "censored:action_cap": 189,
-    "completed:targets_satisfied": 11
+    "censored:action_cap": 194,
+    "completed:targets_satisfied": 6
    },
-   "sha256": "10bd2f6fb467103781a5a7509aefe8f4681be36c96960d0bb92fa4441236581f"
+   "sha256": "ed1534f9e8180c739d67bb93ed3efa9c2518d440df5540c40aa6895647dd48c6"
   },
   {
    "seed": 165,
@@ -314,21 +329,6 @@
     "completed:targets_satisfied": 35
    },
    "sha256": "b38baf5dfe3c6a84daaae876ed96c5cd7da5fc5b7fa77443cb6f44df92a8f834"
-  },
-  {
-   "seed": 424,
-   "craft": "Boots (STR), item level 64, rare, standard; 1 kept, 0 junk, 5 wanted",
-   "steps": 37221,
-   "kinds": {
-    "exalt": 18750,
-    "essence_replace": 198,
-    "annul": 18273
-   },
-   "ends": {
-    "censored:action_cap": 170,
-    "completed:targets_satisfied": 30
-   },
-   "sha256": "d24a1bf165f3ad9dd70cdf3bd78d87a687ed3c240527f91f71c35a2640d56dae"
   }
  ]
 }

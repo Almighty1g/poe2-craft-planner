@@ -31,11 +31,8 @@ const PLANNER_CHOICES = {
   // The game allows the swap with several modifiers that could be hit; the planner only swaps when the removal is certain.
   'engine-refuses-allowed/unsafe_essence_replacement': 'the planner swaps a modifier for an essence only when exactly one modifier can be hit',
 };
-// Known defects of the engine: each has a "todo" test below and is fixed in the state-rules branch.
-const KNOWN_DEFECTS = {
-  'engine-allows-unsettled/B6': 'an essence whose modifier is above the item\'s level is planned although open question B6 is not answered',
-  'engine-allows-refused/same-group': 'an essence swap is planned on an item that already has a modifier of the essence\'s group',
-};
+// Known defects of the engine would be listed here, each with a "todo" test below. There are none in these comparisons.
+const KNOWN_DEFECTS = {};
 
 // ---------- 1. the checker itself ----------
 
@@ -164,8 +161,8 @@ function replayCrafts(seeds, trials, maxActions) {
   }
   return {byRule, examples, steps, trials: count};
 }
-// Known defects the replay meets in real plans; each has a "todo" test below.
-const REPLAY_DEFECTS = {'unsettled:B6': 'an essence above the item\'s level', 'same-group': 'an essence swap onto its own modifier group'};
+// Known defects the replay meets in real plans would be listed here. There are none.
+const REPLAY_DEFECTS = {};
 const REPLAY = replayCrafts(GOLDEN.concat(Array.from({length: 500}, (_, i) => 50001 + SHIFT + i)), 4, 150);
 
 test('every step of 2,080 traced trials is one the checker allows, with a result it lists and the same item afterwards', () => {
@@ -211,7 +208,7 @@ test('the replay notices a wrong trace: seven ways of falsifying a true one are 
 function compareOnWalks(seed, walks) {
   const R = prng(seed), bases = Object.values(E.BASES), kinds = {}, examples = {}; let compared = 0, agreedAllowed = 0, agreedRefused = 0;
   for (let i = 0; i < walks; i++) {
-    const base = pick(R, bases), opts = {extraSuffix: R() < 0.2 && E.canSocketAugment(base)};
+    const base = pick(R, bases), opts = {extraSuffix: R() < 0.2 && E.canSocketAugment(base), extraCrafted: R() < 0.15 && E.canSocketAugment(base)};
     const C = Object.assign(E.planContext(base, [], [], [], pick(R, [12, 20, 34, 35, 44, 49, 50, 64, 82, 86]), 'normal', 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
     let st = E.craftStart(C);
     // Some walks start from an item nobody crafted here: corrupted, or with a fractured or crafted modifier.
@@ -253,8 +250,8 @@ test('on 1,500 random walks the engine and the checker agree on every action: al
 function compareItems(seed, count) {
   const R = prng(seed), bases = Object.values(E.BASES), kinds = {}, examples = {}; let agree = 0, legal = 0;
   for (let i = 0; i < count; i++) {
-    const base = pick(R, bases), plus = R() < 0.2 && E.canSocketAugment(base), itemLvl = pick(R, [35, 64, 82, 86]);
-    const C = Object.assign(E.planContext(base, [], [], [], itemLvl, 'normal', 'custom', {extraSuffix: plus}), {league: 'challenge'});
+    const base = pick(R, bases), plus = R() < 0.2 && E.canSocketAugment(base), astrid = R() < 0.15 && E.canSocketAugment(base), itemLvl = pick(R, [35, 64, 82, 86]);
+    const C = Object.assign(E.planContext(base, [], [], [], itemLvl, 'normal', 'custom', {extraSuffix: plus, extraCrafted: astrid}), {league: 'challenge'});
     const rarity = pick(R, ['normal', 'magic', 'rare', 'rare', 'rare']), n = rarity === 'normal' ? (R() < 0.1 ? 1 : 0) : Math.floor(R() * (rarity === 'magic' ? 4 : 8));
     const usable = base.mods.filter(m => m.tiers.some(t => t.ilvl <= itemLvl)), mods = [];
     for (let k = 0; k < n && usable.length; k++) {
@@ -271,36 +268,36 @@ function compareItems(seed, count) {
   return {kinds, examples, agree, legal};
 }
 const ITEMS = compareItems(4407 + SHIFT, 6000);
-// The two known defects that make the engine refuse an item the game allows.
-const ITEM_DEFECTS = k => /^engine-refuses-item\/illegal_affix_state\/(rare|magic)(\+suffix)?\/several-fractured$/.test(k) || /^engine-refuses-item\/illegal_affix_state\/magic\+suffix\/other$/.test(k);
 
 test('6,000 random items, legal or not: the engine and the checker agree on which can exist', () => {
   assert.ok(ITEMS.legal > 800 && ITEMS.agree - ITEMS.legal > 1500, `${ITEMS.legal} legal and ${ITEMS.agree - ITEMS.legal} illegal by both`);
-  const unexpected = Object.keys(ITEMS.kinds).filter(k => !ITEM_DEFECTS(k));
-  assert.deepEqual(unexpected.map(k => `${k} x${ITEMS.kinds[k]}: ${ITEMS.examples[k]}`), []);
+  assert.deepEqual(Object.keys(ITEMS.kinds).map(k => `${k} x${ITEMS.kinds[k]}: ${ITEMS.examples[k]}`), []);
 });
 
 // ---------- 5. known defects, as expected failures ----------
 
 const todo = (issue, name, fn) => test(`known defect (${issue}): ${name}`, {todo: 'fixed in the state-rules branch'}, fn);
 
-todo('several fractured modifiers', 'an item with two fractured modifiers can exist (a Reforged item has one for every Forgemark)', () => {
+test('an item with two fractured modifiers can exist (a Reforged item has one for every Forgemark)', () => {
   const C = E.planContext(AMULET, [], [], [], 82, 'normal', 'custom');
   const two = {rarity: 'rare', mods: [E.sMod(AMULET.mods.find(m => m.id === idOf(LIFE)), 0, {fractured: true}), E.sMod(AMULET.mods.find(m => m.id === idOf(FIRE)), 0, {fractured: true})]};
   assert.deepEqual(checker.problems(bridge.itemOf(E, C, two)), []);
   assert.equal(E.simStateError(two, C.cap), null);
-  assert.equal(Object.keys(ITEMS.kinds).filter(k => /several-fractured/.test(k)).length, 0);
 });
 
-todo("Astrid's Creativity", 'an item with the rune "Can have 1 additional Crafted Modifier" holds two crafted modifiers', () => {
+test('an item with the rune Astrid\'s Creativity ("Can have 1 additional Crafted Modifier") holds two crafted modifiers', () => {
   const C = E.planContext(HELMET, [], [], [], 82, 'normal', 'custom', {extraCrafted: true});
   const pick2 = HELMET.mods.filter(m => !m.des).slice(0, 12), a = pick2.find(m => m.type === 'prefix'), b = pick2.find(m => m.type === 'suffix');
   const two = {rarity: 'rare', mods: [E.sMod(a, 0, {crafted: true}), E.sMod(b, 0, {crafted: true})]};
   assert.equal(C.extraCrafted, true, 'the engine has an input for the rune');
   assert.equal(E.simStateError(two, C.cap), null);
+  assert.deepEqual(checker.problems(bridge.itemOf(E, C, two)), []);
+  const plain = E.planContext(HELMET, [], [], [], 82, 'normal', 'custom');
+  assert.equal(E.simStateError(two, plain.cap), 'illegal_affix_state', 'without the rune: one crafted modifier');
+  assert.deepEqual(checker.problems(bridge.itemOf(E, plain, two)).map(p => p.rule), ['second-crafted']);
 });
 
-todo("Serle's Triumph on a Magic item", 'a Magic item with "+1 Suffix Modifier allowed" holds one prefix and two suffixes (the glossary\'s own example)', () => {
+test('a Magic item with "+1 Suffix Modifier allowed" holds one prefix and two suffixes (the glossary\'s own example)', () => {
   const C = E.planContext(HELMET, [], [], [], 82, 'normal', 'custom', {extraSuffix: true});
   const suffixes = HELMET.mods.filter(m => !m.des && m.type === 'suffix'), other = suffixes.find(m => !m.groups.some(g => suffixes[0].groups.includes(g)) && m !== suffixes[0]);
   const st = {rarity: 'magic', mods: [E.sMod(suffixes[0], 0), E.sMod(other, 0)]};
@@ -308,32 +305,59 @@ todo("Serle's Triumph on a Magic item", 'a Magic item with "+1 Suffix Modifier a
   assert.equal(E.simStateError(st, C.cap), null);
 });
 
-todo('a bone on a full item', 'a bone can be used when the target\'s side is full: the glossary says a random modifier is then removed', () => {
+test('a bone can be used on an item with no open slot: the glossary says a random modifier is then removed', () => {
   const des = AMULET.mods.find(m => m.des && m.type === 'prefix'), target = E.flatten(des, 0);
   const mods = [LIFE, MANA, SPIRIT, FIRE, COLD, STR].map(n => E.sMod(AMULET.mods.find(m => m.id === idOf(n)), 0));
   const attempt = E.desAttempt(AMULET, [target], {rarity: 'rare', itemLvl: 82, mods});
-  assert.notEqual(attempt.code, 'target_side_full');
-  assert.equal(attempt.status, 'ready');
+  assert.equal(attempt.status, 'ready'); assert.equal(attempt.removesRandom, true);
+  assert.match(attempt.risk, /removes one random modifier/);
+  E.resetLedger();
+  assert.match(E.desecrateStep(AMULET, [target], {rarity: 'rare', itemLvl: 82, mods}).p, /<b>Risky:<\/b>/);
+  // Only the target's side full, the other side open: not documented, so still not scheduled.
+  const sideFull = E.desAttempt(AMULET, [target], {rarity: 'rare', itemLvl: 82, mods: mods.slice(0, 4)});
+  assert.equal(sideFull.status, 'blocked'); assert.equal(sideFull.code, 'target_side_full');
+  assert.match(sideFull.reason, /not documented/);
+  // With room on the target's side nothing is removed.
+  const open = E.desAttempt(AMULET, [target], {rarity: 'rare', itemLvl: 82, mods: mods.slice(1)});
+  assert.equal(open.status, 'ready'); assert.equal(open.removesRandom, false); assert.equal(open.risk, null);
 });
 
-todo('checks missing from the trial loop', 'the trial loop refuses a step the rules refuse, whatever policy asks for it', () => {
+test('faction omens: offered on weapons, rings, amulets and (on the maintainer\'s word) belts; not on quivers', () => {
+  const byName = name => Object.values(E.BASES).find(b => b.name === name);
+  const withFaction = () => ({faction: 'Amanamu'});      // any target of one of the three lords
+  for (const name of ['Ring', 'Amulet', 'Two Hand Mace', 'Wand']) {
+    const base = byName(name), r = E.desOmenFor(base, withFaction(base));
+    assert.ok(r.omen, name); assert.equal(r.omenNote, null, name);
+  }
+  const belt = byName('Belt'), b = E.desOmenFor(belt, withFaction(belt));
+  assert.ok(b.omen); assert.match(b.omenNote, /reported to work by the planner's maintainer/);
+  const quiver = byName('Quiver'), q = E.desOmenFor(quiver, withFaction(quiver));
+  assert.equal(q.omen, null); assert.equal(q.omenOK, false); assert.equal(q.sk, 'weapon', 'a quiver still takes a Jawbone');
+  for (const name of ['Helmet (STR)', 'Body Armour (INT)', 'Focus', 'Ruby']) assert.equal(E.desOmenFor(byName(name), withFaction(byName(name)) ).omen, null, name);
+});
+
+test('the trial loop carries out no step the checker refuses, whatever policy asks for it', () => {
   const extra = 'globalThis.__script=null;nextCraftAction=function(C,P,st,rt){return __script.shift()(st);};';
   const S = createEngine({extra}), C = Object.assign(S.planContext(S.BASES['2'], [], [], [], 30, 'normal', 'custom'), {league: 'challenge'});
   const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'scripted'}, all: [], desTargets: []};
   const transmute = () => ({kind: 'transmute', side: 'any', minLvl: 0, ledger: {'orb:transmute': 1}});
   const regal = () => ({kind: 'regal', side: 'any', minLvl: 0, ledger: {'orb:regal': 1}});
   const perfect = () => ({kind: 'exalt', orb: 'pexalt', side: 'prefix', minLvl: 50, ledger: {'orb:pexalt': 1, 'omen:sin_exalt': 1}});
-  S.context.__script = [transmute, transmute, regal, perfect, () => ({kind: 'terminal', status: 'failed', reason: 'script_end'})];
-  const trial = S.simTrial(C, policy, S.mulberry(4), {trace: true});
-  assert.deepEqual(bridge.replayTrial(S, C, trial).map(f => f.rule), []);
+  const end = () => ({kind: 'terminal', status: 'failed', reason: 'script_end'});
+  for (const script of [[transmute, transmute, end], [regal, end], [transmute, regal, perfect, end], [transmute, perfect, end]]) {
+    S.context.__script = script.slice();
+    const trial = S.simTrial(C, policy, S.mulberry(4), {trace: true});
+    assert.deepEqual(bridge.replayTrial(S, C, trial).map(f => f.rule), []);
+    assert.equal(trial.status, 'failed'); assert.notEqual(trial.reason, 'script_end', 'the misused step was refused, not carried out');
+  }
 });
 
-todo('question B6', 'no plan uses an essence whose modifier is above the item\'s level while question B6 is open', () => {
+test('no plan uses an essence whose modifier is above the item\'s level while that question is open', () => {
   assert.equal(REPLAY.byRule['unsettled:B6'] || 0, 0, REPLAY.examples['unsettled:B6']);
   assert.equal(COMPARE.kinds['engine-allows-unsettled/B6'] || 0, 0, COMPARE.examples['engine-allows-unsettled/B6']);
 });
 
-todo('essence swap, same group', 'an essence swap is refused when the item already has a modifier of the essence\'s group, even the one it would remove', () => {
+test('an essence swap is refused when the item already has a modifier of the essence\'s group, even the one it would remove', () => {
   assert.equal(REPLAY.byRule['same-group'] || 0, 0, REPLAY.examples['same-group']);
   assert.equal(COMPARE.kinds['engine-allows-refused/same-group'] || 0, 0, COMPARE.examples['engine-allows-refused/same-group']);
   const C = Object.assign(E.planContext(AMULET, [], [], [], 82, 'normal', 'custom'), {league: 'challenge'});

@@ -1,5 +1,6 @@
 'use strict';
-// Serle's Triumph (augment rune, any equipment): "+1 Suffix Modifier allowed" -> 3 prefixes / 4 suffixes.
+// Serle's Triumph (augment rune, any equipment): "+1 Suffix Modifier allowed" -> 3 prefixes / 4 suffixes when Rare,
+// 1 prefix / 2 suffixes when Magic (the in-game glossary's own example under "Changes to Allowed Modifier Count").
 const test = require('node:test'), assert = require('node:assert/strict');
 const P = require('./harness.cjs').load();
 const DAGGER = P.BASES['12'];
@@ -22,12 +23,20 @@ test('legalAdd: a 4th suffix needs the rune; prefixes stay at 3 and a 5th suffix
   const fullPre = {rarity: 'rare', mods: pre.concat(four.mods)};
   assert.equal(P.legalAdd({rarity: 'rare', mods: pre}, sm(P.mod('12', '5115', 0)), rune), false, 'prefixes are still capped at 3');
   assert.equal(fullPre.mods.length, 7, 'a rune item can hold 7 explicit modifiers');
-  assert.equal(P.legalAdd({rarity: 'magic', mods: [fourth]}, sm(low(SUFFIXES[0])), rune), false, 'Magic stays 1/1');
+  // A bare cap that says nothing about Magic items means one and one. The cap of a craft with the rune says more:
+  assert.equal(P.legalAdd({rarity: 'magic', mods: [fourth]}, sm(low(SUFFIXES[0])), rune), false, 'a cap without Magic limits: 1/1');
+  const withRune = P.simCtx(DAGGER, 82, {rarity: 'normal', mods: []}, [], [], 'custom', {extraSuffix: true}).cap;
+  const magic = {rarity: 'magic', mods: [fourth]};
+  assert.equal(P.legalAdd(magic, sm(low(SUFFIXES[0])), withRune), true, 'with the rune a Magic item holds a second suffix');
+  assert.equal(P.legalAdd({rarity: 'magic', mods: [fourth, sm(low(SUFFIXES[0]))]}, sm(low(SUFFIXES[1])), withRune), false, 'but not a third');
+  assert.equal(P.legalAdd({rarity: 'magic', mods: [pre[0]]}, pre[1], withRune), false, 'and still one prefix');
+  assert.equal(P.legalAdd(magic, sm(low(SUFFIXES[0])), 3), false, 'without the rune: one suffix');
 });
 
 test('simCtx: the option widens only the suffix side and never applies to jewels', () => {
   const C = P.simCtx(DAGGER, 82, {rarity: 'normal', mods: []}, [], [], 'custom', {extraSuffix: true});
-  assert.equal(JSON.stringify(C.cap), JSON.stringify({prefix: 3, suffix: 4})); assert.equal(C.extraSuffix, true);
+  // The cap now also states the Magic limits (changed with the rule above; it was {prefix: 3, suffix: 4}).
+  assert.equal(JSON.stringify(C.cap), JSON.stringify({prefix: 3, suffix: 4, magic: {prefix: 1, suffix: 2}})); assert.equal(C.extraSuffix, true);
   assert.equal(P.simCtx(DAGGER, 82, {rarity: 'normal', mods: []}, [], [], 'custom').cap, 3);
   const jewel = Object.values(P.BASES).find(b => b.jewel);
   const J = P.simCtx(jewel, 82, {rarity: 'normal', mods: []}, [], [], 'jewel', {extraSuffix: true});

@@ -16,7 +16,7 @@ function toolNames(E) {
   for (const o of Object.values(E.OMENS)) names.set(o.n, 'omen');
   for (const b of Object.values(E.BONES)) for (const t of Object.keys(E.BONE_TIERS)) names.set(`${t} ${b.bone}`, 'bone');
   for (const b of Object.values(E.BASES)) for (const m of b.mods) for (const e of m.ess || []) names.set(e.n, 'ess');
-  names.set("Serle's Triumph", 'rune');
+  for (const n of Object.values(E.AUGMENT_RUNES || {serles: "Serle's Triumph"})) names.set(n, 'rune');
   return names;
 }
 

@@ -27,7 +27,7 @@ const ORBS = {
   pchaos:{av:"both",n:"Perfect Chaos Orb",e:"✨",d:"Removes 1 random affix and adds 1 with modifier level 50+"},
   paug:{av:"both",n:"Perfect Orb of Augmentation",e:"✨",d:"Adds 1 affix to a Magic item with modifier level 70+"},
   ptransmute:{av:"both",n:"Perfect Orb of Transmutation",e:"✨",d:"Normal → Magic, adds 1 affix with modifier level 70+"},
-  hinekora:{av:"both",n:"Hinekora's Lock",e:"🔮",d:"Foresight — preview the NEXT currency's outcome before committing, then keep or discard it"}
+  hinekora:{av:"both",n:"Hinekora's Lock",e:"🔮",d:"Foresight — shows the result of the NEXT currency used on the item before you commit. Looking is free. The Lock is used up as soon as the item is changed in any way, so a shown result can only be avoided by changing the item with something else"}
 };
 const OMENS = {
   sin_exalt:{av:"both",n:"Omen of Sinistral Exaltation",d:"next Exalted Orb adds only a PREFIX"},
@@ -88,7 +88,7 @@ const FALLBACK_EX={"Exalted Orb":1,"Greater Exalted Orb":4.5,"Perfect Exalted Or
   "Orb of Transmutation":0.4,"Regal Orb":1.5,"Divine Orb":375,"Vaal Orb":3,"Fracturing Orb":20,"Chaos Orb":0.6};
 const FALLBACK_DATE="3 December 2026";   // when FALLBACK_EX was last set; shown with every plan that uses it
 const GUESS_EX={omen:2, ess:6, bone:0};
-let priceGaps=new Set();
+let priceGaps=new Set(), priceZero=new Set();   // no price anywhere; and, of those, the ones with no guess either (counted as 0)
 function keyName(k){
   const i=k.indexOf(":"), kind=k.slice(0,i), key=k.slice(i+1);
   return {kind, key, name: kind==="orb"?ORBS[key].n : kind==="omen"?OMENS[key].n : key};
@@ -127,11 +127,12 @@ function unitPrice(name, kind){
   if(typeof PRICES!=="undefined" && PRICES.loaded && PRICES.byName[name]!=null) return PRICES.byName[name];
   if(name in FALLBACK_EX) return FALLBACK_EX[name];
   priceGaps.add(name);
+  if(!(GUESS_EX[kind]>0)) priceZero.add(name);
   return GUESS_EX[kind]||0;
 }
 let extraTally={};     // finishing + desecration spend that the auto-simulator doesn't play out
 let STRAT=null, SIMRES=null;   // the auto-simulator's winning strategy + its results (null → analytic plan only)
-function resetLedger(){ craftTally={}; extraTally={}; priceGaps=new Set(); }
+function resetLedger(){ craftTally={}; extraTally={}; priceGaps=new Set(); priceZero=new Set(); }
 function spendExtra(k,q){ ledgerAdd(extraTally,k,q); return spend(k,q); }
 // Simulation counts and percentiles describe the same completed-trial population. Aborted trials are
 // reported separately; dividing all trial spend by successes would assume free replacement items.
@@ -156,7 +157,10 @@ function ledgerPrice(L){ let c=0; for(const k in L){ const {kind,name}=keyName(k
 function ledgerCost(){ return ledgerPrice(craftTally); }
 function budgetNote(){
   const optional="The selected policy's fracture actions are included when used. Optional Divines, Sanctification, corruption and Hinekora's Lock are excluded. A desecration is priced as one attempt; its success chance and retry cost are unknown. Base items and replacement items are not priced.";
-  return priceGaps.size ? `No price for: ${[...priceGaps].join(", ")} — those use a rough guess. ${optional}` : optional;
+  // An unpriced tool is not free: one with no guess either (bones, runes) is counted as 0 and the note says so.
+  const guessed=[...priceGaps].filter(n=>!priceZero.has(n)), zero=[...priceZero];
+  return (guessed.length?`No price for: ${guessed.join(", ")} — those use a rough guess. `:"")
+    + (zero.length?`No price and no guess for: ${zero.join(", ")} — counted as 0, so the real cost is higher. `:"") + optional;
 }
 
 /* shopping-list tally — build functions add to this; renderPlan shows it. Keys like "orb:exalt" / "omen:sin_exalt". */
@@ -229,15 +233,17 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(start.concat(targets).some(m=>m.unresolved)) return "Choose an actual tier for every selected modifier before Generate.";
   if(junk.some(m=>m.fractured)) return "A fractured modifier cannot be removed. Keep it or use a different item.";
   if(targets.some(m=>m.fractured)) return "Fractured marks an existing locked modifier; it cannot be promised for a new target.";
+  // meta.jewel: the base is a jewel (two and two when Rare). meta.extraSuffix / meta.extraCrafted: the runes.
+  const rareSide=meta.jewel?2:3, craftedMax=meta.extraCrafted?2:1;
   for(const side of ["prefix","suffix"]){
-    const extra=side==="suffix"&&meta.extraSuffix?1:0, cap=rarity==="magic"?1:3+extra, goalCap=3+extra;
-    if(start.filter(m=>m.type===side).length>cap) return `A ${rarity==="magic"?"Magic":"Rare"} item can already have at most ${cap} ${side}${cap===1?"":"es"}. Check its rarity and existing mods.`;
-    if(goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!extra?", or socket Serle's Triumph for a 4th suffix":""}.`;
+    const extra=side==="suffix"&&meta.extraSuffix?1:0, cap=rarity==="magic"?1+extra:rareSide+extra, goalCap=rareSide+extra;
+    if(start.filter(m=>m.type===side).length>cap) return `A ${rarity==="magic"?"Magic":"Rare"} ${meta.jewel?"jewel":"item"} can already have at most ${cap} ${side}${cap===1?"":"es"}. Check its rarity and existing mods.`;
+    if(goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!extra&&!meta.jewel?", or socket Serle's Triumph for a 4th suffix":""}.`;
   }
   for(const [label,mods] of [["starting item",start],["finished item",goal]]){
     if(mods.filter(m=>m.des).length>1) return `The ${label} can have only 1 desecrated modifier.`;
-    if(mods.filter(m=>m.crafted).length>1) return `The ${label} can have only 1 crafted modifier.`;
-    if(mods.filter(m=>m.fractured).length>1) return `The ${label} can have only 1 fractured modifier.`;
+    if(mods.filter(m=>m.crafted).length>craftedMax) return `The ${label} can have only ${craftedMax} crafted modifier${craftedMax>1?"s":""}${craftedMax>1?"":" (two with Astrid's Creativity)"}.`;
+    // Several fractured modifiers are fine: a Reforged item has one for every Forgemark it carried.
     const conflict=findConflict(mods);
     if(conflict) return `“${conflict[0].name}” and “${conflict[1].name}” conflict on the ${label}.`;
   }
@@ -391,13 +397,22 @@ function mulberry(seed){ let a=seed>>>0; return ()=>{ a=a+0x6D2B79F5|0; let t=Ma
 
 // Rings, Amulets, Belts and Quivers (Craft of Exile base ids 1-4) and jewels cannot have an Augment Socket,
 // so no rune, including Serle's Triumph, can be placed in them.
+// The augment runes the planner knows as options of a craft. The names are the in-game ones, as in the price feed.
+const AUGMENT_RUNES={serles:"Serle's Triumph",astrids:"Astrid's Creativity"};
 const NO_AUGMENT_SOCKET=new Set(["Ring","Amulet","Belt","Quiver"]);
 function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.has(base.name); }
 function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // Serle's Triumph (augment rune, any equipment): "+1 Suffix Modifier allowed". Socketed before or
   // during crafting, it is permanent. Bases without an augment socket never get the extra slot.
   const extraSuffix=!!(opts&&opts.extraSuffix)&&canSocketAugment(base);
-  const cap=base.jewel?2:extraSuffix?{prefix:3,suffix:4}:3, tabs={}, price={};
+  // Astrid's Creativity (augment rune): "Can have 1 additional Crafted Modifier". Same socket rule.
+  const extraCrafted=!!(opts&&opts.extraCrafted)&&canSocketAugment(base);
+  // cap: a number (that many prefixes and suffixes on a Rare item, one and one on a Magic item, one crafted
+  // modifier), or with a rune the limits written out. "+1 Suffix Modifier allowed" applies to the limit of the
+  // item's rarity: 1 prefix and 2 suffixes when Magic, 3 and 4 when Rare (the glossary's own example).
+  const side=base.jewel?2:3, tabs={}, price={};
+  const cap=!(extraSuffix||extraCrafted)?side:Object.assign({prefix:side,suffix:side+(extraSuffix?1:0),
+    magic:{prefix:MAGIC_SIDE,suffix:MAGIC_SIDE+(extraSuffix?1:0)}},extraCrafted?{crafted:2}:{});
   const table=(side,minLvl)=>{
     const k=side+"|"+minLvl; if(tabs[k]) return tabs[k];
     const items=[],cum=[]; let tot=0;
@@ -410,7 +425,7 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const p=k=>{ if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
   // League mode follows the selected price league unless a caller sets C.league explicitly.
   const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
-  return {base,itemLvl,cap,extraSuffix,start,targets:targets||[],des:des||[],mode,league,table,p};
+  return {base,itemLvl,cap,extraSuffix,extraCrafted,start,targets:targets||[],des:des||[],mode,league,table,p};
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -437,23 +452,26 @@ function simSatisfies(x,t){
    Result       {rarity, removed, added, fractured}: the item's rarity afterwards and the modifiers involved. */
 // cap is a number (same prefix/suffix limit) or {prefix,suffix}; Serle's Triumph adds one suffix slot.
 function sideCap(cap,side){ return cap&&typeof cap==="object"?cap[side]:cap; }
-const MAGIC_SIDE=1;   // a Magic item holds one prefix and one suffix, whatever the base's cap
+const MAGIC_SIDE=1;   // a Magic item holds one prefix and one suffix, unless the cap says otherwise (cap.magic)
+function magicCap(cap,side){ return cap&&typeof cap==="object"&&cap.magic?cap.magic[side]:MAGIC_SIDE; }
+// How many crafted modifiers an item may hold: one, or two with Astrid's Creativity (cap.crafted).
+function craftedCap(cap){ return cap&&typeof cap==="object"&&cap.crafted?cap.crafted:1; }
 // How many modifiers fit on each side at this rarity: the cap on a Rare item, one on a Magic item, none on a Normal one.
 function craftLimits(cap,rarity){
   const rare=rarity==="rare", magic=rarity==="magic";
-  const prefix=magic?MAGIC_SIDE:rare?sideCap(cap,"prefix"):0, suffix=magic?MAGIC_SIDE:rare?sideCap(cap,"suffix"):0;
+  const prefix=magic?magicCap(cap,"prefix"):rare?sideCap(cap,"prefix"):0, suffix=magic?magicCap(cap,"suffix"):rare?sideCap(cap,"suffix"):0;
   return {prefix,suffix,total:prefix+suffix};
 }
 // Why this modifier cannot be added to this item, or null when it can. (The limits are worked out in place
 // rather than through craftLimits: this runs for every candidate of every roll.)
 function addRefusal(st,mod,cap){
   if(!mod || !mod.id || (mod.type!=="prefix" && mod.type!=="suffix")) return "not_a_modifier";
-  const rare=st.rarity==="rare", magic=st.rarity==="magic", c=magic?MAGIC_SIDE:rare?sideCap(cap,mod.type):0;
-  const total=magic?2*MAGIC_SIDE:rare?sideCap(cap,"prefix")+sideCap(cap,"suffix"):0;
+  const rare=st.rarity==="rare", magic=st.rarity==="magic", c=magic?magicCap(cap,mod.type):rare?sideCap(cap,mod.type):0;
+  const total=magic?magicCap(cap,"prefix")+magicCap(cap,"suffix"):rare?sideCap(cap,"prefix")+sideCap(cap,"suffix"):0;
   if(st.mods.length>=total || st.mods.filter(x=>x.type===mod.type).length>=c) return "no_open_slot";
-  if(mod.crafted && st.mods.some(x=>x.crafted)) return "second_crafted_modifier";
+  if(mod.crafted && st.mods.filter(x=>x.crafted).length>=craftedCap(cap)) return "second_crafted_modifier";
   if(mod.des && st.mods.some(x=>x.des)) return "second_desecrated_modifier";
-  if(mod.fractured && st.mods.some(x=>x.fractured)) return "second_fractured_modifier";
+  // No limit on fractured modifiers: a Reforged item has one for every Forgemark it carried.
   const g=mod.groups||[];
   return st.mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg)))?"modifier_group_taken":null;
 }
@@ -480,6 +498,14 @@ function rollFrom(tab,st,cap,R){
   return legal[legal.length-1];
 }
 const CRAFT_KINDS=["transmute","regal","exalt","annul","essence_upgrade","essence_replace","fracture"];
+// Is this modifier, or one of its group, among these modifiers?
+function sharesGroup(mods,mod){ const g=mod.groups||[]; return mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg))); }
+// The level of a modifier at its tier, from the base's data (Infinity when the base does not have it).
+function modLevel(C,m){
+  if(!C.rawById){ C.rawById=new Map(); C.base.mods.forEach(x=>C.rawById.set(x.id,x)); }
+  const raw=C.rawById.get(m.id), tier=raw&&raw.tiers[Number.isInteger(m.ti)?m.ti:simTier(m)];
+  return tier?tier.ilvl:Infinity;
+}
 const pickUniform=(pool,R)=>pool[Math.min(pool.length-1,Math.floor(R()*pool.length))];
 // One action on one item: either why it cannot be used ({refusal}), or how its result is chosen:
 //   rarity    the item's rarity afterwards
@@ -496,19 +522,23 @@ function craftSpec(C,st,a,keep){
       return pool.length?{rarity:st.rarity,remove:{pool}}:{refusal:"no_removable_modifier"};
     }
     case "essence_upgrade": case "essence_replace": {
-      if(st.mods.some(m=>m.crafted)) return {refusal:"crafted_slot_occupied"};
+      if(st.mods.filter(m=>m.crafted).length>=craftedCap(C.cap)) return {refusal:"crafted_slot_occupied"};
       let rarity=st.rarity,removed=null;
       if(a.kind==="essence_upgrade"){
         if(st.rarity!=="magic") return {refusal:"wrong_essence_rarity"}; rarity="rare";
-      } else {
-        if(st.rarity!=="rare") return {refusal:"wrong_essence_rarity"};
+      } else if(st.rarity!=="rare") return {refusal:"wrong_essence_rarity"};
+      // Not confirmed that an essence works when its modifier's level is above the item's level, so it is not used.
+      if(modLevel(C,a.output)>C.itemLvl) return {refusal:"essence_above_item_level"};
+      if(a.kind==="essence_replace"){
         // The planner only swaps when exactly one modifier can be hit, so the removal is certain.
         const pool=st.mods.filter(m=>m.type===a.side && !m.fractured);
         if(pool.length!==1 || (keep && keep(pool[0]))) return {refusal:"unsafe_essence_replacement"};
         removed=pool[0];
       }
       const added=sMod(a.output,a.output.ti,{crafted:true});
-      if(!legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return {refusal:"illegal_essence_output"};
+      // The game refuses an essence when a modifier of its group is on the item, even the one it would replace
+      // ("This item already has a mod of this type"). Otherwise the new modifier must fit once the old one is gone.
+      if(sharesGroup(st.mods,added) || !legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return {refusal:"illegal_essence_output"};
       return {rarity,remove:removed?{fixed:removed}:null,add:{fixed:added}};
     }
     case "fracture": {
@@ -523,6 +553,7 @@ function craftSpec(C,st,a,keep){
 // One sampled result, or {refusal}. The random draws are made in a fixed order (removal, addition, fracture)
 // and a removal from a pool always draws, even from a pool of one, so a seed always replays the same craft.
 function craftDraw(C,st,a,R,keep){
+  const early=craftPrecheck(C,st,a); if(early) return {refusal:early};
   const spec=craftSpec(C,st,a,keep); if(spec.refusal) return spec;
   const removed=spec.remove?(spec.remove.fixed||pickUniform(spec.remove.pool,R)):null;
   let added=null;
@@ -536,18 +567,19 @@ function craftDraw(C,st,a,R,keep){
   }
   return {rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
 }
-// Checks the trial loop has never made, because its own policy never asks for these: an item that can no longer
-// be changed, the wrong rarity for an orb, and a tiered orb on an item below its level. craftRefusal,
-// craftOutcomes and legalCraftActions apply them; craftDraw keeps the trial loop's behaviour as it was.
+// What holds for every action before its own rule is looked at: the action is one the engine knows, the item
+// can still be changed, an orb is used on the rarity it works on, and a Greater or Perfect orb on an item of
+// at least its minimum modifier level. (An Annulment on a Normal item is refused further down: nothing to remove.)
+const ORB_RARITY={transmute:"normal",regal:"magic",exalt:"rare"}, ADD_SIDES=["any","prefix","suffix"];
 function craftPrecheck(C,st,a){
   if(!CRAFT_KINDS.includes(a.kind)) return "unknown_policy_action";
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
-  const needs={transmute:"normal",regal:"magic",exalt:"rare"}[a.kind];
-  if(needs && st.rarity!==needs) return "wrong_rarity_for_orb";
-  if(a.kind==="annul" && st.rarity!=="magic" && st.rarity!=="rare") return "wrong_rarity_for_orb";
-  if(needs && !["any","prefix","suffix"].includes(a.side)) return "unknown_policy_action";
-  if(needs && !(a.minLvl>=0)) return "unknown_policy_action";
-  if(needs && C.itemLvl<a.minLvl) return "ineligible_currency";
+  const needs=ORB_RARITY[a.kind];
+  if(needs){
+    if(st.rarity!==needs) return "wrong_rarity_for_orb";
+    if(!ADD_SIDES.includes(a.side) || !(a.minLvl>=0)) return "unknown_policy_action";
+    if(C.itemLvl<a.minLvl) return "ineligible_currency";
+  }
   if((a.kind==="essence_upgrade"||a.kind==="essence_replace") && !(a.output&&a.output.id)) return "unknown_policy_action";
   return null;
 }
@@ -572,7 +604,8 @@ const CRAFT_REFUSAL_TEXT={
   crafted_slot_occupied:"The item already has a crafted modifier.",
   wrong_essence_rarity:"This essence cannot be used on an item of this rarity.",
   unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
-  illegal_essence_output:"The essence's modifier cannot go on this item.",
+  essence_above_item_level:"The essence's modifier is above the item's level; not confirmed that the game allows this.",
+  illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
   ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured or crafted one."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
 // Throws when the rules refuse the action, so a wrong plan cannot run silently; ask craftRefusal first.
@@ -629,13 +662,36 @@ function legalCraftActions(C,st,keep){
 function craftStart(C){
   return simSnapshot({rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
 }
+// Can this target come onto the item at all: by a roll (a tier at least as good as the wanted one, within the item's
+// level, with a spawn weight on this base) or by an essence the planner would use? Desecrated targets come from bones.
+function targetReachable(C,t){
+  if(!t || t.des) return true;
+  const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
+  if(!raw) return false;
+  if(raw.tiers.some((x,i)=>i<=simTier(t) && x.ilvl<=C.itemLvl && x.weight>0)) return true;
+  return !!(simEssenceRecipe(C,t,"u") || simEssenceRecipe(C,t,"r"));
+}
+// (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
+// a base); the numbers are Craft of Exile's. For some bases there are none: every tier carries one placeholder weight.
+function weightsKnown(base){ const seen=new Set(); base.mods.forEach(m=>{ if(!m.des) m.tiers.forEach(t=>seen.add(t.weight)); }); return seen.size>1; }
+function oddsCaveats(C,policy){
+  const out=[];
+  if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
+  else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
+  const stages=Array.isArray(policy&&policy.stages)?policy.stages:[];
+  if(stages.some(s=>s.kind==="fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.");
+  if(Object.values((policy&&policy.orbFor)||{}).some(k=>MIN_MOD_LVL[k]>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
+  if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
+  return out;
+}
 function simEssenceRecipe(C,t,kind){
   if(!t || t.des) return null;
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
   if(!raw) return null;
   const name=kind==="u"?t.essence:t.replEssence;
+  // Only an essence whose modifier is within the item's level: whether one above it works is not confirmed.
   const recipes=(raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && e.ti<=simTier(t)
-    && raw.tiers[e.ti] && (!name || e.n===name));
+    && raw.tiers[e.ti] && raw.tiers[e.ti].ilvl<=C.itemLvl && (!name || e.n===name));
   if(!recipes.length) return null;
   const e=recipes.reduce((a,b)=>b.lvl<a.lvl?b:a);
   const output=sMod(raw,e.ti,{crafted:true,source:"essence:"+e.n});
@@ -681,11 +737,11 @@ function compileCraftPolicy(C,S){
       condition:"Reserve an all-junk side for the replacement. Clear every other-side junk modifier first, then trim the reserved side to one junk modifier. Never replace while a crafted modifier exists."});
     stages.push({id:"essence_swap",kind:"essence_replace",targetKind:"ordinary",targetId:swapTarget.id,target:swapTarget,
       essence:swap.name,outcomeTier:swap.ti,output:swap.output,
-      condition:"Once only one junk modifier remains on a side without keepers, use the corresponding Crystallisation omen and essence; validate the post-removal addition before spending. If unavailable, use ordinary acquisition."});
+      condition:"Once only one junk modifier remains on a side without keepers, use the corresponding Crystallisation omen and essence; validate the post-removal addition before spending. Not while a modifier of the essence's own type is on the item: the game refuses it, even if that modifier is the one that would be replaced. If unavailable, use ordinary acquisition."});
   }
   stages.push({id:"cleanup",kind:"cleanup",condition:"Remove unwanted modifiers before adding any target. Prefer sides without desecrated/crafted keepers, then the side with fewer ordinary keepers. Inspect every removal and recover losses."});
   if(S.fracture) stages.push({id:"fracture",kind:"fracture",ledger:{"orb:fracture":1},
-    condition:"Once only: Rare, at least four satisfied fracturable keepers, another ordinary target missing, no existing fracture, and no crafted modifier. Desecrated modifiers cannot be fractured and do not count toward the four (patch 1.0). The protected modifier is random among the fracturable ones."});
+    condition:"Once only: Rare, at least four satisfied fracturable keepers, another ordinary target missing, no existing fracture, and no crafted modifier (whether a crafted modifier can be fractured in patch 1.0 is not confirmed, so the planner does not fracture next to one). Desecrated modifiers cannot be fractured and do not count toward the four (patch 1.0). The protected modifier is random among the fracturable ones; equal chances are assumed, the game does not say."});
   stages.push({id:"recover_keeper",kind:"recover_keeper",targetKind:"keeper",order:targetOrder,orbFor,
     condition:"Recover missing original ordinary keepers before new additions, using their selected orb and checking the resulting tier. Missing desecrated or unknown crafted provenance stops as unresolved."});
   stages.push({id:"add_target",kind:"add_target",targetKind:"ordinary",order:targetOrder,orbFor,
@@ -694,7 +750,8 @@ function compileCraftPolicy(C,S){
     unknownOdds:true,condition:"After ordinary targets and keepers are satisfied, stop the known-odds simulation. Obtain the new desecrated modifier separately; reveal odds and full-craft cost are unresolved."});
   stages.push({id:"complete",kind:"complete",condition:"Complete only when every required known modifier is satisfied, no unwanted modifier remains, and the complete item state is legal."});
   const canonicalS=Object.assign({},S,{orbFor,order:targetOrder,regalSide});
-  const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap);
+  const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap)
+    || (targets.some(t=>!t.isKeeper && !targetReachable(C,t))?"target_cannot_roll":null);
   const policy={version:1,label:S.label||"Directed crafting policy",S:canonicalS,targets,desKeepers,desTargets,all,
     targetOrder,orbFor,stages,scope:desTargets.length?"ordinary":"full",goalError,warnings:[]};
   policy.tools=policyToolKeys(policy);
@@ -713,7 +770,8 @@ function simCleanupAction(policy,st,stageId,forcedSide){
   return {stageId,kind:"annul",side,ledger:{"orb:annul":1,["omen:"+ANNUL_OMEN[side]]:1}};
 }
 function simSwapSide(C,policy,st,stage,rt){
-  if(rt.replUsed || st.rarity!=="rare" || st.mods.some(m=>m.crafted) || st.mods.some(m=>simSatisfies(m,stage.target))) return null;
+  if(rt.replUsed || st.rarity!=="rare" || st.mods.filter(m=>m.crafted).length>=craftedCap(C.cap) || st.mods.some(m=>simSatisfies(m,stage.target))) return null;
+  if(sharesGroup(st.mods,stage.output)) return null;   // the game refuses the essence until that modifier is gone
   const order=[stage.output.type,stage.output.type==="prefix"?"suffix":"prefix"];
   return order.find(side=>{
     const mods=st.mods.filter(m=>m.type===side);
@@ -908,7 +966,7 @@ function runStrategy(C,S,n,seed,deadline,minN,opts){
 }
 function candidateStrategies(C,opts){
   const T=C.targets.filter(t=>!t.des&&!t.isKeeper),startState=C.start.mods;
-  const retainedCrafted=startState.some(m=>m.crafted && C.targets.some(t=>simSatisfies(m,t)));
+  const retainedCrafted=startState.filter(m=>m.crafted && C.targets.some(t=>simSatisfies(m,t))).length>=craftedCap(C.cap);
   const anchors=[null],repls=[null];
   if(!retainedCrafted && (C.start.rarity==="normal"||C.start.rarity==="magic")){
     const up=T.filter(t=>simEssenceRecipe(C,t,"u")); if(up.length) anchors.push(up.reduce((a,m)=>m.weight<a.weight?m:a).id);
@@ -1059,10 +1117,17 @@ function buildPolicyPlan(C, result){
   // A starting item that already holds 4 suffixes must already have the rune: do not list or charge another.
   const runeSocketed=C.start.mods.filter(m=>m.type==="suffix").length>3;
   if(C.extraSuffix&&!runeSocketed){
-    ledgerAdd(craftTally,"rune:Serle's Triumph",1); runeCost=unitPrice("Serle's Triumph","rune");
+    ledgerAdd(craftTally,"rune:"+AUGMENT_RUNES.serles,1); runeCost=unitPrice(AUGMENT_RUNES.serles,"rune");
     steps.unshift({stageId:"augment_serles",h:"Socket Serle's Triumph (+1 suffix allowed)",
       p:`Place <b>Serle's Triumph</b> in an empty Augment Socket on the ${escapeHTML(C.base.name)}. It grants <b>+1 Suffix Modifier allowed</b>, so the item can hold 3 prefixes and <b>4 suffixes</b>. You can socket it now or at any point before the 4th suffix is added; it cannot be removed or replaced afterwards, and it uses the socket another rune could have taken.${startRarity==="normal"?"":" If your item already has it socketed, skip this step and its cost."}`,
       why:"The planner treats the item as having 4 suffix slots for every step below. Without the rune, a Rare can hold only 3.",chips:[]});
+  }
+  // Astrid's Creativity, likewise. An item that already holds two crafted modifiers must already have it.
+  if(C.extraCrafted && C.start.mods.filter(m=>m.crafted).length<2){
+    ledgerAdd(craftTally,"rune:"+AUGMENT_RUNES.astrids,1); runeCost+=unitPrice(AUGMENT_RUNES.astrids,"rune");
+    steps.unshift({stageId:"augment_astrids",h:"Socket Astrid's Creativity (a second crafted modifier allowed)",
+      p:`Place <b>Astrid's Creativity</b> in an empty Augment Socket on the ${escapeHTML(C.base.name)}. It grants <b>Can have 1 additional Crafted Modifier</b>, so two essence modifiers can be on the item at once. Socket it before the second essence; it cannot be removed or replaced afterwards, and it uses the socket for good.`,
+      why:"The planner allows two crafted modifiers in every step below. Without the rune an item can hold only one."+(C.extraSuffix?" Whether this rune and Serle's Triumph can both be in one item is not confirmed.":""),chips:[]});
   }
   const ordinaryCost=ledgerPrice(result.counts||{})+runeCost, attemptCost=ds&&ds.status==="ready"?ds.cost:0;
   const blockedDes=ds&&ds.status==="blocked";
@@ -1074,7 +1139,8 @@ function buildPolicyPlan(C, result){
     <div class="banner"><b>Follow this repeating checklist.</b> After each random action, inspect the item, return to the top and perform the first applicable rule. Skip rules whose conditions are not met. The simulator uses these same policy stages.</div>
     ${policyStepsHTML(steps.concat(finishing))}
     <div class="summary"><div class="stat"><b>~${costDisp(estimate)}</b><span>${blockedDes?"completed ordinary-stage mean only; desecration blocked":conditional?"completed ordinary-stage mean + one desecration attempt; full craft total unknown":"mean currency spend in completed trials"}</span></div></div>
-    <p class="legend">${blockedDes?"No desecration attempt is scheduled or priced for this state. ":conditional?`Ordinary-stage mean: ${costDisp(ordinaryCost)}. One desecration attempt: ${costDisp(attemptCost)}. The attempt does not guarantee the chosen reveal. `:""}Unfinished-trial spending is reported separately, and base/replacement item prices are excluded. ${budgetNote()}</p>`;
+    <p class="legend">${blockedDes?"No desecration attempt is scheduled or priced for this state. ":conditional?`Ordinary-stage mean: ${costDisp(ordinaryCost)}. One desecration attempt: ${costDisp(attemptCost)}. The attempt does not guarantee the chosen reveal. `:""}Unfinished-trial spending is reported separately, and base/replacement item prices are excluded. ${budgetNote()}</p>
+    <p class="legend"><b>${weightsKnown(C.base)?"What the odds rest on":"⚠ Odds not known for this base"}:</b> ${oddsCaveats(C,policy).map(escapeHTML).join(" ")}</p>`;
 }
 // Compatibility entry points also use the shared simulator/policy; no separate analytic recipe exists.
 function planContext(base, keepers, junk, targets, itemLvl, rarity, mode, opts){
@@ -1101,9 +1167,14 @@ function buildJewelPlan(base,pre,suf,itemLvl){return searchAndBuild(planContext(
 // Faction omens (Liege/Sovereign/Blackblooded) only work on WEAPON or JEWELLERY desecration (PoE2DB).
 function desOmenFor(base, tgt){
   const sk=base.jewel?"jewel":/\bfoc(?:us|i)\b/i.test(base.name)?"armour":/\btalisman\b/i.test(base.name)?"weapon":slotKeyOf(base.name);
-  const omenOK = sk==="weapon" || sk==="jewellery";
+  // The Liege, Sovereign and Blackblooded omens say "Weapon or Jewellery Desecration", and the glossary counts
+  // amulets and rings as Jewellery. Quivers take a weapon's bone but are not planned with these omens (the maintainer:
+  // probably not). Belts are planned with them on the maintainer's word; the plan says that this goes beyond the glossary.
+  const quiver=/\bquiver\b/i.test(base.name), belt=/\bbelt\b/i.test(base.name);
+  const omenOK = (sk==="weapon" && !quiver) || sk==="jewellery";
   const fac = omenOK && tgt ? (FAC_KEY[tgt.faction]||null) : null;
-  return {sk, omenOK, fac, omen: fac ? FACTIONS[fac].omen : null};
+  return {sk, omenOK, fac, omen: fac ? FACTIONS[fac].omen : null,
+    omenNote: fac&&belt ? "On a belt this omen is reported to work by the planner's maintainer; the game's glossary names only amulets and rings as Jewellery." : null};
 }
 // Accept both the original array-of-mods argument and an explicit item state. Preserved bones have
 // no item-level minimum. Target reveal eligibility is a separate, conservatively checked condition.
@@ -1130,7 +1201,7 @@ function desAttempt(base, des, presentOrState, itemLvl, rarity){
   if(state.mods.some(x=>!["prefix","suffix"].includes(x.type))) return block("unknown_modifier","The recorded item has a modifier with an unknown prefix/suffix type. Resolve its occupied side before scheduling desecration.");
   if(counts.prefix>pcap || counts.suffix>scap) return block("invalid_capacity",`The supplied item exceeds its ${pcap}-prefix/${scap}-suffix capacity. Correct its recorded modifiers first.`);
   if(state.rarity==="normal" && state.mods.length) return block("invalid_normal","A Normal item cannot already have explicit modifiers. Correct the recorded rarity or modifiers first.");
-  if(state.rarity==="magic" && (counts.prefix>1 || counts.suffix>1)) return block("invalid_magic","A Magic item can have at most one prefix and one suffix. Correct its recorded rarity or modifiers first.");
+  if(state.rarity==="magic" && (counts.prefix>1 || counts.suffix>1+(scap-pcap))) return block("invalid_magic",`A Magic item can have at most one prefix and ${scap>pcap?"two suffixes (with Serle's Triumph)":"one suffix"}. Correct its recorded rarity or modifiers first.`);
   const existing=state.mods.filter(x=>x.des || x.unrevealedDesecrated);
   if(existing.length>1) return block("multiple_existing","The supplied item already lists more than one desecrated modifier. Correct its recorded state first.");
   const tier=x=>x.tierIdx??x.ti??0;
@@ -1144,17 +1215,21 @@ function desAttempt(base, des, presentOrState, itemLvl, rarity){
   }
   if(state.rarity!=="rare") return block("rarity",`The supplied item is ${state.rarity}. A Preserved bone needs a Rare item; complete its rarity upgrade and record the resulting random modifiers before desecrating.`);
   if(Number.isFinite(m.ilvl) && m.ilvl>state.itemLvl) return block("target_level",`The selected tier is recorded at modifier level ${m.ilvl}, above this item's level ${state.itemLvl}. Its reveal eligibility here has not been verified, so no target-specific attempt is scheduled. The Preserved bone itself has no minimum item level.`);
-  if(counts[m.type]>=caps[m.type]) return block("target_side_full",`All ${caps[m.type]} ${m.type} slots are occupied. A free ${m.type} slot is required to add this target while preserving the recorded modifiers.`);
+  // The glossary: "If modifiers are full then a random modifier is also removed." So a bone on an item with no
+  // open slot at all is legal, and risky. What it does when only the target's side is full is not documented.
+  const full=counts.prefix>=caps.prefix && counts.suffix>=caps.suffix;
+  if(counts[m.type]>=caps[m.type] && !full) return block("target_side_full",`All ${caps[m.type]} ${m.type} slots are occupied while the other side has room. What a bone does then is not documented, so a free ${m.type} slot is required before this target is attempted.`);
   const conflict=findConflict([...state.mods,m]);
   if(conflict) return block("mod_conflict",`${conflict[0].name} and ${conflict[1].name} share a modifier group. The desecrated target cannot coexist with the recorded item.`);
-  const other=m.type==="prefix"?"suffix":"prefix", needSide=counts[other]<caps[other];
-  const {sk,omen:factionOmen}=desOmenFor(base,m), necromancy=needSide?(m.type==="prefix"?"sin_necro":"dex_necro"):null;
+  const other=m.type==="prefix"?"suffix":"prefix", needSide=full || counts[other]<caps[other];
+  const {sk,omen:factionOmen,omenNote}=desOmenFor(base,m), necromancy=needSide?(m.type==="prefix"?"sin_necro":"dex_necro"):null;
+  const risk=full?"The item has no open slot, so the bone also removes one random modifier. That can be one you want to keep, and which modifiers it can pick while a Necromancy omen is active is not documented.":null;
   const boneName="Preserved "+BONES[sk].bone, ledger={};
   ledgerAdd(ledger,"bone:"+boneName,1);
   ledgerAdd(ledger,"omen:ab_echoes",1);
   if(factionOmen) ledgerAdd(ledger,"omen:"+factionOmen,1);
   if(necromancy) ledgerAdd(ledger,"omen:"+necromancy,1);
-  return Object.assign(r,{status:"ready",code:"ready",other,needSide,sk,boneName,factionOmen,necromancy,ledger});
+  return Object.assign(r,{status:"ready",code:"ready",other,needSide,sk,boneName,factionOmen,necromancy,ledger,removesRandom:full,risk,omenNote});
 }
 function spendDesecration(base, m, presentOrState, itemLvl, rarity){
   const attempt=desAttempt(base,m,presentOrState,itemLvl,rarity);
@@ -1176,7 +1251,7 @@ function desecrateStep(base, des, presentOrState, itemLvl, rarity){
   common.cost=Object.entries(a.ledger).reduce((sum,[key,qty])=>sum+spendExtra(key,qty),0);
   return Object.assign(common,{
     h:`Add your desecrated mod: ${m.name} — one attempt`,
-    p:`Use the existing <b>Rare ${base.name}, item level ${a.state.itemLvl}</b> (${a.counts.prefix}/${a.caps.prefix} prefixes, ${a.counts.suffix}/${a.caps.suffix} suffixes), <b>before any Sanctification or Vaal step</b>. ${a.needSide?`Both sides have room, so activate ${o(a.necromancy)} before the bone to reserve a <b>${m.type}</b> slot. `:`The ${a.other} side is full, so its only open side is ${m.type}; no Necromancy omen is needed. `}${a.factionOmen?`Activate ${o(a.factionOmen)} for this target's faction before the bone. `:""}Apply one <b>${a.boneName}</b>. Activate ${o("ab_echoes")} <b>before revealing</b> at the <b>Well of Souls</b> for one reroll of the three options, and select <b>${m.name}</b> only if it is offered. A missed reveal leaves the target unresolved; record the resulting item before planning another attempt.`,
+    p:`Use the existing <b>Rare ${base.name}, item level ${a.state.itemLvl}</b> (${a.counts.prefix}/${a.caps.prefix} prefixes, ${a.counts.suffix}/${a.caps.suffix} suffixes), <b>before any Sanctification or Vaal step</b>. ${a.removesRandom?`<b>Risky:</b> ${a.risk} Activate ${o(a.necromancy)} before the bone so that the new modifier is a <b>${m.type}</b>. `:a.needSide?`Both sides have room, so activate ${o(a.necromancy)} before the bone to reserve a <b>${m.type}</b> slot. `:`The ${a.other} side is full, so its only open side is ${m.type}; no Necromancy omen is needed. `}${a.factionOmen?`Activate ${o(a.factionOmen)} for this target's faction before the bone. ${a.omenNote?escapeHTML(a.omenNote)+" ":""}`:""}Apply one <b>${a.boneName}</b>. Activate ${o("ab_echoes")} <b>before revealing</b> at the <b>Well of Souls</b> for one reroll of the three options, and select <b>${m.name}</b> only if it is offered. A missed reveal leaves the target unresolved; record the resulting item before planning another attempt.`,
     why:"This is the price of one attempt only. The target's reveal probability and the number of retries are unknown, so no success rate, full crafting budget, or guaranteed recovery is claimed. Preserved bones do not require item level 65.",
     chips:[`<span class="chip">🦴 ${a.boneName}</span>`,o("ab_echoes")].concat(a.necromancy?[o(a.necromancy)]:[],a.factionOmen?[o(a.factionOmen)]:[])
   });

@@ -98,9 +98,8 @@ test('900 random crafts: every exchange of two neighbouring steps that matters i
 });
 
 test('the engine says the same as the checker about every exchange, apart from the known differences', () => {
-  // Known: an essence the engine still allows where the rules refuse or cannot settle it (two known defects),
-  // and an essence swap the engine refuses because more than one modifier could be hit (the planner's own choice).
-  const known = d => (d.checker.kind === 'illegal' && ['B6', 'same-group'].includes(d.checker.rule)) || (d.engine.kind === 'illegal' && d.engine.reason === 'unsafe_essence_replacement');
+  // Known: an essence swap the engine refuses because more than one modifier could be hit (the planner's own choice).
+  const known = d => d.engine.kind === 'illegal' && d.engine.reason === 'unsafe_essence_replacement';
   const unexpected = SWAPS.disagreements.filter(d => !known(d));
   assert.deepEqual(unexpected.slice(0, 5).map(d => `${d.what}: engine ${JSON.stringify(d.engine)}, checker ${JSON.stringify(d.checker)}`), [], `${unexpected.length} unexpected`);
 });

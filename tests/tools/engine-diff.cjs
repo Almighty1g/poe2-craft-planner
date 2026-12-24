@@ -11,6 +11,9 @@
 // --scripted leaves the policy out: each seed makes a random item (legal or not) and a random list of actions,
 // and both engines must do exactly the same with it, step by step, down to the next random number drawn.
 // It reaches the trial loop's failure paths that no real policy asks for.
+// --allow-refusals a,b with --scripted: when the new engine is meant to refuse more than the old one, a script
+// counts as "stricter as intended" if the new engine did exactly what the old one did up to a step that it
+// refuses with one of these reasons. Anything else is still a difference.
 //
 // The older engine runs on today's renderer/data.js. Texts shown as tooltips (data-tip) are ignored unless
 // --keep-tips is given, so a wording fix does not count as a behaviour change. Exit code 1 on any difference.
@@ -21,6 +24,20 @@ const {randomCraft, contextOf, strategyOf, prng, pick} = require('../support/ran
 const args = process.argv.slice(2), opt = (name, dflt) => { const i = args.indexOf('--' + name); return i < 0 ? dflt : args[i + 1]; };
 const oldPath = opt('old'), seed0 = Number(opt('seed', 1)), count = Number(opt('count', 300)), trials = Number(opt('trials', 8));
 const searchEvery = Number(opt('search-every', 10)), keepTips = args.includes('--keep-tips'), scripted = args.includes('--scripted');
+const allowRefusals = new Set(String(opt('allow-refusals', '')).split(',').filter(Boolean));
+// Do two results differ only in the texts of the policy's stages and of the recipe?
+function wordingOnly(a, b) {
+  if (a.policy == null || b.policy == null) return false;
+  const bare = p => JSON.stringify(JSON.parse(p), (k, v) => k === 'condition' ? undefined : v);
+  return bare(a.policy) === bare(b.policy);
+}
+// Did the new engine only stop earlier, at a step it now refuses for an allowed reason?
+function stricterAsIntended(a, b) {
+  if (!allowRefusals.size || !a.result || !b.result) return false;
+  const o = JSON.parse(a.result), n = JSON.parse(b.result);
+  if (n.status !== 'failed' || !allowRefusals.has(n.reason) || n.trace.length > o.trace.length) return false;
+  return n.trace.every((step, i) => JSON.stringify(step) === JSON.stringify(o.trace[i]));
+}
 if (!oldPath) { console.error('Usage: engine-diff.cjs --old <older craft-engine.js> [--old-facts <file>|none] [--seed n] [--count n]'); process.exit(2); }
 
 const NAMES = ['BASES', 'PRICES', 'flatten', 'findConflict', 'planContext', 'candidateStrategies', 'compileCraftPolicy', 'runStrategy',
@@ -136,7 +153,7 @@ function runScript(E, craft, script) {
 }
 
 const OLD = loadOld(), NEW = createEngine(scripted ? {extra: SCRIPTED} : {});
-let same = 0, differ = 0, errors = 0; const shown = [], seen = {kinds: {}, ends: {}};
+let same = 0, differ = 0, errors = 0, stricter = 0, wording = 0; const differing = []; const shown = [], seen = {kinds: {}, ends: {}}, stricterBy = {};
 for (let seed = seed0; seed < seed0 + count; seed++) {
   const craft = randomCraft(NEW, seed), withSearch = searchEvery > 0 && seed % searchEvery === 0;
   const script = scripted ? randomScript(NEW, craft, seed) : null;
@@ -147,13 +164,19 @@ for (let seed = seed0; seed < seed0 + count; seed++) {
   if (a.error || b.error) errors++;
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => a[k] !== b[k]);
   if (!keys.length) { same++; continue; }
-  differ++;
+  // A change of wording only: the plan's texts differ, what the planner does is the same.
+  if (!scripted && keys.every(k => k === 'policy' || k === 'recipe') && wordingOnly(a, b)) { wording++; continue; }
+  if (scripted && stricterAsIntended(a, b)) { stricter++; const r = JSON.parse(b.result).reason; stricterBy[r] = (stricterBy[r] || 0) + 1; continue; }
+  differ++; differing.push(seed);
   if (shown.length < 5) {
     const k = keys[0], x = String(a[k]), y = String(b[k]); let i = 0; while (i < x.length && x[i] === y[i]) i++;
     shown.push(`seed ${seed} (${craft.base}, ilvl ${craft.itemLvl}, ${craft.rarity}, ${craft.league}): differs in ${keys.join(', ')}\n   old: …${x.slice(Math.max(0, i - 60), i + 120)}\n   new: …${y.slice(Math.max(0, i - 60), i + 120)}`);
   }
 }
 console.log(`${scripted ? 'scripted, ' : ''}seeds ${seed0} to ${seed0 + count - 1}: ${same} identical, ${differ} different, ${errors} with an error in either engine (errors are compared as results too)`);
+if (wording) console.log(`same behaviour, different wording of the plan's texts: ${wording}`);
+if (differing.length) console.log('different seeds:', differing.join(' '));
+if (stricter) console.log(`stricter as intended (same up to a step the new engine refuses): ${stricter}`, JSON.stringify(stricterBy));
 if (scripted) { console.log('steps carried out, by kind:', JSON.stringify(seen.kinds)); console.log('how the scripts ended:', JSON.stringify(seen.ends)); }
 shown.forEach(s => console.log(s));
 process.exit(differ ? 1 : 0);

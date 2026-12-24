@@ -51,19 +51,44 @@ test('a tier with no weight is never rolled: engine and checker leave it out of 
   void id;
 });
 
-test('known defect: a target that cannot roll on the base, and that no modelled tool adds, is refused at once with the reason',
-  {todo: 'state-rules branch: today the search runs to its limit (about 50 seconds) and returns "no-reliable-strategy"'}, () => {
-    const zero = '(function(){const b=Object.values(BASES).find(b=>b.name==="Two Hand Mace");b.mods.find(m=>m.name==="#% increased Critical Hit Chance").tiers.forEach(t=>t.weight=0);})();';
-    const Z = createEngine({extra: zero}), [id, mace] = Object.entries(Z.BASES).find(([, b]) => b.name === 'Two Hand Mace');
-    const gone = mace.mods.find(m => m.name === '#% increased Critical Hit Chance');
-    // A tiny search budget keeps this expected failure quick; the fix must not need a search at all.
-    const r = planItem(Z, {baseId: id, itemLevel: 79, targets: [{id: gone.id, tier: 1}], seed: 7, search: {screenN: 2, finalN: 2, screenMs: 0, finalMs: 0, minTrials: 1, maxActions: 30}});
-    assert.equal(r.ok, false);
-    assert.equal(r.reason, 'target-cannot-roll');
-  });
+test('a target that cannot come onto the item is refused at once, with the reason', () => {
+  const zero = '(function(){const b=Object.values(BASES).find(b=>b.name==="Two Hand Mace");b.mods.find(m=>m.name==="#% increased Critical Hit Chance").tiers.forEach(t=>t.weight=0);})();';
+  const Z = createEngine({extra: zero}), [id, mace] = Object.entries(Z.BASES).find(([, b]) => b.name === 'Two Hand Mace');
+  const gone = mace.mods.find(m => m.name === '#% increased Critical Hit Chance');
+  // No spawn weight on the base (possible only after a faulty data refresh): answered without any search.
+  const started = Date.now();
+  const r = planItem(Z, {baseId: id, itemLevel: 79, targets: [{id: gone.id, tier: 1}], seed: 7});
+  assert.equal(r.ok, false); assert.equal(r.reason, 'target-cannot-roll');
+  assert.match(r.message, /cannot roll on a Two Hand Mace/);
+  assert.ok(Date.now() - started < 2000, 'no search was run');
+  // A tier above the item's level: +5 to Level of all Melee Skills needs item level 81.
+  const [maceId, real] = baseNamed('Two Hand Mace'), melee = real.mods.find(m => m.name === '+# to Level of all Melee Skills');
+  const low = planItem(E, {baseId: maceId, itemLevel: 79, targets: [{id: melee.id, tier: 0}], seed: 7});
+  assert.equal(low.reason, 'target-cannot-roll'); assert.match(low.message, /needs item level 81; this item is level 79/);
+  assert.deepEqual(low.targets.map(t => t.needsItemLevel), [81]);
+  // The next tier (+4, level 55) is fine on the same item.
+  assert.notEqual(planItem(E, {baseId: maceId, itemLevel: 79, targets: [{id: melee.id, tier: 1}], seed: 7, search: {screenN: 8, finalN: 20, screenMs: 0, finalMs: 0, minTrials: 5}}).reason, 'target-cannot-roll');
+  // The simulator itself refuses such a goal too, so no caller can loop on it.
+  const C = Object.assign(E.planContext(real, [], [], [E.flatten(melee, 0)], 79, 'normal', 'custom'), {league: 'challenge'});
+  const trial = E.simTrial(C, E.candidateStrategies(C)[0] || {}, E.mulberry(1));
+  assert.equal(trial.status, 'failed'); assert.equal(trial.reason, 'target_cannot_roll'); assert.equal(trial.operations, 0);
+});
+
+test('a plan says what its odds rest on, and on a base without weights that they are not known', () => {
+  const quick = {screenN: 12, finalN: 40, screenMs: 0, finalMs: 0, minTrials: 10};
+  const [ringId, ring] = baseNamed('Ring'), life = ring.mods.find(m => m.name === '+# to maximum Life');
+  const known = planItem(E, {baseId: ringId, targets: [{id: life.id, tier: 4}], seed: 7, search: quick});
+  assert.equal(known.oddsBasis, 'community');
+  assert.match(known.caveats[0], /community weights/); assert.match(known.recipeHtml, /What the odds rest on/);
+  const [daggerId, dagger] = baseNamed('Dagger'), any = dagger.mods.find(m => !m.des);
+  const unknown = planItem(E, {baseId: daggerId, targets: [{id: any.id, tier: any.tiers.length - 1}], seed: 7, search: quick});
+  assert.equal(unknown.oddsBasis, 'placeholder');
+  assert.match(unknown.caveats[0], /No weights are known for Dagger/); assert.match(unknown.recipeHtml, /Odds not known for this base/);
+  assert.equal(E.weightsKnown(ring), true); assert.equal(E.weightsKnown(dagger), false);
+});
 
 test('known defect: 15 bases carry one placeholder weight for every tier, so their odds are not real',
-  {todo: 'needs spawn weights from the game client for these bases; until then a plan on them must say its odds are not known'}, () => {
+  {todo: 'no source of real weights is known (the game client only says whether a modifier can roll); until one is, a plan on these bases says that its odds are not known'}, () => {
     const flat = Object.values(E.BASES).filter(b => new Set(b.mods.filter(m => !m.des).flatMap(m => m.tiers.map(t => t.weight))).size === 1).map(b => b.name);
     assert.deepEqual(flat, [], 'bases whose ordinary tiers all share one weight');
   });

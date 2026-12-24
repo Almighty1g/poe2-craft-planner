@@ -66,7 +66,7 @@ test('an item the planner cannot work on is refused with the app\'s own message'
   assert.equal(low.reason, 'invalid-item'); assert.match(low.message, /needs item level 82/);
 });
 
-test('a jewel is held to its own limit of two modifiers a side, which the app\'s check does not know', () => {
+test('a jewel is held to its own limit of two modifiers a side', () => {
   const pre = RUBY.mods.filter(m => m.type === 'prefix' && !m.des), groups = new Set(), three = [];
   for (const m of pre) { if (m.groups.some(g => groups.has(g))) continue; m.groups.forEach(g => groups.add(g)); three.push(m); if (three.length === 3) break; }
   assert.equal(three.length, 3);
@@ -74,7 +74,7 @@ test('a jewel is held to its own limit of two modifiers a side, which the app\'s
   const targets = [{id: suffix.id, tier: suffix.tiers.length - 1}];
   const r = planItem(engine(), {baseId: '26', itemLevel: 82, targets, seed: 7, search: quick,
     start: {rarity: 'rare', keep: three.slice(0, 2).map(m => ({id: m.id, tier: m.tiers.length - 1})), remove: [{id: three[2].id, tier: three[2].tiers.length - 1}]}});
-  assert.equal(r.ok, false); assert.equal(r.reason, 'invalid-item'); assert.match(r.message, /not an item a Ruby can be/);
+  assert.equal(r.ok, false); assert.equal(r.reason, 'invalid-item'); assert.match(r.message, /Rare jewel can already have at most 2 prefixes/);
   const ok = planItem(engine(), {baseId: '26', itemLevel: 82, targets, seed: 7, search: quick,
     start: {rarity: 'rare', keep: [{id: three[0].id, tier: three[0].tiers.length - 1}], remove: [{id: three[1].id, tier: three[1].tiers.length - 1}]}});
   assert.notEqual(ok.reason, 'invalid-item');
