@@ -11,6 +11,8 @@
 // --scripted leaves the policy out: each seed makes a random item (legal or not) and a random list of actions,
 // and both engines must do exactly the same with it, step by step, down to the next random number drawn.
 // It reaches the trial loop's failure paths that no real policy asks for.
+// --sided-annul with --scripted: every scripted Annulment carries a side omen. Use it when the older engine does
+// not know the Annulment without an omen (before the common-orbs branch it answered "nothing to remove").
 // --allow-refusals a,b with --scripted: when the new engine is meant to refuse more than the old one, a script
 // counts as "stricter as intended" if the new engine did exactly what the old one did up to a step that it
 // refuses with one of these reasons. Anything else is still a difference.
@@ -24,6 +26,7 @@ const {randomCraft, contextOf, strategyOf, prng, pick} = require('../support/ran
 const args = process.argv.slice(2), opt = (name, dflt) => { const i = args.indexOf('--' + name); return i < 0 ? dflt : args[i + 1]; };
 const oldPath = opt('old'), seed0 = Number(opt('seed', 1)), count = Number(opt('count', 300)), trials = Number(opt('trials', 8));
 const searchEvery = Number(opt('search-every', 10)), keepTips = args.includes('--keep-tips'), scripted = args.includes('--scripted');
+const sidedAnnul = args.includes('--sided-annul');
 const allowRefusals = new Set(String(opt('allow-refusals', '')).split(',').filter(Boolean));
 // Do two results differ only in the texts of the policy's stages and of the recipe?
 function wordingOnly(a, b) {
@@ -118,7 +121,7 @@ function randomScript(E, craft, seed) {
     exalt: () => { const orb = pick(R, ['exalt', 'exalt', 'gexalt', 'pexalt']), side = pick(R, ['any', 'prefix', 'suffix', 'prefix', 'suffix']);
       return {kind: 'exalt', orb, side, minLvl: {exalt: 0, gexalt: 35, pexalt: 50}[orb], targetId: chance(0.5) ? anyMod().id : undefined,
         ledger: side === 'any' ? {['orb:' + orb]: 1} : {['orb:' + orb]: 1, ['omen:' + (side === 'prefix' ? 'sin_exalt' : 'dex_exalt')]: 1}}; },
-    annul: () => { const side = pick(R, tame ? sides : ['prefix', 'suffix', 'prefix', 'suffix', 'any']); return {kind: 'annul', side, ledger: side === 'any' ? {'orb:annul': 1} : {'orb:annul': 1, ['omen:' + (side === 'prefix' ? 'sin_annul' : 'dex_annul')]: 1}}; },
+    annul: () => { const side = pick(R, tame || sidedAnnul ? sides : ['prefix', 'suffix', 'prefix', 'suffix', 'any']); return {kind: 'annul', side, ledger: side === 'any' ? {'orb:annul': 1} : {'orb:annul': 1, ['omen:' + (side === 'prefix' ? 'sin_annul' : 'dex_annul')]: 1}}; },
     essence_upgrade: () => { const out = output(); return {kind: 'essence_upgrade', targetId: out.id, out, ledger: {['ess:' + out.name]: 1}}; },
     essence_replace: () => { const out = output(), side = pick(R, sides); return {kind: 'essence_replace', targetId: out.id, side, out, ledger: {['ess:' + out.name]: 1, ['omen:' + (side === 'prefix' ? 'sin_cryst' : 'dex_cryst')]: 1}}; },
     fracture: () => ({kind: 'fracture', ledger: {'orb:fracture': 1}}),

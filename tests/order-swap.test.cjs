@@ -30,55 +30,69 @@ function engineReplay(C, start, steps) {
   }
   return {ok: true, st, shapes};
 }
-function engineSwapped(C, start, steps, i) {
-  const before = engineReplay(C, start, steps.slice(0, i + 2));
+function engineSwapped(C, start, units, i) {
+  const head = units.slice(0, i).flat(), a = units[i], b = units[i + 1];
+  const before = engineReplay(C, start, head.concat(a, b));
   assert.ok(before.ok, 'the walk itself is legal for the engine');
-  const after = engineReplay(C, start, steps.slice(0, i).concat([steps[i + 1], steps[i]]));
+  const after = engineReplay(C, start, head.concat(b, a));
   if (!after.ok) return {kind: after.why === 'impossible' ? 'impossible' : 'illegal', reason: after.reason};
   if (bridge.itemKey(bridge.itemOf(E, C, before.st)) !== bridge.itemKey(bridge.itemOf(E, C, after.st))) return {kind: 'differs'};
-  if (before.shapes[i] !== after.shapes[i + 1] || before.shapes[i + 1] !== after.shapes[i]) return {kind: 'differs'};
+  const n = head.length, shapes = (r, from, count) => r.shapes.slice(from, from + count).join(' || ');
+  if (shapes(before, n, a.length) !== shapes(after, n + b.length, a.length) || shapes(before, n + a.length, b.length) !== shapes(after, n, b.length)) return {kind: 'differs'};
   return {kind: 'same'};
 }
 
-// Random legal walks, made of steps both the engine and the checker allow.
+// Random legal walks, made of steps both the engine and the checker allow. A walk is a list of units: one step
+// each, except that an Orb of Alchemy and the three modifiers that follow it at once are one unit.
 function walks(seed, count) {
   const R = prng(seed), bases = Object.values(E.BASES), out = [];
+  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart'];
   for (let n = 0; n < count; n++) {
-    const base = pick(R, bases), opts = {extraSuffix: R() < 0.15 && E.canSocketAugment(base)};
+    const base = pick(R, bases), opts = {extraSuffix: R() < 0.15 && E.canSocketAugment(base), basePrice: R() < 0.5 ? 5 : null};
     const C = Object.assign(E.planContext(base, [], [], [], pick(R, [20, 35, 50, 64, 82, 82]), 'normal', 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
-    const start = E.craftStart(C); let st = start; const steps = [];
-    for (let k = 0, len = 3 + Math.floor(R() * 10); k < len; k++) {
-      const legal = E.legalCraftActions(C, st).filter(a => bridge.compareAction(E, C, st, a).agree);
+    const start = E.craftStart(C); let st = start; const units = [];
+    for (let k = 0, len = 3 + Math.floor(R() * 10); k < len || st.pending > 0; k++) {
+      // Starting over is always possible once a base price is known; keep it occasional, or it crowds out the rest.
+      const legal = E.legalCraftActions(C, st).filter(x => x.kind !== 'restart' || R() < 0.12);
       if (!legal.length) break;
-      // Lean towards the rarer tools so that every kind of pair turns up.
-      const rare = legal.filter(a => a.kind === 'fracture' || a.kind === 'essence_replace' || a.kind === 'essence_upgrade' || a.kind === 'annul');
-      const a = rare.length && R() < 0.45 ? pick(R, rare) : pick(R, legal), r = E.craftDraw(C, st, a, R);
-      steps.push({action: a, result: resultKey(r), tools: bridge.toolsOf(E, a.ledger),
-        removed: r.removed ? {id: r.removed.id, tier: r.removed.ti} : null, added: r.added ? {id: r.added.id, tier: r.added.ti} : null, fractured: r.fractured ? r.fractured.id : null});
+      // Lean towards the rarer tools so that every kind of pair turns up; take only a step the checker allows too.
+      let a = null;
+      for (let tries = 0; tries < 6 && !a; tries++) {
+        const rare = legal.filter(x => RARE_TOOLS.includes(x.kind));
+        const candidate = rare.length && R() < 0.5 ? pick(R, rare) : pick(R, legal);
+        if (bridge.compareAction(E, C, st, candidate).agree) a = candidate;
+      }
+      if (!a) break;
+      const r = E.craftDraw(C, st, a, R);
+      const step = {action: a, result: resultKey(r), tools: bridge.toolsOf(E, a.ledger, a.kind),
+        removed: r.removed ? {id: r.removed.id, tier: r.removed.ti} : null, added: r.added ? {id: r.added.id, tier: r.added.ti} : null, fractured: r.fractured ? r.fractured.id : null};
+      if (a.kind === 'roll') units[units.length - 1].push(step); else units.push([step]);
       st = E.craftResultState(st, r);
     }
-    if (steps.length >= 2) out.push({C, start, steps});
+    if (units.length >= 2) out.push({C, start, units});
   }
   return out;
 }
 
 // POE2_CHECK_SEED=n runs on other crafts than the default ones (used for the verification rounds).
-const WALKS = walks(6021 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003, 900);
+const WALKS = walks(6021 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003, 1400);
 const SWAPS = (() => {
   const kinds = {same: 0, differs: 0, impossible: 0, illegal: 0}, unexplained = [], disagreements = [], used = {}, pairs = {};
   let total = 0;
   for (const w of WALKS) {
     const item0 = bridge.itemOf(E, w.C, w.start), opts = {league: w.C.league};
-    const replayed = order.replay(item0, w.steps, opts);
+    const replayed = order.replay(item0, w.units.flat(), opts);
     assert.ok(replayed.ok, 'the walk itself is legal for the checker');
-    for (let i = 0; i + 1 < w.steps.length; i++) {
+    let done = 0;
+    for (let i = 0; i + 1 < w.units.length; i++) {
       total++;
-      const before = i ? replayed.items[i - 1] : item0;
-      const theirs = order.swapped(item0, w.steps, i, opts), mine = engineSwapped(w.C, w.start, w.steps, i);
+      const before = done ? replayed.items[done - 1] : item0; done += w.units[i].length;
+      const theirs = order.swapped(item0, w.units, i, opts), mine = engineSwapped(w.C, w.start, w.units, i);
       kinds[theirs.kind]++;
-      const la = order.labels(before, w.steps[i]), lb = order.labels(before, w.steps[i + 1]);
-      const what = `${w.C.base.name}, item level ${w.C.itemLvl}: [${w.steps[i].tools.join(' + ')}] then [${w.steps[i + 1].tools.join(' + ')}]`;
-      const pairName = `${w.steps[i].action.kind} then ${w.steps[i + 1].action.kind}`;
+      const la = order.labels(before, w.units[i]), lb = order.labels(before, w.units[i + 1]);
+      const name = u => u[0].tools.join(' + ');
+      const what = `${w.C.base.name}, item level ${w.C.itemLvl}: [${name(w.units[i])}] then [${name(w.units[i + 1])}]`;
+      const pairName = `${w.units[i][0].action.kind} then ${w.units[i + 1][0].action.kind}`;
       (pairs[pairName] = pairs[pairName] || {same: 0, differs: 0, impossible: 0, illegal: 0})[theirs.kind]++;
       if (theirs.kind !== 'same') {
         const entries = order.explains(la, lb, theirs.kind);
@@ -91,7 +105,7 @@ const SWAPS = (() => {
   return {total, kinds, unexplained, disagreements, used, pairs};
 })();
 
-test('900 random crafts: every exchange of two neighbouring steps that matters is explained by the precedence table', () => {
+test('1,400 random crafts: every exchange of two neighbouring steps that matters is explained by the precedence table', () => {
   assert.ok(SWAPS.total > 5000, `${SWAPS.total} exchanges`);
   assert.ok(SWAPS.kinds.illegal > 500 && SWAPS.kinds.differs > 500 && SWAPS.kinds.same > 100 && SWAPS.kinds.impossible > 50, JSON.stringify(SWAPS.kinds));
   assert.deepEqual(SWAPS.unexplained.slice(0, 8), [], `${SWAPS.unexplained.length} unexplained`);
@@ -106,26 +120,27 @@ test('the engine says the same as the checker about every exchange, apart from t
 
 test('every entry of the precedence table is seen at work', () => {
   // Entries about two steps that cannot both be in one legal craft are checked directly, below.
-  const direct = new Set(['RA4', 'RA5', 'RA6', 'CR1', 'FR6', 'FR22']);
+  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'FR22', 'RS1', 'RS2', 'RS3']);
   const idle = order.PRECEDENCE.filter(e => !direct.has(e.id) && !SWAPS.used[e.id]).map(e => e.id);
   assert.deepEqual(idle, []);
 });
 
 test('steps that close a later step off: after the first, the second is refused on every item reached', () => {
-  const closes = order.PRECEDENCE.filter(e => e.relation === 'closes' && ['RA4', 'RA5', 'RA6', 'CR1', 'FR6', 'FR22'].includes(e.id)), seen = {};
+  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'FR22', 'RS1', 'RS2', 'RS3'];
+  const closes = order.PRECEDENCE.filter(e => e.relation === 'closes' && ids.includes(e.id)), seen = {};
   for (const w of WALKS.slice(0, 400)) {
-    const item0 = bridge.itemOf(E, w.C, w.start), replayed = order.replay(item0, w.steps, {league: w.C.league});
+    const item0 = bridge.itemOf(E, w.C, w.start), steps = w.units.flat(), replayed = order.replay(item0, steps, {league: w.C.league});
     let st = w.start;
-    w.steps.forEach((s, i) => {
+    steps.forEach((s, i) => {
       const before = i ? replayed.items[i - 1] : item0, la = order.labels(before, s);
       st = E.craftResultState(st, E.craftOutcomes(w.C, st, s.action).find(o => resultKey(o) === s.result));
       const item = replayed.items[i];
       for (const e of closes) {
         if (!la.has(e.first)) continue;
-        // A crafted or fractured modifier closes the later step only while it is still on the item.
+        // A crafted or fractured modifier closes the later step only while it is still on the item, so look right after.
         for (const a of E.craftMenu(w.C)) {
-          const tools = bridge.toolsOf(E, a.ledger);
-          if (!Object.keys(a.ledger).every(k => E.toolAvailable(k, w.C.league))) continue;
+          const tools = bridge.toolsOf(E, a.ledger, a.kind);
+          if (a.kind === 'roll' || !Object.keys(a.ledger).every(k => E.toolAvailable(k, w.C.league))) continue;
           if (!order.labels(item, {tools}).has(e.later)) continue;
           const verdict = checker.use(item, tools, {league: w.C.league});
           assert.ok(!verdict.results, `${e.id}: the checker allows [${tools.join(' + ')}] right after [${s.tools.join(' + ')}]`);

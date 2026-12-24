@@ -1,0 +1,234 @@
+'use strict';
+// The common orbs as actions of the rule functions: Annulment without an omen, Augmentation, the Greater and Perfect
+// grades, Chaos Orbs with their omens, the Orb of Alchemy, and starting over on a fresh base.
+// tests/rules-checker.test.cjs puts all of them to the independent checker on random items; these are the worked cases.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {createEngine, planItem} = require('../engine.cjs');
+const {prng} = require('./support/random-crafts.cjs');
+const checker = require('./checker/rules.cjs');
+const bridge = require('./checker/bridge.cjs');
+
+const E = createEngine();
+const AMULET = E.BASES['2'];
+const raw = name => AMULET.mods.find(m => m.name === name && !m.des);
+const mod = (name, ti = 0, extra) => E.sMod(raw(name), ti, extra);
+const LIFE = '+# to maximum Life', MANA = '+# to maximum Mana', SPIRIT = '+# to Spirit';
+const FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance', STR = '+# to Strength', DEX = '+# to Dexterity';
+const context = (itemLvl = 82, opts) => Object.assign(E.planContext(AMULET, [], [], [], itemLvl, 'normal', 'custom', opts), {league: 'challenge'});
+const item = (rarity, mods = [], flags = {}) => ({rarity, mods, corrupted: false, sanctified: false, mirrored: false, ...flags});
+const action = (C, pred) => { const a = E.craftMenu(C).find(pred); assert.ok(a, 'the action is in the menu'); return a; };
+const total = list => list.reduce((n, o) => n + o.p, 0);
+const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why}: ${a} vs ${b}`);
+const levelOf = m => raw(AMULET.mods.find(x => x.id === m.id).name).tiers[m.ti].ilvl;
+
+test('the menu: 65 actions on an amulet with a base price, each naming what it uses up', () => {
+  const C = context(82, {basePrice: 5}), menu = [...E.craftMenu(C)], count = kind => menu.filter(a => a.kind === kind).length;
+  assert.equal(count('transmute'), 3); assert.equal(count('augment'), 3); assert.equal(count('regal'), 9);
+  assert.equal(count('exalt'), 9); assert.equal(count('annul'), 3); assert.equal(count('chaos'), 12);
+  assert.equal(count('alch'), 1); assert.equal(count('roll'), 1); assert.equal(count('fracture'), 1); assert.equal(count('restart'), 1);
+  assert.equal(E.craftMenu(context()).filter(a => a.kind === 'restart').length, 0, 'no base price, no starting over');
+  // The grades' minimum levels are the client's numbers.
+  const lvl = (kind, orb) => menu.find(a => a.kind === kind && a.orb === orb).minLvl;
+  assert.deepEqual([lvl('transmute', 'gtransmute'), lvl('transmute', 'ptransmute'), lvl('augment', 'gaug'), lvl('augment', 'paug')], [44, 70, 44, 70]);
+  assert.deepEqual([lvl('regal', 'gregal'), lvl('regal', 'pregal'), lvl('chaos', 'gchaos'), lvl('chaos', 'pchaos'), lvl('exalt', 'gexalt'), lvl('exalt', 'pexalt')], [35, 50, 35, 50, 35, 50]);
+  for (const a of menu) if (a.kind !== 'roll') assert.ok(Object.keys(a.ledger).length >= 1, a.kind);
+  assert.equal(E.ORBS.gtransmute.n, 'Greater Orb of Transmutation'); assert.equal(E.ORBS.gaug.n, 'Greater Orb of Augmentation');
+});
+
+test('Orb of Annulment without an omen: any modifier that is not fractured, equal chances', () => {
+  const C = context(), plain = action(C, a => a.kind === 'annul' && a.side === 'any');
+  assert.deepEqual({...plain.ledger}, {'orb:annul': 1});
+  const st = item('rare', [mod(LIFE), mod(MANA, 0, {fractured: true}), mod(FIRE), mod(COLD)]);
+  const outcomes = E.craftOutcomes(C, st, plain);
+  assert.deepEqual([...outcomes].map(o => o.removed.id).sort(), [raw(LIFE).id, raw(FIRE).id, raw(COLD).id].sort());
+  outcomes.forEach(o => near(o.p, 1 / 3, 'equal chances'));
+  assert.equal(E.craftRefusal(C, item('rare', [mod(MANA, 0, {fractured: true})]), plain), 'no_removable_modifier');
+  assert.equal(E.craftRefusal(C, item('magic', [mod(LIFE)]), plain), null);
+});
+
+test('Orb of Augmentation: a Magic item with an open slot gains a modifier and stays Magic', () => {
+  const C = context(), aug = action(C, a => a.kind === 'augment' && a.orb === 'augment');
+  const st = item('magic', [mod(LIFE)]), outcomes = E.craftOutcomes(C, st, aug);
+  near(total(outcomes), 1, 'chances add up to 1');
+  assert.ok(outcomes.every(o => o.rarity === 'magic' && o.added.type === 'suffix'), 'the prefix is taken, so a suffix is added');
+  assert.equal(E.craftResultState(st, outcomes[0]).mods.length, 2);
+  assert.equal(E.craftRefusal(C, item('magic', [mod(LIFE), mod(FIRE)]), aug), 'empty_eligible_pool', 'a full Magic item');
+  assert.equal(E.craftRefusal(C, item('normal'), aug), 'wrong_rarity_for_orb');
+  assert.equal(E.craftRefusal(C, item('rare', [mod(LIFE)]), aug), 'wrong_rarity_for_orb');
+  assert.ok(E.craftOutcomes(C, item('magic', []), aug).length > 100, 'an empty Magic item can take either side');
+  // With Serle's Triumph a Magic item holds a second suffix.
+  const rune = Object.assign(E.planContext(Object.values(E.BASES).find(b => b.name === 'Helmet (STR)'), [], [], [], 82, 'normal', 'custom', {extraSuffix: true}), {league: 'challenge'});
+  const helmet = rune.base, suffixes = helmet.mods.filter(m => !m.des && m.type === 'suffix'), prefix = helmet.mods.find(m => !m.des && m.type === 'prefix');
+  const two = item('magic', [E.sMod(prefix, 0), E.sMod(suffixes[0], 0)]);
+  const more = E.craftOutcomes(rune, two, E.craftMenu(rune).find(a => a.kind === 'augment' && a.orb === 'augment'));
+  assert.ok(more.length > 0 && more.every(o => o.added.type === 'suffix'));
+});
+
+test('Greater and Perfect Transmutation, Augmentation and Regal: the minimum level, and the item level they need', () => {
+  for (const [kind, orb, min, st] of [['transmute', 'gtransmute', 44, item('normal')], ['transmute', 'ptransmute', 70, item('normal')],
+    ['augment', 'gaug', 44, item('magic', [mod(FIRE, 7)])], ['augment', 'paug', 70, item('magic', [mod(FIRE, 7)])],
+    ['regal', 'gregal', 35, item('magic', [mod(FIRE, 7)])], ['regal', 'pregal', 50, item('magic', [mod(FIRE, 7)])]]) {
+    const C = context(82), a = action(C, x => x.kind === kind && x.orb === orb && x.side === 'any');
+    const outcomes = E.craftOutcomes(C, st, a);
+    near(total(outcomes), 1, orb);
+    for (const o of outcomes) {
+      const tiers = AMULET.mods.find(m => m.id === o.added.id).tiers, level = tiers[o.added.ti].ilvl;
+      assert.ok(level >= min || !tiers.some(t => t.ilvl >= min && t.ilvl <= 82), `${orb}: ${o.added.name} at level ${level}`);
+    }
+    assert.equal(E.craftRefusal(context(min - 1), st, a), 'ineligible_currency', `${orb} below item level ${min}`);
+    assert.equal(E.craftRefusal(context(min), st, a), null, `${orb} at item level ${min}`);
+  }
+});
+
+test('Chaos Orb: one modifier goes, one comes, the count stays; the removed one can come straight back', () => {
+  const C = context(), chaos = action(C, a => a.kind === 'chaos' && a.orb === 'chaos' && a.removal === 'any');
+  assert.deepEqual({...chaos.ledger}, {'orb:chaos': 1});
+  const st = item('rare', [mod(LIFE, 3), mod(MANA, 0, {fractured: true}), mod(FIRE, 2)]);
+  const outcomes = E.craftOutcomes(C, st, chaos);
+  near(total(outcomes), 1, 'chances add up to 1');
+  const removed = new Set(outcomes.map(o => o.removed.id));
+  assert.deepEqual([...removed].sort(), [raw(LIFE).id, raw(FIRE).id].sort(), 'never the fractured modifier');
+  for (const id of removed) near(total(outcomes.filter(o => o.removed.id === id)), 0.5, 'each removable modifier is equally likely to go');
+  assert.ok(outcomes.every(o => o.rarity === 'rare' && E.craftResultState(st, o).mods.length === 3));
+  assert.ok(outcomes.some(o => o.removed.id === raw(LIFE).id && o.added.id === raw(LIFE).id), 'the removed modifier can roll again');
+  assert.ok(!outcomes.some(o => o.removed.id === raw(FIRE).id && o.added.id === raw(LIFE).id), 'a modifier still on the item cannot');
+  assert.ok(outcomes.some(o => o.removed.type === 'prefix' && o.added.type === 'suffix'), 'the new modifier can land on the other side');
+  assert.equal(E.craftRefusal(C, item('rare', []), chaos), 'no_removable_modifier');
+  assert.equal(E.craftRefusal(C, item('rare', [mod(MANA, 0, {fractured: true})]), chaos), 'no_removable_modifier');
+  assert.equal(E.craftRefusal(C, item('magic', [mod(LIFE)]), chaos), 'wrong_rarity_for_orb');
+  // A full item: the Chaos Orb still works, and the new modifier takes the freed slot's side.
+  const full = item('rare', [mod(LIFE), mod(MANA), mod(SPIRIT), mod(FIRE), mod(COLD), mod(STR)]);
+  assert.ok(E.craftOutcomes(C, full, chaos).every(o => o.added.type === o.removed.type));
+});
+
+test('Chaos Orb with an Erasure omen removes on one side; with Omen of Whittling the lowest-level modifier goes', () => {
+  const C = context(), chaos = removal => action(C, a => a.kind === 'chaos' && a.orb === 'chaos' && a.removal === removal);
+  assert.deepEqual({...chaos('prefix').ledger}, {'orb:chaos': 1, 'omen:sin_erase': 1});
+  assert.deepEqual({...chaos('suffix').ledger}, {'orb:chaos': 1, 'omen:dex_erase': 1});
+  assert.deepEqual({...chaos('whittle').ledger}, {'orb:chaos': 1, 'omen:whittle': 1});
+  const st = item('rare', [mod(LIFE, 0), mod(MANA, 12), mod(FIRE, 7), mod(COLD, 2)]);   // levels 60, 1, 1, 60
+  assert.ok(E.craftOutcomes(C, st, chaos('prefix')).every(o => o.removed.type === 'prefix'));
+  assert.ok(E.craftOutcomes(C, st, chaos('suffix')).every(o => o.removed.type === 'suffix'));
+  assert.equal(E.craftRefusal(C, item('rare', [mod(LIFE)]), chaos('suffix')), 'no_removable_modifier');
+  // Whittling: Mana T13 and Fire Resistance T8 are both level 1, so one of the two goes, at even odds.
+  assert.deepEqual([levelOf(st.mods[1]), levelOf(st.mods[2])], [1, 1]);
+  const whittled = E.craftOutcomes(C, st, chaos('whittle')), gone = new Set(whittled.map(o => o.removed.id));
+  assert.deepEqual([...gone].sort(), [raw(MANA).id, raw(FIRE).id].sort());
+  near(total(whittled.filter(o => o.removed.id === raw(MANA).id)), 0.5, 'a tie is broken at random');
+  // One lowest modifier: the removal is certain.
+  const one = item('rare', [mod(LIFE, 0), mod(MANA, 12), mod(COLD, 2)]);
+  assert.ok(E.craftOutcomes(C, one, chaos('whittle')).every(o => o.removed.id === raw(MANA).id));
+  // A fractured modifier is skipped, however low its level.
+  const locked = item('rare', [mod(LIFE, 0), mod(MANA, 12, {fractured: true}), mod(COLD, 2)]);
+  assert.ok(E.craftOutcomes(C, locked, chaos('whittle')).every(o => o.removed.id !== raw(MANA).id));
+});
+
+test('Greater and Perfect Chaos Orbs: the new modifier is at least level 35 or 50', () => {
+  const C = context(), st = item('rare', [mod(LIFE, 8), mod(FIRE, 7)]);
+  for (const [orb, min] of [['gchaos', 35], ['pchaos', 50]]) {
+    const a = action(C, x => x.kind === 'chaos' && x.orb === orb && x.removal === 'any'), outcomes = E.craftOutcomes(C, st, a);
+    near(total(outcomes), 1, orb);
+    for (const o of outcomes) {
+      const tiers = AMULET.mods.find(m => m.id === o.added.id).tiers, level = tiers[o.added.ti].ilvl;
+      assert.ok(level >= min || !tiers.some(t => t.ilvl >= min && t.ilvl <= 82), `${orb}: ${o.added.name} at level ${level}`);
+    }
+    assert.equal(E.craftRefusal(context(min - 1), st, a), 'ineligible_currency');
+  }
+});
+
+test('Orb of Alchemy: Rare with four new modifiers; what was on the item is discarded; nothing else until all four are there', () => {
+  const C = context(), alch = action(C, a => a.kind === 'alch'), roll = action(C, a => a.kind === 'roll');
+  assert.deepEqual({...alch.ledger}, {'orb:alch': 1}); assert.deepEqual({...roll.ledger}, {});
+  const magic = item('magic', [mod(LIFE), mod(FIRE)]), first = E.craftOutcomes(C, magic, alch);
+  near(total(first), 1, 'chances add up to 1');
+  assert.ok(first.every(o => o.rarity === 'rare' && o.cleared === true && o.pending === 3));
+  assert.ok(first.some(o => o.added.id === raw(LIFE).id), 'the discarded modifiers can roll again');
+  let st = E.craftResultState(magic, first[0]);
+  assert.equal(st.mods.length, 1); assert.equal(st.pending, 3);
+  assert.deepEqual([...E.legalCraftActions(C, st)].map(a => a.kind), ['roll'], 'only the next modifier');
+  const priced = context(82, {basePrice: 5});
+  assert.deepEqual([...E.legalCraftActions(priced, st)].map(a => a.kind), ['roll'], 'not even starting over: the four come at once');
+  assert.equal(E.craftRefusal(C, st, action(C, a => a.kind === 'exalt' && a.side === 'any' && a.orb === 'exalt')), 'roll_pending');
+  const R = E.mulberry(4);
+  for (let left = 2; left >= 0; left--) { st = E.craftResultState(st, E.craftDraw(C, st, roll, R)); assert.equal(st.pending || 0, left); }
+  assert.equal(st.mods.length, 4); assert.equal(st.rarity, 'rare'); assert.equal('pending' in st, false, 'nothing is owed any more');
+  assert.equal(E.simStateError(st, C.cap), null);
+  assert.equal(E.craftRefusal(C, st, roll), 'unknown_policy_action', 'no further modifier without an Orb of Alchemy');
+  assert.equal(E.craftRefusal(C, item('rare', [mod(LIFE)]), alch), 'wrong_rarity_for_orb');
+  assert.equal(E.craftRefusal(C, item('normal'), alch), null);
+});
+
+test('starting over: needs a base price, replaces any item by a fresh Normal base, and costs that price', () => {
+  const C = context(82, {basePrice: 5}), restart = action(C, a => a.kind === 'restart');
+  assert.deepEqual({...restart.ledger}, {'base:new': 1}); assert.equal(C.p('base:new'), 5);
+  const ruined = item('rare', [mod(LIFE), mod(FIRE)], {corrupted: true});
+  const outcomes = E.craftOutcomes(C, ruined, restart);
+  assert.equal(outcomes.length, 1); assert.equal(outcomes[0].p, 1);
+  const fresh = E.craftResultState(ruined, outcomes[0]);
+  assert.deepEqual([fresh.rarity, fresh.mods.length, fresh.corrupted], ['normal', 0, false]);
+  assert.equal(E.craftRefusal(context(), ruined, {kind: 'restart', ledger: {'base:new': 1}}), 'no_base_price');
+  assert.equal(E.toolAvailable('base:new', 'challenge'), true);
+  // In the trial loop too: a corrupted item is put aside, and the fresh base can be crafted on.
+  const extra = 'globalThis.__script=null;nextCraftAction=function(C,P,st,rt){return __script.shift()(st);};';
+  const S = createEngine({extra}), amulet = S.BASES['2'], life = S.sMod(amulet.mods.find(m => m.name === LIFE && !m.des), 0);
+  const SC = Object.assign(S.planContext(amulet, [], [], [], 82, 'normal', 'custom', {basePrice: 5}), {league: 'challenge'});
+  SC.start = {rarity: 'rare', mods: [life], corrupted: true};
+  S.context.__script = [() => ({kind: 'restart', ledger: {'base:new': 1}}), () => ({kind: 'transmute', orb: 'transmute', side: 'any', minLvl: 0, ledger: {'orb:transmute': 1}}),
+    () => ({kind: 'terminal', status: 'completed', reason: 'targets_satisfied'})];
+  const trial = S.simTrial(SC, {version: 1, stages: {}, scope: 'full', S: {label: 'scripted'}, all: [], desTargets: []}, S.mulberry(1), {trace: true});
+  assert.equal(trial.status, 'completed'); assert.equal(trial.operations, 2);
+  assert.deepEqual([trial.terminalState.rarity, trial.terminalState.mods.length, trial.terminalState.corrupted], ['magic', 1, false]);
+  assert.equal(trial.trace[0].reset, true); assert.equal(trial.counts['base:new'], 1);
+  // A base price of 0 is a price ("bases are free").
+  assert.equal(E.craftMenu(context(82, {basePrice: 0})).filter(a => a.kind === 'restart').length, 1);
+  assert.equal(context(82, {basePrice: -1}).basePrice, null); assert.equal(context(82, {basePrice: 'cheap'}).basePrice, null);
+});
+
+test('the trial loop carries out the new actions: a random policy, 300 trials, every step replayed through the checker', () => {
+  // The policy is replaced by "any legal action, at random"; the loop itself (pending modifiers, starting over,
+  // the ledger and its cost) is the engine's.
+  const extra = `globalThis.__pick=null;nextCraftAction=function(C,P,st,rt){
+    if(st.__steps==null) Object.defineProperty(st,'__steps',{value:0,writable:true,enumerable:false});
+    const legal=legalCraftActions(C,st).filter(a=>a.kind!=='restart'||__pick()<0.15);
+    if(!legal.length || (st.__steps++>=14 && !(st.pending>0))) return {kind:'terminal',status:'completed',reason:'targets_satisfied'};
+    return Object.assign({stageId:'random'},legal[Math.floor(__pick()*legal.length)]);};`;
+  // POE2_CHECK_SEED=n runs it on other items and choices (used for the verification rounds).
+  const S = createEngine({extra}), bases = Object.values(S.BASES), R = prng(31337 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003);
+  S.context.__pick = R;
+  const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'random'}, all: [], desTargets: []};
+  const kinds = {}; let steps = 0, restarts = 0;
+  for (let n = 0; n < 300; n++) {
+    const base = bases[Math.floor(R() * bases.length)];
+    const C = Object.assign(S.planContext(base, [], [], [], [20, 44, 70, 82][Math.floor(R() * 4)], 'normal', 'custom', {basePrice: 3}), {league: R() < 0.5 ? 'standard' : 'challenge'});
+    const trial = S.simTrial(C, policy, S.mulberry(1000 + n), {trace: true});
+    assert.equal(trial.status, 'completed');
+    assert.deepEqual(bridge.replayTrial(S, C, trial), [], `trial ${n} on ${base.name}`);
+    // The cost is the ledger at the context's prices, a fresh base at the base price.
+    const priced = Object.entries(trial.counts).reduce((sum, [k, q]) => sum + q * C.p(k), 0);
+    near(trial.cost, priced, 'cost equals the ledger');
+    restarts += trial.counts['base:new'] || 0;
+    trial.trace.forEach(s => { kinds[s.kind] = (kinds[s.kind] || 0) + 1; steps++; });
+    assert.ok(!trial.terminalState.pending, 'no trial ends with modifiers still owed');
+  }
+  assert.ok(steps > 3000, `${steps} steps`);
+  for (const kind of ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'restart']) assert.ok(kinds[kind] > 0, kind);
+  assert.equal(kinds.roll, 3 * kinds.alch, 'three further modifiers for every Orb of Alchemy');
+  assert.equal(kinds.restart, restarts);
+  void checker;
+});
+
+test('planItem takes a price table and a base price for one call, and leaves the engine\'s prices as they were', () => {
+  const P = createEngine(), life = P.BASES['2'].mods.find(m => m.name === LIFE);
+  const quick = {screenN: 12, finalN: 60, screenMs: 0, finalMs: 0, minTrials: 10}, ask = {baseId: '2', targets: [{id: life.id, tier: 4}], seed: 7, search: quick};
+  const builtin = planItem(P, ask);
+  const cheap = planItem(P, {...ask, basePrice: 5, prices: {'Orb of Annulment': 5, 'Omen of Sinistral Annulment': 1, 'Omen of Dextral Annulment': 1, 'Omen of Sinistral Exaltation': 1}});
+  assert.ok(cheap.budgetExalted < builtin.budgetExalted / 5, `${cheap.budgetExalted} against ${builtin.budgetExalted}`);
+  assert.equal(cheap.basePriceExalted, 5); assert.equal(builtin.basePriceExalted, undefined);
+  assert.equal(P.PRICES.loaded, false); assert.deepEqual(Object.keys(P.PRICES.byName), []); assert.equal('basePrice' in P.PRICES, false);
+  assert.deepEqual(planItem(P, ask), builtin, 'the next call is not affected');
+  assert.throws(() => planItem(P, {...ask, prices: {'Orb of Annulment': -1}}), /Bad price for Orb of Annulment/);
+  assert.throws(() => planItem(P, {...ask, prices: [1, 2]}), /prices must be an object/);
+  assert.throws(() => planItem(P, {...ask, basePrice: -5}), /basePrice must be a number/);
+  assert.equal(P.PRICES.loaded, false, 'also after a refused call');
+});
