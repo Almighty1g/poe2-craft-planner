@@ -6,8 +6,9 @@
    with level and weight, essence outcomes) and compares what it says with what the engine does. When the two
    disagree, one of them is wrong, and the test fails until someone finds out which.
 
-   It covers the tools the simulator uses today: Orb of Transmutation, Regal Orb, the three Exalted Orbs, Orb of
-   Annulment, the Fracturing Orb, essences, and the omens that go with them.
+   It covers the tools the engine's rule functions know: the Orbs of Transmutation, Augmentation, Alchemy and
+   Annulment, Regal, Exalted and Chaos Orbs with their Greater and Perfect grades, the Fracturing Orb, essences,
+   the omens that go with them, and starting over on a fresh base.
 
    Where a rule comes from:
      [item]      the tool's own description in the game
@@ -37,16 +38,32 @@ function limits(item, rarity = item.rarity) {
 const craftedLimit = item => 1 + (item.plusCrafted || 0);
 
 // ---------- the tools ----------
-// [item] each orb's text. Minimum modifier levels: [item] "Minimum Modifier Level: 35" (Greater Exalted Orb), 50 (Perfect).
+// [item] each orb's text. Minimum modifier levels are the number in each Greater and Perfect orb's own text:
+// 44 and 70 for Transmutation and Augmentation, 35 and 50 for Regal, Exalted and Chaos.
 const ORBS = {
   'Orb of Transmutation': {act: 'transmute', minLevel: 0},
+  'Greater Orb of Transmutation': {act: 'transmute', minLevel: 44},
+  'Perfect Orb of Transmutation': {act: 'transmute', minLevel: 70},
+  'Orb of Augmentation': {act: 'augment', minLevel: 0},
+  'Greater Orb of Augmentation': {act: 'augment', minLevel: 44},
+  'Perfect Orb of Augmentation': {act: 'augment', minLevel: 70},
   'Regal Orb': {act: 'regal', minLevel: 0},
+  'Greater Regal Orb': {act: 'regal', minLevel: 35},
+  'Perfect Regal Orb': {act: 'regal', minLevel: 50},
   'Exalted Orb': {act: 'exalt', minLevel: 0},
   'Greater Exalted Orb': {act: 'exalt', minLevel: 35},
   'Perfect Exalted Orb': {act: 'exalt', minLevel: 50},
+  'Chaos Orb': {act: 'chaos', minLevel: 0},
+  'Greater Chaos Orb': {act: 'chaos', minLevel: 35},
+  'Perfect Chaos Orb': {act: 'chaos', minLevel: 50},
+  'Orb of Alchemy': {act: 'alchemy'},
   'Orb of Annulment': {act: 'annul'},
   'Fracturing Orb': {act: 'fracture'},
 };
+// Two steps that are not items. An Orb of Alchemy gives four modifiers at once; they are checked one at a time,
+// the first with the orb and each of the other three as a step of its own that must follow at once.
+// Starting over is putting the item aside and taking a fresh Normal base of the same kind.
+const NEXT_ALCHEMY = 'Orb of Alchemy: next modifier', NEW_BASE = 'New base';
 // [item] Sinistral omens act on prefixes, Dextral omens on suffixes. The Coronation omens can no longer be
 // obtained in a challenge league (client exchange data, patch 1.0.0.5.3); old copies exist in Standard.
 const OMENS = {
@@ -58,6 +75,10 @@ const OMENS = {
   'Omen of Dextral Coronation': {goesWith: 'regal', side: 'suffix', standardOnly: true},
   'Omen of Sinistral Crystallisation': {goesWith: 'swap', side: 'prefix'},
   'Omen of Dextral Crystallisation': {goesWith: 'swap', side: 'suffix'},
+  // [item] "your next Chaos Orb removes only Prefix / Suffix modifiers"; Whittling: "removes the lowest level modifier".
+  'Omen of Sinistral Erasure': {goesWith: 'chaos', side: 'prefix'},
+  'Omen of Dextral Erasure': {goesWith: 'chaos', side: 'suffix'},
+  'Omen of Whittling': {goesWith: 'chaos', whittling: true},
 };
 
 // ---------- reading the raw data ----------
@@ -83,7 +104,8 @@ function essenceOutcomes(base, name) {
 }
 
 // ---------- the item ----------
-// item: {base, itemLevel, rarity, mods: [{id, tier, crafted, fractured}], corrupted, sanctified, mirrored, plusSuffix, plusCrafted}
+// item: {base, itemLevel, rarity, mods: [{id, tier, crafted, fractured}], corrupted, sanctified, mirrored, plusSuffix, plusCrafted, pending}
+// pending: how many modifiers an Orb of Alchemy still owes the item (0 otherwise).
 // plusSuffix: 1 with the rune Serle's Triumph ("+1 Suffix Modifier allowed"); plusCrafted: 1 with Astrid's Creativity.
 // Everything that is wrong with an item as it stands. An empty list means the rules allow such an item to exist.
 function problems(item) {
@@ -134,6 +156,16 @@ const refuse = (rule, text) => ({refused: text, rule});
 const unsettled = (rule, text) => ({unsettled: text, rule});
 const even = list => list.map(x => Object.assign({p: 1 / list.length}, x));
 const blank = rarity => ({rarity, removed: null, added: null, fractured: null});
+// What kind of step these tools make on this item: one of transmute, augment, regal, exalt, chaos, alchemy,
+// alchemy-next, annul, fracture, upgrade (an essence on a Magic item), swap (an essence on a Rare item), restart.
+function actOf(item, tools) {
+  if (tools.length === 1 && tools[0] === NEW_BASE) return 'restart';
+  if (tools.length === 1 && tools[0] === NEXT_ALCHEMY) return 'alchemy-next';
+  const orb = tools.find(t => ORBS[t]);
+  if (orb) return ORBS[orb].act;
+  const essence = tools.find(t => !OMENS[t]), outcomes = essence ? essenceOutcomes(item.base, essence) : [];
+  return outcomes.length ? (outcomes[0].kind === 'u' ? 'upgrade' : 'swap') : null;
+}
 
 // ---------- using a tool ----------
 // tools: the names of everything used in one step, for example ["Greater Exalted Orb", "Omen of Dextral Exaltation"].
@@ -141,6 +173,20 @@ const blank = rarity => ({rarity, removed: null, added: null, fractured: null});
 // happens (the planner must not build on it), or {results: [{p, rarity, removed, added, fractured}], assumed: [...]}.
 // removed and fractured are modifiers of the item passed in; added is {id, tier, crafted}.
 function use(item, tools, {league = 'challenge'} = {}) {
+  // Starting over: any item can be put aside for a fresh Normal base of the same kind and level. Nothing carries over.
+  if (tools.length === 1 && tools[0] === NEW_BASE) return {assumed: [], results: [Object.assign(blank('normal'), {p: 1, reset: true})]};
+  // [glossary: Corrupted Items, Sanctified Items, Mirrored Items] "Most methods of item crafting and modification
+  // cannot be used on" such items. None of the tools here is an exception.
+  if (item.corrupted || item.sanctified || item.mirrored) return refuse('locked-item', 'A corrupted, sanctified or mirrored item cannot be crafted on.');
+  // The modifiers an Orb of Alchemy still owes come first, and only then.
+  const next = tools.length === 1 && tools[0] === NEXT_ALCHEMY;
+  if (next !== (item.pending > 0)) return next ? refuse('nothing-pending', 'No Orb of Alchemy is in progress.') : refuse('alchemy-unfinished', 'The Orb of Alchemy\'s remaining modifiers come first.');
+  if (next) {
+    const pool = rollPool(item, {}), total = pool.reduce((n, c) => n + c.weight, 0);
+    if (!(total > 0)) return refuse('nothing-can-roll', 'No modifier is left that can roll.');
+    return {assumed: ['the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
+      results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, pending: item.pending - 1}))};
+  }
   const orbs = tools.filter(t => ORBS[t]), omens = tools.filter(t => OMENS[t]), others = tools.filter(t => !ORBS[t] && !OMENS[t]);
   if (orbs.length + others.length !== 1) return refuse('one-tool', 'A step uses exactly one orb or one essence.');
   const essence = others.length ? essenceOutcomes(item.base, others[0]) : null;
@@ -151,18 +197,49 @@ function use(item, tools, {league = 'challenge'} = {}) {
   if (omens.length > 1) return refuse('two-omens', 'Two omens of one kind on one step.');
   const omen = omens.length ? OMENS[omens[0]] : null, side = omen ? omen.side : null, assumed = [];
   if (omen && omen.standardOnly && league !== 'standard') return refuse('not-in-this-league', `${omens[0]} cannot be obtained in a challenge league.`);
-  // [glossary: Corrupted Items, Sanctified Items, Mirrored Items] "Most methods of item crafting and modification
-  // cannot be used on" such items. None of the tools here is an exception.
-  if (item.corrupted || item.sanctified || item.mirrored) return refuse('locked-item', 'A corrupted, sanctified or mirrored item cannot be crafted on.');
   const lim = limits(item);
 
-  if (act === 'transmute' || act === 'regal' || act === 'exalt') {
-    const needs = {transmute: 'normal', regal: 'magic', exalt: 'rare'}[act];             // [item] each orb names the rarity it works on
+  if (act === 'alchemy') {
+    // [item] "Upgrades a Normal or Magic item to a Rare item with 4 random modifiers. Current modifiers are not retained."
+    if (item.rarity !== 'normal' && item.rarity !== 'magic') return refuse('wrong-rarity', 'Orb of Alchemy needs a Normal or Magic item.');
+    const empty = Object.assign({}, item, {mods: []}), pool = rollPool(empty, {rarity: 'rare'}), total = pool.reduce((n, c) => n + c.weight, 0);
+    if (!(total > 0)) return refuse('nothing-can-roll', 'No modifier can roll on this item.');
+    return {assumed: ['the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
+      results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, cleared: true, pending: 3}))};
+  }
+
+  if (act === 'chaos') {
+    // [item] "Removes a random modifier and augments a Rare item with a new random modifier."
+    if (item.rarity !== 'rare') return refuse('wrong-rarity', `${orbs[0]} needs a Rare item.`);
+    const minLevel = ORBS[orbs[0]].minLevel;
+    if (item.itemLevel < minLevel) return refuse('item-level-below-minimum', `${orbs[0]} needs item level ${minLevel}.`);
+    // [glossary: Fractured Modifiers] a fractured modifier cannot be removed. An Erasure omen limits the removal to one side.
+    let can = item.mods.filter(m => !m.fractured && (!side || sideOf(item, m) === side));
+    // [item: Omen of Whittling] the lowest-level modifier is the one removed. [players] the level is the modifier's
+    // own level, and a tie is broken at random.
+    if (omen && omen.whittling && can.length) { const low = Math.min(...can.map(m => levelOf(item, m))); can = can.filter(m => levelOf(item, m) === low); }
+    if (!can.length) return refuse('nothing-to-remove', 'No modifier the Chaos Orb can remove' + (side ? ` on the ${side} side.` : '.'));
+    if (can.length > 1) assumed.push('each removable modifier is equally likely to be the one removed');
+    if (minLevel) assumed.push('a modifier with no tier at or above the minimum level rolls at its highest tier');
+    // [players] the new modifier goes wherever there is room once the old one is gone, on either side.
+    const results = [];
+    for (const gone of can) {
+      const rest = Object.assign({}, item, {mods: item.mods.filter(m => m !== gone)});
+      const pool = rollPool(rest, {minLevel}), total = pool.reduce((n, c) => n + c.weight, 0);
+      if (!(total > 0)) return refuse('nothing-can-roll', 'After the removal no modifier is left that can roll.');
+      for (const c of pool) results.push(Object.assign(blank('rare'), {p: c.weight / total / can.length, removed: gone, added: {id: c.id, tier: c.tier, crafted: false}}));
+    }
+    return {assumed, results};
+  }
+
+  if (act === 'transmute' || act === 'augment' || act === 'regal' || act === 'exalt') {
+    const needs = {transmute: 'normal', augment: 'magic', regal: 'magic', exalt: 'rare'}[act];   // [item] each orb names the rarity it works on
     if (item.rarity !== needs) return refuse('wrong-rarity', `${orbs[0]} needs a ${needs} item.`);
     const minLevel = ORBS[orbs[0]].minLevel;
     // [glossary: Minimum Modifier Level] "cannot be used on items with an item level below the Minimum Modifier Level".
     if (item.itemLevel < minLevel) return refuse('item-level-below-minimum', `${orbs[0]} needs item level ${minLevel}.`);
-    const rarity = act === 'transmute' ? 'magic' : 'rare', after = limits(item, rarity);
+    // [item] Transmutation makes the item Magic, Augmentation leaves it Magic, a Regal Orb makes it Rare.
+    const rarity = act === 'transmute' || act === 'augment' ? 'magic' : 'rare', after = limits(item, rarity);
     const open = s => onSide(item, s).length < after[s];
     // [players] with a side omen the orb is refused when that side has no open slot, even if the other side has one.
     if (!(side ? open(side) : open('prefix') || open('suffix'))) return refuse('no-open-slot', 'No open modifier slot' + (side ? ` on the ${side} side.` : '.'));
@@ -232,9 +309,11 @@ function use(item, tools, {league = 'challenge'} = {}) {
 
 // The item after one result. The item passed in is not changed.
 function after(item, result) {
-  const mods = item.mods.filter(m => m !== result.removed).map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
+  if (result.reset) return Object.assign({}, item, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0});
+  const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
+  const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
   if (result.added) mods.push({id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: false});
-  return Object.assign({}, item, {rarity: result.rarity, mods});
+  return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0});
 }
 
-module.exports = {limits, problems, rollPool, use, after, essenceOutcomes, ORBS, OMENS};
+module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, ORBS, OMENS, NEXT_ALCHEMY, NEW_BASE};

@@ -25,7 +25,9 @@ const ORBS = {
   pregal:{av:"both",n:"Perfect Regal Orb",e:"✨",d:"Magic → Rare, adds 1 affix with modifier level 50+"},
   gchaos:{av:"both",n:"Greater Chaos Orb",e:"🌟",d:"Removes 1 random affix and adds 1 with modifier level 35+"},
   pchaos:{av:"both",n:"Perfect Chaos Orb",e:"✨",d:"Removes 1 random affix and adds 1 with modifier level 50+"},
+  gaug:{av:"both",n:"Greater Orb of Augmentation",e:"🌟",d:"Adds 1 affix to a Magic item with modifier level 44+"},
   paug:{av:"both",n:"Perfect Orb of Augmentation",e:"✨",d:"Adds 1 affix to a Magic item with modifier level 70+"},
+  gtransmute:{av:"both",n:"Greater Orb of Transmutation",e:"🌟",d:"Normal → Magic, adds 1 affix with modifier level 44+"},
   ptransmute:{av:"both",n:"Perfect Orb of Transmutation",e:"✨",d:"Normal → Magic, adds 1 affix with modifier level 70+"},
   hinekora:{av:"both",n:"Hinekora's Lock",e:"🔮",d:"Foresight — shows the result of the NEXT currency used on the item before you commit. Looking is free. The Lock is used up as soon as the item is changed in any way, so a shown result can only be avoided by changing the item with something else"}
 };
@@ -274,9 +276,18 @@ function costDisp(ex){
    every tier is below the minimum keeps its best tier the item can roll. A currency with a minimum
    modifier level can't be used on an item whose ITEM level is below that minimum. */
 const MIN_MOD_LVL={exalt:0, gexalt:CLIENT_FACTS.minModLevel["Greater Exalted Orb"], pexalt:CLIENT_FACTS.minModLevel["Perfect Exalted Orb"]};   // 35 and 50 in 1.0
+// Every orb that rolls a modifier, by family, with its minimum modifier level (0 for the plain orb). The numbers
+// are read from the client facts by the orb's in-game name, so a patch that changes them needs no edit here.
+const ORB_FAMILY={transmute:["transmute","gtransmute","ptransmute"],augment:["augment","gaug","paug"],regal:["regal","gregal","pregal"],
+  exalt:["exalt","gexalt","pexalt"],chaos:["chaos","gchaos","pchaos"]};
+const ORB_MIN_LVL={};
+Object.values(ORB_FAMILY).forEach(keys=>keys.forEach((k,i)=>{
+  ORB_MIN_LVL[k]=i===0?0:CLIENT_FACTS.minModLevel[ORBS[k].n];
+  if(!(ORB_MIN_LVL[k]>=0)) throw new Error("no minimum modifier level in the client facts for "+ORBS[k].n);
+}));
 const DEFAULT_ILVL=82;
 const ADD_OMEN={prefix:"sin_exalt",suffix:"dex_exalt"}, REGAL_OMEN={prefix:"sin_coronation",suffix:"dex_coronation"},
-  ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"};
+  ANNUL_OMEN={prefix:"sin_annul",suffix:"dex_annul"}, ERASE_OMEN={prefix:"sin_erase",suffix:"dex_erase"};
 /* ===================== LEAGUE AVAILABILITY (patch 1.0) =====================
    The client's CurrencyExchange table flags some items EnabledInStandardLeague but not
    EnabledInChallengeLeague: no longer obtainable in the challenge league, old copies still exist in Standard.
@@ -289,7 +300,7 @@ function craftLeagueKind(name){
 }
 // Essences and bones: the 1.0 client flags no essence or abyssal bone as Standard-only, so the whole kind is
 // available in both. A test checks every modelled essence and bone name against STANDARD_ONLY_NAMES.
-const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both"};
+const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both"};   // "base:new" = a fresh base item, when starting over
 // Every modelled tool has an explicit disposition: ORBS/OMENS entries carry av, essences and bones use their kind.
 // Anything unclassified returns undefined and is treated as unavailable in every league (fail closed).
 function toolAvailability(ledgerKey){
@@ -399,6 +410,7 @@ function mulberry(seed){ let a=seed>>>0; return ()=>{ a=a+0x6D2B79F5|0; let t=Ma
 // so no rune, including Serle's Triumph, can be placed in them.
 // The augment runes the planner knows as options of a craft. The names are the in-game ones, as in the price feed.
 const AUGMENT_RUNES={serles:"Serle's Triumph",astrids:"Astrid's Creativity"};
+const NEW_BASE="base:new";   // ledger key of one fresh base item (starting over)
 const NO_AUGMENT_SOCKET=new Set(["Ring","Amulet","Belt","Quiver"]);
 function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.has(base.name); }
 function simCtx(base,itemLvl,start,targets,des,mode,opts){
@@ -422,10 +434,14 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
     });
     return tabs[k]={items,cum,tot};
   };
-  const p=k=>{ if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
+  // Starting over needs the price of a fresh base of the same kind, in Exalted Orbs: opts.basePrice, or the one in
+  // PRICES. Without a price the planner never starts over.
+  const typed=opts&&opts.basePrice!=null?opts.basePrice:(typeof PRICES!=="undefined"?PRICES.basePrice:null);
+  const basePrice=typeof typed==="number"&&Number.isFinite(typed)&&typed>=0?typed:null;
+  const p=k=>{ if(k===NEW_BASE) return basePrice||0; if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
   // League mode follows the selected price league unless a caller sets C.league explicitly.
   const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
-  return {base,itemLvl,cap,extraSuffix,extraCrafted,start,targets:targets||[],des:des||[],mode,league,table,p};
+  return {base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,start,targets:targets||[],des:des||[],mode,league,table,p};
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -497,7 +513,11 @@ function rollFrom(tab,st,cap,R){
   for(const c of legal){ r-=c.mod.tiers[c.ti].weight; if(r<=0) return c; }
   return legal[legal.length-1];
 }
-const CRAFT_KINDS=["transmute","regal","exalt","annul","essence_upgrade","essence_replace","fracture"];
+// transmute, augment, regal, exalt: add one random modifier.  annul: remove one.  chaos: remove one, then add one.
+// alch: the item becomes Rare with four new modifiers; the first comes with the orb and the other three as "roll"
+// steps that cost nothing and must follow at once (item.pending counts them).  essence_upgrade, essence_replace,
+// fracture: as named.  restart: put the item aside and take a fresh Normal base (needs a base price).
+const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart"];
 // Is this modifier, or one of its group, among these modifiers?
 function sharesGroup(mods,mod){ const g=mod.groups||[]; return mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg))); }
 // The level of a modifier at its tier, from the base's data (Infinity when the base does not have it).
@@ -509,17 +529,34 @@ function modLevel(C,m){
 const pickUniform=(pool,R)=>pool[Math.min(pool.length-1,Math.floor(R()*pool.length))];
 // One action on one item: either why it cannot be used ({refusal}), or how its result is chosen:
 //   rarity    the item's rarity afterwards
+//   clear     true: every modifier on the item is discarded first (Orb of Alchemy)
 //   remove    {pool} one of these is removed, equal chances   |  {fixed} this one is removed
 //   add       {table} a weighted roll from this pool          |  {fixed} this modifier is added
 //   fracture  {pool} one of these is fractured, equal chances
+//   pending   how many "roll" steps must follow at once
+//   reset     true: the item is replaced by a fresh Normal base
 // keep (optional) says which modifiers the caller will not give up to a removal that is certain.
 function craftSpec(C,st,a,keep){
   switch(a.kind){
-    case "transmute": case "regal": case "exalt":
-      return {rarity:a.kind==="transmute"?"magic":a.kind==="regal"?"rare":st.rarity,add:{table:C.table(a.side,a.minLvl)}};
-    case "annul": {
-      const pool=st.mods.filter(m=>m.type===a.side && !m.fractured);
+    case "transmute": case "augment":
+      return {rarity:"magic",add:{table:C.table(a.side,a.minLvl)}};
+    case "regal": case "exalt":
+      return {rarity:a.kind==="regal"?"rare":st.rarity,add:{table:C.table(a.side,a.minLvl)}};
+    case "alch":      // "Upgrades a Normal or Magic item to a Rare item with 4 random modifiers. Current modifiers are not retained."
+      return {rarity:"rare",clear:true,add:{table:C.table("any",0)},pending:3};
+    case "roll":
+      return {rarity:st.rarity,add:{table:C.table("any",0)},pending:st.pending-1};
+    case "restart":
+      return {rarity:"normal",reset:true};
+    case "annul": {   // side "any": no omen, any modifier that is not fractured
+      const pool=st.mods.filter(m=>(a.side==="any"||m.type===a.side) && !m.fractured);
       return pool.length?{rarity:st.rarity,remove:{pool}}:{refusal:"no_removable_modifier"};
+    }
+    case "chaos": {   // removes one modifier, then adds one where there is room, on either side
+      let pool=st.mods.filter(m=>!m.fractured && (a.removal!=="prefix"&&a.removal!=="suffix" || m.type===a.removal));
+      // Omen of Whittling: the modifier with the lowest modifier level goes; a tie is broken at random.
+      if(a.removal==="whittle" && pool.length){ const low=Math.min(...pool.map(m=>modLevel(C,m))); pool=pool.filter(m=>modLevel(C,m)===low); }
+      return pool.length?{rarity:st.rarity,remove:{pool},add:{table:C.table("any",a.minLvl)}}:{refusal:"no_removable_modifier"};
     }
     case "essence_upgrade": case "essence_replace": {
       if(st.mods.filter(m=>m.crafted).length>=craftedCap(C.cap)) return {refusal:"crafted_slot_occupied"};
@@ -560,39 +597,61 @@ function craftDraw(C,st,a,R,keep){
   if(spec.add){
     if(spec.add.fixed) added=spec.add.fixed;
     else {
-      const rolled=rollFrom(spec.add.table,{rarity:spec.rarity,mods:st.mods},C.cap,R);
+      // The new modifier is rolled onto the item as it is after the removal (or empty, for an Orb of Alchemy).
+      const rolled=rollFrom(spec.add.table,{rarity:spec.rarity,mods:spec.clear?[]:removed?st.mods.filter(m=>m!==removed):st.mods},C.cap,R);
       if(!rolled) return {refusal:"empty_eligible_pool"};
       added=sMod(rolled.mod,rolled.ti);
     }
   }
-  return {rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
+  const result={rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
+  return spec.clear||spec.reset||spec.pending!=null?craftExtras(result,spec):result;
+}
+// The parts of a result that only the newer actions have.
+function craftExtras(result,spec){
+  if(spec.clear) result.cleared=true;
+  if(spec.reset) result.reset=true;
+  if(spec.pending!=null) result.pending=spec.pending;
+  return result;
 }
 // What holds for every action before its own rule is looked at: the action is one the engine knows, the item
 // can still be changed, an orb is used on the rarity it works on, and a Greater or Perfect orb on an item of
 // at least its minimum modifier level. (An Annulment on a Normal item is refused further down: nothing to remove.)
-const ORB_RARITY={transmute:"normal",regal:"magic",exalt:"rare"}, ADD_SIDES=["any","prefix","suffix"];
+const ORB_RARITY={transmute:["normal"],augment:["magic"],regal:["magic"],exalt:["rare"],chaos:["rare"],alch:["normal","magic"],roll:["rare"]};
+const ADD_SIDES=["any","prefix","suffix"], CHAOS_REMOVALS=["any","prefix","suffix","whittle"];
 function craftPrecheck(C,st,a){
   if(!CRAFT_KINDS.includes(a.kind)) return "unknown_policy_action";
+  // A fresh base can replace any item, whatever state it is in; it only needs a price.
+  if(a.kind==="restart") return C.basePrice==null?"no_base_price":null;
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
+  // The three modifiers still owed by an Orb of Alchemy come before anything else, and only then.
+  if(st.pending>0 ? a.kind!=="roll" : a.kind==="roll") return st.pending>0?"roll_pending":"unknown_policy_action";
   const needs=ORB_RARITY[a.kind];
   if(needs){
-    if(st.rarity!==needs) return "wrong_rarity_for_orb";
+    if(!needs.includes(st.rarity)) return "wrong_rarity_for_orb";
+    if(a.kind==="alch"||a.kind==="roll") return null;
     if(!ADD_SIDES.includes(a.side) || !(a.minLvl>=0)) return "unknown_policy_action";
+    if(a.kind==="chaos" && (a.side!=="any" || !CHAOS_REMOVALS.includes(a.removal))) return "unknown_policy_action";
     if(C.itemLvl<a.minLvl) return "ineligible_currency";
   }
   if((a.kind==="essence_upgrade"||a.kind==="essence_replace") && !(a.output&&a.output.id)) return "unknown_policy_action";
   return null;
 }
 // The modifiers a weighted roll can give on this item, with the total of their weights.
-function craftRollPool(C,st,spec){
-  const probe={rarity:spec.rarity,mods:st.mods},items=spec.add.table.items.filter(c=>legalAdd(probe,c.mod,C.cap));
+function craftRollPool(C,mods,spec){
+  const probe={rarity:spec.rarity,mods},items=spec.add.table.items.filter(c=>legalAdd(probe,c.mod,C.cap));
   return {items,tot:items.reduce((n,c)=>n+c.mod.tiers[c.ti].weight,0)};
 }
+// The modifier that a result's removal takes away, one entry per possibility (null: nothing is removed).
+function craftRemovals(spec){ return spec.remove?(spec.remove.fixed?[spec.remove.fixed]:spec.remove.pool):[null]; }
+// The modifiers the new one is rolled onto: none after an Orb of Alchemy, else the item without the removed one.
+function craftRollBase(st,spec,removed){ return spec.clear?[]:removed?st.mods.filter(m=>m!==removed):st.mods; }
 // Why this action cannot be used on this item, or null when the rules allow it. No randomness.
 function craftRefusal(C,st,a,keep){
   const early=craftPrecheck(C,st,a); if(early) return early;
   const spec=craftSpec(C,st,a,keep); if(spec.refusal) return spec.refusal;
-  return spec.add&&spec.add.table&&!(craftRollPool(C,st,spec).tot>0)?"empty_eligible_pool":null;
+  // A roll must be able to give something, whichever modifier was removed before it.
+  if(spec.add&&spec.add.table&&craftRemovals(spec).some(m=>!(craftRollPool(C,craftRollBase(st,spec,m),spec).tot>0))) return "empty_eligible_pool";
+  return null;
 }
 const CRAFT_REFUSAL_TEXT={
   unknown_policy_action:"This is not an action the planner knows.",
@@ -606,42 +665,62 @@ const CRAFT_REFUSAL_TEXT={
   unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
   essence_above_item_level:"The essence's modifier is above the item's level; not confirmed that the game allows this.",
   illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
-  ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured or crafted one."};
+  ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured or crafted one.",
+  roll_pending:"The Orb of Alchemy's remaining modifiers come first.",
+  no_base_price:"Starting over needs the price of a fresh base."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
 // Throws when the rules refuse the action, so a wrong plan cannot run silently; ask craftRefusal first.
 function craftOutcomes(C,st,a,keep){
   const refusal=craftRefusal(C,st,a,keep);
   if(refusal) throw Object.assign(new Error(`${a.kind}: ${CRAFT_REFUSAL_TEXT[refusal]||refusal}`),{code:refusal});
-  const spec=craftSpec(C,st,a,keep), one={rarity:spec.rarity,removed:null,added:null,fractured:null};
-  if(spec.fracture) return spec.fracture.pool.map(m=>Object.assign({},one,{p:1/spec.fracture.pool.length,fractured:m}));
-  const removals=spec.remove?(spec.remove.fixed?[spec.remove.fixed]:spec.remove.pool):[null];
-  if(!spec.add || spec.add.fixed)
-    return removals.map(m=>Object.assign({},one,{p:1/removals.length,removed:m,added:spec.add?spec.add.fixed:null}));
-  const pool=craftRollPool(C,st,spec);
-  return pool.items.map(c=>Object.assign({},one,{p:c.mod.tiers[c.ti].weight/pool.tot,added:sMod(c.mod,c.ti)}));
+  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.pending!=null;
+  const make=(p,removed,added,fractured)=>{ const r={p,rarity:spec.rarity,removed,added,fractured}; return extra?craftExtras(r,spec):r; };
+  if(spec.fracture) return spec.fracture.pool.map(m=>make(1/spec.fracture.pool.length,null,null,m));
+  const removals=craftRemovals(spec), out=[];
+  for(const m of removals){
+    if(!spec.add || spec.add.fixed){ out.push(make(1/removals.length,m,spec.add?spec.add.fixed:null,null)); continue; }
+    const pool=craftRollPool(C,craftRollBase(st,spec,m),spec);
+    pool.items.forEach(c=>out.push(make(c.mod.tiers[c.ti].weight/pool.tot/removals.length,m,sMod(c.mod,c.ti),null)));
+  }
+  return out;
 }
 // The item's modifiers after a result, as a new list.
 function craftResultMods(st,result){
-  let mods=result.removed?st.mods.filter(m=>m!==result.removed):st.mods.slice();
+  if(result.reset) return [];
+  let mods=result.cleared?[]:result.removed?st.mods.filter(m=>m!==result.removed):st.mods.slice();
   if(result.fractured) mods=mods.map(m=>m===result.fractured?Object.assign({},m,{fractured:true}):m);
   if(result.added) mods.push(result.added);
   return mods;
 }
 // The item after a result. The item passed in is not changed.
 function craftResultState(st,result){
-  return Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
+  const next=Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
+  if(result.reset) next.corrupted=next.sanctified=next.mirrored=false;
+  if(result.pending>0) next.pending=result.pending; else delete next.pending;
+  return next;
 }
 // Every action the engine knows for this base, each with the currency it uses up. Built once per context.
 function craftMenu(C){
   if(C.menu) return C.menu;
-  const sides=["prefix","suffix"],menu=[{kind:"transmute",side:"any",minLvl:0,ledger:{"orb:transmute":1}},
-    {kind:"regal",side:"any",minLvl:0,ledger:{"orb:regal":1}}];
-  sides.forEach(side=>menu.push({kind:"regal",side,minLvl:0,ledger:{"orb:regal":1,["omen:"+REGAL_OMEN[side]]:1}}));
-  Object.keys(MIN_MOD_LVL).forEach(orb=>{
-    menu.push({kind:"exalt",orb,side:"any",minLvl:MIN_MOD_LVL[orb],ledger:{["orb:"+orb]:1}});
-    sides.forEach(side=>menu.push({kind:"exalt",orb,side,minLvl:MIN_MOD_LVL[orb],ledger:{["orb:"+orb]:1,["omen:"+ADD_OMEN[side]]:1}}));
+  const sides=["prefix","suffix"],menu=[],orb=k=>({orb:k,minLvl:ORB_MIN_LVL[k]});
+  ORB_FAMILY.transmute.forEach(k=>menu.push({kind:"transmute",...orb(k),side:"any",ledger:{["orb:"+k]:1}}));
+  ORB_FAMILY.augment.forEach(k=>menu.push({kind:"augment",...orb(k),side:"any",ledger:{["orb:"+k]:1}}));
+  ORB_FAMILY.regal.forEach(k=>{
+    menu.push({kind:"regal",...orb(k),side:"any",ledger:{["orb:"+k]:1}});
+    sides.forEach(side=>menu.push({kind:"regal",...orb(k),side,ledger:{["orb:"+k]:1,["omen:"+REGAL_OMEN[side]]:1}}));
   });
+  menu.push({kind:"alch",ledger:{"orb:alch":1}},{kind:"roll",ledger:{}});
+  ORB_FAMILY.exalt.forEach(k=>{
+    menu.push({kind:"exalt",...orb(k),side:"any",ledger:{["orb:"+k]:1}});
+    sides.forEach(side=>menu.push({kind:"exalt",...orb(k),side,ledger:{["orb:"+k]:1,["omen:"+ADD_OMEN[side]]:1}}));
+  });
+  menu.push({kind:"annul",side:"any",ledger:{"orb:annul":1}});
   sides.forEach(side=>menu.push({kind:"annul",side,ledger:{"orb:annul":1,["omen:"+ANNUL_OMEN[side]]:1}}));
+  ORB_FAMILY.chaos.forEach(k=>{
+    menu.push({kind:"chaos",...orb(k),side:"any",removal:"any",ledger:{["orb:"+k]:1}});
+    menu.push({kind:"chaos",...orb(k),side:"any",removal:"whittle",ledger:{["orb:"+k]:1,"omen:whittle":1}});
+    sides.forEach(side=>menu.push({kind:"chaos",...orb(k),side:"any",removal:side,ledger:{["orb:"+k]:1,["omen:"+ERASE_OMEN[side]]:1}}));
+  });
   // Essences with one fixed outcome on this base (the same ones simEssenceRecipe offers).
   C.base.mods.forEach(raw=>(raw.ess||[]).forEach(e=>{
     if(raw.des || e.alt || !Number.isInteger(e.ti) || !raw.tiers[e.ti]) return;
@@ -651,6 +730,7 @@ function craftMenu(C){
       ledger:{["ess:"+e.n]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1}}));
   }));
   menu.push({kind:"fracture",ledger:{"orb:fracture":1}});
+  if(C.basePrice!=null) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});
   return C.menu=menu;
 }
 // The actions the rules allow on this item now. Tools the craft's league cannot obtain are left out.
@@ -869,7 +949,7 @@ function policyAction(C,policy,st,rt){
   return {stageId:"validate",kind:"terminal",status:"failed",reason:"incomplete_policy"};
 }
 
-function simSnapshot(st){ return {rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))}; }
+function simSnapshot(st){ return Object.assign({rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?{pending:st.pending}:{}); }
 function simStopReason(opts){
   if(opts.signal && opts.signal.aborted) return "cancelled";
   if(opts.deadline && (opts.now||Date.now)()>=opts.deadline) return "deadline";
@@ -902,12 +982,14 @@ function* simTrialSteps(C,S,R,opts){
     if(simStateError({rarity:result.rarity,mods},C.cap)) return finish("failed","illegal_result_state");
     for(const [k,q] of Object.entries(a.ledger||{})){ counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); }
     st.rarity=result.rarity; st.mods=mods;
+    if(result.pending!=null) st.pending=result.pending;
+    if(result.reset){ st.corrupted=st.sanctified=st.mirrored=false; st.pending=0; rt.replUsed=false; }
     if(a.kind==="essence_replace") rt.replUsed=true;
     actions+=used; operations++;
     const {removed,added,fractured}=result;
     if(opts.trace) trace.push({stageId:a.stageId,kind:a.kind,targetId:a.targetId||null,side:a.side||null,ledger:Object.assign({},a.ledger),
       removed:removed?sMod(removed,removed.ti):null,added:added?sMod(added,added.ti):null,
-      fractured:fractured?fractured.id:null,state:simSnapshot(st)});
+      fractured:fractured?fractured.id:null,...(result.cleared?{cleared:true}:{}),...(result.reset?{reset:true}:{}),state:simSnapshot(st)});
     if(operations%24===0) yield {type:"actions",actions,operations,cost};
   }
 }

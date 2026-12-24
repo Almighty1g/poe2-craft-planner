@@ -175,14 +175,15 @@ test('the replay notices a wrong trace: seven ways of falsifying a true one are 
   // A true trace, made step by step with the engine's own rule functions on an amulet.
   const C = Object.assign(E.planContext(AMULET, [], [], [], 82, 'normal', 'custom'), {league: 'challenge'});
   const menu = E.craftMenu(C), find = (kind, side, orb) => menu.find(a => a.kind === kind && (side == null || a.side === side) && (orb == null || a.orb === orb));
+  const plainOrb = {transmute: 'transmute', regal: 'regal'};
   const R = E.mulberry(21), trace = []; let st = E.craftStart(C);
   const step = a => {
     const r = E.craftDraw(C, st, a, R); assert.ok(!r.refusal, `${a.kind}: ${r.refusal}`);
     st = E.craftResultState(st, r);
     trace.push({kind: a.kind, side: a.side || null, ledger: {...a.ledger}, removed: r.removed, added: r.added, fractured: r.fractured ? r.fractured.id : null, state: st});
   };
-  [find('transmute'), find('regal', 'any'), find('exalt', 'prefix', 'exalt'), find('exalt', 'suffix', 'exalt'), find('fracture')].forEach(step);
-  step(E.legalCraftActions(C, st).find(a => a.kind === 'annul'));
+  [find('transmute', 'any', plainOrb.transmute), find('regal', 'any', plainOrb.regal), find('exalt', 'prefix', 'exalt'), find('exalt', 'suffix', 'exalt'), find('fracture')].forEach(step);
+  step(E.legalCraftActions(C, st).find(a => a.kind === 'annul' && a.side !== 'any'));
   const truth = JSON.parse(JSON.stringify({trace}));
   assert.deepEqual(bridge.replayTrial(E, C, truth), [], 'the true trace is clean');
 

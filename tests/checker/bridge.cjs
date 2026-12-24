@@ -5,21 +5,24 @@ const checker = require('./rules.cjs');
 
 // The engine's item, as the checker's. base is the raw record from renderer/data.js.
 function itemOf(E, C, st) {
-  return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0, plusCrafted: C.extraCrafted ? 1 : 0,
+  return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0, plusCrafted: C.extraCrafted ? 1 : 0, pending: st.pending || 0,
     corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
     mods: st.mods.map(m => ({id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured}))};
 }
-// The in-game names of what a step uses up, from the engine's ledger of that step.
-function toolsOf(E, ledger) {
+// The in-game names of what a step uses up, from the engine's ledger of that step. Two steps use up no item:
+// a further modifier of an Orb of Alchemy (kind "roll", empty ledger) and a fresh base (ledger "base:new").
+function toolsOf(E, ledger, kind) {
+  if (kind === 'roll') return [checker.NEXT_ALCHEMY];
   return Object.keys(ledger || {}).map(key => {
-    const i = key.indexOf(':'), kind = key.slice(0, i), name = key.slice(i + 1);
-    if (kind === 'orb') return E.ORBS[name] ? E.ORBS[name].n : 'unknown orb ' + name;
-    if (kind === 'omen') return E.OMENS[name] ? E.OMENS[name].n : 'unknown omen ' + name;
+    const i = key.indexOf(':'), what = key.slice(0, i), name = key.slice(i + 1);
+    if (what === 'orb') return E.ORBS[name] ? E.ORBS[name].n : 'unknown orb ' + name;
+    if (what === 'omen') return E.OMENS[name] ? E.OMENS[name].n : 'unknown omen ' + name;
+    if (what === 'base') return checker.NEW_BASE;
     return name;                                     // essences are entered under their own name
   });
 }
 const modKey = m => m ? `${m.id}|${m.tier == null ? m.ti : m.tier}` : '-';
-const itemKey = item => item.rarity + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
 const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
 const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? r.fractured.id : '-'].join(' ');
@@ -32,7 +35,7 @@ function replayTrial(E, C, trial) {
   const start = checker.problems(item);
   start.forEach(p => found.push({step: -1, rule: 'start:' + p.rule, text: p.text}));
   trial.trace.forEach((step, i) => {
-    const tools = toolsOf(E, step.ledger), verdict = checker.use(item, tools, {league: C.league || 'challenge'});
+    const tools = toolsOf(E, step.ledger, step.kind), verdict = checker.use(item, tools, {league: C.league || 'challenge'});
     const where = {step: i, kind: step.kind, tools};
     if (verdict.refused) found.push({...where, rule: verdict.rule, text: verdict.refused});
     else if (verdict.unsettled) found.push({...where, rule: 'unsettled:' + verdict.rule, text: verdict.unsettled});
@@ -55,7 +58,7 @@ function replayTrial(E, C, trial) {
 //   engine-refuses-allowed    the engine will not do it, the rules allow it
 //   chances-differ            both allow it and disagree on the results or their chances
 function compareAction(E, C, st, action) {
-  const item = itemOf(E, C, st), tools = toolsOf(E, action.ledger);
+  const item = itemOf(E, C, st), tools = toolsOf(E, action.ledger, action.kind);
   const verdict = checker.use(item, tools, {league: C.league || 'challenge'});
   const league = C.league || 'challenge';
   const engineReason = Object.keys(action.ledger || {}).some(k => !E.toolAvailable(k, league)) ? 'tool_unavailable_in_league' : E.craftRefusal(C, st, action);

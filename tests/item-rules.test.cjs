@@ -325,23 +325,31 @@ test('craftResultState returns a new item and leaves the one passed in untouched
 
 // ---------- the list of legal actions ----------
 
-test('legal actions by stage: only Transmutation on a Normal item; Regal, Annulment and essences on a Magic one; the Rare tools on a Rare one', () => {
+test('legal actions by stage: what can be used on a Normal, a Magic and a Rare item', () => {
   const C = context(), kinds = st => [...new Set(E.legalCraftActions(C, st).map(a => a.kind))].sort();
-  assert.deepEqual(kinds(item('normal')), ['transmute']);
-  assert.deepEqual(kinds(item('magic', [mod(FIRE)])), ['annul', 'essence_upgrade', 'regal']);
-  assert.deepEqual(kinds(item('magic', [])), ['essence_upgrade', 'regal'], 'nothing to remove');
-  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(STR)])), ['annul', 'essence_replace', 'exalt']);
-  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(MANA), mod(FIRE), mod(COLD)])), ['annul', 'exalt', 'fracture']);
-  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(MANA), mod(SPIRIT), mod(FIRE), mod(COLD), mod(STR)])), ['annul', 'fracture'], 'a full item takes no more modifiers');
+  assert.deepEqual(kinds(item('normal')), ['alch', 'transmute']);
+  assert.deepEqual(kinds(item('magic', [mod(FIRE)])), ['alch', 'annul', 'augment', 'essence_upgrade', 'regal']);
+  assert.deepEqual(kinds(item('magic', [])), ['alch', 'augment', 'essence_upgrade', 'regal'], 'nothing to remove');
+  assert.deepEqual(kinds(item('magic', [mod(FIRE), mod(LIFE)])), ['alch', 'annul', 'essence_upgrade', 'regal'], 'a full Magic item takes no Augmentation');
+  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(STR)])), ['annul', 'chaos', 'essence_replace', 'exalt']);
+  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(MANA), mod(FIRE), mod(COLD)])), ['annul', 'chaos', 'exalt', 'fracture']);
+  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(MANA), mod(SPIRIT), mod(FIRE), mod(COLD), mod(STR)])), ['annul', 'chaos', 'fracture'], 'a full item takes no more modifiers, but a Chaos Orb swaps one');
+  assert.deepEqual(kinds(item('rare', [])), ['exalt'], 'nothing to remove or swap');
   assert.deepEqual(kinds(item('rare', [mod(LIFE)], {corrupted: true})), []);
-  // Every listed action names what it uses up, and the three Exalted grades follow the item level.
-  const orbs = lvl => [...new Set(E.legalCraftActions(context(AMULET, lvl), item('rare', [mod(LIFE, 8)])).filter(a => a.kind === 'exalt').map(a => a.orb))];
-  assert.deepEqual(orbs(34), ['exalt']); assert.deepEqual(orbs(35), ['exalt', 'gexalt']); assert.deepEqual(orbs(50), ['exalt', 'gexalt', 'pexalt']);
+  // Every listed action names what it uses up, and the grades follow the item level.
+  const orbs = (lvl, st, kind) => [...new Set(E.legalCraftActions(context(AMULET, lvl), st).filter(a => a.kind === kind).map(a => a.orb))];
+  const rare = item('rare', [mod(LIFE, 8)]), magic = item('magic', [mod(LIFE, 8)]);
+  assert.deepEqual(orbs(34, rare, 'exalt'), ['exalt']); assert.deepEqual(orbs(35, rare, 'exalt'), ['exalt', 'gexalt']); assert.deepEqual(orbs(50, rare, 'exalt'), ['exalt', 'gexalt', 'pexalt']);
+  assert.deepEqual(orbs(49, rare, 'chaos'), ['chaos', 'gchaos']); assert.deepEqual(orbs(50, rare, 'chaos'), ['chaos', 'gchaos', 'pchaos']);
+  assert.deepEqual(orbs(43, item('normal'), 'transmute'), ['transmute']); assert.deepEqual(orbs(44, item('normal'), 'transmute'), ['transmute', 'gtransmute']);
+  assert.deepEqual(orbs(70, item('normal'), 'transmute'), ['transmute', 'gtransmute', 'ptransmute']);
+  assert.deepEqual(orbs(69, magic, 'augment'), ['augment', 'gaug']); assert.deepEqual(orbs(70, magic, 'augment'), ['augment', 'gaug', 'paug']);
+  assert.deepEqual(orbs(34, magic, 'regal'), ['regal']); assert.deepEqual(orbs(50, magic, 'regal'), ['regal', 'gregal', 'pregal']);
   assert.ok(E.legalCraftActions(C, item('rare', [mod(LIFE)])).every(a => Object.keys(a.ledger).length >= 1));
 });
 
 test('legal actions respect the league: a forced-side Regal needs a Coronation omen, which only Standard has', () => {
-  const st = item('magic', [mod(FIRE)]), sides = league => [...E.legalCraftActions(Object.assign(context(), {league}), st)].filter(a => a.kind === 'regal').map(a => a.side);
+  const st = item('magic', [mod(FIRE)]), sides = league => [...new Set([...E.legalCraftActions(Object.assign(context(), {league}), st)].filter(a => a.kind === 'regal').map(a => a.side))];
   assert.deepEqual(sides('challenge'), ['any']);
   assert.deepEqual(sides('standard'), ['any', 'prefix', 'suffix']);
 });
