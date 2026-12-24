@@ -28,7 +28,15 @@ function solverModel(C){
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
   const hit=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];
   // A blocker that is crafted or desecrated can only be on the item the craft starts with; it is a type of its own.
-  const blockerType=(side,mask,flag)=>{ const k=side+"|"+mask.join(",")+"|"+(flag||""); if(!bindex.has(k)){ bindex.set(k,btypes.length); btypes.push({side,mask,flag:flag||"",key:k}); bw.push({}); } return bindex.get(k); };
+  const blockerType=(side,mask,flag,name)=>{ const k=side+"|"+mask.join(",")+"|"+(flag||""); if(!bindex.has(k)){ bindex.set(k,btypes.length); btypes.push({side,mask,flag:flag||"",key:k,name:name||""}); bw.push({}); } return bindex.get(k); };
+  // The ordinary modifiers on the starting item that are to be removed are followed by name: each is a kind of its
+  // own that blocks nothing (mask empty, flag "u" + id). The item's first steps are then worked out with the real
+  // pool, not an average. They must go, and must go again if they come back. When other modifiers may stay on the
+  // finished item (C.leftovers) these are the only ordinary modifiers that still have to go.
+  // A crafted or desecrated one is counted with the other crafted and desecrated modifiers, which always go.
+  const leftovers=!!C.leftovers, mustGo=new Map();
+  const blocksOrIs=m=>T.some(t=>!t.des && t.id===m.id && t.side===m.type) || T.some(t=>(m.groups||[]).some(g=>t.groups.includes(g)));
+  for(const m of C.start.mods){ if(!m.crafted && !m.des && !T.some(t=>simSatisfies(m,t.flat)) && !blocksOrIs(m)) mustGo.set(m.id,-1); }
   T.forEach((t,i)=>{ if(!t.des) t.lowType=blockerType(t.side,[i]); });      // a worse tier of the target itself
   const others=[];
   levels.forEach(L=>{ junk[L]=W(); T.forEach((t,i)=>{ hit[i][L]=0; low[i][L]=0; }); });
@@ -44,6 +52,7 @@ function solverModel(C){
     }
     const mask=T.map((t,i)=>(m.groups||[]).some(g=>t.groups.includes(g))?i:-1).filter(i=>i>=0);
     if(mask.length){ const b=blockerType(m.type,mask); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
+    else if(mustGo.has(m.id)){ const b=blockerType(m.type,[],"u"+m.id,m.name); btypes[b].groups=m.groups||[]; mustGo.set(m.id,b); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
     else { others.push(m); levels.forEach(L=>{ junk[L][m.type]+=weightAt(m,L); }); }
   }
   levels.forEach(L=>btypes.forEach((b,k)=>{ if(bw[k][L]==null) bw[k][L]=0; }));
@@ -58,7 +67,15 @@ function solverModel(C){
         let gone=0; for(const m of others) if(m.type===x && (m===j || (m.groups||[]).some(g=>(j.groups||[]).includes(g)))) gone+=weightAt(m,L);
         sum+=pj*gone; }
       exc[s][x][L]=sum; }); }); });
-  const M={C,base,ilvl,levels,T,n,hit,low,junk,btypes,bw,exc,sides,blockerType};
+  for(const [id,b] of mustGo) if(b<0) mustGo.delete(id);              // (not a modifier of this base's list: counted with the others)
+  // What a named modifier takes out of a roll while it is on the item: the other modifiers of its groups (own[k],
+  // per side and level) and the named modifiers of its groups (clash[k]).
+  const own={}, clash={};
+  for(const k of mustGo.values()){
+    const g=btypes[k].groups; own[k]={}; clash[k]=[...mustGo.values()].filter(q=>q!==k && btypes[q].groups.some(x=>g.includes(x)));
+    sides.forEach(x=>{ own[k][x]={}; levels.forEach(L=>{ own[k][x][L]=others.reduce((sum,m)=>sum+(m.type===x && (m.groups||[]).some(y=>g.includes(y))?weightAt(m,L):0),0); }); });
+  }
+  const M={C,base,ilvl,levels,T,n,hit,low,junk,btypes,bw,exc,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],own,clash};
   // The starting item may carry blockers of a kind no roll produces: give them their types before solving.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d"); levels.forEach(L=>{ bw[k][L]=0; }); } }
   M.freshKey=solverKey(solverFresh(M));
@@ -74,11 +91,12 @@ function solverMask(M,m){
 // ---------- a position ----------
 // {r: "normal"|"magic"|"rare", pend, t: per target 0 absent | 1 present, f: per target fractured, c: per target crafted,
 //  b: per blocker type how many are on the item, j: {prefix, suffix} other modifiers that are plain,
-//  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated, dead}
+//  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated,
+//  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay)}
 const SOLVER_DEAD="dead";
 function solverFresh(M){ return {r:"normal",pend:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
-  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0}}; }
-function solverClone(s){ return {r:s.r,pend:s.pend,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd}}; }
+  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0}}; }
+function solverClone(s){ return {r:s.r,pend:s.pend,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf}}; }
 // The key is worked out once and kept on the position, so a position must not be changed after its key was asked for
 // (every step makes a copy first; solverClone does not copy the key).
 function solverKey(s){
@@ -87,7 +105,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix;
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix;
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -96,37 +114,49 @@ function solverPosition(M,st){
   for(const m of st.mods){
     const i=M.T.findIndex((t,k)=>!s.t[k] && simSatisfies(m,t.flat));
     if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted?1:0; continue; }
-    if(m.fractured) return SOLVER_DEAD;                       // an unwanted modifier that can never be removed
     const mask=solverMask(M,m);
+    if(m.fractured){
+      // An unwanted modifier that can never be removed ends the craft, unless other modifiers may stay and this is
+      // one of them (not marked for removal, not in a wanted modifier's way): it then stays for good and keeps its slot.
+      if(M.leftovers && !mask && !m.crafted && !m.des && !M.mustGo.has(m.id)){ s.jf[m.type]++; continue; }
+      return SOLVER_DEAD;
+    }
     if(mask){
       const flag=m.crafted?"c":m.des?"d":"", k=M.btypes.findIndex(b=>b.side===m.type && b.flag===flag && b.mask.join(",")===mask.join(","));
       if(k<0) return SOLVER_DEAD;                             // a blocker of a kind the plan does not know: no plan from here
       s.b[k]++; continue;
     }
+    const marked=!m.crafted && !m.des?M.mustGo.get(m.id):undefined;
+    if(marked!=null){ s.b[marked]++; continue; }                  // one of the starting item's modifiers that are to be removed
     (m.crafted?s.jc:m.des?s.jd:s.j)[m.type]++;
   }
   return s;
 }
 function solverCount(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side];
+  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side];
   M.T.forEach((t,i)=>{ if(s.t[i] && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
 }
 const solverCrafted=(M,s)=>s.c.reduce((a,x)=>a+x,0)+s.jc.prefix+s.jc.suffix+M.btypes.reduce((a,b,k)=>a+(b.flag==="c"?s.b[k]:0),0);
 const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i));
+// Finished: every wanted modifier is on the item, nothing blocks one, nothing marked for removal is left, and no
+// crafted or desecrated modifier that was not asked for. Other modifiers must be gone too, unless they may stay.
 function solverDone(M,s){
-  return s!==SOLVER_DEAD && s.pend===0 && s.t.every(x=>x===1) && s.b.every(x=>x===0)
-    && s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix===0;
+  if(s===SOLVER_DEAD || s.pend!==0 || !s.t.every(x=>x===1) || !s.b.every(x=>x===0)) return false;
+  if(s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix) return false;
+  return M.leftovers || s.j.prefix+s.j.suffix===0;
 }
 
 // ---------- what a step can do to a position: [[chance, position, what happened], ...] or null when it cannot be used ----------
 function solverAdd(M,s,sideList,L,rarity){
   const lim=craftLimits(M.C.cap,rarity), out=[]; let total=0;
-  const present=x=>s.j[x]+s.jc[x];                              // the others on side x that take groups out of the pool
+  const present=x=>s.j[x]+s.jc[x]+s.jf[x];                      // the others on side x that take groups out of the pool
   for(const x of sideList){
     if(solverCount(M,s,x)>=lim[x]) continue;
-    const jw=Math.max(0,M.junk[L][x]-present("prefix")*M.exc.prefix[x][L]-present("suffix")*M.exc.suffix[x][L]);
+    let jw=M.junk[L][x]-present("prefix")*M.exc.prefix[x][L]-present("suffix")*M.exc.suffix[x][L];
+    for(const k of M.named) if(s.b[k]) jw-=M.own[k][x][L];
+    jw=Math.max(0,jw);
     if(jw>0){ const u=solverClone(s); u.r=rarity; u.j[x]++; out.push([jw,u,"another "+x]); total+=jw; }
     M.T.forEach((t,i)=>{
       if(t.des || t.side!==x || s.t[i] || solverBlocked(M,s,i)) return;
@@ -136,8 +166,9 @@ function solverAdd(M,s,sideList,L,rarity){
     });
     M.btypes.forEach((b,k)=>{
       if(b.side!==x || !(M.bw[k][L]>0)) return;
-      if(b.mask.some(i=>s.t[i] || solverBlocked(M,s,i))) return;
-      const u=solverClone(s); u.r=rarity; u.b[k]++; out.push([M.bw[k][L],u,"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and ")]); total+=M.bw[k][L];
+      if(b.mask.length?b.mask.some(i=>s.t[i] || solverBlocked(M,s,i)):(s.b[k]>0 || M.clash[k].some(q=>s.b[q]>0))) return;
+      const u=solverClone(s); u.r=rarity; u.b[k]++;
+      out.push([M.bw[k][L],u,b.mask.length?"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "):"brings back "+b.name+", which was marked for removal"]); total+=M.bw[k][L];
     });
   }
   if(!(total>0)) return null;
@@ -152,7 +183,7 @@ function solverRemove(M,s,sideList){
     const gone=(t.des || ((t.needsCrafted||t.source) && !t.essU && !t.essR) || t.needsFractured)?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; return u; })();
     out.push([1,gone,"loses "+t.name]); count++;
   });
-  M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,"removes a blocker"]); count+=s.b[k]; } });
+  M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.mask.length?"removes a blocker":"removes "+b.name]); count+=s.b[k]; } });
   for(const x of sideList) for(const [bag,what] of [["j","another "+x],["jc","a crafted "+x],["jd","a desecrated "+x]]){
     if(s[bag][x]){ const u=solverClone(s); u[bag][x]--; out.push([s[bag][x],u,"removes "+what]); count+=s[bag][x]; }
   }
@@ -218,11 +249,19 @@ function solverOutcomes(M,s,a){
       return solverChain(solverRemove(M,s,[a.side]),put);
     }
     case "fracture": {
-      if(s.r!=="rare" || s.f.some(x=>x) || solverCrafted(M,s)>0) return null;
+      if(s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0 || solverCrafted(M,s)>0) return null;
       const out=[]; let pool=0;
       M.T.forEach((t,i)=>{ if(s.t[i] && !t.des){ const u=solverClone(s); u.f[i]=1; out.push([1,u,"locks "+t.name]); pool++; } });
-      const rest=M.btypes.reduce((a,b,k)=>a+(b.flag==="d"?0:s.b[k]),0)+s.j.prefix+s.j.suffix;      // desecrated modifiers cannot be fractured
-      if(rest){ out.push([rest,SOLVER_DEAD,"locks a modifier that has to go"]); pool+=rest; }
+      // A locked modifier can never be removed. On one that has to go (a blocker, a modifier marked for removal, or
+      // any other modifier when none may stay) that ends the craft. Where other modifiers may stay, a locked one
+      // stays for good and keeps its slot. (Desecrated modifiers cannot be fractured and are not in the draw.)
+      let fatal=M.btypes.reduce((a,b,k)=>a+(b.flag==="d"?0:s.b[k]),0);
+      for(const x of M.sides){
+        if(!s.j[x]) continue;
+        if(!M.leftovers){ fatal+=s.j[x]; continue; }
+        const u=solverClone(s); u.j[x]--; u.jf[x]++; out.push([s.j[x],u,"locks another "+x+", which now stays for good"]); pool+=s.j[x];
+      }
+      if(fatal){ out.push([fatal,SOLVER_DEAD,"locks a modifier that has to go"]); pool+=fatal; }
       if(pool<4) return null;
       return out.map(([w,u,why])=>[w/pool,u,why]);
     }
@@ -548,8 +587,9 @@ function solverDescribe(M,s){
   if(s===SOLVER_DEAD) return "an item that cannot be finished";
   const rarity=s.r[0].toUpperCase()+s.r.slice(1), parts=[];
   M.T.forEach((t,i)=>{ parts.push(t.name+(s.t[i]?" on"+(s.f[i]?" (fractured)":"")+(s.c[i]?" (crafted)":""):solverBlocked(M,s,i)?" blocked":" missing")); });
-  M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
-  for(const x of M.sides){ const n=s.j[x]+s.jc[x]+s.jd[x]; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(s.jd[x]?" (one desecrated)":"")); }
+  M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(b.mask.length?`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`:`${b.name} still to remove`); });
+  for(const x of M.sides){ const n=s.j[x]+s.jc[x]+s.jd[x]; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(s.jd[x]?" (one desecrated)":""));
+    if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the Orb of Alchemy to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
@@ -558,10 +598,11 @@ function solverDescribe(M,s){
 function solverPositionData(M,s){
   if(s===SOLVER_DEAD) return {dead:true};
   const names=test=>M.T.filter((t,i)=>test(i)).map(t=>t.name), others={};
-  for(const x of M.sides) others[x]={plain:s.j[x],crafted:s.jc[x],desecrated:s.jd[x]};
+  for(const x of M.sides) others[x]={plain:s.j[x],crafted:s.jc[x],desecrated:s.jd[x],fractured:s.jf[x]};
   return {rarity:s.r,on:names(i=>s.t[i]===1),missing:names(i=>!s.t[i] && !solverBlocked(M,s,i)),blocked:names(i=>!s.t[i] && solverBlocked(M,s,i)),
     fractured:names(i=>s.f[i]===1),crafted:names(i=>s.c[i]===1),
-    blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k]})).filter(b=>b.count>0),
+    blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k]})).filter((b,k)=>b.count>0 && b.blocks.length>0),
+    toRemove:M.btypes.filter((b,k)=>!b.mask.length && s.b[k]>0).map(b=>b.name),
     others,pending:s.pend};
 }
 // What a step uses up, by in-game name. A further modifier of an Orb of Alchemy uses up nothing.
@@ -609,6 +650,17 @@ function solverPlanKeys(R){
   const keys=new Set(); solverPlanMenu(R).forEach(a=>Object.keys(a.ledger).forEach(k=>keys.add(k)));
   return [...keys].sort();
 }
+// When the plan starts over on a fresh base: the items (among those it can reach) on which it does so, and what
+// that assumes about the item given up.
+function solverStartOver(C,R){
+  const seen=new Set([R.start]), queue=[R.start]; let positions=0, unfinishable=0;
+  while(queue.length){ const i=queue.pop(), a=R.choice[i]; if(!a) continue;
+    if(R.menu[a.m].kind==="restart"){ positions++; if(R.states[i]===SOLVER_DEAD) unfinishable++; }
+    for(let k=0;k<a.to.length;k++) if(!seen.has(a.to[k])){ seen.add(a.to[k]); queue.push(a.to[k]); } }
+  const note=!positions?"The plan never starts over."
+    :`The plan gives the item up for a fresh base (${costDisp(C.basePrice)}) on ${positions} of the items it can reach${unfinishable?", among them every item that can no longer be finished":""}; they are marked “start over” in the list. An item that is given up is counted as worth nothing.`;
+  return {positions,basePrice:C.basePrice,note};
+}
 // What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
 // the solver's.
 function solverCaveats(C,R){
@@ -654,14 +706,15 @@ function solverSimulate(C,R,n,seed,opts){
 function solvePlan(C,opts){ return solverApart(()=>solverPlanOf(C,opts||{})); }
 function solverPlanOf(C,opts){
   const startError=simStateError(craftStart(C),C.cap);
-  if(startError) return {ok:false,reason:"invalid-item",detail:startError};
+  const setting={leftovers:!!C.leftovers,leftoversNote:leftoversNote(C,"solver"),leftoversNotes:[leftoversNote(C,"solver"),leftoversNote(C,"staged")]};
+  if(startError) return Object.assign({ok:false,reason:"invalid-item",detail:startError},setting);
   const goal=compileCraftPolicy(C,{}).goalError;
-  if(goal) return {ok:false,reason:"impossible-goal",detail:goal};
+  if(goal) return Object.assign({ok:false,reason:"impossible-goal",detail:goal},setting);
   const clock=opts.now||Date.now, began=clock(), G=solverGraph(C,opts);
-  if(G.limited) return {ok:false,reason:"search-limited",detail:G.limited,positions:G.positions};
+  if(G.limited) return Object.assign({ok:false,reason:"search-limited",detail:G.limited,positions:G.positions},setting);
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
   const R=solverSolve(G,null,opts.maxMs>0?Object.assign({},opts,{maxMs:Math.max(1,opts.maxMs-(clock()-began))}):opts);
-  if(!R.certain) return {ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R};
+  if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R},setting);
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[k===NEW_BASE?"a fresh base":keyName(k).name]=sourceOf(k); });
   const guessed=Object.keys(sources).filter(n=>sources[n]==="guess"), dated=Object.keys(sources).filter(n=>sources[n]==="builtin");
@@ -675,6 +728,11 @@ function solverPlanOf(C,opts){
     conditional:((C.plan&&C.plan.targets)||C.targets||[]).some(t=>t.des),
     steps:solverBranches(R,opts),tools:Object.keys(sources),priceSources:sources,
     oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R),
+    // Whether other modifiers may stay on the finished item, and the sentences that say so: for this plan, and for
+    // the tested strategies shown with it (which always remove them).
+    leftovers:!!C.leftovers,leftoversNote:leftoversNote(C,"solver"),leftoversNotes:[leftoversNote(C,"solver"),leftoversNote(C,"staged")],
+    // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
+    startOver:solverStartOver(C,R),
     // A plan that spends something whose price is only a guess cannot be ranked against other plans on that number.
     guessedPrices:guessed,reliable:guessed.length===0,solution:R};
 }
@@ -748,7 +806,7 @@ function solverPlanHTML(plan,simulated){
   if(!plan || !plan.ok){
     const why={"impossible-goal":"the wanted item cannot be made as entered","invalid-item":"the starting item is not a legal item",
       "search-limited":"the craft is too large to work out in the time and size allowed","no-certain-plan":"every plan can end on an item that cannot be finished; with a base price the planner can start over instead"}[plan&&plan.reason]||"no plan";
-    return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p></div>`;
+    return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p>${plan&&plan.leftoversNotes?`<p class="legend"><b>Other modifiers:</b> ${plan.leftoversNotes.map(escapeHTML).join(" ")}</p>`:""}</div>`;
   }
   const pct=x=>x>=0.995?"100%":x<0.005?"<1%":Math.round(x*100)+"%";
   const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>use <b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
@@ -765,5 +823,7 @@ function solverPlanHTML(plan,simulated){
     <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${notes}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>
     <ol>${rows}</ol>
+    <p class="legend"><b>Other modifiers:</b> ${plan.leftoversNotes.map(escapeHTML).join(" ")}</p>${plan.startOver.positions?`
+    <p class="legend"><b>Starting over:</b> ${escapeHTML(plan.startOver.note)}</p>`:""}
     <p class="legend">${plan.oddsBasis==="placeholder"?"<b>⚠ </b>":""}${plan.caveats.map(escapeHTML).join(" ")}</p></div>`;
 }

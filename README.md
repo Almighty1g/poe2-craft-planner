@@ -79,11 +79,19 @@ By default the search stops after 20 seconds and the playing-out after 3 (`maxMs
 that was cut short is valid and marked `provenCheapest: false`. Pass `maxMs: 0, simMs: 0` for an answer that
 repeats exactly for a fixed `seed` however long it takes.
 
+`leftovers: true` lets modifiers that were not asked for stay on the finished item (off by default; on the page it
+is the `leftovers` option of `simCtx`). A modifier listed in `start.remove` still goes, and goes again if it is rolled back; so does
+anything in a wanted modifier's way or in a slot one needs. The solver follows the setting, and with it a locked
+(fractured) leftover is no longer the end of a craft. The tested strategies always remove every other modifier;
+`leftoversNote` says so, and `solver.leftoversNote` says which setting the solver's plan was made with.
+`solver.startOver` says on how many of the items the plan can reach it gives the item up for a fresh base; such an
+item is counted as worth nothing.
+
 What the plan promises and what it does not: it finishes for certain (a craft that could only succeed by luck is
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
 modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
-numbers are given. Omen of Whittling and desecration are not part of the search yet.
+numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Omen of Whittling and desecration are not part of the search yet.
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,

@@ -441,7 +441,10 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const p=k=>{ if(k===NEW_BASE) return basePrice||0; if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
   // League mode follows the selected price league unless a caller sets C.league explicitly.
   const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
-  return {base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,start,targets:targets||[],des:des||[],mode,league,table,p};
+  // "Other modifiers may stay on the finished item" (opts.leftovers). Off: every modifier that was not asked for is
+  // removed. The order worked out per craft (craft-solver.js) follows the setting; the staged strategies always remove.
+  const leftovers=!!(opts&&opts.leftovers);
+  return {base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,leftovers,start,targets:targets||[],des:des||[],mode,league,table,p};
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -755,6 +758,17 @@ function targetReachable(C,t){
 // (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
 // a base); the numbers are Craft of Exile's. For some bases there are none: every tier carries one placeholder weight.
 function weightsKnown(base){ const seen=new Set(); base.mods.forEach(m=>{ if(!m.des) m.tiers.forEach(t=>seen.add(t.weight)); }); return seen.size>1; }
+// Which modifiers the finished item may carry besides the wanted ones (the setting "other modifiers may stay").
+// Every plan says which setting it was made with: plan is "solver" for the order worked out per craft, which
+// follows the setting, and "staged" for the tested strategies, which always remove every other modifier.
+function leftoversNote(C,plan){
+  if(plan==="staged") return C.leftovers
+    ?"The tested strategy does not follow the setting “other modifiers may stay”: it removes every modifier that was not asked for."
+    :"The tested strategy removes every modifier that was not asked for.";
+  return C.leftovers
+    ?"Other modifiers may stay on the finished item. A modifier that was marked for removal is still removed, and so is anything in a wanted modifier's way or in a slot one needs."
+    :"Every modifier that was not asked for is removed.";
+}
 function oddsCaveats(C,policy){
   const out=[];
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);

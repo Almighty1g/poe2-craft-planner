@@ -17,7 +17,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // the solver (renderer/craft-solver.js)
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
-  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare'];
+  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','leftoversNote'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -50,6 +50,8 @@ function createEngine({extra = ''} = {}) {
 // prices: {name: Exalted Orbs} for this call only, by in-game name ("Orb of Annulment": 124). They count as the
 //   caller's own prices; a name that is not given falls back as usual (built-in estimate, then a guess).
 // basePrice: what a fresh base of the same kind costs, in Exalted Orbs. Without it the planner never starts over.
+// leftovers: true lets modifiers that were not asked for stay on the finished item (the solver follows it; the
+//   staged strategies always remove them, and say so). Modifiers marked for removal in start.remove still go.
 // solver: {trials, maxStates, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
 //   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
 //   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds (default 3000).
@@ -80,7 +82,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, solver = {}}) {
+function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, leftovers = false, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -101,7 +103,8 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (typeof serlesTriumph !== 'boolean') throw Error('serlesTriumph must be a boolean');
   if (typeof astridsCreativity !== 'boolean') throw Error('astridsCreativity must be a boolean');
   if ((serlesTriumph || astridsCreativity) && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice};
+  if (typeof leftovers !== 'boolean') throw Error('leftovers must be a boolean');
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, leftovers};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
@@ -147,6 +150,8 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
     oddsBasis: E.weightsKnown(base) ? 'community' : 'placeholder', caveats: choice ? E.oddsCaveats(C, choice.policy) : E.oddsCaveats(C, null),
     basePriceExalted: C.basePrice == null ? undefined : C.basePrice,
     solver: solved, solverSha256: E.solverSha256,
+    // Whether other modifiers may stay, and what the staged strategy does about it (it always removes them).
+    leftovers: !!C.leftovers, leftoversNote: E.leftoversNote(C, 'staged'),
     engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
 }
 
@@ -158,7 +163,7 @@ function solverAnswer(E, C, seed, options) {
 // The solver's answer for one craft, as plain data.
 function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, guessed = false, compare = null} = {}) {
   const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
-  if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut};
+  if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut, leftovers: plan.leftovers, leftoversNote: plan.leftoversNote};
   const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
   // The two numbers agree when every trial finished and they are within four standard errors plus 2 per cent of
   // each other. With trials cut short the mean is too low, and nothing is claimed.
@@ -168,7 +173,7 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
       meanExalted: sim.mean, standardErrorExalted: sim.standardError, reasons: sim.reasons, counts: sim.counts, agrees: !!agrees},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
     leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, provenCheapest: plan.converged,
-    oddsBasis: plan.oddsBasis, caveats: plan.caveats,
+    oddsBasis: plan.oddsBasis, caveats: plan.caveats, leftovers: plan.leftovers, leftoversNote: plan.leftoversNote, startOver: plan.startOver,
     steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined,
     compare: compare ? E.solverCompare(plan.solution, compare).map(({solution, ...rest}) => rest) : undefined};
 }
