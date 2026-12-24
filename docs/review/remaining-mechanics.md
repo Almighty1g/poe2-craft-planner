@@ -5,7 +5,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | # | Mechanic | PR | Last code commit | Status | Open questions |
 |---|---|---|---|---|---|
 | 1 | Essences below the level of their modifier | #31 | `0a931a4` | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
-| 2 | Emotions on jewels | #32 | `5819296` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
+| 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
 | 3 | Forgemark upgrades (Upgrading Forgemarks) | | | to do | |
 | 4 | Essence of the Abyss | | | to do | |
 | 5 | Adding a rune socket as a plan step | | | to do | |
@@ -134,7 +134,7 @@ Not covered: whether the game really does this in 1.0.
 
 ## 2. Liquid Emotions on jewels
 
-Pull request #32, branch `feat/jewel-emotions`, on `feat/essences-below-level` (#31). Last code commit `5819296`.
+Pull request #32, branch `feat/jewel-emotions`, on `feat/essences-below-level` (#31). Last code commit `aa9f233`.
 
 ### 2.1 The rule
 
@@ -200,7 +200,7 @@ Cost = 1 + (22/23) x 20.33 = **20.4461 ex**. Solver: 20.4461. Played out 20,000 
 
 Not covered: Diamonds (the planner has no such base), the five emotion outcomes that exist only for them, instilling amulets.
 
-Verification: whole suite with seeds 211, 212 and 213, the last on the last code commit (373 tests, 372 pass, the other is the known defect of the bases without weights). Against the engine of #31, 199 of 200 random crafts and all 6,000 scripts are identical; the one that differs is a Time-Lost Ruby, where the older engine takes the emotions in today's data for essences and offers them with an omen. 15 planted mistakes, all caught (two after a test or a check was improved).
+Verification: whole suite with seeds 211, 212 and 213, the last on `5819296` (373 tests, 372 pass, the other is the known defect of the bases without weights). The commit after that only corrects a check in the last test, which took the note on emotions for a fault when the plan used a second emotion (seen with seed 313); that file passes with seeds 300 to 330. Against the engine of #31, 199 of 200 random crafts and all 6,000 scripts are identical; the one that differs is a Time-Lost Ruby, where the older engine takes the emotions in today's data for essences and offers them with an omen. 15 planted mistakes, all caught (two after a test or a check was improved).
 
 ### 2.7 Weak points
 
