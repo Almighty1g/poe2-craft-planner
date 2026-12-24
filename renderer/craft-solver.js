@@ -16,20 +16,36 @@
 function solverLevels(C){ return [...new Set(Object.values(ORB_MIN_LVL))].filter(L=>L<=C.itemLvl).sort((a,b)=>a-b); }
 function solverModel(C){
   const base=C.base, ilvl=C.itemLvl, levels=solverLevels(C), sides=["prefix","suffix"];
-  // What has to be on the finished item: the ordinary targets and keepers, and desecrated keepers (which can only stay).
+  // The wanted modifiers: the ordinary targets and keepers, and desecrated keepers (which can only stay).
+  // "must": it has to be on the finished item. By default that is every modifier kept from the starting item; a
+  // target can be marked (must: true) and a keeper released (must: false). A desecrated keeper is always a must.
   const want=(C.targets||[]).filter(t=>!t.des).map(t=>({id:t.id,side:t.type,tier:simTier(t),groups:t.groups||[],name:t.name,
-    needsCrafted:!!t.crafted,needsFractured:!!t.fractured,source:t.source||null,des:false,flat:t}));
+    needsCrafted:!!t.crafted,needsFractured:!!t.fractured,source:t.source||null,des:false,must:t.must!=null?!!t.must:!!t.isKeeper,flat:t}));
   (C.des||[]).filter(d=>d.keeper).forEach(d=>{ const m=d.state||d; want.push({id:m.id,side:m.type,tier:simTier(m),groups:m.groups||[],name:m.name,
-    needsCrafted:false,needsFractured:false,source:null,des:true,flat:m}); });
+    needsCrafted:false,needsFractured:false,source:null,des:true,must:true,flat:m}); });
   const T=want, n=T.length;
+  // "At least N of the wanted modifiers" (C.atLeast): the finished item needs every must and at least N wanted
+  // modifiers in all. Without the setting it needs all of them.
+  const need=craftGoal(C).atLeast;
   // Essences the planner would use for a target (the same choice as the staged policy makes).
   T.forEach(t=>{ t.essU=t.des?null:simEssenceRecipe(C,t.flat,"u"); t.essR=t.des?null:simEssenceRecipe(C,t.flat,"r"); });
   // Every ordinary modifier of the base is a target, a blocker of one or more targets (same group), or "other".
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
   const hit=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];
   // A blocker that is crafted or desecrated can only be on the item the craft starts with; it is a type of its own.
-  const blockerType=(side,mask,flag)=>{ const k=side+"|"+mask.join(",")+"|"+(flag||""); if(!bindex.has(k)){ bindex.set(k,btypes.length); btypes.push({side,mask,flag:flag||"",key:k}); bw.push({}); } return bindex.get(k); };
+  const blockerType=(side,mask,flag,name)=>{ const k=side+"|"+mask.join(",")+"|"+(flag||""); if(!bindex.has(k)){ bindex.set(k,btypes.length); btypes.push({side,mask,flag:flag||"",key:k,name:name||""}); bw.push({}); } return bindex.get(k); };
+  // The ordinary modifiers on the starting item that are to be removed are followed by name: each is a kind of its
+  // own (flag "u" + id; its mask says which wanted modifiers it is in the way of, often none). The item's first
+  // steps are then worked out with the real pool, not an average. They have to go ("go"), and to go again if they
+  // come back. Where other modifiers may stay on the finished item (C.leftovers) these, and the crafted and
+  // desecrated modifiers that were not asked for, are the only ones that still have to go.
+  // (A too-low tier of a wanted modifier on the starting item is that modifier's own blocker; it is marked "go" below.
+  // A marked modifier that is crafted or desecrated on the starting item is counted with the crafted and desecrated
+  // ones while it is there; the name is for the same modifier coming back as an ordinary one.)
+  const leftovers=!!C.leftovers, mustGo=new Map(), isWanted=m=>T.some(t=>!t.des && t.id===m.id && t.side===m.type);
+  for(const m of C.start.mods){ if(!T.some(t=>simSatisfies(m,t.flat)) && !isWanted(m)) mustGo.set(m.id,-1); }
   T.forEach((t,i)=>{ if(!t.des) t.lowType=blockerType(t.side,[i]); });      // a worse tier of the target itself
+  for(const m of C.start.mods){ const i=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type); if(i>=0 && !m.crafted && !simSatisfies(m,T[i].flat)) btypes[T[i].lowType].go=true; }
   const others=[];
   levels.forEach(L=>{ junk[L]=W(); T.forEach((t,i)=>{ hit[i][L]=0; low[i][L]=0; }); });
   const weightAt=(m,L)=>eligibleTiers(m,L,ilvl).reduce((s,x)=>s+(x.t.weight>0?x.t.weight:0),0);
@@ -43,7 +59,8 @@ function solverModel(C){
       continue;
     }
     const mask=T.map((t,i)=>(m.groups||[]).some(g=>t.groups.includes(g))?i:-1).filter(i=>i>=0);
-    if(mask.length){ const b=blockerType(m.type,mask); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
+    if(mustGo.has(m.id)){ const b=blockerType(m.type,mask,"u"+m.id,m.name); btypes[b].groups=m.groups||[]; btypes[b].go=true; mustGo.set(m.id,b); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
+    else if(mask.length){ const b=blockerType(m.type,mask); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
     else { others.push(m); levels.forEach(L=>{ junk[L][m.type]+=weightAt(m,L); }); }
   }
   levels.forEach(L=>btypes.forEach((b,k)=>{ if(bw[k][L]==null) bw[k][L]=0; }));
@@ -82,9 +99,18 @@ function solverModel(C){
   sides.forEach((x,xi)=>{ const y=sides[1-xi]; free[x]={};
     levels.forEach(L=>{ free[x][L]=[...Array(most+1)].map((_,kx)=>[...Array(most+1)].map((_,ky)=>
       cw.reduce((sum,u,c)=>sum+u[x][L]*(1-taken[x][kx][c])*(1-taken[y][ky][c]),0))); }); });
-  const M={C,base,ilvl,levels,T,n,hit,low,junk,btypes,bw,free,most,sides,blockerType};
-  // The starting item may carry blockers of a kind no roll produces: give them their types before solving.
-  for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d"); levels.forEach(L=>{ bw[k][L]=0; }); } }
+  for(const [id,b] of mustGo) if(b<0) mustGo.delete(id);              // (not a modifier of this base's list: counted with the others)
+  // What a named modifier takes out of a roll while it is on the item: the clusters of other modifiers that share a
+  // group with it (hits[k]; they are out for certain) and the named modifiers of its groups (clash[k]).
+  const hits={}, clash={};
+  for(const k of mustGo.values()){
+    const g=btypes[k].groups; clash[k]=[...mustGo.values()].filter(q=>q!==k && btypes[q].groups.some(x=>g.includes(x)));
+    hits[k]=roots.map((r,c)=>others.some(m=>find(m)===r && (m.groups||[]).some(y=>g.includes(y)))?c:-1).filter(c=>c>=0);
+  }
+  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,clash};
+  // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
+  // before solving. They were not asked for, so they have to go.
+  for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d"); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
   M.freshKey=solverKey(solverFresh(M));
   return M;
 }
@@ -98,11 +124,12 @@ function solverMask(M,m){
 // ---------- a position ----------
 // {r: "normal"|"magic"|"rare", pend, t: per target 0 absent | 1 present, f: per target fractured, c: per target crafted,
 //  b: per blocker type how many are on the item, j: {prefix, suffix} other modifiers that are plain,
-//  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated, dead}
+//  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated,
+//  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay)}
 const SOLVER_DEAD="dead";
 function solverFresh(M){ return {r:"normal",pend:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
-  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0}}; }
-function solverClone(s){ return {r:s.r,pend:s.pend,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd}}; }
+  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0}}; }
+function solverClone(s){ return {r:s.r,pend:s.pend,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf}}; }
 // The key is worked out once and kept on the position, so a position must not be changed after its key was asked for
 // (every step makes a copy first; solverClone does not copy the key).
 function solverKey(s){
@@ -111,7 +138,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix;
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix;
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -120,8 +147,15 @@ function solverPosition(M,st){
   for(const m of st.mods){
     const i=M.T.findIndex((t,k)=>!s.t[k] && simSatisfies(m,t.flat));
     if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted?1:0; continue; }
-    if(m.fractured) return SOLVER_DEAD;                       // an unwanted modifier that can never be removed
     const mask=solverMask(M,m);
+    if(m.fractured){
+      // An unwanted modifier that can never be removed ends the craft, unless other modifiers may stay and this is
+      // one of them (not marked for removal, not in a wanted modifier's way): it then stays for good and keeps its slot.
+      if(M.leftovers && !mask && !m.crafted && !m.des && !M.mustGo.has(m.id)){ s.jf[m.type]++; continue; }
+      return SOLVER_DEAD;
+    }
+    const marked=!m.crafted && !m.des?M.mustGo.get(m.id):undefined;
+    if(marked!=null){ s.b[marked]++; continue; }                  // one of the starting item's modifiers that are to be removed
     if(mask){
       const flag=m.crafted?"c":m.des?"d":"", k=M.btypes.findIndex(b=>b.side===m.type && b.flag===flag && b.mask.join(",")===mask.join(","));
       if(k<0) return SOLVER_DEAD;                             // a blocker of a kind the plan does not know: no plan from here
@@ -132,25 +166,37 @@ function solverPosition(M,st){
   return s;
 }
 function solverCount(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side];
+  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side];
   M.T.forEach((t,i)=>{ if(s.t[i] && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
 }
 const solverCrafted=(M,s)=>s.c.reduce((a,x)=>a+x,0)+s.jc.prefix+s.jc.suffix+M.btypes.reduce((a,b,k)=>a+(b.flag==="c"?s.b[k]:0),0);
 const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i));
+// Finished: every must is on the item and at least M.need wanted modifiers in all; nothing that has to go is left
+// (a modifier marked for removal, a crafted or desecrated modifier that was not asked for); and no other modifier
+// at all, unless other modifiers may stay.
 function solverDone(M,s){
-  return s!==SOLVER_DEAD && s.pend===0 && s.t.every(x=>x===1) && s.b.every(x=>x===0)
-    && s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix===0;
+  if(s===SOLVER_DEAD || s.pend!==0) return false;
+  let on=0; for(let i=0;i<M.n;i++){ if(s.t[i]) on++; else if(M.T[i].must) return false; }
+  if(on<M.need) return false;
+  if(s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix) return false;
+  for(let k=0;k<s.b.length;k++) if(s.b[k] && (!M.leftovers || M.btypes[k].go)) return false;
+  return M.leftovers || s.j.prefix+s.j.suffix===0;
 }
 
 // ---------- what a step can do to a position: [[chance, position, what happened], ...] or null when it cannot be used ----------
 function solverAdd(M,s,sideList,L,rarity){
   const lim=craftLimits(M.C.cap,rarity), out=[]; let total=0;
-  const present=x=>s.j[x]+s.jc[x];                              // the others on side x that take groups out of the pool
+  const present=x=>s.j[x]+s.jc[x]+s.jf[x];                      // the others on side x that take groups out of the pool
   for(const x of sideList){
     if(solverCount(M,s,x)>=lim[x]) continue;
-    const y=x==="prefix"?"suffix":"prefix", jw=M.free[x][L][Math.min(M.most,present(x))][Math.min(M.most,present(y))];
+    const y=x==="prefix"?"suffix":"prefix", kx=Math.min(M.most,present(x)), ky=Math.min(M.most,present(y));
+    let jw=M.free[x][L][kx][ky];
+    // A named modifier on the item takes the clusters of its groups out of the pool for certain.
+    if(M.named.length){ let gone=null;
+      for(const k of M.named) if(s.b[k]) for(const c of M.hits[k]){ if(!gone) gone=new Set(); if(!gone.has(c)){ gone.add(c); jw-=M.cw[c][x][L]*(1-M.taken[x][kx][c])*(1-M.taken[y][ky][c]); } }
+      if(jw<1e-12) jw=0; }
     if(jw>0){ const u=solverClone(s); u.r=rarity; u.j[x]++; out.push([jw,u,"another "+x]); total+=jw; }
     M.T.forEach((t,i)=>{
       if(t.des || t.side!==x || s.t[i] || solverBlocked(M,s,i)) return;
@@ -161,7 +207,9 @@ function solverAdd(M,s,sideList,L,rarity){
     M.btypes.forEach((b,k)=>{
       if(b.side!==x || !(M.bw[k][L]>0)) return;
       if(b.mask.some(i=>s.t[i] || solverBlocked(M,s,i))) return;
-      const u=solverClone(s); u.r=rarity; u.b[k]++; out.push([M.bw[k][L],u,"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and ")]); total+=M.bw[k][L];
+      if(b.name && (s.b[k]>0 || M.clash[k].some(q=>s.b[q]>0))) return;
+      const u=solverClone(s); u.r=rarity; u.b[k]++;
+      out.push([M.bw[k][L],u,b.name?"brings back "+b.name+", which was marked for removal":"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and ")]); total+=M.bw[k][L];
     });
   }
   if(!(total>0)) return null;
@@ -173,10 +221,11 @@ function solverRemove(M,s,sideList){
   M.T.forEach((t,i)=>{
     if(!s.t[i] || s.f[i] || !sideList.includes(t.side)) return;
     // A desecrated keeper, or one that had to be crafted and has no essence, cannot be put back once it is gone.
-    const gone=(t.des || ((t.needsCrafted||t.source) && !t.essU && !t.essR) || t.needsFractured)?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; return u; })();
+    // If it is a must that ends the craft; if not, the item simply goes on without it.
+    const gone=t.must && (t.des || ((t.needsCrafted||t.source) && !t.essU && !t.essR) || t.needsFractured)?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; return u; })();
     out.push([1,gone,"loses "+t.name]); count++;
   });
-  M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,"removes a blocker"]); count+=s.b[k]; } });
+  M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.name?"removes "+b.name:"removes a blocker"]); count+=s.b[k]; } });
   for(const x of sideList) for(const [bag,what] of [["j","another "+x],["jc","a crafted "+x],["jd","a desecrated "+x]]){
     if(s[bag][x]){ const u=solverClone(s); u[bag][x]--; out.push([s[bag][x],u,"removes "+what]); count+=s[bag][x]; }
   }
@@ -242,11 +291,19 @@ function solverOutcomes(M,s,a){
       return solverChain(solverRemove(M,s,[a.side]),put);
     }
     case "fracture": {
-      if(s.r!=="rare" || s.f.some(x=>x) || solverCrafted(M,s)>0) return null;
+      if(s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0 || solverCrafted(M,s)>0) return null;
       const out=[]; let pool=0;
       M.T.forEach((t,i)=>{ if(s.t[i] && !t.des){ const u=solverClone(s); u.f[i]=1; out.push([1,u,"locks "+t.name]); pool++; } });
-      const rest=M.btypes.reduce((a,b,k)=>a+(b.flag==="d"?0:s.b[k]),0)+s.j.prefix+s.j.suffix;      // desecrated modifiers cannot be fractured
-      if(rest){ out.push([rest,SOLVER_DEAD,"locks a modifier that has to go"]); pool+=rest; }
+      // A locked modifier can never be removed. On one that has to go (a blocker, a modifier marked for removal, or
+      // any other modifier when none may stay) that ends the craft. Where other modifiers may stay, a locked one
+      // stays for good and keeps its slot. (Desecrated modifiers cannot be fractured and are not in the draw.)
+      let fatal=M.btypes.reduce((a,b,k)=>a+(b.flag==="d"?0:s.b[k]),0);
+      for(const x of M.sides){
+        if(!s.j[x]) continue;
+        if(!M.leftovers){ fatal+=s.j[x]; continue; }
+        const u=solverClone(s); u.j[x]--; u.jf[x]++; out.push([s.j[x],u,"locks another "+x+", which now stays for good"]); pool+=s.j[x];
+      }
+      if(fatal){ out.push([fatal,SOLVER_DEAD,"locks a modifier that has to go"]); pool+=fatal; }
       if(pool<4) return null;
       return out.map(([w,u,why])=>[w/pool,u,why]);
     }
@@ -572,8 +629,9 @@ function solverDescribe(M,s){
   if(s===SOLVER_DEAD) return "an item that cannot be finished";
   const rarity=s.r[0].toUpperCase()+s.r.slice(1), parts=[];
   M.T.forEach((t,i)=>{ parts.push(t.name+(s.t[i]?" on"+(s.f[i]?" (fractured)":"")+(s.c[i]?" (crafted)":""):solverBlocked(M,s,i)?" blocked":" missing")); });
-  M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
-  for(const x of M.sides){ const n=s.j[x]+s.jc[x]+s.jd[x]; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(s.jd[x]?" (one desecrated)":"")); }
+  M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(b.name?`${b.name} still to remove`:`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
+  for(const x of M.sides){ const n=s.j[x]+s.jc[x]+s.jd[x]; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(s.jd[x]?" (one desecrated)":""));
+    if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the Orb of Alchemy to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
@@ -582,10 +640,11 @@ function solverDescribe(M,s){
 function solverPositionData(M,s){
   if(s===SOLVER_DEAD) return {dead:true};
   const names=test=>M.T.filter((t,i)=>test(i)).map(t=>t.name), others={};
-  for(const x of M.sides) others[x]={plain:s.j[x],crafted:s.jc[x],desecrated:s.jd[x]};
+  for(const x of M.sides) others[x]={plain:s.j[x],crafted:s.jc[x],desecrated:s.jd[x],fractured:s.jf[x]};
   return {rarity:s.r,on:names(i=>s.t[i]===1),missing:names(i=>!s.t[i] && !solverBlocked(M,s,i)),blocked:names(i=>!s.t[i] && solverBlocked(M,s,i)),
     fractured:names(i=>s.f[i]===1),crafted:names(i=>s.c[i]===1),
-    blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k]})).filter(b=>b.count>0),
+    blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k],hasToGo:!!b.go})).filter(b=>b.count>0 && b.blocks.length>0),
+    toRemove:M.btypes.filter((b,k)=>b.name && s.b[k]>0).map(b=>b.name),
     others,pending:s.pend};
 }
 // What a step uses up, by in-game name. A further modifier of an Orb of Alchemy uses up nothing.
@@ -633,6 +692,17 @@ function solverPlanKeys(R){
   const keys=new Set(); solverPlanMenu(R).forEach(a=>Object.keys(a.ledger).forEach(k=>keys.add(k)));
   return [...keys].sort();
 }
+// When the plan starts over on a fresh base: the items (among those it can reach) on which it does so, and what
+// that assumes about the item given up.
+function solverStartOver(C,R){
+  const seen=new Set([R.start]), queue=[R.start]; let positions=0, unfinishable=0;
+  while(queue.length){ const i=queue.pop(), a=R.choice[i]; if(!a) continue;
+    if(R.menu[a.m].kind==="restart"){ positions++; if(R.states[i]===SOLVER_DEAD) unfinishable++; }
+    for(let k=0;k<a.to.length;k++) if(!seen.has(a.to[k])){ seen.add(a.to[k]); queue.push(a.to[k]); } }
+  const note=!positions?"The plan never starts over."
+    :`The plan gives the item up for a fresh base (${costDisp(C.basePrice)}) on ${positions} of the items it can reach${unfinishable?", among them every item that can no longer be finished":""}; they are marked “start over” in the list. An item that is given up is counted as worth nothing.`;
+  return {positions,basePrice:C.basePrice,note};
+}
 // What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
 // the solver's.
 function solverCaveats(C,R){
@@ -670,6 +740,35 @@ function solverSimulate(C,R,n,seed,opts){
   for(const k in counts) counts[k]/=m||1;
   return {asked:n,trials,completed:m,cut,allFinished:m===n,mean,standardError:m?Math.sqrt(variance/m):Infinity,reasons,counts};
 }
+// How the plan played out compares with the solver's number.
+//   margin    two standard errors of the played-out average: about 19 runs in 20 of this check land within it
+//   verdict   "agrees"         every try finished and the difference is within the margin
+//             "within-chance"  every try finished; the difference is larger than the margin, but no larger than a run
+//                              of this size can produce by chance (four standard errors plus 2 per cent of the cost)
+//             "differs"        every try finished and the difference is larger than that
+//             "cut-short"      tries were cut by the limit of time or of steps, or not run at all: the average of the
+//                              finished ones leaves out the longest and is too low, so it says nothing either way
+//             "unsound"        a try ended without the wanted item for another reason: a fault in the plan
+//             "not-played"     nothing was played out
+//   agrees    true for "agrees" and "within-chance"; note says the verdict in a sentence
+function solverCheck(expected,sim){
+  if(!sim || !sim.trials) return {agrees:false,verdict:"not-played",margin:null,difference:null,note:"The plan was not played out."};
+  const margin=sim.completed?2*sim.standardError:null, difference=sim.completed?sim.mean-expected:null;
+  const notRun=sim.asked-sim.trials, byTime=(sim.reasons.deadline||0)+notRun, bySteps=sim.reasons.action_cap||0, other=sim.trials-sim.completed-(sim.reasons.deadline||0)-bySteps;
+  if(other>0) return {agrees:false,verdict:"unsound",margin,difference,
+    note:`${other} of ${sim.trials} tries ended without the wanted item (${Object.keys(sim.reasons).filter(r=>!["targets_satisfied","deadline","action_cap"].includes(r)).join(", ")}). That is a fault in the plan, not bad luck.`};
+  if(!sim.allFinished){
+    const why=byTime&&bySteps?"the limits of time and of steps":bySteps?"the limit of steps for one try":"the limit of time";
+    return {agrees:false,verdict:"cut-short",margin,difference,cutByTime:byTime,cutBySteps:bySteps,
+      note:`Only ${sim.completed} of ${sim.asked} tries finished within ${why}. Their average leaves out the longest tries and is too low, so it can neither confirm nor contradict the expected cost.`};
+  }
+  const off=Math.abs(difference);
+  if(off<=margin) return {agrees:true,verdict:"agrees",margin,difference,note:"The expected cost lies within that margin."};
+  if(off<=4*sim.standardError+0.02*expected) return {agrees:true,verdict:"within-chance",margin,difference,
+    note:`The expected cost lies ${difference>0?"below":"above"} that margin, but no further than a run of ${sim.completed} tries can be off by chance.`};
+  return {agrees:false,verdict:"differs",margin,difference,
+    note:`The expected cost lies ${difference>0?"below":"above"} that margin by more than chance explains. Treat it with care.`};
+}
 // Solve a craft and describe the outcome. ok is false, with a reason, when there is nothing to plan:
 //   impossible-goal   the wanted item cannot exist, or a target can never come onto this item
 //   invalid-item      the starting item is not a legal item
@@ -678,14 +777,18 @@ function solverSimulate(C,R,n,seed,opts){
 function solvePlan(C,opts){ return solverApart(()=>solverPlanOf(C,opts||{})); }
 function solverPlanOf(C,opts){
   const startError=simStateError(craftStart(C),C.cap);
-  if(startError) return {ok:false,reason:"invalid-item",detail:startError};
+  // The goal the plan is made for, and the sentences that state it: for this plan, and for the tested strategies
+  // shown with it (which always aim for every wanted modifier and remove everything else).
+  const setting={goal:craftGoal(C),goalNote:craftGoalNote(C,"solver"),goalNotes:[craftGoalNote(C,"solver"),craftGoalNote(C,"staged")]};
+  if(C.atLeast!=null && C.atLeast>setting.goal.wanted) return Object.assign({ok:false,reason:"impossible-goal",detail:"at_least_more_than_wanted"},setting);
+  if(startError) return Object.assign({ok:false,reason:"invalid-item",detail:startError},setting);
   const goal=compileCraftPolicy(C,{}).goalError;
-  if(goal) return {ok:false,reason:"impossible-goal",detail:goal};
+  if(goal) return Object.assign({ok:false,reason:"impossible-goal",detail:goal},setting);
   const clock=opts.now||Date.now, began=clock(), G=solverGraph(C,opts);
-  if(G.limited) return {ok:false,reason:"search-limited",detail:G.limited,positions:G.positions};
+  if(G.limited) return Object.assign({ok:false,reason:"search-limited",detail:G.limited,positions:G.positions},setting);
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
   const R=solverSolve(G,null,opts.maxMs>0?Object.assign({},opts,{maxMs:Math.max(1,opts.maxMs-(clock()-began))}):opts);
-  if(!R.certain) return {ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R};
+  if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R},setting);
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[k===NEW_BASE?"a fresh base":keyName(k).name]=sourceOf(k); });
   const guessed=Object.keys(sources).filter(n=>sources[n]==="guess"), dated=Object.keys(sources).filter(n=>sources[n]==="builtin");
@@ -699,6 +802,9 @@ function solverPlanOf(C,opts){
     conditional:((C.plan&&C.plan.targets)||C.targets||[]).some(t=>t.des),
     steps:solverBranches(R,opts),tools:Object.keys(sources),priceSources:sources,
     oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R),
+    goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
+    // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
+    startOver:solverStartOver(C,R),
     // A plan that spends something whose price is only a guess cannot be ranked against other plans on that number.
     guessedPrices:guessed,reliable:guessed.length===0,solution:R};
 }
@@ -759,10 +865,10 @@ function solverForPage(C,opts){
   try{
     const plan=solvePlan(C,{maxMs:opts.maxMs,guessed:!!opts.guessed});
     const sim=plan.ok && opts.trials>0?solverSimulate(C,plan.solution,opts.trials,opts.seed,{maxMs:opts.simMs}):null;
-    return {plan,sim,html:solverPlanHTML(plan,sim)};
+    return {plan,sim,check:plan.ok?solverCheck(plan.expected,sim):null,html:solverPlanHTML(plan,sim)};
   }catch(e){
     const message=String(e&&e.message||e);
-    return {plan:{ok:false,reason:"error",detail:message},sim:null,
+    return {plan:{ok:false,reason:"error",detail:message},sim:null,check:null,
       html:`<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">The order could not be worked out (${escapeHTML(message)}). The plan below is not affected.</p></div>`};
   }
 }
@@ -772,14 +878,15 @@ function solverPlanHTML(plan,simulated){
   if(!plan || !plan.ok){
     const why={"impossible-goal":"the wanted item cannot be made as entered","invalid-item":"the starting item is not a legal item",
       "search-limited":"the craft is too large to work out in the time and size allowed","no-certain-plan":"every plan can end on an item that cannot be finished; with a base price the planner can start over instead"}[plan&&plan.reason]||"no plan";
-    return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p></div>`;
+    return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p>${plan&&plan.goalNotes?`<p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>`:""}</div>`;
   }
   const pct=x=>x>=0.995?"100%":x<0.005?"<1%":Math.round(x*100)+"%";
   const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>use <b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
     `<br><span class="legend">${(s.results||[]).slice(0,4).map(r=>pct(r.chance)+" "+escapeHTML(r.what)).join(" · ")}</span></li>`).join("");
-  const played=!simulated||!simulated.completed?"":simulated.allFinished
-    ?` Played out ${simulated.completed} times on full items: about <b>${costDisp(simulated.mean)}</b> on average.`
-    :` Played out on full items, ${simulated.completed} of ${simulated.trials} tries finished in the time allowed; their average, ${costDisp(simulated.mean)}, leaves out the longest tries and is too low.`;
+  // The played-out average with its margin, and what the two numbers say about each other.
+  const check=simulated?solverCheck(plan.expected,simulated):null;
+  const played=!check?"":!simulated.completed?" "+escapeHTML(check.note)
+    :` Played out ${simulated.completed} times on full items: <b>${costDisp(simulated.mean)}</b> on average, give or take ${costDisp(check.margin)}. ${escapeHTML(check.note)}`;
   const notes=(plan.converged?"":`<p class="legend"><b>⚠ Search cut short:</b> this plan finishes for certain and its cost is exact, but a cheaper plan may exist.</p>`)
     +(plan.guessedPrices.length?`<p class="legend"><b>⚠ Not reliable:</b> no price is known for ${plan.guessedPrices.map(escapeHTML).join(", ")}, so this plan rests on a rough guess.</p>`:"")
     +(plan.builtinPrices.length?`<p class="legend"><b>⚠ Dated prices:</b> ${plan.builtinPrices.map(escapeHTML).join(", ")} ${plan.builtinPrices.length>1?"are":"is"} priced from the built-in estimates of ${FALLBACK_DATE}, which may be far off.</p>`:"")
@@ -789,5 +896,7 @@ function solverPlanHTML(plan,simulated){
     <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${notes}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>
     <ol>${rows}</ol>
+    <p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>${plan.startOver.positions?`
+    <p class="legend"><b>Starting over:</b> ${escapeHTML(plan.startOver.note)}</p>`:""}
     <p class="legend">${plan.oddsBasis==="placeholder"?"<b>⚠ </b>":""}${plan.caveats.map(escapeHTML).join(" ")}</p></div>`;
 }

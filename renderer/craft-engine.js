@@ -441,7 +441,12 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const p=k=>{ if(k===NEW_BASE) return basePrice||0; if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
   // League mode follows the selected price league unless a caller sets C.league explicitly.
   const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
-  return {base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,start,targets:targets||[],des:des||[],mode,league,table,p};
+  // Two settings of the goal, both followed by the order worked out per craft (craft-solver.js) and by nothing else:
+  // the staged strategies always aim for every wanted modifier and remove everything else.
+  //   opts.leftovers  other modifiers may stay on the finished item. Off: every modifier that was not asked for goes.
+  //   opts.atLeast    at least that many of the wanted modifiers are enough. Absent: all of them are needed.
+  const leftovers=!!(opts&&opts.leftovers), atLeast=opts&&Number.isInteger(opts.atLeast)&&opts.atLeast>=1?opts.atLeast:null;
+  return {base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,leftovers,atLeast,start,targets:targets||[],des:des||[],mode,league,table,p};
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -755,6 +760,25 @@ function targetReachable(C,t){
 // (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
 // a base); the numbers are Craft of Exile's. For some bases there are none: every tier carries one placeholder weight.
 function weightsKnown(base){ const seen=new Set(); base.mods.forEach(m=>{ if(!m.des) m.tiers.forEach(t=>seen.add(t.weight)); }); return seen.size>1; }
+// What the finished item has to be: how many of the wanted modifiers it needs, which of them are a must, and whether
+// other modifiers may stay. A wanted modifier is a must when it is marked so (must: true); one kept from the
+// starting item is a must unless it is released (must: false); a desecrated modifier to keep always is.
+function craftGoal(C){
+  const ordinary=(C.targets||[]).filter(t=>!t.des), kept=(C.des||[]).filter(d=>d.keeper).map(d=>d.state||d);
+  const must=ordinary.filter(t=>t.must!=null?!!t.must:!!t.isKeeper).map(t=>t.name).concat(kept.map(m=>m.name));
+  const wanted=ordinary.length+kept.length, atLeast=C.atLeast==null?wanted:Math.max(must.length,Math.min(wanted,C.atLeast));
+  return {wanted,atLeast,must,leftovers:!!C.leftovers};
+}
+// The goal in a sentence. Every plan says which settings it was made with: plan is "solver" for the order worked
+// out per craft, which follows them, and "staged" for the tested strategies, which do not.
+function craftGoalNote(C,plan){
+  const g=craftGoal(C), all=g.atLeast>=g.wanted, mods=n=>n===1?"the wanted modifier":`all ${n} wanted modifiers`;
+  if(plan==="staged") return all && !g.leftovers?"The tested strategy has the same goal."
+    :`The tested strategy does not follow ${all||!g.leftovers?"this setting":"these settings"}: it aims for ${mods(g.wanted)} and removes every other modifier.`;
+  const some=g.must.length?` (always among them: ${g.must.join(", ")})`:"";
+  return `The finished item has ${all?mods(g.wanted):`at least ${g.atLeast} of the ${g.wanted} wanted modifiers${some}`}`
+    +(g.leftovers?"; other modifiers may stay on it, except any that was marked for removal.":" and nothing else.");
+}
 function oddsCaveats(C,policy){
   const out=[];
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);

@@ -110,13 +110,14 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
       if (targets.some(t => t.id === m.id || (t.groups || []).some(g => (m.groups || []).includes(g))) || targets.filter(t => t.type === m.type).length >= side) continue;
       targets.push(E.flatten(m, pick(R, m.tiers.map((t, i) => i).filter(i => m.tiers[i].ilvl <= ilvl))));
     }
-    const C = Object.assign(E.planContext(base, [], [], targets, ilvl, 'normal', 'custom', {basePrice: R() < 0.5 ? 5 : null, extraSuffix: R() < 0.15 && E.canSocketAugment(base)}), {league: pick(R, ['challenge', 'standard'])});
+    const C = Object.assign(E.planContext(base, [], [], targets, ilvl, 'normal', 'custom', {basePrice: R() < 0.5 ? 5 : null, extraSuffix: R() < 0.15 && E.canSocketAugment(base), leftovers: R() < 0.3}),
+      {league: pick(R, ['challenge', 'standard'])});
     const M = E.solverModel(C), menu = E.craftMenu(C).filter(a => Object.keys(a.ledger).every(k => E.toolAvailable(k, C.league)));
     const fresh = E.solverKey(E.solverPosition(M, {rarity: 'normal', mods: []}));
     let st = E.craftStart(C);
     for (let step = 0; step < 9; step++) {
       const s = E.solverPosition(M, st); if (s === 'dead') break;
-      const others = s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix;
+      const others = s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix + s.jf.prefix + s.jf.suffix;
       for (const a of menu) {
         if (a.kind === 'chaos' && a.removal === 'whittle') continue;                       // not in the solver: see the limits
         if (a.kind === 'restart' && E.solverKey(s) === fresh) continue;                    // pointless, so not offered
@@ -311,7 +312,7 @@ test('a half-finished item: the plan starts from it; an unwanted modifier makes 
   // The same item with one unwanted suffix: dearer than the clean one. (At these prices it is even dearer than a
   // Normal base, because a Rare item cannot use the cheap steps of a Magic one. The solver says so; it does not assume.)
   const C = context([flat(COLD, 5)]), plan = E.solvePlan(C);
-  assert.equal(plan.ok, true); assert.match(plan.steps[0].item, /^Rare: .*Fire Resistance missing; .*maximum Life on; 1 other suffix$/);
+  assert.equal(plan.ok, true); assert.match(plan.steps[0].item, /^Rare: .*Fire Resistance missing; .*maximum Life on; \+#% to Cold Resistance still to remove$/);
   assert.ok(plan.expected > clean.expected, `${plan.expected.toFixed(1)} against ${clean.expected.toFixed(1)} without the unwanted suffix`);
   const sim = E.solverSimulate(C, plan.solution, 1500, 3, GUARD);
   assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
@@ -512,7 +513,10 @@ test('one call for the page: the plan, the plan played out and a block of HTML; 
   const E = engineFor('BUILTIN_LIKE'), C = ringCraft(E, {basePrice: 5}), page = E.solverForPage(C, {trials: 200});
   assert.equal(page.plan.ok, true); assert.equal(page.sim.allFinished, true);
   assert.match(page.html, /<h4>Order worked out for this craft<\/h4>/);
-  assert.match(page.html, /Expected cost about <b>[^<]+<\/b>\. Played out 200 times on full items: about <b>[^<]+<\/b> on average\./);
+  // The played-out number comes with its margin and with what the two numbers say about each other.
+  assert.match(page.html, /Expected cost about <b>[^<]+<\/b>\. Played out 200 times on full items: <b>[^<]+<\/b> on average, give or take [^<]+ ex\. The expected cost lies (within that margin|(below|above) that margin, but no further than a run of 200 tries can be off by chance)\./);
+  assert.equal(page.check.agrees, true); assert.ok(['agrees', 'within-chance'].includes(page.check.verdict));
+  assert.ok(Math.abs(page.check.margin - 2 * page.sim.standardError) < 1e-12 && Math.abs(page.check.difference - (page.sim.mean - page.plan.expected)) < 1e-12);
   assert.match(page.html, /start over on a fresh base/);
   // A craft that cannot be planned gives a block that says why; a broken call gives a block that says so.
   const ring = baseNamed(E, 'Ring'), high = Object.assign(E.planContext(ring, [], [], [E.flatten(ring.mods.find(m => m.name === FIRE), 0)], 60, 'normal', 'custom'), {league: 'challenge'});
