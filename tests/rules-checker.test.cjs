@@ -316,16 +316,20 @@ todo('a bone on a full item', 'a bone can be used when the target\'s side is ful
   assert.equal(attempt.status, 'ready');
 });
 
-todo('checks missing from the trial loop', 'the trial loop refuses a step the rules refuse, whatever policy asks for it', () => {
+test('the trial loop carries out no step the checker refuses, whatever policy asks for it', () => {
   const extra = 'globalThis.__script=null;nextCraftAction=function(C,P,st,rt){return __script.shift()(st);};';
   const S = createEngine({extra}), C = Object.assign(S.planContext(S.BASES['2'], [], [], [], 30, 'normal', 'custom'), {league: 'challenge'});
   const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'scripted'}, all: [], desTargets: []};
   const transmute = () => ({kind: 'transmute', side: 'any', minLvl: 0, ledger: {'orb:transmute': 1}});
   const regal = () => ({kind: 'regal', side: 'any', minLvl: 0, ledger: {'orb:regal': 1}});
   const perfect = () => ({kind: 'exalt', orb: 'pexalt', side: 'prefix', minLvl: 50, ledger: {'orb:pexalt': 1, 'omen:sin_exalt': 1}});
-  S.context.__script = [transmute, transmute, regal, perfect, () => ({kind: 'terminal', status: 'failed', reason: 'script_end'})];
-  const trial = S.simTrial(C, policy, S.mulberry(4), {trace: true});
-  assert.deepEqual(bridge.replayTrial(S, C, trial).map(f => f.rule), []);
+  const end = () => ({kind: 'terminal', status: 'failed', reason: 'script_end'});
+  for (const script of [[transmute, transmute, end], [regal, end], [transmute, regal, perfect, end], [transmute, perfect, end]]) {
+    S.context.__script = script.slice();
+    const trial = S.simTrial(C, policy, S.mulberry(4), {trace: true});
+    assert.deepEqual(bridge.replayTrial(S, C, trial).map(f => f.rule), []);
+    assert.equal(trial.status, 'failed'); assert.notEqual(trial.reason, 'script_end', 'the misused step was refused, not carried out');
+  }
 });
 
 todo('question B6', 'no plan uses an essence whose modifier is above the item\'s level while question B6 is open', () => {

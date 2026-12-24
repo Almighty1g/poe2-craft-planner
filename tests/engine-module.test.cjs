@@ -149,7 +149,10 @@ test('a base counts as used up only once an operation has committed to it, whate
     return [r.status, r.reason, r.operations, r.baseConsumed];
   };
   const signal = {aborted: false};
-  const cancelAfterFirst = st => { signal.aborted = true; return transmute(st); };
+  // The step being cancelled has to be one the rules allow on the Magic item, or it would be refused before the
+  // cancellation is looked at (a second Transmutation was used here until the trial loop learned to refuse it).
+  const regal = () => ({kind: 'regal', side: 'any', minLvl: 0, ledger: {'orb:regal': 1}});
+  const cancelAfterFirst = st => { signal.aborted = true; return regal(st); };
   const cases = [
     ['invalid state at the start', [end('failed', 'item_cannot_be_modified')], {}, ['failed', 'item_cannot_be_modified', 0, false]],
     ['ineligible currency at the start', [end('failed', 'ineligible_currency')], {}, ['failed', 'ineligible_currency', 0, false]],

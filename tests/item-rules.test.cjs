@@ -152,7 +152,7 @@ test('Orb of Annulment with a side omen: one of that side\'s modifiers, equal ch
   assert.equal(refusal(C, item('rare', [locked]), annul('prefix')), 'no_removable_modifier');
   assert.equal(refusal(C, item('rare', [mod(LIFE)]), annul('suffix')), 'no_removable_modifier');
   assert.equal(refusal(C, item('magic', [mod(LIFE)]), annul('prefix')), null, 'works on a Magic item too');
-  assert.equal(refusal(C, item('normal'), annul('prefix')), 'wrong_rarity_for_orb');
+  assert.equal(refusal(C, item('normal'), annul('prefix')), 'no_removable_modifier', 'a Normal item has nothing to remove');
 });
 
 test('an essence on a Magic item: makes it Rare and adds its one modifier as a crafted modifier', () => {
@@ -356,17 +356,29 @@ test('every step the staged policy takes is one of the legal actions for the ite
   assert.ok(steps > 1500, `${steps} steps checked`);
 });
 
-// ---------- known gap, pinned so that closing it is a visible change ----------
+// ---------- the trial loop makes the same checks, whatever policy asks ----------
 
-test('known gap: the trial loop itself does not yet check rarity, item level or corruption (its policy never asks); craftRefusal does', () => {
+test('the trial loop refuses a step the rules refuse: wrong rarity, an orb above the item\'s level, a corrupted item', () => {
   const extra = 'globalThis.__script=null;nextCraftAction=function(C,P,st,rt){return __script.shift()(st);};';
-  const S = createEngine({extra}), C = Object.assign(S.planContext(S.BASES['2'], [], [], [], 82, 'normal', 'custom'), {league: 'challenge'});
-  const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'scripted'}, all: [], desTargets: []};
-  const end = () => ({kind: 'terminal', status: 'failed', reason: 'script_end'});
-  // Transmutation on an item that is already Magic: refused by the rules, carried out by the loop.
-  S.context.__script = [() => TRANSMUTE, () => TRANSMUTE, end];
-  const trial = S.simTrial(C, policy, S.mulberry(2), {trace: true});
-  assert.equal(trial.operations, 2);
-  assert.equal(trial.terminalState.rarity, 'magic'); assert.equal(trial.terminalState.mods.length, 2);
-  assert.equal(S.craftRefusal(C, trial.trace[0].state, TRANSMUTE), 'wrong_rarity_for_orb');
+  const S = createEngine({extra}), policy = {version: 1, stages: {}, scope: 'full', S: {label: 'scripted'}, all: [], desTargets: []};
+  const context = (itemLvl, start) => Object.assign(S.planContext(S.BASES['2'], [], [], [], itemLvl, 'normal', 'custom'), {league: 'challenge'}, start ? {start} : {});
+  const run = (C, steps) => { S.context.__script = steps.map(a => () => a).concat([() => ({kind: 'terminal', status: 'failed', reason: 'script_end'})]); return S.simTrial(C, policy, S.mulberry(2), {trace: true}); };
+  const life = S.sMod(S.BASES['2'].mods.find(m => m.name === LIFE && !m.des), 8);
+  const cases = [
+    ['a second Transmutation, on the Magic item', context(82), [TRANSMUTE, TRANSMUTE], 'wrong_rarity_for_orb', 1],
+    ['a Regal Orb on a Normal item', context(82), [REGAL], 'wrong_rarity_for_orb', 0],
+    ['an Exalted Orb on a Magic item', context(82), [TRANSMUTE, exalt('prefix')], 'wrong_rarity_for_orb', 1],
+    ['a Perfect Exalted Orb on an item of level 30', context(30, {rarity: 'rare', mods: [life]}), [exalt('suffix', 'pexalt')], 'ineligible_currency', 0],
+    ['an Exalted Orb on a corrupted item', context(82, {rarity: 'rare', mods: [life], corrupted: true}), [exalt('suffix')], 'item_cannot_be_modified', 0],
+    ['an Annulment on a Normal item', context(82), [annul('prefix')], 'no_removable_modifier', 0],
+  ];
+  for (const [what, C, steps, reason, operations] of cases) {
+    const trial = run(C, steps);
+    assert.equal(trial.status, 'failed', what); assert.equal(trial.reason, reason, what);
+    assert.equal(trial.operations, operations, what);
+    assert.equal(trial.cost, operations ? trial.cost : 0, what);
+  }
+  // A refused step costs nothing: the currency of the refused action is not in the ledger.
+  const refused = run(context(82), [TRANSMUTE, exalt('prefix')]);
+  assert.deepEqual(Object.keys(refused.counts), ['orb:transmute']);
 });

@@ -523,6 +523,7 @@ function craftSpec(C,st,a,keep){
 // One sampled result, or {refusal}. The random draws are made in a fixed order (removal, addition, fracture)
 // and a removal from a pool always draws, even from a pool of one, so a seed always replays the same craft.
 function craftDraw(C,st,a,R,keep){
+  const early=craftPrecheck(C,st,a); if(early) return {refusal:early};
   const spec=craftSpec(C,st,a,keep); if(spec.refusal) return spec;
   const removed=spec.remove?(spec.remove.fixed||pickUniform(spec.remove.pool,R)):null;
   let added=null;
@@ -536,18 +537,19 @@ function craftDraw(C,st,a,R,keep){
   }
   return {rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
 }
-// Checks the trial loop has never made, because its own policy never asks for these: an item that can no longer
-// be changed, the wrong rarity for an orb, and a tiered orb on an item below its level. craftRefusal,
-// craftOutcomes and legalCraftActions apply them; craftDraw keeps the trial loop's behaviour as it was.
+// What holds for every action before its own rule is looked at: the action is one the engine knows, the item
+// can still be changed, an orb is used on the rarity it works on, and a Greater or Perfect orb on an item of
+// at least its minimum modifier level. (An Annulment on a Normal item is refused further down: nothing to remove.)
+const ORB_RARITY={transmute:"normal",regal:"magic",exalt:"rare"}, ADD_SIDES=["any","prefix","suffix"];
 function craftPrecheck(C,st,a){
   if(!CRAFT_KINDS.includes(a.kind)) return "unknown_policy_action";
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
-  const needs={transmute:"normal",regal:"magic",exalt:"rare"}[a.kind];
-  if(needs && st.rarity!==needs) return "wrong_rarity_for_orb";
-  if(a.kind==="annul" && st.rarity!=="magic" && st.rarity!=="rare") return "wrong_rarity_for_orb";
-  if(needs && !["any","prefix","suffix"].includes(a.side)) return "unknown_policy_action";
-  if(needs && !(a.minLvl>=0)) return "unknown_policy_action";
-  if(needs && C.itemLvl<a.minLvl) return "ineligible_currency";
+  const needs=ORB_RARITY[a.kind];
+  if(needs){
+    if(st.rarity!==needs) return "wrong_rarity_for_orb";
+    if(!ADD_SIDES.includes(a.side) || !(a.minLvl>=0)) return "unknown_policy_action";
+    if(C.itemLvl<a.minLvl) return "ineligible_currency";
+  }
   if((a.kind==="essence_upgrade"||a.kind==="essence_replace") && !(a.output&&a.output.id)) return "unknown_policy_action";
   return null;
 }
