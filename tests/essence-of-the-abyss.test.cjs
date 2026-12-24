@@ -146,6 +146,17 @@ test('the search\'s summary of the essence, of the bone on the Mark and of every
     for (const a of G.menu) if (!['restart', 'rebuy', 'roll'].includes(a.kind) && !a.two && stepAgainstRules(assert, E, C, G, st, a)) { steps++; if (extra) withMark++; if (a.abyss) essences++; }
   }
   assert.ok(steps > 800 && withMark > 300 && essences > 60, `${steps} steps compared, ${withMark} of them on a ring with the Mark, ${essences} uses of the essence`);
+  // The Mark is a crafted modifier: it keeps another essence off the item, unless Astrid's Creativity allows two; then an
+  // essence can also take the Mark itself.
+  for (const extraCrafted of [false, true]) {
+    const mace = baseNamed(E, 'One Hand Mace'), extra = ordinary(mace, 'Gain #% of Damage as Extra Physical Damage'), d = mace.mods.find(m => m.des && m.type === 'suffix'), {prefixes: [q], suffixes: [r]} = apart(E, mace, [extra, d], 1);
+    const D = Object.assign(E.planContext(mace, [], [flat(q), flat(r)], [E.flatten(extra, 0), E.flatten(d, 0)], 82, 'rare', 'finish', {leftovers: true, desChance: 0.3, extraCrafted, runeSteps: false}), {league: 'challenge'}), H = E.solverGraph(D); let beside = 0;
+    for (const side of ['prefix', 'suffix']) for (let mask = 0; mask < 8; mask++) {
+      const st = rare([...[low(q), low(r), E.sMod(extra, 0, {crafted: true})].filter((m, i) => mask >> i & 1), E.sMod(markOf(mace, side), 0, {crafted: true})]); if (E.simStateError(st, D.cap)) continue;
+      for (const a of H.menu) if (!['restart', 'rebuy', 'roll'].includes(a.kind) && !a.two && stepAgainstRules(assert, E, D, H, st, a) && a.kind === 'essence_replace') beside++;
+    }
+    assert.ok(extraCrafted ? beside >= 10 : beside === 0, `${beside} uses of an essence next to the Mark`);
+  }
   // The Mark is never part of a finished item; it takes the crafted slot; and a bone on the wrong side gives a desecrated modifier that has to go.
   const kept = E.solverPosition(M, rare([low(P[0]), low(S[2]), mark('prefix')])); assert.equal(E.solverDone(M, kept), false);
   const wrong = E.solverOutcomes(M, kept, onMark(E, C)); assert.equal(wrong.length, 1); assert.deepEqual([wrong[0][1].am, wrong[0][1].u, wrong[0][1].jd.prefix], ['', 0, 1]);
