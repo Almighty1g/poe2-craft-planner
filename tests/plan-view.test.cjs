@@ -8,7 +8,7 @@ const read = f => fs.readFileSync(path.join(__dirname, '../renderer', f), 'utf8'
 const html = read('index.html');
 const cut = (a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)));
 const page = () => createEngine({extra: read('price-book.js') + read('plan-view.js') + cut("// The auto-simulator's verdict", '// UI runs the same search') +
-  '\nglobalThis.V={planCards,planText,planViewHTML,planShoppingHTML,planAnswerHTML,cleanBases,basePriceExalted,baseProblem,set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};let SOLVED=null,AUTOSIM=null;'
+  '\nglobalThis.V={planCards,planText,planStop,planViewHTML,planShoppingHTML,planAnswerHTML,cleanBases,basePriceExalted,baseProblem,set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};let SOLVED=null,AUTOSIM=null;'
     .replace('let SOLVED=null,AUTOSIM=null;', '')});
 const text = s => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -62,7 +62,7 @@ test('base prices: zero is a price, nonsense is not, other currencies need a rat
   assert.deepEqual(plain(V.cleanBases(null)), {});
 });
 test('the page passes both runes to the engine, saves them, and has dropped the old jewel hint', () => {
-  assert.equal(html.match(/\{extraSuffix,extraCrafted\}/g).length, 2);
+  assert.equal(html.match(/\{extraSuffix,extraCrafted,\.\.\.goalOptions\(/g).length, 2);
   assert.match(html, /\{extraSuffix,extraCrafted,jewel:!!b\.jewel\}/);
   assert.match(html, /astrids:\$\("#astrids"\)\.checked/); assert.match(html, /checked=c\.astrids===true/);
   assert.doesNotMatch(html, /5th mod comes from/);
@@ -73,4 +73,17 @@ test('copied steps are the cards of the plan, as plain text', () => {
   assert.match(copied, /1\. A fresh Normal base: use Greater Orb of Transmutation/); assert.match(copied, /start over on a fresh base/);
   assert.doesNotMatch(copied, /<|&[a-z]+;/);
   assert.match(html, /function planToText\(\)\{\n  if\(SOLVED&&SOLVED\.plan&&SOLVED\.plan\.ok\) return planText\(/);
+});
+test('the plan says when to stop, for every kind of goal', () => {
+  const V = page().context.V, stop = goal => V.planStop({goal});
+  assert.equal(stop({wanted: 2, atLeast: 2, must: [], leftovers: false}), 'Stop when every mod you want is on and nothing else is.');
+  assert.equal(stop({wanted: 2, atLeast: 2, must: [], leftovers: true}), 'Stop when every mod you want is on. Extra mods can stay.');
+  assert.equal(stop({wanted: 4, atLeast: 3, must: ['A', 'B'], leftovers: true}), 'Stop when at least 3 of your 4 mods are on, including A and B. Extra mods can stay.');
+  const E = page(), C = ring(E, 5), strict = E.solverForPage(C).plan.expected, loose = E.solverForPage(Object.assign(ring(E, 5), {leftovers: true}));
+  assert.ok(loose.plan.expected < strict); assert.match(text(E.context.V.planViewHTML(loose, {basePrice: 5})), /Goal: Every mod you want is on\. Extra mods can stay\./);
+});
+test('both goal settings and the must-have marks are saved and loaded, and older crafts load as before', () => {
+  assert.match(html, /leftovers:\$\("#leftovers"\)\.checked, atLeast:/); assert.match(html, /checked=c\.leftovers===true/); assert.match(html, /mustEl\.checked=p\.must===true/);
+  // A must-have box is a flag, never a picked modifier.
+  assert.equal(html.match(/input\[type=checkbox\]:checked"\)/g), null);
 });

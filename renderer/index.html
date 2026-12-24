@@ -117,6 +117,8 @@
   .pricerow button:disabled{opacity:.35;cursor:default}
   .pricerow select{width:auto}
   .planview .step h4{color:var(--gold2)} .planwarn{margin:6px 0} details.oldplan{margin-top:18px} details.oldplan summary{cursor:pointer;color:var(--muted)}
+  .mustlab{display:none;font-size:12px;color:var(--gold2);margin-left:6px} .partial .mod:has(>input:checked) .mustlab,.partial .finishrow .mustlab{display:inline-block}
+  .ilvlrow input[type=checkbox]{width:auto;margin:0 6px 0 0} #atleastrow{white-space:nowrap} #atleast{width:auto;display:inline-block} #musthint{white-space:normal}
   .pricebar select{flex:0 1 auto;min-width:120px}
   #pricestatus{font-size:12.5px}
   .tabs{display:flex;gap:8px;margin-bottom:16px}
@@ -184,6 +186,8 @@
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
     <label id="serlesrow" class="ilvlrow" title="Serle's Triumph is an augment rune: '+1 Suffix Modifier allowed'. Socket it before or during crafting (it can't be removed). Not available on rings, amulets, belts, quivers or jewels, which have no augment socket."><input id="serles" type="checkbox"> Serle's Triumph socketed (+1 suffix · 4 suffixes max)</label>
     <label id="astridsrow" class="ilvlrow" title="Astrid's Creativity is an augment rune: 'Can have 1 additional Crafted Modifier', so two essence modifiers can be on the item. It can't be removed, and only one item with it can be worn at a time."><input id="astrids" type="checkbox"> Astrid's Creativity socketed (2 crafted mods)</label>
+    <label id="leftrow" class="ilvlrow" title="Off: the finished item has only the mods you pick. On: random extra mods may stay, which is usually much cheaper. A mod you marked 'remove' always goes."><input id="leftovers" type="checkbox"> Extra mods may stay on the item (usually much cheaper)</label>
+    <label id="atleastrow" class="ilvlrow" title="Pick every mod you'd be happy with, then say how many you really need.">I need <select id="atleast"><option value="">all of my picks</option><option value="1">at least 1 of my picks</option><option value="2">at least 2 of my picks</option><option value="3">at least 3 of my picks</option><option value="4">at least 4 of my picks</option><option value="5">at least 5 of my picks</option></select> <span id="musthint" class="legend" style="display:none">Tick “must have” on any you can't do without.</span></label>
     <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
     <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
     <div id="pastebox" style="display:none">
@@ -300,7 +304,7 @@ function renderMods(){
   resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
-  const craftEls=[$("#base"), $("#ilvlrow"), $("#serlesrow"), $("#astridsrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
+  const craftEls=[$("#base"), $("#ilvlrow"), $("#serlesrow"), $("#astridsrow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
   if(refMode) $("#pastebox").style.display="none";
@@ -310,6 +314,7 @@ function renderMods(){
   $("#serlesrow").style.display=$("#astridsrow").style.display=canSocketAugment(b)?"":"none";   // only bases that can hold a rune
   const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
+  const mustBox=m=>m.des?"":`<label class="mustlab"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="must"> must have</label>`;
   const row=m=>{
     const sc=(m.name+" "+m.tags.join(" ")+(m.des?" desecrated "+(m.faction||""):"")).toLowerCase();
     const pills=`${(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}`;
@@ -326,6 +331,7 @@ function renderMods(){
           </select>${tierSelHtml(m,"actual tier for existing mods, minimum accepted tier for targets")}
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="crafted"> Crafted</label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="fractured"> Fractured</label>
+          ${mustBox(m)}
         </div></div></div>`;
     }
     return `<div class="mod${m.des?" desmod":""}" ${dattr}><input type="checkbox" id="cb_${m.id}" data-id="${m.id}">
@@ -334,6 +340,7 @@ function renderMods(){
         ${perfect
           ? `<span class="t1tag">🎯 ${m.tiers[0].t} · ${m.tiers[0].val} · ilvl ${m.tiers[0].ilvl}</span>`
           : tierSelHtml(m,"the lowest tier you'll accept")}
+        ${mustBox(m)}
       </div></div>`;
   };
   const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each: keep / remove / add)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier)";
@@ -342,9 +349,11 @@ function renderMods(){
     arr.map(row).join("")+`</div>`;
   modcols.innerHTML=col("Prefixes",pre)+col("Suffixes",suf,sufHint);
   applyFilter();   // re-apply any active search after a re-render (base/mode change)
+  showGoal();
   updateConflicts();
   warn.textContent="";out.style.display="none";
 }
+$("#atleast").addEventListener("change",showGoal);
 baseSel.addEventListener("change",()=>{if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();renderMods();});
 
 // Reference glossary — every currency/omen/bone the planner's logic uses (for coverage review).
@@ -419,6 +428,20 @@ function bestTierFor(m,value){
     if(ranges.length===values.length && ranges.every((r,j)=>values[j]>=Math.min(...r) && values[j]<=Math.max(...r))) candidates.push(i);
   });
   return candidates.length===1?candidates[0]:-1;
+}
+// "Must have" matters only when fewer than all of the picks are needed.
+function readMust(id){
+  const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="must"]`);
+  return $("#atleast").value!==""&&el&&el.checked?{must:true}:{};
+}
+// The two goal settings. null picks a plain goal: every mod, and what was asked for about extras.
+function goalOptions(count){
+  const n=$("#atleast").value===""?null:+$("#atleast").value;
+  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<count?n:null};
+}
+function showGoal(){
+  const some=$("#atleast").value!=="";
+  modcols.classList.toggle("partial",some); $("#musthint").style.display=some?"":"none";
 }
 function readModFlags(id){
   const flags=Object.assign({},importFlags[id]);
@@ -571,11 +594,11 @@ $("#tab-ref").addEventListener("click",()=>setMode("ref"));
 
 function selected(){
   const b=BASES[baseSel.value];
-  return [...modcols.querySelectorAll("input[type=checkbox]:checked")].map(cb=>{
+  return [...modcols.querySelectorAll("input[type=checkbox]:checked:not(.modflag)")].map(cb=>{
     const id=cb.dataset.id, mod=b.mods.find(m=>m.id===id);
     let ti=0;
     if(mode!=="perfect"){ const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`); ti=ts&&ts.value!==""?+ts.value:-1; }
-    return flatten(mod,ti);   // perfect mode forces T1 (index 0)
+    return Object.assign(flatten(mod,ti),readMust(id));   // perfect mode forces T1 (index 0)
   });
 }
 
@@ -586,7 +609,7 @@ function selectedFinish(){
     const id=rs.dataset.id, mod=b.mods.find(m=>m.id===id);
     const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
     const f=flatten(mod, ts&&ts.value!==""?+ts.value:-1); f.role=rs.value;
-    Object.assign(f,readModFlags(id));
+    Object.assign(f,readModFlags(id),rs.value==="add"?readMust(id):{});   // a kept mod is always a must
     rows.push(f);
   });
   return rows;
@@ -618,7 +641,7 @@ $("#go").addEventListener("click",()=>{
       mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=simCtx(b,itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted});
+    const ctx=simCtx(b,itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length)});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     planWithSim(ctx); return;
   }
@@ -636,7 +659,7 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted});
+  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted,...goalOptions(sel.filter(m=>!m.des).length)});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   planWithSim(ctx);
 });
@@ -652,16 +675,17 @@ function captureCraft(){
     modcols.querySelectorAll("select.rolesel").forEach(rs=>{
       if(rs.value==="none")return;
       const id=rs.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-      picks.push({id,role:rs.value,ti:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id)});
+      picks.push({id,role:rs.value,ti:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id),...readMust(id)});
     });
   } else {
-    modcols.querySelectorAll("input[type=checkbox]:checked").forEach(cb=>{
+    modcols.querySelectorAll("input[type=checkbox]:checked:not(.modflag)").forEach(cb=>{
       const id=cb.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-      picks.push({id,ti:mode==="perfect"?0:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id)});
+      picks.push({id,ti:mode==="perfect"?0:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id),...readMust(id)});
     });
   }
   return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, serles:$("#serles").checked, astrids:$("#astrids").checked,
+    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value,
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
 }
 
@@ -674,6 +698,7 @@ function applyCraft(c){
   baseSel.value=c.base;
   $("#ilvl").value=c.ilvl==null?(c.version===2?"":String(DEFAULT_ILVL)):String(c.ilvl);
   $("#serles").checked=!!c.serles; $("#astrids").checked=c.astrids===true;
+  $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   $("#modsearch").value=""; applyFilter();
@@ -692,6 +717,7 @@ function applyCraft(c){
       importIssues.push({key:importIssues.length,line:`Saved modifier ${String(p.id)} needs review.`,candidates:m?[m.id]:[],flags:{},resolution:null});return;
     }
     seen.add(p.id);
+    const mustEl=modcols.querySelector(`input.modflag[data-id="${p.id}"][data-flag="must"]`); if(mustEl) mustEl.checked=p.must===true;
     if(nextMode==="finish"){
       const rs=modcols.querySelector(`select.rolesel[data-id="${p.id}"]`); if(rs)rs.value=p.role;
     } else {
@@ -870,7 +896,7 @@ async function planWithSim(ctx){
   }finally{if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
-  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, .importresolve") || modcols.contains(e.target)))return;
+  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, .importresolve") || modcols.contains(e.target)))return;
   cancelPendingSimulation();
 }));
 

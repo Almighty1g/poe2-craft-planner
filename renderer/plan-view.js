@@ -3,13 +3,20 @@
 
 const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
 const pvJoin=list=>list.length<2?list.join(""):list.slice(0,-1).join(", ")+" and "+list[list.length-1];
+// When the item is finished, in the player's words.
+function planStop(plan){
+  const g=plan.goal||{}, some=g.wanted>g.atLeast;
+  const have=some?`at least ${g.atLeast} of your ${g.wanted} mods are on${g.must&&g.must.length?`, including ${pvJoin(g.must)}`:""}`:"every mod you want is on";
+  return `Stop when ${have}${g.leftovers?". Extra mods can stay.":" and nothing else is."}`;
+}
 // What else is on the item, as a player would say it.
 function pvExtras(p){
   const out=[];
+  if((p.toRemove||[]).length) out.push(`${pvJoin(p.toRemove)} (marked to remove)`);
   if(p.blockers.length) out.push(p.blockers.length===1?"1 mod in the way of one you want":p.blockers.length+" mods in the way of ones you want");
   for(const side of ["prefix","suffix"]){
-    const o=p.others[side], n=o.plain+o.crafted+o.desecrated;
-    if(n) out.push(`${n} other ${side}${n>1?(side==="prefix"?"es":"es"):""}`);
+    const o=p.others[side], n=o.plain+o.crafted+o.desecrated+(o.fractured||0);
+    if(n) out.push(`${n} other ${side}${n>1?"es":""}${o.fractured?` (${o.fractured} fractured)`:""}`);
   }
   return out.length?pvJoin(out):"nothing else";
 }
@@ -57,7 +64,7 @@ function planShoppingHTML(sim,basePrice){
 // view: {plan, sim} from solverForPage. options: {basePrice, oldCost}.
 function planViewHTML(view,options){
   const {plan,sim}=view, o=options||{}, hasBase=Number.isFinite(o.basePrice)&&o.basePrice>=0;
-  const cards=planCards(plan), spread=sim&&sim.completed&&sim.allFinished&&sim.standardError>0?2*sim.standardError:null;
+  const cards=planCards(plan), done=planStop(plan), spread=sim&&sim.completed&&sim.allFinished&&sim.standardError>0?2*sim.standardError:null;
   const check=!sim||!sim.completed?"Not played out.":sim.allFinished
     ?`Checked by playing it ${sim.completed} times: ${costDisp(sim.mean)} on average${spread?`, give or take ${costDisp(spread)}`:""}.`
     :`Playing it out ran out of time (${sim.completed} of ${sim.trials} finished), so that check is incomplete.`;
@@ -73,9 +80,10 @@ function planViewHTML(view,options){
     <div class="simgrid"><div class="simstat hl"><b>${costDisp(plan.expected)}</b><span>average cost, start to finish${hasBase?"":" (first base not counted)"}</span></div></div>
     <p class="legend">${check} Any one craft can cost much less or much more.</p>
     ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
+    <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>
     <p style="margin:14px 0 0"><b>After every step, look at your item, find the card that matches, and do what it says.</b></p>
     ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
-    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${plan.steps.some(s=>s.done)?" Stop when every mod you want is on and nothing else is.":""}</p>
+    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
     ${left}<p class="legend">${plan.caveats.map(escapeHTML).join(" ")}</p></div>`;
 }
 // The same cards as plain text, for the Copy steps button.
@@ -84,7 +92,7 @@ function planText(plan,title){
   const lines=[title,`Average cost: about ${costDisp(plan.expected)}. After every step, find the line that matches your item.`,""];
   planCards(plan).forEach((c,i)=>lines.push(`${i+1}. ${bare(pvItem(c))}${c.position.rarity==="normal"||c.position.pending>0?"":` (also on it: ${c.extras.length>3?"anything else":c.extras.join(", or ")})`}: `+
     `${c.kind==="restart"?"start over on a fresh base":"use "+c.step} (${costDisp(c.price)})`));
-  lines.push("","Stop when every mod you want is on and nothing else is.");
+  lines.push("",planStop(plan));
   return lines.join("\n");
 }
 // Base prices the user typed: {league:{baseId:{amount,unit}}}. Zero is allowed: a base can be free to its owner.
