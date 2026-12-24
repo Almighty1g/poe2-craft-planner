@@ -107,8 +107,11 @@ test('on random crafts the list of steps tells how to finish: every tool that ha
         const seen = played.passed(s.id), margin = 5 * Math.sqrt(Math.max(s.chance * (1 - s.chance), 1e-3) / played.finished) + 0.01;
         assert.ok(Math.abs(seen - s.chance) <= margin, `${what}: ${s.item}: ${(100 * s.chance).toFixed(1)} % by the plan, ${(100 * seen).toFixed(1)} % played out`);
       }
+      // (A tool that hardly any of the 300 crafts used says little about its own spread, none at all if none did: there the
+      // spread is that of uses that come ten at a time.)
+      const spread = (tool, count) => (played.share[tool] || 0) * played.finished < 10 ? Math.max(played.error[tool] || 0, Math.sqrt(10 * count / played.finished)) : played.error[tool];
       for (const [tool, count] of Object.entries(plan.expectedCounts))
-        assert.ok(Math.abs((played.mean[tool] || 0) - count) <= 5 * (played.error[tool] || 0) + 0.03 * count + 0.02, `${what}: ${tool}: ${count.toFixed(2)} by the plan, ${(played.mean[tool] || 0).toFixed(2)} ± ${(played.error[tool] || 0).toFixed(2)} played out`);
+        assert.ok(Math.abs((played.mean[tool] || 0) - count) <= 5 * spread(tool, count) + 0.03 * count + 0.02, `${what}: ${tool}: ${count.toFixed(2)} by the plan, ${(played.mean[tool] || 0).toFixed(2)} ± ${(played.error[tool] || 0).toFixed(2)} played out`);
       tally.played++;
     }
     tally.checked++;
