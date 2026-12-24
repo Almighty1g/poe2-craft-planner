@@ -360,7 +360,7 @@ function solverGraphOf(C,opts){
   // (same side, same level), without its price; it is linked once the item underneath has been worked out.
   // Such positions are many (one per item, side and level) and cost next to nothing. The number of positions that is
   // reported, and held against the limit, is that of the items between steps: those that owe nothing.
-  const twin=new Map(), rollAt=menu.findIndex(a=>a.kind==="roll"), limits=craftLimits(C.cap,"rare"), owing=[];
+  const twin=new Map(), rollAt=menu.findIndex(a=>a.kind==="roll"), limits=craftLimits(C.cap,"rare"), owing=[], underOf=new Map();
   menu.forEach((a,m)=>{ if(a.kind==="exalt" && !a.two){ const m2=menu.findIndex(b=>b.kind==="exalt" && b.two && b.orb===a.orb && b.side===a.side); if(m2>=0) twin.set(m,m2); } });
   const fresh=u=>{ const had=index.size, j=add(u); if(index.size>had){ queue.push(j); if(u===SOLVER_DEAD || u.pend===0) ordinary++; } return j; };
   const build=(m,raw)=>{ const outs=solverMerge(raw), to=new Int32Array(outs.length), p=new Float64Array(outs.length), why=[];
@@ -381,7 +381,10 @@ function solverGraphOf(C,opts){
           const to=new Int32Array(act.to.length);
           for(let k=0;k<to.length;k++){
             const u=states[act.to[k]]; if(u===SOLVER_DEAD){ to[k]=act.to[k]; continue; }
-            const z=solverClone(u); z.pend=1; z.os=a.side; z.ol=a.minLvl; to[k]=fresh(z);
+            // The item in between shares its modifiers with the item underneath (a position is never changed once
+            // it is made), and remembers which item that is.
+            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf};
+            to[k]=fresh(z); underOf.set(to[k],act.to[k]);
           }
           list.push({m:m2,to,p:act.p,why:act.why});
         }
@@ -393,8 +396,9 @@ function solverGraphOf(C,opts){
     }
     if(limited || !owing.length) break;
     for(const i of owing.splice(0)){
-      const s=states[i], u=solverClone(s); u.pend=0; u.os="any"; u.ol=0;
-      const j=index.get(solverKey(u)), under=j!=null && acts[j]?acts[j].find(x=>{ const a=menu[x.m]; return a.kind==="exalt" && !a.two && a.side===s.os && a.minLvl===s.ol; }):null;
+      const s=states[i]; let j=underOf.get(i);
+      if(j==null){ const u=solverClone(s); u.pend=0; u.os="any"; u.ol=0; j=index.get(solverKey(u)); }     // (the last modifier of an Orb of Alchemy)
+      const under=j!=null && acts[j]?acts[j].find(x=>{ const a=menu[x.m]; return a.kind==="exalt" && !a.two && a.side===s.os && a.minLvl===s.ol; }):null;
       if(under) acts[i]=[{m:rollAt,to:under.to,p:under.p,why:under.why}];
       else { const raw=solverOutcomes(M,s,menu[rollAt]); acts[i]=raw?[build(rollAt,raw)]:[]; }      // (no such plain step in this menu: worked out directly)
     }

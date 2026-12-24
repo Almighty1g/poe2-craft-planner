@@ -438,7 +438,10 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // PRICES. Without a price the planner never starts over.
   const typed=opts&&opts.basePrice!=null?opts.basePrice:(typeof PRICES!=="undefined"?PRICES.basePrice:null);
   const basePrice=typeof typed==="number"&&Number.isFinite(typed)&&typed>=0?typed:null;
-  const p=k=>{ if(k===NEW_BASE) return basePrice||0; if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
+  // (The base price is read from the context when it is asked for, so a caller that sets C.basePrice afterwards
+  // pays what it set.)
+  const typedPrice=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:0;
+  const p=k=>{ if(k===NEW_BASE) return typedPrice(C.basePrice); if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
   // League mode follows the selected price league unless a caller sets C.league explicitly.
   const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
   // Two settings of the goal, both followed by the order worked out per craft (craft-solver.js) and by nothing else:
@@ -446,7 +449,8 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   //   opts.leftovers  other modifiers may stay on the finished item. Off: every modifier that was not asked for goes.
   //   opts.atLeast    at least that many of the wanted modifiers are enough. Absent: all of them are needed.
   const leftovers=!!(opts&&opts.leftovers), atLeast=opts&&Number.isInteger(opts.atLeast)&&opts.atLeast>=1?opts.atLeast:null;
-  return {base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,leftovers,atLeast,start,targets:targets||[],des:des||[],mode,league,table,p};
+  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,leftovers,atLeast,start,targets:targets||[],des:des||[],mode,league,table,p};
+  return C;
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;

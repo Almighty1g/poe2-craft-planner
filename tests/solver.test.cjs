@@ -228,13 +228,14 @@ test('the solver\'s plan never costs more than the staged plan for the same craf
   assert.ok(cheaper >= compared / 2, `${cheaper} of ${compared} are at least a fifth cheaper`);
 });
 
-test('on random crafts with awkward starting items (120 or more, until 90 of them have a plan) the plan never leaves its own positions and never asks for a step the rules refuse', t => {
+test('on random crafts with awkward starting items (120 or more, until 90 of them have a plan and 200 steps were compared exactly) the plan never leaves its own positions and never asks for a step the rules refuse', t => {
   // The starting items come from the generator of the engine comparison: Magic and Rare items with kept, unwanted,
   // fractured, crafted and desecrated modifiers, low item levels, full items, some of them not legal at all.
   // How many of the crafts drawn are too large for the small limit used here, or have no plan, depends on the seed;
-  // so crafts are drawn until 90 plans have been played and a craft without a certain plan has been seen.
+  // so crafts are drawn until 90 plans have been played, 200 steps compared exactly, and a craft without a certain
+  // plan has been seen.
   const E = engineFor('BUILTIN_LIKE'), tally = {}; let played = 0, exact = 0, drawn = 0;
-  for (let n = 0; n < 600 && (n < 120 || played < 90 || !tally['no-certain-plan']); n++) {
+  for (let n = 0; n < 600 && (n < 120 || played < 90 || exact < 200 || !tally['no-certain-plan']); n++) {
     drawn++;
     const seed = 3000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 7 + 1), C = contextOf(E, craft);
     if (R() < 0.4) C.basePrice = pick(R, [1, 5, 40]);
@@ -666,6 +667,36 @@ test('the exact cost of a plan satisfies its own equations, whichever way the ro
     assert.ok(apart < 1e-8, `the three stores differ by ${apart}`);
     assert.ok(Math.abs(full[G.start] - S.expected) <= 1e-9 * S.expected);
   }
+});
+
+test('positions that only pass on can be left out of the equations: on random chains, each step with a price, the costs are the same either way', () => {
+  // Made-up chains, not crafts: 40 positions, the last three finished. Every other position has one step with a
+  // price and two to four results. Some positions are declared to "only pass on" (in a craft: an item that owes a
+  // modifier); their results all lie further on, so that passing on always comes to an end.
+  const E = createEngine(), R = prng(31 + SHIFT); let folded = 0;
+  for (let n = 0; n < 60; n++) {
+    const N = 40, acts = [], cost = [], through = new Uint8Array(N);
+    for (let i = 0; i < N - 3; i++) {
+      if (i > 0 && R() < 0.35) through[i] = 1;
+      const k = 2 + Math.floor(R() * 3), to = [], p = [];
+      for (let x = 0; x < k; x++) { const j = through[i] ? i + 1 + Math.floor(R() * (N - i - 1)) : Math.floor(R() * N); if (!to.includes(j) && j !== i) { to.push(j); p.push(0.2 + R()); } }
+      if (!to.some(j => j > i)) { to.push(i + 1); p.push(1); }                  // every position can get further
+      const total = p.reduce((a, b) => a + b, 0);
+      acts.push({m: i, to: Int32Array.from(to), p: Float64Array.from(p.map(x => x / total))}); cost.push(through[i] && R() < 0.5 ? 0 : 0.5 + 9 * R());
+    }
+    const act = i => i < N - 3 ? acts[i] : null;
+    const plain = E.solverExactValues(N, act, cost), without = E.solverExactValues(N, act, cost, 0, through), rows = E.solverExactValues(N, act, cost, 5, through);
+    for (let i = 0; i < N; i++) {
+      assert.ok(Number.isFinite(plain[i]) && plain[i] >= 0, `chain ${n}, position ${i}: ${plain[i]}`);
+      assert.ok(Math.abs(plain[i] - without[i]) <= 1e-9 * Math.max(1, plain[i]), `chain ${n}, position ${i}: ${plain[i]} as an unknown, ${without[i]} folded away`);
+      assert.ok(Math.abs(plain[i] - rows[i]) <= 1e-9 * Math.max(1, plain[i]), `chain ${n}, position ${i}: ${plain[i]} against ${rows[i]} with sorted rows`);
+      if (through[i]) folded++;
+    }
+  }
+  assert.ok(folded > 500, `${folded} positions folded away`);
+  // The smallest case, by hand: a step of 1 ex leads to a position that passes on at 5 ex to the finished item.
+  const tiny = [{m: 0, to: Int32Array.of(1), p: Float64Array.of(1)}, {m: 1, to: Int32Array.of(2), p: Float64Array.of(1)}];
+  assert.deepEqual([...E.solverExactValues(3, i => tiny[i] || null, [1, 5], 0, Uint8Array.of(0, 1, 0))], [6, 5, 0]);
 });
 
 // ---------- 7. methods players use, as benchmarks ----------
