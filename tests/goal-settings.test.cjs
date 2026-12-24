@@ -278,6 +278,21 @@ test('a must is on every finished item; a modifier kept from the starting item i
   assert.deepEqual([...held.goal.must], [flat(LIFE, 2).name]); assert.deepEqual([...released.goal.must], []);
   assert.ok(released.expected <= held.expected + 1e-9, `${released.expected.toFixed(1)} released, ${held.expected.toFixed(1)} held`);
   for (const mods of finishedItems(E, kept(), held, 200, 14)) assert.ok(mods.some(m => m.id === id(LIFE)));
+  // The number needed is never below the number of musts: one kept and one marked make two, whatever was asked.
+  const twoMusts = E.planContext(ring, [flat(LIFE, 2)], [], [Object.assign(flat(FIRE, 2), {must: true}), flat(COLD, 2)], 82, 'rare', 'finish', {atLeast: 1});
+  assert.equal(E.craftGoal(twoMusts).atLeast, 2);
+  assert.match(E.craftGoalNote(twoMusts, 'solver'), /^The finished item has at least 2 of the 3 wanted modifiers and nothing else\.$/);
+  // A kept modifier that could not be put back (it is crafted and no essence gives it): losing it ends the craft when
+  // it is a must, and does not when it was released, because two of the other wanted modifiers can still be had.
+  const rarity = ring.mods.find(m => m.name === '#% increased Rarity of Items found' && !m.des && m.type === 'prefix');
+  const fragile = must => Object.assign(E.planContext(ring, [Object.assign(E.flatten(rarity, 2), {crafted: true}, must === false ? {must: false} : {})], [flat(MANA, 5)],
+    [flat(FIRE, 2), flat(COLD, 2)], 82, 'rare', 'finish', {atLeast: 2}), {league: 'challenge'});
+  for (const [must, ends] of [[undefined, true], [false, false]]) {
+    const craft = fragile(must), M = E.solverModel(craft), start = E.solverPosition(M, E.craftStart(craft));
+    const annul = E.craftMenu(craft).find(a => a.kind === 'annul' && a.side === 'any'), lost = E.solverOutcomes(M, start, annul).find(([, , why]) => /^loses /.test(why));
+    assert.ok(lost, 'a plain Orb of Annulment can take the kept modifier');
+    assert.equal(lost[1] === 'dead', ends, must === false ? 'released: the item goes on without it' : 'a must: losing it ends the craft');
+  }
 });
 
 test('the six-modifier mace: all six is out of reach, five of six is dear, four of six with other modifiers allowed to stay is a craft', () => {
@@ -309,6 +324,26 @@ test('a modifier marked for removal that is in a wanted modifier\'s way still go
   const life = E.sMod(flat(LIFE, 2), 2), cold = E.sMod(flat(COLD, 2), 2), lowMod = E.sMod(low, lowTier);
   assert.equal(E.solverDone(M, at([life, cold, lowMod])), true, 'not marked: a too-low tier of a wanted modifier that is not needed is just another modifier');
   assert.equal(E.solverDone(plan.solution.M, E.solverPosition(plan.solution.M, {rarity: 'rare', mods: [life, cold, lowMod]})), false, 'marked: it has to go');
+});
+
+test('a marked modifier of another kind that is in a wanted modifier\'s way goes too (two skill-level suffixes of one group on an amulet)', () => {
+  // Amulet, Rare: Life kept; "+# to Level of all Minion Skills" on it, marked for removal. Wanted besides Life: the
+  // Melee skills suffix (same group as the Minion one, so it cannot come while that is on) and Fire Resistance.
+  // At least two of the three, other modifiers may stay: Life and Fire Resistance would do with the Minion suffix
+  // still on the item, but it was marked for removal.
+  const E = engineFor('CHEAP_OMENS'), amulet = baseNamed(E, 'Amulet'), flat = flatOf(E, amulet);
+  const minion = amulet.mods.find(m => m.name === '+# to Level of all Minion Skills' && !m.des), melee = amulet.mods.find(m => m.name === '+# to Level of all Melee Skills' && !m.des);
+  assert.ok(minion.groups.some(g => melee.groups.includes(g)), 'the two share a group');
+  const craft = marked => Object.assign(E.planContext(amulet, [flat(LIFE, 4)], marked ? [E.flatten(minion, 2)] : [], [E.flatten(melee, 2), flat(FIRE, 4)], 82, 'rare', 'finish', {leftovers: true, atLeast: 2}), {league: 'challenge'});
+  const C = craft(true), plan = E.solvePlan(C); assert.equal(plan.ok, true);
+  assert.deepEqual([...plan.steps[0].position.toRemove], ['+# to Level of all Minion Skills']);
+  assert.match(plan.steps[0].item, /\+# to Level of all Minion Skills still to remove/);
+  const items = finishedItems(E, C, plan, 300, 17);
+  assert.equal(items.filter(mods => mods.some(m => m.id === minion.id)).length, 0, 'no finished item carries the marked suffix');
+  // Unmarked (rolled on the way on an item that never had it), the same suffix may stay.
+  const M = E.solvePlan(craft(false)).solution.M, life = E.sMod(flat(LIFE, 4), 4), fire = E.sMod(flat(FIRE, 4), 4), minionMod = E.sMod(E.flatten(minion, 2), 2);
+  assert.equal(E.solverDone(M, E.solverPosition(M, {rarity: 'rare', mods: [life, fire, minionMod]})), true);
+  assert.equal(E.solverDone(plan.solution.M, E.solverPosition(plan.solution.M, {rarity: 'rare', mods: [life, fire, minionMod]})), false);
 });
 
 test('planItem takes the goal settings and reports them', () => {
