@@ -4,7 +4,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 
 | # | Mechanic | PR | Last code commit | Status | Open questions |
 |---|---|---|---|---|---|
-| 1 | Essences below the level of their modifier | see the PR that adds this section | see section 1 | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
+| 1 | Essences below the level of their modifier | #31 | `0a931a4` | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
 | 2 | Emotions on jewels | | | next | |
 | 3 | Forgemark upgrades (Upgrading Forgemarks) | | | to do | |
 | 4 | Essence of the Abyss | | | to do | |
@@ -47,7 +47,7 @@ Worked examples: `node docs/review/reproduce-remaining-mechanics.cjs` prints the
 
 ## 1. Essences on items below the level of their modifier
 
-Branch `feat/essences-below-level`, on `feat/forgemarks` (#30).
+Pull request #31, branch `feat/essences-below-level`, on `feat/forgemarks` (#30). Last code commit `0a931a4`.
 
 ### 1.1 The rule
 
@@ -118,7 +118,9 @@ In `tests/essences.test.cjs`, sections 6 and 7:
 
 In `tests/rules-checker.test.cjs`: engine and checker agree on every essence of an amulet at six item levels, and with the option off the engine refuses exactly those above the level.
 
-Changed: one golden trace re-recorded (seed 159, a staff of item level 35 whose wanted modifier has an essence above 35; its strategy now uses it). With the option off, 200 random crafts and 6,000 scripts are identical to `f0ef7f6b`.
+Verification: the whole suite with seeds 201, 202 and 203 on the last code commit (364 of 365 pass, the other is the known defect of the bases without weights). 18 planted mistakes: 16 caught, one was a redundant check and is gone, one cannot act (no essence is for Magic and for Rare items both). Solve times are unchanged within a few per cent.
+
+Changed: three random tests draw until they have seen enough (one failed with seed 201, on `f0ef7f6b` too). One golden trace re-recorded (seed 159, a staff of item level 35 whose wanted modifier has an essence above 35; its strategy now uses it). With the option off, 200 random crafts and 6,000 scripts are identical to `f0ef7f6b`.
 
 Not covered: whether the game really does this in 1.0.
 
