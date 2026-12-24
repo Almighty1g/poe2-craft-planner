@@ -649,7 +649,7 @@ function solverSimulate(C,R,n,seed,opts){
 // Solve a craft and describe the outcome. ok is false, with a reason, when there is nothing to plan:
 //   impossible-goal   the wanted item cannot exist, or a target can never come onto this item
 //   invalid-item      the starting item is not a legal item
-//   search-limited    more positions than the limit; nothing is claimed
+//   search-limited    more positions than the limit, or no time to list them (detail: "positions" or "time"); nothing is claimed
 //   no-certain-plan   every plan can end on an item that cannot be finished (and no base price was given)
 function solvePlan(C,opts){ return solverApart(()=>solverPlanOf(C,opts||{})); }
 function solverPlanOf(C,opts){
