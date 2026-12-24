@@ -1083,6 +1083,7 @@ test('a bought Magic ring with the hard modifier: with a price for another one t
   assert.equal(again.step, 'start over on another item like the starting one'); assert.equal(again.price, 40); assert.deepEqual([...again.tools], [AGAIN]);
   assert.equal(again.results.length, 1); assert.equal(again.results[0].to, forty.solution.start); assert.equal(again.results[0].what, 'the starting item again');
   assert.match(E.solverPlanHTML(forty), /<b>Starting over:<\/b> The plan gives the item up for another one like the starting item/);
+  assert.match(E.solverPlanHTML(forty), /<br><b>start over on another item like the starting one<\/b> \(/); assert.doesNotMatch(E.solverPlanHTML(forty), /use <b>start over/);
   // Played out: the cost agrees and items are bought.
   const C = boughtRing(E, {startPrice: 40}), sim = E.solverSimulate(C, forty.solution, 4000, 17, GUARD);
   assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(forty.expected, sim), `solver ${forty.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
