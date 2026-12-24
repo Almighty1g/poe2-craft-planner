@@ -62,6 +62,15 @@ first item is not part of the cost. The plan says how often it buys again (`solv
 it assumes such an item is for sale at that price whenever one is needed. In the played-out counts these items are
 under `base:start`, next to `base:new` for fresh bases.
 
+A craft that wants a desecrated modifier: what the Well of Souls offers is not published, so the planner has no
+chance of its own for a reveal. `desChance: 0.2` (also an option of `simCtx`) is your estimate that one reveal offers
+the desecrated modifier you asked for. With it the solver plans the bone (a grade that fits the item, always with
+the Necromancy omen of that side, and with the lich omen when the modifier belongs to a lord and the item takes that
+omen), the reveal with or without Omen of Abyssal Echoes, and an Orb of Annulment with Omen of Light to clear a miss;
+a desecrated modifier that gets removed can then be desecrated again. Without it the solver's plan stops before the
+bone, ends with a slot open on that side, and `solver.desecration` says what one try costs and what clearing a miss
+costs (`perTry`, `undo`, `note`). The tested strategies price one attempt, as before.
+
 ### The order of steps, worked out per craft
 `planItem` also answers under `solver`. Where the tested strategies above follow a fixed order of stages, the
 solver finds, for every item that can come up during the craft, the step that makes the expected total cost
@@ -110,7 +119,7 @@ What the plan promises and what it does not: it finishes for certain (a craft th
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
 modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
-numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Omen of Whittling and desecration are not part of the search yet.
+numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Omen of Whittling is not part of the search yet; desecration is, when a chance for the reveal is given.
 
 A step that adds more than one modifier (an Orb of Alchemy: four; an Exalted Orb with Omen of Greater Exaltation:
 two) is listed once, with the items it ends on. The omen is used only when two slots are open, on the side omen's

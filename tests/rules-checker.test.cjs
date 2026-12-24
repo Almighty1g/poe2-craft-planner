@@ -11,7 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const {createEngine} = require('../engine.cjs');
-const {randomCraft, randomStart, contextOf, strategyOf, prng, pick} = require('./support/random-crafts.cjs');
+const {randomCraft, randomStart, randomDesWanted, contextOf, strategyOf, prng, pick} = require('./support/random-crafts.cjs');
 const checker = require('./checker/rules.cjs');
 const bridge = require('./checker/bridge.cjs');
 
@@ -30,6 +30,8 @@ const names = (it, list) => list.map(r => r.added ? it.base.mods.find(m => m.id 
 const PLANNER_CHOICES = {
   // The game allows the swap with several modifiers that could be hit; the planner only swaps when the removal is certain.
   'engine-refuses-allowed/unsafe_essence_replacement': 'the planner swaps a modifier for an essence only when exactly one modifier can be hit',
+  // The game reveals whatever the item holds; the planner only for a craft that names the desecrated modifier it is after and the chance of it.
+  'engine-refuses-allowed/reveal_needs_a_chance': 'the planner reveals only for a named desecrated modifier and a typed chance',
 };
 // Known defects of the engine would be listed here, each with a "todo" test below. There are none in these comparisons.
 const KNOWN_DEFECTS = {};
@@ -135,6 +137,65 @@ test('checker: each tool on the game\'s own terms', () => {
   assert.equal(beside.results.length, 5); assert.ok(beside.results.every(r => Math.abs(r.p - 0.2) < 1e-12));
   assert.ok(beside.results.some(r => r.fractured.crafted)); assert.ok(beside.assumed.some(a => /a crafted modifier is fracturable like any other/.test(a)));
   assert.equal(rule(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT]]), ['Fracturing Orb']), 'needs-4-fracturable');
+  // Desecration. A bone: the right kind for the item, the grade's limits, a Rare item with no desecrated modifier;
+  // with a Necromancy omen and a slot open on its side the result is one Unrevealed Desecrated modifier there.
+  const NECRO = 'Omen of Dextral Necromancy', three = item('rare', [[LIFE], [MANA], [FIRE]]);
+  assert.equal(rule(three, ['Preserved Jawbone', NECRO]), 'wrong-bone'); assert.equal(rule(three, ['Preserved Rib', NECRO]), 'wrong-bone');
+  assert.equal(rule(item('magic', [[LIFE]]), ['Preserved Collarbone', NECRO]), 'wrong-rarity');
+  assert.equal(rule(three, ['Gnawed Collarbone', NECRO]), 'item-level-above-maximum');
+  assert.equal(rule(item('rare', [[STR, 8]], {itemLevel: 39}), ['Ancient Collarbone', NECRO]), 'item-level-below-minimum');
+  assert.ok(use(item('rare', [[STR, 8]], {itemLevel: 39}), ['Gnawed Collarbone', NECRO]).results);
+  assert.equal(rule(three, ['Preserved Collarbone']), 'desecration-side', 'without the omen the side is not documented');
+  assert.equal(use(three, ['Preserved Collarbone']).unsettled !== undefined, true);
+  assert.equal(rule(item('rare', [[LIFE], [FIRE], [COLD], [STR]]), ['Preserved Collarbone', NECRO]), 'bone-on-full-side', 'what a bone removes from a full side is not documented');
+  assert.equal(rule(three, ['Preserved Collarbone', NECRO, 'Omen of Sinistral Necromancy']), 'two-omens');
+  assert.equal(rule(three, ['Preserved Collarbone', NECRO, 'Omen of Abyssal Echoes']), 'omen-does-not-apply');
+  assert.equal(rule(three, ['Preserved Collarbone', 'Exalted Orb']), 'one-tool');
+  const boned = use(three, ['Ancient Collarbone', NECRO, 'Omen of the Liege']);
+  assert.equal(boned.results.length, 1); assert.equal(boned.results[0].p, 1);
+  assert.deepEqual(boned.results[0].added, {unrevealed: true, side: 'suffix', lord: 'Amanamu', minLevel: 40});
+  const hidden = checker.after(three, boned.results[0]);
+  assert.equal(hidden.mods.length, 4); assert.deepEqual(checker.problems(hidden), []);
+  assert.equal(rule(hidden, ['Preserved Collarbone', NECRO]), 'already-desecrated');
+  // The lich omens: weapons and jewellery. A helmet does not take one; a quiver and a Gnawed bone are not settled.
+  const helmet = item('rare', [], {base: HELMET}), quiver = item('rare', [], {base: Object.values(E.BASES).find(b => b.name === 'Quiver')});
+  assert.equal(rule(helmet, ['Preserved Rib', NECRO, 'Omen of the Sovereign']), 'omen-does-not-apply');
+  assert.equal(rule(quiver, ['Preserved Jawbone', NECRO, 'Omen of the Sovereign']), 'lich-omen-on-quiver');
+  assert.equal(rule(item('rare', [[STR, 8]], {itemLevel: 50}), ['Gnawed Collarbone', NECRO, 'Omen of the Sovereign']), 'lich-omen-with-gnawed-bone');
+  const belt = item('rare', [], {base: Object.values(E.BASES).find(b => b.name === 'Belt')});
+  assert.ok(use(belt, ['Preserved Collarbone', NECRO, 'Omen of the Liege']).assumed.some(a => /a belt takes the lich omens/.test(a)));
+  // The reveal: what can come, not how likely. The wanted modifier is possible on its own side, for its own lord,
+  // at a level the bone and the item allow, when no modifier of its group is on the item.
+  const liege = AMULET.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Amanamu'), sovereign = AMULET.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Ulaman');
+  const REVEAL = checker.REVEAL, seen = use(hidden, [REVEAL], {wanted: {id: liege.id, tier: 0}});
+  assert.equal(seen.oddsUnknown, true); assert.ok(seen.results.every(r => r.p === null && r.removed === hidden.mods[3]));
+  assert.deepEqual(seen.results.map(r => r.added.id || 'not asked for'), [liege.id, 'not asked for']);
+  assert.deepEqual(use(hidden, [REVEAL], {wanted: {id: sovereign.id, tier: 0}}).results.map(r => r.added.id || 'not asked for'), ['not asked for'], 'another lord\'s modifier cannot come after Omen of the Liege');
+  assert.deepEqual(use(hidden, [REVEAL]).results.map(r => r.added.id || 'not asked for'), ['not asked for']);
+  const prefixWanted = AMULET.mods.find(m => m.des && m.type === 'prefix');
+  assert.deepEqual(use(hidden, [REVEAL], {wanted: {id: prefixWanted.id, tier: 0}}).results.map(r => r.added.id || 'not asked for'), ['not asked for'], 'a prefix cannot come from a suffix');
+  assert.ok(use(hidden, [REVEAL, 'Omen of Abyssal Echoes'], {wanted: {id: liege.id, tier: 0}}).assumed.some(a => /second set of three/.test(a)));
+  assert.equal(rule(three, [REVEAL]), 'nothing-to-reveal'); assert.equal(rule(hidden, [REVEAL, NECRO]), 'omen-does-not-apply');
+  // A modifier of the wanted one's group on the item keeps it out of the reveal ("This item already has a mod of this type").
+  const dexInt = AMULET.mods.find(m => m.des && (m.groups || []).includes('Dexterity') && (m.groups || []).includes('Intelligence'));
+  const plainHidden = checker.after(item('rare', [[LIFE]]), use(item('rare', [[LIFE]]), ['Preserved Collarbone', NECRO]).results[0]);
+  const withDex = checker.after(item('rare', [[LIFE], [DEX]]), use(item('rare', [[LIFE], [DEX]]), ['Preserved Collarbone', NECRO]).results[0]);
+  assert.deepEqual(use(plainHidden, [REVEAL], {wanted: {id: dexInt.id, tier: 0}}).results.map(r => r.added.id || 'not asked for'), [dexInt.id, 'not asked for']);
+  assert.deepEqual(use(withDex, [REVEAL], {wanted: {id: dexInt.id, tier: 0}}).results.map(r => r.added.id || 'not asked for'), ['not asked for']);
+  const revealed = checker.after(hidden, seen.results[0]), unasked = checker.after(hidden, seen.results[1]);
+  assert.equal(revealed.mods[3].id, liege.id); assert.deepEqual(unasked.mods[3], {crafted: false, fractured: false, unknownDesecrated: true, side: 'suffix'});
+  assert.deepEqual(checker.problems(unasked), []); assert.equal(rule(unasked, ['Preserved Collarbone', NECRO]), 'already-desecrated');
+  // Omen of Light: the Annulment removes the desecrated modifier and nothing else, revealed or not.
+  for (const it of [hidden, revealed, unasked]) {
+    const gone = use(it, ['Orb of Annulment', 'Omen of Light']);
+    assert.equal(gone.results.length, 1); assert.equal(gone.results[0].p, 1); assert.equal(gone.results[0].removed, it.mods[3]);
+    assert.ok(use(checker.after(it, gone.results[0]), ['Preserved Collarbone', NECRO]).results, 'and a bone can be used again');
+  }
+  assert.equal(rule(three, ['Orb of Annulment', 'Omen of Light']), 'nothing-to-remove');
+  assert.equal(use(unasked, ['Orb of Annulment']).results.length, 4, 'without the omen it is one of four');
+  // Neither unnamed modifier can be fractured, and Omen of Whittling cannot be judged while one is on the item.
+  const five = Object.assign({}, unasked, {mods: unasked.mods.concat([{id: idOf(COLD), tier: 0, crafted: false, fractured: false}])});
+  assert.equal(use(five, ['Fracturing Orb']).results.length, 4); assert.equal(rule(unasked, ['Chaos Orb', 'Omen of Whittling']), 'whittling-level-unknown');
   // Two steps of the planner's own: a fresh Normal base, and another item like the one the craft started from.
   const bought = item('magic', [[LIFE, 2]]), worked = item('rare', [[LIFE, 2], [MANA], [FIRE]], {corrupted: true});
   const fresh = use(worked, [checker.NEW_BASE]).results;
@@ -260,7 +321,11 @@ function compareOnWalks(seed, walks) {
     const start = R() < 0.25 ? randomStart(E, R, base, itemLvl, opts) : null;
     if (R() < 0.3) opts.basePrice = 5;
     if (start) opts.startPrice = 7;
-    const C = Object.assign(E.planContext(base, start ? start.mods : [], [], [], itemLvl, start ? start.rarity : 'normal', start ? 'finish' : 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
+    // Three walks in ten are after a desecrated modifier and give a chance for the reveal, so the reveal is a step
+    // the engine takes; in the others an unrevealed modifier stays unrevealed.
+    const wanted = R() < 0.3 ? randomDesWanted(E, R, base, itemLvl) : null;
+    if (wanted) opts.desChance = pick(R, [0.05, 0.3, 1]);
+    const C = Object.assign(E.planContext(base, start ? start.mods : [], [], wanted ? [wanted] : [], itemLvl, start ? start.rarity : 'normal', start ? 'finish' : 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
     let st = E.craftStart(C);
     // Some walks start from an item nobody crafted here: corrupted, or with a fractured or crafted modifier.
     for (let step = 0, len = Math.floor(R() * 11); step <= len; step++) {

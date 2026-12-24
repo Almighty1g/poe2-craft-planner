@@ -1,12 +1,12 @@
 'use strict';
 // The common orbs as actions of the rule functions: Annulment without an omen, Augmentation, the Greater and Perfect
-// grades, Chaos Orbs with their omens, the Orb of Alchemy, Exalted Orbs with Omen of Greater Exaltation, and starting
-// over on a fresh base.
+// grades, Chaos Orbs with their omens, the Orb of Alchemy, Exalted Orbs with Omen of Greater Exaltation, starting
+// over on a fresh base or on another bought item, and desecration (bones, the reveal, Omen of Light).
 // tests/rules-checker.test.cjs puts all of them to the independent checker on random items; these are the worked cases.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
-const {prng, randomStart} = require('./support/random-crafts.cjs');
+const {prng, randomStart, randomDesWanted} = require('./support/random-crafts.cjs');
 const checker = require('./checker/rules.cjs');
 const bridge = require('./checker/bridge.cjs');
 
@@ -23,12 +23,13 @@ const total = list => list.reduce((n, o) => n + o.p, 0);
 const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why}: ${a} vs ${b}`);
 const levelOf = m => raw(AMULET.mods.find(x => x.id === m.id).name).tiers[m.ti].ilvl;
 
-test('the menu: 74 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
+test('the menu: 83 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
   const C = context(82, {basePrice: 5}), menu = [...E.craftMenu(C)], count = kind => menu.filter(a => a.kind === kind).length;
   assert.equal(count('transmute'), 3); assert.equal(count('augment'), 3); assert.equal(count('regal'), 9);
-  assert.equal(count('exalt'), 18); assert.equal(count('annul'), 3); assert.equal(count('chaos'), 12);
+  assert.equal(count('exalt'), 18); assert.equal(count('annul'), 4); assert.equal(count('chaos'), 12);
+  assert.equal(count('desecrate'), 6); assert.equal(count('reveal'), 2);
   assert.equal(count('alch'), 1); assert.equal(count('roll'), 1); assert.equal(count('fracture'), 1); assert.equal(count('restart'), 1);
-  assert.equal(menu.length, 75); assert.equal(E.craftMenu(context()).length, 74);
+  assert.equal(menu.length, 84); assert.equal(E.craftMenu(context()).length, 83);
   // Every Exalted Orb comes alone, with a side omen, with Omen of Greater Exaltation, and with both.
   const twice = menu.filter(a => a.kind === 'exalt' && a.two);
   assert.equal(twice.length, 9); assert.ok(twice.every(a => a.ledger['omen:greater_exalt'] === 1));
@@ -40,7 +41,7 @@ test('the menu: 74 actions on an amulet, and starting over when there is a base 
   const lvl = (kind, orb) => menu.find(a => a.kind === kind && a.orb === orb).minLvl;
   assert.deepEqual([lvl('transmute', 'gtransmute'), lvl('transmute', 'ptransmute'), lvl('augment', 'gaug'), lvl('augment', 'paug')], [44, 70, 44, 70]);
   assert.deepEqual([lvl('regal', 'gregal'), lvl('regal', 'pregal'), lvl('chaos', 'gchaos'), lvl('chaos', 'pchaos'), lvl('exalt', 'gexalt'), lvl('exalt', 'pexalt')], [35, 50, 35, 50, 35, 50]);
-  for (const a of menu) if (a.kind !== 'roll') assert.ok(Object.keys(a.ledger).length >= 1, a.kind);
+  for (const a of menu) if (a.kind !== 'roll' && !(a.kind === 'reveal' && !a.echoes)) assert.ok(Object.keys(a.ledger).length >= 1, a.kind);
   assert.equal(E.ORBS.gtransmute.n, 'Greater Orb of Transmutation'); assert.equal(E.ORBS.gaug.n, 'Greater Orb of Augmentation');
 });
 
@@ -299,6 +300,113 @@ test('buying the starting item again: needs its price, replaces any item by the 
   assert.deepEqual(bridge.replayTrial(S, SC, trial), [], 'and the checker allows every step of it');
 });
 
+test('desecration: a bone adds an Unrevealed Desecrated modifier on the side its omen names; the reveal gives the wanted modifier with the chance the user typed, or another; Omen of Light removes it', () => {
+  // An amulet that is after a desecrated suffix of the lord Kurgal, with a typed chance of one in five for a reveal.
+  const des = AMULET.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Kurgal'), wanted = E.flatten(des, 0);
+  const after = (chance, extra) => Object.assign(E.planContext(AMULET, [], [], [E.flatten(raw(LIFE), 2), wanted], 82, 'normal', 'custom', Object.assign({desChance: chance}, extra)), {league: 'challenge'});
+  const C = after(0.2), menu = [...E.craftMenu(C)], bone = (grade, side, lord = null) => action(C, a => a.kind === 'desecrate' && a.grade === grade && a.side === side && a.lord === lord);
+  assert.equal(E.craftDesWanted(C).id, des.id); assert.equal(C.desChance, 0.2);
+  // What each step uses up.
+  assert.deepEqual({...bone('Preserved', 'suffix').ledger}, {'bone:Preserved Collarbone': 1, 'omen:dex_necro': 1});
+  assert.deepEqual({...bone('Ancient', 'suffix', 'Kurgal').ledger}, {'bone:Ancient Collarbone': 1, 'omen:dex_necro': 1, 'omen:om_blackblood': 1});
+  assert.deepEqual({...bone('Gnawed', 'prefix').ledger}, {'bone:Gnawed Collarbone': 1, 'omen:sin_necro': 1});
+  assert.equal(menu.filter(a => a.kind === 'desecrate' && a.lord).length, 2, 'the lich omen only on the wanted modifier\'s side, and not with a Gnawed bone');
+  const reveal = action(C, a => a.kind === 'reveal' && !a.echoes), echoes = action(C, a => a.kind === 'reveal' && a.echoes), light = action(C, a => a.kind === 'annul' && a.side === 'des');
+  assert.deepEqual({...reveal.ledger}, {}); assert.deepEqual({...echoes.ledger}, {'omen:ab_echoes': 1}); assert.deepEqual({...light.ledger}, {'orb:annul': 1, 'omen:ab_light': 1});
+  // The bone: a Rare item, no desecrated modifier yet, a slot open on the omen's side, the grade's limits.
+  const two = item('rare', [mod(LIFE), mod(FIRE)]);
+  assert.equal(E.craftRefusal(C, item('magic', [mod(LIFE)]), bone('Preserved', 'suffix')), 'wrong_rarity_for_orb');
+  assert.equal(E.craftRefusal(C, two, bone('Gnawed', 'suffix')), 'item_level_above_bone', 'a Gnawed bone stops at item level 64');
+  assert.equal(E.craftRefusal(after(0.2, {}), two, bone('Ancient', 'suffix')), null);
+  const low = Object.assign(E.planContext(AMULET, [], [], [], 39, 'normal', 'custom'), {league: 'challenge'}), early = item('rare', [mod(STR, 8)]);
+  assert.equal(E.craftRefusal(low, early, action(low, a => a.kind === 'desecrate' && a.grade === 'Ancient' && a.side === 'suffix')), 'ineligible_currency', 'an Ancient bone needs item level 40');
+  assert.equal(E.craftRefusal(low, early, action(low, a => a.kind === 'desecrate' && a.grade === 'Gnawed' && a.side === 'suffix')), null);
+  const fullSuffix = item('rare', [mod(LIFE), mod(FIRE), mod(COLD), mod(STR)]);
+  assert.equal(E.craftRefusal(C, fullSuffix, bone('Preserved', 'suffix')), 'bone_needs_open_slot', 'not on a full side: what a bone removes there is not documented');
+  assert.equal(E.craftRefusal(C, fullSuffix, bone('Preserved', 'prefix')), null);
+  assert.equal(E.craftRefusal(C, item('rare', [mod(LIFE)], {corrupted: true}), bone('Preserved', 'suffix')), 'item_cannot_be_modified');
+  // A bone for another kind of item is refused, whoever asks for it (the menu never does); the checker says the same.
+  for (const other of ['Preserved Jawbone', 'Preserved Rib', 'Preserved Cranium']) {
+    const wrong = {kind: 'desecrate', bone: other, grade: 'Preserved', side: 'suffix', lord: null, ledger: {['bone:' + other]: 1, 'omen:dex_necro': 1}};
+    assert.equal(E.craftRefusal(C, two, wrong), 'wrong_bone_for_item', other); assert.equal(bridge.compareAction(E, C, two, wrong).agree, true, other);
+  }
+  assert.equal(E.craftRefusal(C, two, {kind: 'desecrate', bone: 'Polished Collarbone', grade: 'Polished', side: 'suffix', lord: null, ledger: {}}), 'wrong_bone_for_item', 'a bone the client does not know');
+  // A lich omen with a Gnawed bone is not planned (nothing says that it works): refused when asked for, and the
+  // checker calls it not settled. The menu never asks.
+  const lowC = Object.assign(E.planContext(AMULET, [], [], [E.flatten(raw(STR), 8), wanted], 60, 'normal', 'custom', {desChance: 0.2}), {league: 'challenge'});
+  const gnawedLich = {kind: 'desecrate', bone: 'Gnawed Collarbone', grade: 'Gnawed', side: 'suffix', lord: 'Kurgal', ledger: {'bone:Gnawed Collarbone': 1, 'omen:dex_necro': 1, 'omen:om_blackblood': 1}};
+  assert.equal(E.craftRefusal(lowC, item('rare', [mod(STR, 8)]), gnawedLich), 'omen_not_for_this_bone');
+  assert.equal(E.craftRefusal(lowC, item('rare', [mod(STR, 8)]), Object.assign({}, gnawedLich, {lord: null, ledger: {'bone:Gnawed Collarbone': 1, 'omen:dex_necro': 1}})), null);
+  const gnawedVerdict = bridge.compareAction(E, lowC, item('rare', [mod(STR, 8)]), gnawedLich);
+  assert.equal(gnawedVerdict.agree, true); assert.equal(gnawedVerdict.rule, 'lich-omen-with-gnawed-bone');
+  const made = E.craftOutcomes(C, two, bone('Preserved', 'suffix', 'Kurgal'));
+  assert.equal(made.length, 1); assert.equal(made[0].p, 1);
+  const hidden = E.craftResultState(two, made[0]), standIn = hidden.mods[2];
+  assert.deepEqual([standIn.id, standIn.type, standIn.des, standIn.unrevealed, standIn.lord, standIn.name], [E.DES_UNREVEALED, 'suffix', true, true, 'Kurgal', 'Unrevealed Desecrated modifier']);
+  assert.equal(E.simStateError(hidden, C.cap), null, 'it holds a suffix slot like any modifier');
+  assert.equal(E.craftRefusal(C, hidden, bone('Preserved', 'prefix')), 'already_desecrated', 'one desecrated modifier at a time');
+  // Crafting can go on around it, but not everything: it is not fracturable, and its level is not known.
+  assert.ok([...E.legalCraftActions(C, hidden)].some(a => a.kind === 'exalt'));
+  assert.equal(E.craftRefusal(C, hidden, action(C, a => a.kind === 'chaos' && a.removal === 'whittle' && a.orb === 'chaos')), 'unknown_modifier_level');
+  const four = E.craftResultState(E.craftResultState(hidden, {rarity: 'rare', removed: null, added: mod(MANA), fractured: null}), {rarity: 'rare', removed: null, added: mod(COLD), fractured: null});
+  assert.equal(four.mods.length, 5); assert.deepEqual([...E.craftOutcomes(C, four, action(C, a => a.kind === 'fracture'))].map(o => o.fractured.des), [false, false, false, false]);
+  // The reveal: the wanted modifier with the typed chance, else one that was not asked for. With Omen of Abyssal
+  // Echoes two sets of three are seen: 1 - 0.8 x 0.8.
+  const plain = E.craftOutcomes(C, hidden, reveal), twice = E.craftOutcomes(C, hidden, echoes);
+  assert.deepEqual([...plain].map(o => [o.p, o.added.id, o.removed.id]), [[0.2, des.id, E.DES_UNREVEALED], [0.8, E.DES_OTHER, E.DES_UNREVEALED]]);
+  near(twice[0].p, 0.36, 'with one reroll'); near(twice[1].p, 0.64, 'with one reroll'); assert.equal(twice[0].added.id, des.id);
+  const hit = E.craftResultState(hidden, plain[0]), miss = E.craftResultState(hidden, plain[1]);
+  assert.equal(hit.mods.length, 3); assert.ok(E.simSatisfies(hit.mods[2], wanted), 'the wanted desecrated modifier is on the item');
+  assert.deepEqual([miss.mods[2].id, miss.mods[2].des, miss.mods[2].unknown, miss.mods[2].type], [E.DES_OTHER, true, true, 'suffix']);
+  assert.equal(E.craftRefusal(C, hit, reveal), 'nothing_to_reveal'); assert.equal(E.craftRefusal(C, two, reveal), 'nothing_to_reveal');
+  // No reveal without a named modifier and a typed chance: the planner has no chance of its own.
+  const noChance = after(undefined); assert.equal(noChance.desChance, null);
+  assert.equal(E.craftRefusal(noChance, hidden, action(noChance, a => a.kind === 'reveal' && !a.echoes)), 'reveal_needs_a_chance');
+  for (const bad of [0, -0.2, 1.5, 'often']) assert.equal(after(bad).desChance, null, `${bad} is not a chance`);
+  assert.equal(after(1).desChance, 1); assert.deepEqual([...E.craftOutcomes(after(1), hidden, reveal)].map(o => [o.p, o.added.id]), [[1, des.id]]);
+  // The wanted modifier cannot be offered when the hidden one is on the other side, belongs to another lord, or a
+  // modifier of its group is on the item: the reveal then gives one that was not asked for, for certain.
+  const onPrefix = E.craftResultState(two, E.craftOutcomes(C, two, bone('Preserved', 'prefix'))[0]);
+  assert.deepEqual([...E.craftOutcomes(C, onPrefix, reveal)].map(o => [o.p, o.added.id]), [[1, E.DES_OTHER]]);
+  const otherLord = E.craftResultState(two, {rarity: 'rare', removed: null, added: E.context.desUnrevealed('suffix', 'Ulaman', 0), fractured: null});
+  assert.deepEqual([...E.craftOutcomes(C, otherLord, reveal)].map(o => [o.p, o.added.id]), [[1, E.DES_OTHER]]);
+  // An Ancient bone only offers modifiers of level 40 and above. No desecrated modifier in today's data is below
+  // that, so this amulet is made up: the same one with the wanted modifier at level 30. After an Ancient bone the
+  // reveal cannot give it; after a Preserved bone it can. The checker says the same from the made-up data.
+  const young = Object.assign({}, AMULET, {mods: AMULET.mods.map(m => m === des ? Object.assign({}, m, {tiers: [Object.assign({}, m.tiers[0], {ilvl: 30})]}) : m)});
+  const Y = Object.assign(E.planContext(young, [], [], [E.flatten(young.mods.find(m => m.id === des.id), 0)], 82, 'normal', 'custom', {desChance: 0.2}), {league: 'challenge'});
+  const youngBone = grade => E.craftMenu(Y).find(a => a.kind === 'desecrate' && a.grade === grade && a.side === 'suffix' && a.lord === null), youngReveal = E.craftMenu(Y).find(a => a.kind === 'reveal' && !a.echoes);
+  const afterAncient = E.craftResultState(two, E.craftOutcomes(Y, two, youngBone('Ancient'))[0]), afterPreserved = E.craftResultState(two, E.craftOutcomes(Y, two, youngBone('Preserved'))[0]);
+  assert.equal(afterAncient.mods[2].minLvl, 40); assert.equal(afterPreserved.mods[2].minLvl, 0);
+  assert.deepEqual([...E.craftOutcomes(Y, afterAncient, youngReveal)].map(o => [o.p, o.added.id]), [[1, E.DES_OTHER]]);
+  assert.deepEqual([...E.craftOutcomes(Y, afterPreserved, youngReveal)].map(o => [o.p, o.added.id]), [[0.2, des.id], [0.8, E.DES_OTHER]]);
+  for (const st of [afterAncient, afterPreserved]) assert.equal(bridge.compareAction(E, Y, st, youngReveal).agree, true);
+  assert.deepEqual(checker.use(bridge.itemOf(E, Y, afterAncient), [checker.REVEAL], bridge.optionsOf(E, Y)).results.map(r => r.added.id || 'not asked for'), ['not asked for']);
+  // Omen of Light: the Annulment takes the desecrated modifier and nothing else, revealed or not; then a bone can be used again.
+  for (const st of [hidden, miss, hit]) {
+    const gone = E.craftOutcomes(C, st, light);
+    assert.equal(gone.length, 1); assert.equal(gone[0].p, 1); assert.equal(gone[0].removed.des, true);
+    const cleared = E.craftResultState(st, gone[0]);
+    assert.equal(cleared.mods.length, 2); assert.equal(E.craftRefusal(C, cleared, bone('Preserved', 'suffix')), null);
+  }
+  assert.equal(E.craftRefusal(C, two, light), 'no_removable_modifier');
+  // A plain Annulment can take it too, like any modifier that is not fractured.
+  assert.equal([...E.craftOutcomes(C, miss, action(C, a => a.kind === 'annul' && a.side === 'any'))].filter(o => o.removed.des).length, 1);
+  // The independent checker says the same about every one of these steps.
+  for (const [X, st, a] of [[C, two, bone('Preserved', 'suffix', 'Kurgal')], [C, two, bone('Gnawed', 'suffix')], [C, fullSuffix, bone('Preserved', 'suffix')], [C, hidden, bone('Ancient', 'prefix')],
+    [C, hidden, reveal], [C, hidden, echoes], [C, onPrefix, reveal], [C, otherLord, reveal], [C, hit, reveal], [C, miss, light], [C, hidden, light], [C, two, light],
+    [low, early, action(low, x => x.kind === 'desecrate' && x.grade === 'Ancient' && x.side === 'suffix')], [C, hidden, action(C, x => x.kind === 'chaos' && x.removal === 'whittle' && x.orb === 'chaos')]])
+    assert.equal(bridge.compareAction(E, X, st, a).agree, true, `${a.kind} ${a.bone || ''} ${a.side || ''}`);
+  // Other kinds of item take other bones, and the lich omens are for weapons and jewellery only.
+  const bones = name => { const base = Object.values(E.BASES).find(b => b.name === name), X = Object.assign(E.planContext(base, [], [], [], 82, 'normal', 'custom'), {league: 'challenge'});
+    return [...new Set(E.craftMenu(X).filter(a => a.kind === 'desecrate').map(a => a.bone))].sort().join(', '); };
+  assert.equal(bones('Two Hand Mace'), 'Ancient Jawbone, Gnawed Jawbone, Preserved Jawbone'); assert.equal(bones('Helmet (STR)'), 'Ancient Rib, Gnawed Rib, Preserved Rib');
+  assert.equal(bones('Quiver'), 'Ancient Jawbone, Gnawed Jawbone, Preserved Jawbone'); assert.equal(bones('Ruby'), 'Preserved Cranium'); assert.equal(bones('Focus'), 'Ancient Rib, Gnawed Rib, Preserved Rib');
+  const helmet = Object.values(E.BASES).find(b => b.name === 'Helmet (STR)'), lordly = helmet.mods.find(m => m.des && m.faction);
+  const H = Object.assign(E.planContext(helmet, [], [], [E.flatten(lordly, 0)], 82, 'normal', 'custom', {desChance: 0.5}), {league: 'challenge'});
+  assert.equal(E.craftMenu(H).filter(a => a.kind === 'desecrate' && a.lord).length, 0, 'no lich omen on armour');
+});
+
 test('the trial loop carries out the new actions: a random policy, 300 trials, every step replayed through the checker', () => {
   // The policy is replaced by "any legal action, at random"; the loop itself (pending modifiers, starting over,
   // the ledger and its cost) is the engine's.
@@ -317,7 +425,9 @@ test('the trial loop carries out the new actions: a random policy, 300 trials, e
     // A third of the crafts start from a bought item (Magic or Rare, sometimes with a fractured or crafted modifier)
     // that can be bought again; the others from a Normal base.
     const start = n % 3 === 2 ? randomStart(S, R, base, itemLvl) : null;
-    const C = Object.assign(S.planContext(base, start ? start.mods : [], [], [], itemLvl, start ? start.rarity : 'normal', start ? 'finish' : 'custom', start ? {basePrice: 3, startPrice: 4} : {basePrice: 3}),
+    // Four in ten are after a desecrated modifier and give a chance for the reveal.
+    const wanted = R() < 0.4 ? randomDesWanted(S, R, base, itemLvl) : null, opts = Object.assign(start ? {basePrice: 3, startPrice: 4} : {basePrice: 3}, wanted ? {desChance: 0.4} : {});
+    const C = Object.assign(S.planContext(base, start ? start.mods : [], [], wanted ? [wanted] : [], itemLvl, start ? start.rarity : 'normal', start ? 'finish' : 'custom', opts),
       {league: R() < 0.5 ? 'standard' : 'challenge'});
     const trial = S.simTrial(C, policy, S.mulberry(1000 + n), {trace: true});
     assert.equal(trial.status, 'completed');
@@ -331,7 +441,8 @@ test('the trial loop carries out the new actions: a random policy, 300 trials, e
     assert.ok(!trial.terminalState.pending, 'no trial ends with modifiers still owed');
   }
   assert.ok(steps > 3000, `${steps} steps`);
-  for (const kind of ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'restart']) assert.ok(kinds[kind] > 0, kind);
+  for (const kind of ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'restart', 'desecrate', 'reveal']) assert.ok(kinds[kind] > 0, kind);
+  assert.ok(kinds.desecrate > 40 && kinds.reveal > 3, `${kinds.desecrate} bones, ${kinds.reveal} reveals`);
   assert.ok(twice > 50, `${twice} Exalted Orbs with Omen of Greater Exaltation`);
   assert.equal(kinds.roll, 3 * kinds.alch + twice, 'three further modifiers for every Orb of Alchemy, one for every Greater Exaltation');
   assert.equal(kinds.restart, restarts); assert.equal(kinds.rebuy, boughtAgain); assert.ok(boughtAgain > 5, `${boughtAgain} items bought again`);
