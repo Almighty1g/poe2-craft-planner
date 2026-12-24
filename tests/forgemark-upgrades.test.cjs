@@ -117,6 +117,14 @@ test('the search\'s summary of the marks and of the Reforge agrees with the rule
       walk(st, 0);
     }
     assert.ok(steps > 40 && turned > 60, `${steps} marks and ${turned} Reforge steps compared`);
+    // Two marks on a side hold two slots there. And every other step of the search on rings whose modifiers it knows by
+    // name (its chances are then exact): the tier just below the wanted one is drawn as a kind of its own, once.
+    const two = after(E, C, after(E, C, rare([at(LIFE, 4), at(COLD, 5), at(MANA, 8)]), upgradeOf(E, C, at(LIFE, 4))), upgradeOf(E, C, at(COLD, 5))), pos = E.solverPosition(M, two);
+    assert.deepEqual(['prefix', 'suffix'].map(x => E.context.solverCount(M, pos, x)), [2, 1]);
+    let rolled = 0, below = 0;
+    for (const st of [{rarity: 'normal', mods: []}, {rarity: 'magic', mods: []}, {rarity: 'magic', mods: [at(COLD, 5)]}, rare([]), rare([at(MANA, 8)]), rare([at(COLD, 7)]), rare([at(LIFE, 5), at(COLD, 5)]), rare([at(LIFE, 4), at(MANA, 8)])])
+      for (const a of G.menu) if (!['mark', 'reforge', 'restart', 'rebuy', 'roll'].includes(a.kind) && !a.two && stepAgainstRules(assert, E, C, G, st, a)) { rolled++; if (E.solverOutcomes(M, E.solverPosition(M, st), a).some(o => /one too low/.test(o[2]))) below++; }
+    assert.ok(rolled > 40 && below > 10, `${rolled} other steps compared, ${below} of them can give the tier just below`);
     // A mark that can only end one tier short is no step, and an item that has one is one the search gives up.
     const low = after(E, C, rare([at(LIFE, 6)]), upgradeOf(E, C, at(LIFE, 6))); assert.equal(E.solverPosition(M, low), 'dead');
   }
@@ -159,6 +167,23 @@ test('the same ring where the mark is not used: when it costs too much, when the
   // record which of the good tiers is there, so it offers the mark only on the tier below the wanted one.
   const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [OIL]: 1}); const ring = baseNamed(E, 'Ring'), menu = tier => [...E.solverGraph(Object.assign(E.planContext(ring, [], [], [E.flatten(ring.mods.find(m => !m.des && m.name.startsWith('#% increased Light Radius')), tier)], 30, 'normal', 'custom', {basePrice: 1}), {league: 'challenge'})).menu].filter(a => a.kind === 'mark').map(a => ({...a.cls}));
   assert.deepEqual([menu(0), menu(1), menu(2)], [[{up: 0}], [{up: 0}], []]);
+  // Where it could be put on nothing that is wanted, it is not named as left out either.
+  setPrices(E, MARKETS.LIVE_LIKE); const names = tier => E.solverGraph(Object.assign(E.planContext(ring, [], [], [E.flatten(ring.mods.find(m => !m.des && m.name.startsWith('#% increased Light Radius')), tier)], 30, 'normal', 'custom', {basePrice: 1}), {league: 'challenge'})).leftOut.includes(OIL);
+  assert.deepEqual([names(1), names(2)], [true, false]);
+});
+
+test('without a price for the mark, telling the tier just below from the other low tiers changes no plan; a low tier that is to be removed has to go in every tier', () => {
+  // The same crafts in an engine whose mark goes on no item: there every tier that is too low is one kind, as before.
+  const R = prng(8484), off = createEngine(); off.MARK_GRADES.upgrading.maxItemLvl = 0; let compared = 0, split = 0;
+  for (let i = 0; i < 40; i++) {
+    const on = createEngine(), base = pick(R, Object.values(on.BASES).filter(b => !b.jewel && on.weightsKnown(b))), ilvl = pick(R, [20, 28, 35]), market = MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE'])];
+    const usable = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0)), a = pick(R, usable), b = pick(R, usable.filter(m => m.type !== a.type)), best = m => m.tiers.findIndex(x => x.ilvl <= ilvl && x.weight > 0);
+    if (a.groups.some(g => b.groups.includes(g)) || best(a) + 1 >= a.tiers.length) continue;
+    const opts = {basePrice: 2, leftovers: R() < 0.7, atLeast: 1}, bought = R() < 0.5, answers = [on, off].map(E => { setPrices(E, market); const x = Object.values(E.BASES).find(y => y.name === base.name), f = (m, t) => E.flatten(x.mods.find(y => y.id === m.id), t);
+      const C = Object.assign(bought ? E.planContext(x, [], [f(a, best(a) + 1)], [f(a, best(a)), f(b, best(b))], ilvl, 'rare', 'finish', opts) : E.planContext(x, [], [], [f(a, best(a)), f(b, best(b))], ilvl, 'normal', 'custom', opts), {league: 'challenge'}); return E.solvePlan(C); });
+    assert.equal(answers[0].ok, true, answers[0].reason); near(answers[0].expected, answers[1].expected, `${base.name}, item level ${ilvl}, ${a.name} + ${b.name}, ${JSON.stringify(opts)}, ${bought ? 'bought' : 'fresh'}`); compared++; if (answers[0].solution.M.btypes.some(k => k.flag === 'n')) split++;
+  }
+  assert.ok(compared >= 25 && split === compared, `${compared} crafts compared, ${split} with the tier just below apart`);
 });
 
 test('two wanted modifiers marked before the one Reforge; a tier that nothing else gives; two tiers above the item\'s level stay out of reach', () => {

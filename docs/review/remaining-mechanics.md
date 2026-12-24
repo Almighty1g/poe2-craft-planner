@@ -6,7 +6,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 |---|---|---|---|---|---|
 | 1 | Essences below the level of their modifier | #31 | `0a931a4` | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
 | 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
-| 3 | Forgemark upgrades (Upgrading Forgemarks) | | | to do | |
+| 3 | Forgemark upgrades (Upgrading Forgemarks) | PR3 | `CODE3` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
 | 4 | Essence of the Abyss | | | to do | |
 | 5 | Adding a rune socket as a plan step | | | to do | |
 | 6 | Omen of Whittling in the search | | | to do | |
@@ -208,3 +208,94 @@ Verification: whole suite with seeds 211, 212 and 213, the last on `5819296` (37
 - **Jewel weights are unknown**, so every number that contains a roll is only as good as "all equally likely". The order "fill, then emotion" does not depend on them; its price does a little.
 - **Time-Lost jewels** come from a different data source than the others and are assumed to hold two and two.
 - **Try to break:** `add_emotions` on a refreshed data file (it stops with a message when a family no longer points to one modifier); an emotion whose family is on the jewel as a *desecrated* modifier; a kept crafted modifier together with a wanted emotion modifier.
+
+---
+
+## 3. Upgrading Forgemarks
+
+Pull request PR3, branch `feat/forgemark-upgrades`, on `feat/jewel-emotions` (#32). Last code commit `CODE3`.
+
+### 3.1 The rule
+
+| Claim | Mark | Where to check |
+|---|---|---|
+| Upgrading Forgemarks "do not roll a new modifier when Reforging the item, but instead upgrades the tier of the Forgemarked modifiers by 1 level". | [game text] | Glossary, *Upgrading Forgemarks*. |
+| "They are only available in Acts 1 and 2, and cannot be used on items higher than item level 35." | [game text] | The same entry; the client's table has 35 as the maximum item level. |
+| Sanguar Resin is for "a Weapon or Quiver", Sanguar Thread for "an Armour or Belt", Sanguar Oil for "an Amulet or Ring", each on "a modifier of your choice". There is none for jewels. | [game text] | Item texts. |
+| The item has to be Rare. | [game text] | The controller texts of all these currencies ("on a rare weapon", ...). This also settles it for the marks of #30, where the checker had it as open. |
+| Refused on a modifier of the highest tier, and on one that already has a mark. | [game text] | Messages "Selected modifier is already at the highest possible tier" and "Cannot be applied to Forgemark modifiers". |
+| The better modifier comes out Fractured. | [game text] by the bench's words "Reforge it to Fracture its Forgemarks", and [players] | Three guides, two of them with their own items. |
+| Exactly one tier, for certain. | [game text] ("by 1 level") and [players] | |
+| The better tier can be one the item's level would not let roll. | [players], three sources, hands-on | Code `upgrade_level`. "Highest possible tier" in the message could also be read as "highest for this item level". |
+| It works on essence and desecrated modifiers. | one wiki only | Not planned; the checker calls it not settled. |
+| How the numbers are rolled inside the new tier. | not known | The planner works with tiers, not numbers. |
+
+### 3.2 What changed
+
+- `craft-engine.js`
+  - `MARK_TOOLS` and `MARK_GRADES`: a fourth grade, `upgrading`, with maximum item level 35.
+  - `forgeMark(modifier, grade)`: an Upgrading mark carries `keeps: {id, ti}` and the modifier's groups, so its group stays taken while the mark is on.
+  - `craftSpec`, `mark`: refusal `mark_at_highest_tier`. `craftSpec`, `reforge`: a mark with `keeps` gives that modifier one tier better with `fractured: true`, one outcome. `markRank`, `markBefore`: the order inside one Reforge, the Upgrading ones first.
+  - `targetUpgradable`: the tier just below the wanted one can roll here, so a mark can finish it. `targetLockable`: any modifier of this kind that rolled here can be marked. `targetReachable` counts the first.
+  - `upgradeLifts`, used by `aboveItemLevel`: a wanted tier one above what rolls is not out of reach at item level 35 or below. A fractured modifier of such a tier is accepted on a starting item.
+- `craft-solver.js`
+  - `t.nextType`: "the tier just below the wanted one" is a kind of blocker of its own (flag `n`), split off from "a tier too low"; only on items that take the mark. `solverBlockerKind` finds the kind of a real modifier.
+  - Position field `up`: one bit per wanted modifier with an Upgrading mark on it.
+  - Two classes of mark step: `cls.up` (the tier just below) and `cls.lock` (good enough already).
+  - `upgradeNote`, code `upgrade_level`.
+- `engine.cjs`: the message for a tier out of reach names the mark at item level 35 or below; `markToolsFor` exported.
+- `tests/checker/*`: the three currencies, the kept modifier, and the lifted tier, written from the texts.
+
+Action kind: `mark` with `grade: "upgrading"` (no new kind). Price and tool keys: `mark:Sanguar Resin`, `mark:Sanguar Thread`, `mark:Sanguar Oil`. For the page: `steps[].position.marks.upgrading` lists the wanted modifiers under such a mark; while it is on they are in `position.blocked`.
+
+### 3.3 Design choices
+
+- **Two uses, not one.** The obvious use is to lift a tier that is one short. The other one follows from the same text and is worth more: marking a modifier that is good enough locks it for the price of one currency, without the odds of a Fracturing Orb. In the example ring of the test the locking is what brings the plan from 404 ex down to 27.5 ex.
+- **Lock only where the highest tier cannot roll.** The game refuses the mark on a highest tier, and a position does not say which of the good tiers is on the item. On nearly every modifier the highest tier is far above level 35, so little is lost.
+- **One bit per wanted modifier** instead of a count per grade: which modifier comes back is the whole point. Both uses set the same bit, because the Reforge gives the same position. The price is that the Reforge step cannot tell which use it follows; its code is given when the plan locks that modifier anywhere.
+- **Included in the limit of two marks per item** from #30. Marking three wanted modifiers for one Reforge would sometimes be better still; the note says that the plan places two at most.
+- **No option to turn it off.** The currencies are in no saved price list, so they are only used when someone types a price.
+- **Dropped:** marks on modifiers that are not wanted (nothing is gained by keeping one for good), and a mark that ends one tier short of the wanted one (it would be fractured there).
+
+### 3.4 Order of operations
+
+- Needs: a Rare item of level 35 or below without a fractured modifier (so before any Fracturing Orb, and before any other Reforge).
+- **All marks of an item come before its one Reforge**, because the Reforge fractures and a fractured item takes no further mark. With a mark on the item nothing else is a step, as in #30.
+- **The mark often comes first of all.** Everything that removes at random (Chaos, Annulment, a Perfect Essence) is worth more once the wanted modifier cannot be hit.
+- It cannot be undone: the modifier is there for good, and so is its slot. The state holds that in `f[i]` as after a Fracturing Orb.
+
+### 3.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs upgrade-mark`
+
+A Rare ring of item level 30 with Life T5 (modifier level 24) and a Mana modifier. Wanted: Life T4 (level 33, cannot roll here), any Cold Resistance, nothing else. Sanguar Oil 5 ex (typed), Chaos Orb 1 ex, the same ring again 20 ex.
+
+1. Sanguar Oil on Life, then the Reforge: Life T4, fractured. Both steps carry `upgrade_level`.
+2. Chaos Orb: Life cannot go, so it takes the other modifier. The ring then has only Life, whatever was taken, and the new modifier is drawn from the same pool every time: Cold Resistance weighs 3,000 of 67,500, p = 2/45.
+3. Until Cold Resistance comes: 1/p = 22.5 orbs.
+
+Cost = 5 + 22.5 = **27.5 ex**. Solver: 27.5. Played out 20,000 times: 27.63, standard error 0.16. With a Chaos Orb before the mark on every such ring: 49.51 ex.
+
+### 3.6 Tests
+
+`tests/forgemark-upgrades.test.cjs`, seven tests; all fail on #32:
+
+- *keeps the modifier ... one tier better and fractured*: every ordinary modifier and tier of every base at item level 35, engine and checker side by side: 3,919 upgrades, 1,234 of them past the item's level, 37 refusals at the highest tier.
+- *which currency goes on which item*: tools, item level 35 and 36, Magic, fractured, corrupted and crafted items; three marks of two grades in one Reforge; the checker's assumption, and only where it applies.
+- *the search's summary*: both classes and the Reforge against the rule functions on hand-made rings, up to two marks deep.
+- *the mark first*: the worked example to 1e-9, for both uses; a Chaos Orb first costs more; codes, note and page data; 4,000 crafts played out.
+- *the same ring where the mark is not used*: at 500 ex, at item level 36, without a price; and Light Radius, whose highest tier rolls at level 30.
+- *two wanted modifiers marked before the one Reforge*: exactly two oils; a tier nothing else gives, through `planItem`; two tiers above the item's level refused.
+- *on random low-level crafts*: 16 plans or more agree with the plan played out, at least six of them with the mark.
+
+In the tests of #30 the menu has one grade more, and the helper that compares a search step with the rule functions moved to `tests/support/solver-kit.cjs`.
+
+Verification: SEEDS3. DIFF3. MUT3.
+
+Not covered: Bloodmarks; the mark on crafted and desecrated modifiers.
+
+### 3.7 Weak points
+
+- **`upgrade_level`.** Locking a modifier that is already the best this item level allows always relies on it. If the game refuses there, those plans fall back to the odds of a Fracturing Orb. One try with any Sanguar currency on a level 30 item settles it.
+- **The price is a guess by whoever types it.** These drop in the first two acts only; a plan that needs several of them may be out of reach for a character that is past them.
+- **Try to break:** a wanted modifier with two groups under the mark together with a plain mark on the other side; an item that starts with a modifier exactly one tier short *and* marked for removal; the split of "too low" into two kinds on bases where the wanted tier is the lowest but one.

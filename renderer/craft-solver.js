@@ -71,8 +71,9 @@ function solverModel(C){
   // position does not record the tier: it is a step only where the highest tier cannot roll on this item.
   const markable=t=>!t.des && !t.needsCrafted && !t.needsFractured && !t.source;
   T.forEach((t,i)=>{ t.nextType=markable(t) && targetUpgradable(C,t.flat)?blockerType(t.side,[i],"n","",groupKey(t)):null; t.lockable=markable(t) && targetLockable(C,t.flat); });
-  const ownKind=(i,m)=>T[i].nextType!=null && m.ti===T[i].tier+1?T[i].nextType:T[i].lowType;
-  for(const m of C.start.mods){ const i=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type); if(i>=0 && !m.crafted && !simSatisfies(m,T[i].flat)) btypes[ownKind(i,m)].go=true; }
+  // (One of them on the starting item that is to be removed: like any modifier marked for removal it has to go again in
+  // whatever tier it comes back, so both kinds have to go.)
+  for(const m of C.start.mods){ const i=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type); if(i>=0 && !m.crafted && !simSatisfies(m,T[i].flat)) for(const k of [T[i].lowType,T[i].nextType]) if(k!=null) btypes[k].go=true; }
   const others=[];
   levels.forEach(L=>{ junk[L]=W(); T.forEach((t,i)=>{ hit[i][L]=0; low[i][L]=0; }); });
   const weightAt=(m,L)=>eligibleTiers(m,L,ilvl).reduce((s,x)=>s+(x.t.weight>0?x.t.weight:0),0);
@@ -900,7 +901,7 @@ function solverMarkClasses(M){
 // The modifier of a real item that a mark of this class replaces: the first ordinary one of that class.
 function solverMarkTarget(M,st,cls){
   if(solverLifts({cls})){ const t=M.T[cls.up!=null?cls.up:cls.lock];
-    return st.mods.find(m=>m.id===t.id && m.type===t.side && (cls.up!=null?m.ti===t.tier+1:m.ti<=t.tier && m.ti>0) && !m.mark && !m.fractured && !m.crafted && !m.des)||null; }
+    return st.mods.find(m=>m.id===t.id && m.type===t.side && (cls.up!=null?m.ti===t.tier+1:m.ti<=t.tier) && !m.mark && !m.fractured && !m.crafted && !m.des)||null; }
   return st.mods.find(m=>{
     if(m.mark||m.unrevealed||m.unknown||m.fractured||m.crafted||m.des||M.T.some(t=>simSatisfies(m,t.flat))) return false;
     const named=M.mustGo.get(m.id), mask=solverMask(M,m);
