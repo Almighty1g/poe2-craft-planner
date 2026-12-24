@@ -131,6 +131,12 @@ const OMENS = {
   'Omen of Light': {goesWith: 'annul', onlyDesecrated: true},
 };
 
+// ---------- Liquid Emotions ----------
+// [item] "Removes a random modifer and Augments a Rare Basic Jewel with a new guaranteed Crafted modifier"; the Ancient
+// ones: "... a Rare Time-Lost Jewel ...". [client strings] basic ones "cannot be used on Time-Lost Jewels", Ancient ones
+// "can only be used on Time-Lost Jewels". What each adds on which jewel is in the raw data, as for the essences.
+const EMOTION = /^(Ancient )?(Diluted |Concentrated |Potent )?Liquid (Ire|Guilt|Greed|Paranoia|Envy|Disgust|Despair|Fear|Suffering|Isolation|Melancholy|Ferocity|Contempt)$/;
+
 // ---------- Forgemarks ----------
 // [item] the three Irons: "Applies a (Greater / Perfect) Forgemark in place of a modifier of your choice on a Weapon
 // or Quiver"; the three Hides: "... on an Armour or Belt"; the three Golds: "... on an Amulet or Ring"; Raw
@@ -476,6 +482,13 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
     return {assumed, results: even(can.map(m => Object.assign(blank('rare'), {fractured: m})))};
   }
 
+  const emotion = EMOTION.exec(others[0] || '');
+  if (emotion) {
+    if (!item.base.jewel || !!item.base.timeless !== !!emotion[1]) return refuse('wrong-jewel', `${others[0]} is for a Rare ${emotion[1] ? 'Time-Lost' : 'Basic'} Jewel.`);
+    // [item: the two Crystallisation omens] "your next Alloy, Perfect or Corrupted Essence": no word on emotions.
+    if (omens.length) return unsettled('omen-with-emotion', 'Whether a Crystallisation omen acts on a Liquid Emotion is not known: its text names Alloys, Perfect and Corrupted Essences.');
+  }
+
   // ---- essences ----
   // [glossary: Crafted Modifiers] the modifier an essence guarantees is a Crafted modifier, and an item has one at most.
   // [message] "This item already has a crafted Mod": the essence is refused, it does not replace the old one.
@@ -502,9 +515,11 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   let can = item.mods.filter(m => !m.fractured && (!side || sideOf(item, m) === side));
   // [players] The new modifier still needs a slot on its own side. If that side is full the removed modifier comes
   // from it, and a Crystallisation omen that points at the other side makes the game refuse.
+  // [players: a guide for patch 1.0] The same for a Liquid Emotion on a jewel with two prefixes and two suffixes.
   if (onSide(item, addSide).length >= lim[addSide]) {
     if (side && side !== addSide) return refuse('omen-points-away', 'The essence cannot be applied: its own side is full and the omen removes from the other side.');
     can = can.filter(m => sideOf(item, m) === addSide);
+    if (!side) assumed.push('with no slot left on the side of the new modifier the removal comes from that side');
   }
   if (!can.length) return refuse('nothing-to-remove', 'No modifier the essence can remove' + (side ? ` on the ${side} side.` : '.'));
   if (can.length > 1) assumed.push('each removable modifier is equally likely to be the one replaced');

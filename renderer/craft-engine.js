@@ -736,9 +736,12 @@ function craftSpec(C,st,a,keep){
         if(sharesGroup(st.mods,added)) return {refusal:"illegal_essence_output"};
         // The new modifier needs a slot on its own side afterwards. When that side is full, an omen for the other
         // side makes the game refuse; without an omen, players report that the removal then comes from the full
-        // side. The planner does not rely on that: it names the side with the omen.
-        if(st.mods.filter(m=>m.type===added.type).length>=craftLimits(C.cap,"rare")[added.type] && a.side!==added.type) return {refusal:"essence_needs_room_on_its_side"};
-        const pool=st.mods.filter(m=>(a.side==="any"||m.type===a.side) && !m.fractured);
+        // side. The planner does not rely on that: it names the side with the omen. A Liquid Emotion has no omen to
+        // name it with, and a full jewel is where emotions are used most: there the report is followed, and the plan
+        // says so (EMOTION_NOTE).
+        const full=st.mods.filter(m=>m.type===added.type).length>=craftLimits(C.cap,"rare")[added.type];
+        if(full && a.side!==added.type && !a.emotion) return {refusal:"essence_needs_room_on_its_side"};
+        const from=full && a.emotion?added.type:a.side, pool=st.mods.filter(m=>(from==="any"||m.type===from) && !m.fractured);
         if(!pool.length) return {refusal:"no_removable_modifier"};
         if(!pool.every(m=>legalAdd({rarity,mods:st.mods.filter(x=>x!==m)},added,C.cap))) return {refusal:"illegal_essence_output"};
         return {rarity,remove:{pool},add:{fixed:added}};
@@ -950,6 +953,9 @@ function craftMenu(C){
     if(raw.des || e.alt || !Number.isInteger(e.ti) || !raw.tiers[e.ti]) return;
     const output=essenceOutput(raw,e);
     if(e.kind==="u") menu.push({kind:"essence_upgrade",targetId:raw.id,essence:e.n,output,ledger:{["ess:"+e.n]:1}});
+    // A Liquid Emotion on a jewel is the same swap, always without an omen: the Crystallisation omens name Alloys and
+    // Perfect and Corrupted Essences, and nobody reports what they do with an emotion.
+    else if(e.emotion) menu.push({kind:"essence_replace",targetId:raw.id,essence:e.n,emotion:true,side:"any",random:true,output,ledger:{["ess:"+e.n]:1}});
     else if(e.kind==="r"){
       const withOmen=side=>({["ess:"+e.n]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1});
       // With a Crystallisation omen, only when exactly one modifier can be hit (what the tested strategies use) ...
@@ -1001,10 +1007,11 @@ function targetRollable(C,t){
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
   return !!raw && raw.tiers.some((x,i)=>i<=simTier(t) && x.ilvl<=C.itemLvl && x.weight>0);
 }
-// Can this target come onto the item at all: by a roll or by an essence? Desecrated targets come from bones.
+// Can this target come onto the item at all: by a roll, or by an essence, alloy or Liquid Emotion? Desecrated targets
+// come from bones.
 function targetReachable(C,t){
   if(!t || t.des) return true;
-  return targetRollable(C,t) || !!(simEssenceRecipe(C,t,"u") || simEssenceRecipe(C,t,"r"));
+  return targetRollable(C,t) || essenceRecipes(C,t,"u").length>0 || essenceRecipes(C,t,"r").length>0;
 }
 // (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
 // a base); the numbers are Craft of Exile's. For some bases there are none: every tier carries one placeholder weight.
@@ -1078,6 +1085,11 @@ function oddsCaveats(C,policy){
   if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
   return out;
 }
+// Said by every plan that uses a Liquid Emotion on a jewel. Item text: "Removes a random modifer and Augments a Rare
+// Basic Jewel with a new guaranteed Crafted modifier" (the Ancient ones: a Rare Time-Lost Jewel). What each adds on
+// which jewel is in the client's table of outcomes (CLIENT_FACTS.emotions, noted on the modifiers in data.js). Potent
+// Liquid Ferocity and the two Contempts add one of two modifiers and are not modelled.
+const EMOTION_NOTE="A Liquid Emotion removes one modifier of the jewel, even with a slot open, and then adds its own. Which one goes is assumed to be equally likely among those it can remove. Not confirmed in game: with every slot on the new modifier's side taken, the one that goes is taken to come from that side (a guide for patch 1.0 says so). No omen is planned with an emotion: the Crystallisation omens' text names only essences and alloys.";
 // Said by every plan that uses an essence on an item below the level of the essence's modifier. recipes: the essence
 // steps in question ({essence, output}).
 function essenceLevelNote(C,recipes){
@@ -1097,12 +1109,13 @@ function essenceRecipes(C,t,kind){
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
   if(!raw) return [];
   return (raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && raw.tiers[e.ti] && (C.essencesBelowLevel || raw.tiers[e.ti].ilvl<=C.itemLvl))
-    .sort((a,b)=>a.lvl-b.lvl).map(e=>({name:e.n,kind,ti:e.ti,output:essenceOutput(raw,e)})).filter(r=>simSatisfies(r.output,t));
+    .sort((a,b)=>a.lvl-b.lvl).map(e=>Object.assign({name:e.n,kind,ti:e.ti,output:essenceOutput(raw,e)},e.emotion?{emotion:true}:{})).filter(r=>simSatisfies(r.output,t));
 }
 // The one the tested strategies use: the essence named on the target (the lowest modifier level that is good enough).
+// They have no step for a Liquid Emotion: theirs is the swap that a Crystallisation omen makes certain.
 function simEssenceRecipe(C,t,kind){
   const name=t && (kind==="u"?t.essence:t.replEssence);
-  return essenceRecipes(C,t,kind).find(r=>!name || r.name===name)||null;
+  return essenceRecipes(C,t,kind).find(r=>!r.emotion && (!name || r.name===name))||null;
 }
 
 // The renderer and the simulator share this priority policy. After EVERY action, resume at

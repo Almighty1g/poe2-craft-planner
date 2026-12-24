@@ -11,6 +11,9 @@ want. The export's config.json needs these tables:
     ItemClasses            column  Name
     TieredCurrency         columns BaseItemType, MinimumModLevel
     AbyssBenchTicketTypes  columns BaseItemType, UsableOnItemClasses, MaximumItemLevel, MinimumModLevel
+    LiquidEmotionOutcomes  columns BaseItemType, RadiusJewel, and Prefix / Suffix for Ruby, Emerald, Sapphire, Diamond
+    Mods                   columns Id, Level, GenerationType, Families
+    ModFamily              column  Id
 
 Then run:
 
@@ -26,10 +29,14 @@ What is derived, and from where:
     challengeOnly  the opposite (none in 1.0)
     minModLevel    TieredCurrency.MinimumModLevel for each Greater / Perfect currency
     bones          AbyssBenchTicketTypes: item classes, maximum item level, minimum modifier level
+    emotions       LiquidEmotionOutcomes: for each Liquid Emotion the kind of jewel it is for ("on"), and for each jewel
+                   the side and the modifier families of what it adds (all of them are of modifier level 1)
 """
 import argparse, json, os, sys
 
-TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes"]
+TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily"]
+JEWELS = ["Ruby", "Emerald", "Sapphire", "Diamond"]
+SIDES = {1: "prefix", 2: "suffix"}      # Mods.GenerationType
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renderer", "client-facts.js")
 
 
@@ -68,6 +75,9 @@ def derive(export, patch):
     need(t["CurrencyExchange"], "CurrencyExchange", "Item", "EnabledInStandardLeague", "EnabledInChallengeLeague")
     need(t["TieredCurrency"], "TieredCurrency", "BaseItemType", "MinimumModLevel")
     need(t["AbyssBenchTicketTypes"], "AbyssBenchTicketTypes", "BaseItemType", "UsableOnItemClasses", "MaximumItemLevel", "MinimumModLevel")
+    need(t["LiquidEmotionOutcomes"], "LiquidEmotionOutcomes", "BaseItemType", "RadiusJewel", *[j + s for j in JEWELS for s in ("Prefix", "Suffix")])
+    need(t["Mods"], "Mods", "Id", "Level", "GenerationType", "Families")
+    need(t["ModFamily"], "ModFamily", "Id")
     item = lambda i: t["BaseItemTypes"][i]["Name"]
     cls = lambda i: t["ItemClasses"][i]["Name"]
 
@@ -91,6 +101,19 @@ def derive(export, patch):
             "minModLevel": int(r["MinimumModLevel"]),
         }
 
+    emotions = {}
+    for r in t["LiquidEmotionOutcomes"]:
+        outcomes = {}
+        for jewel in JEWELS:
+            for column in ("Prefix", "Suffix"):
+                if r[jewel + column] is None:
+                    continue
+                mod = t["Mods"][r[jewel + column]]
+                if SIDES.get(mod["GenerationType"]) != column.lower() or int(mod["Level"]) != 1:
+                    sys.exit(f"LiquidEmotionOutcomes: {item(r['BaseItemType'])} adds {mod['Id']}, which is not a {column.lower()} of modifier level 1")
+                outcomes.setdefault(jewel, {})[column.lower()] = " + ".join(t["ModFamily"][f]["Id"] for f in mod["Families"])
+        emotions[item(r["BaseItemType"])] = {"on": "Time-Lost" if r["RadiusJewel"] else "basic", **outcomes}
+
     return {
         "patch": patch,
         "tables": TABLES,
@@ -98,6 +121,7 @@ def derive(export, patch):
         "challengeOnly": challenge,
         "minModLevel": min_mod,
         "bones": bones,
+        "emotions": emotions,
     }
 
 

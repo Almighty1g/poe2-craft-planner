@@ -59,8 +59,9 @@ test('the data holds the modifiers that only an essence or alloy gives, each wit
   const {mace} = maceSet(E), C = Object.assign(E.planContext(mace, [], [], [], 82, 'normal', 'custom', {}), {league: 'challenge'});
   for (const side of ['any', 'prefix', 'suffix']) assert.ok(C.table(side, 0).items.every(c => !c.mod.essOnly), side);
   assert.equal(E.weightsKnown(mace), true);
-  // Time-Lost jewels have none, and a base without weights is still told apart by the modifiers that roll.
-  assert.ok(Object.values(E.BASES).filter(b => b.timeless).every(b => !b.mods.some(m => m.essOnly)));
+  // On jewels they are what a Liquid Emotion gives (tests/jewel-emotions.test.cjs); essences have no jewel to go on.
+  assert.ok(Object.values(E.BASES).filter(b => b.jewel).every(b => b.mods.every(m => (m.ess || []).every(e => e.emotion))));
+  assert.ok(Object.values(E.BASES).filter(b => !b.jewel).every(b => b.mods.every(m => !(m.ess || []).some(e => e.emotion))));
   // The modifier of Essence of the Breach has the level of the game's own table (72), not the 1 of the data's source.
   const ring = baseNamed(E, 'Ring'), quality = ring.mods.find(m => m.name === QUALITY && m.essOnly);
   assert.deepEqual([quality.type, quality.tiers.length, quality.tiers[0].ilvl, quality.ess[0].lvl], ['prefix', 1, 72, 72]);

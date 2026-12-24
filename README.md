@@ -157,6 +157,15 @@ item below the level of its modifier an essence is a step like any other, and th
 confirmed in patch 1.0 (code `essence_level` on the step). An essence that gives one of several modifiers (Essence
 of the Abyss) is not planned with.
 
+A Liquid Emotion on a Rare jewel is the same swap without an omen (the basic ones on Rubies, Emeralds and Sapphires,
+the Ancient ones on Time-Lost jewels): one modifier goes at random, the emotion's own comes as the crafted one. What
+each adds on which jewel comes from the game client; an emotion can give a modifier the jewel cannot roll. With no
+slot left on the new modifier's side the removal is taken to come from that side, which is **not confirmed in game**
+(code `emotion_side` on the step). So the order matters: a plan often fills that side with an Exalted Orb first, and
+the emotion then cannot take a modifier of the other side. Potent Liquid Ferocity and the two Contempts add one of two
+modifiers and are not planned with. No weights are known for jewels, so the odds of every *roll* on a jewel are not
+real, and the plan says so; what an emotion adds is certain.
+
 Forgemarks are steps of the search too: a mark in place of a modifier the plan names (in the grade's currency for
 the kind of item: the Irons, the Hides, the Golds, Raw Bloodstone), then the Reforge, which turns each mark into a
 Fractured modifier. Two things about them are **not confirmed in game** and are taken as the natural reading: the
@@ -212,6 +221,7 @@ and into the checker, each written from the source, not copied from the other. A
    `python3 build_client_facts.py --export <folder>`. The tables themselves are never committed; only the
    small derived file `renderer/client-facts.js` is, and its header names the patch it came from.
    With `POE2_CLIENT_EXPORT=<folder>` set, `npm test` also checks that the committed file matches the export.
+   After a patch do this before step 4: `build_data.py` reads from this file which Liquid Emotion adds what to a jewel.
 
 ## Build the Windows app
 - `npm run dist:dir` → builds the unpacked x64 app into `dist/win-unpacked/` (what we ship). **Run this on

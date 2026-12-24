@@ -414,9 +414,9 @@ function solverOutcomes(M,s,a){
       if(a.random){
         // One of the modifiers it can remove, at random: on the omen's side, or anywhere without an omen. The new
         // modifier needs a slot on its own side afterwards; when that side is full the removal has to be named to
-        // come from it (the engine's rule).
-        if(solverCount(M,s,t.side)>=lim[t.side] && a.side!==t.side) return null;
-        const pool=sidesOf(a.side); if(!pool.some(x=>solverRemovable(M,s,x)>0)) return null;
+        // come from it (the engine's rule). A Liquid Emotion has no omen: its removal then comes from that side.
+        const full=solverCount(M,s,t.side)>=lim[t.side]; if(full && a.side!==t.side && !a.emotion) return null;
+        const pool=full && a.emotion?[t.side]:sidesOf(a.side); if(!pool.some(x=>solverRemovable(M,s,x)>0)) return null;
         return solverChain(solverRemove(M,s,pool),put);
       }
       // (The tested strategies' own step: only when exactly one modifier on the omen's side can be hit.)
@@ -1122,15 +1122,19 @@ function solverBranches(R,opts,passing){
     if(R.done[i]) return Object.assign(entry,{done:true,toGo:0});
     if(!a) return Object.assign(entry,{stuck:true,toGo:R.V[i]});
     const step=R.menu[a.m], results=chain.results[v].map(([p,j,what])=>({chance:p,what,to:j,done:!!R.done[j]})).sort((x,y)=>y.chance-x.chance);
-    const open=solverUnconfirmed(R.C,step);
+    const open=solverUnconfirmed(R.M,R.states[i],step);
     return Object.assign(entry,{step:solverStepText(step),kind:step.kind,tools:solverTools(step),ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results},open.length?{unconfirmed:open}:{});
   });
 }
 // What a step rests on that is not confirmed in game, as short codes (the plan's notes say each in a sentence):
 //   forgemark       the side and the weights of a reforged modifier
 //   essence_level   an essence on an item whose level is below that of the essence's modifier
-function solverUnconfirmed(C,a){
-  return [a.kind==="mark"||a.kind==="reforge"?"forgemark":null,essenceAboveLevel(C,a)?"essence_level":null].filter(Boolean);
+//   emotion_side    a Liquid Emotion on a jewel with no slot left on the new modifier's side: that the removal comes
+//                   from that side
+function solverUnconfirmed(M,s,a){
+  const C=M.C, live=s!==SOLVER_DEAD, side=a.output&&a.output.type;
+  return [a.kind==="mark"||a.kind==="reforge"?"forgemark":null,essenceAboveLevel(C,a)?"essence_level":null,
+    live && a.emotion && solverCount(M,s,side)>=craftLimits(C.cap,"rare")[side]?"emotion_side":null].filter(Boolean);
 }
 // The steps (entries of the menu) the plan can take from the positions it can reach.
 function solverPlanMenu(R){
@@ -1196,7 +1200,8 @@ function solverCaveats(C,R){
   if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
-  if(kinds.has("essence_replace")) out.push(ESSENCE_REMOVAL_NOTE);
+  if(menu.some(a=>a.kind==="essence_replace" && !a.emotion)) out.push(ESSENCE_REMOVAL_NOTE);
+  if(menu.some(a=>a.emotion)) out.push(EMOTION_NOTE);
   const above=menu.filter(a=>essenceAboveLevel(C,a)); if(above.length) out.push(essenceLevelNote(C,above));
   if(kinds.has("mark")) out.push(FORGEMARK_NOTE+(R.marksPerItem===1?" For this craft it places one mark per item at most: with two the search grows past its limit.":" It places two marks per item at most."));
   if(R.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");

@@ -18,7 +18,7 @@ test('the facts file says where it came from: generator, patch and tables', () =
   assert.match(text, /Do not edit by hand/);
   assert.equal(F.patch, '1.0.0.5.3');
   assert.ok(text.includes('Patch ' + F.patch + '.'), 'the header names the same patch as the data');
-  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes']));
+  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily']));
   assert.ok(fs.existsSync(path.join(repo, 'build_client_facts.py')), 'the generator is in the repository');
 });
 
