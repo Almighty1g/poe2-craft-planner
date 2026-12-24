@@ -180,9 +180,10 @@ test('an essence that replaces a modifier: only when exactly one modifier on the
   assert.equal(refusal(C, item('rare', [mod(LIFE), mod(STR, 0, {fractured: true})]), swap), 'unsafe_essence_replacement', 'a fractured modifier cannot be replaced');
   assert.equal(refusal(C, item('magic', [mod(STR)]), swap), 'wrong_essence_rarity');
   assert.equal(refusal(C, item('rare', [mod(LIFE, 0, {crafted: true}), mod(STR)]), swap), 'crafted_slot_occupied');
-  // The new modifier is checked against the item without the replaced one.
+  // The new modifier is checked against the item without the replaced one: a low tier can be swapped for a better tier of itself.
   const full = item('rare', [mod(LIFE), mod(FIRE), mod(COLD), mod(STR)]);
   assert.equal(refusal(C, full, essence('essence_replace', MANA, 1, 'prefix')), null, 'a prefix swap on a full suffix side');
+  assert.equal(refusal(C, item('rare', [mod(LIFE, 6), mod(FIRE)]), essence('essence_replace', LIFE, 1, 'prefix')), null, 'the replaced modifier does not block its own better tier');
   assert.equal(refusal(C, item('rare', [mod(LIFE), mod(MELEE)]), essence('essence_replace', SPELL, 0, 'prefix')), 'illegal_essence_output', 'its group is still on the item');
 });
 
@@ -233,6 +234,44 @@ test('the chances of every action add up to 1 and every result is a legal item, 
     }
   }
   assert.ok(checked > 3000, `${checked} actions checked`); assert.ok(results > 9000);
+});
+
+test('when several reasons apply, the same one is always reported: crafted slot, then rarity, then an unsafe swap, then an illegal modifier', () => {
+  const C = context(), up = essence('essence_upgrade', LIFE, 3), swap = essence('essence_replace', SPELL, 0, 'suffix');
+  const crafted = mod(FIRE, 0, {crafted: true});
+  assert.equal(refusal(C, item('rare', [crafted]), up), 'crafted_slot_occupied', 'crafted slot before wrong rarity');
+  assert.equal(E.craftDraw(C, item('rare', [crafted]), up, E.mulberry(1)).refusal, 'crafted_slot_occupied');
+  assert.equal(refusal(C, item('magic', [crafted]), swap), 'crafted_slot_occupied');
+  assert.equal(refusal(C, item('magic', [mod(STR), mod(MELEE)]), swap), 'wrong_essence_rarity', 'rarity before the swap checks');
+  assert.equal(refusal(C, item('rare', [mod(STR), mod(DEX), mod(MELEE)]), swap), 'unsafe_essence_replacement', 'an unsafe swap before the illegal modifier');
+  assert.equal(E.craftDraw(C, item('rare', [mod(STR), mod(DEX), mod(MELEE)]), swap, E.mulberry(1)).refusal, 'unsafe_essence_replacement');
+  assert.equal(refusal(C, item('rare', [mod(STR), mod(MELEE)]), essence('essence_replace', SPELL, 0, 'prefix')), 'unsafe_essence_replacement', 'no prefix to swap, though the modifier would also be illegal');
+  // The checks made only outside the trial loop come first of all.
+  assert.equal(refusal(C, item('rare', [crafted], {corrupted: true}), up), 'item_cannot_be_modified');
+});
+
+test('the staged policy fractures only while a target is still missing, and never spends on a step that would leave an illegal item', () => {
+  // Four wanted modifiers already on the item, nothing to add: a strategy with "fracture" must finish without touching it.
+  const flat = (name, ti) => E.flatten(raw(name), ti);
+  const keepers = [flat(LIFE, 2), flat(MANA, 4), flat(FIRE, 2), flat(COLD, 2)];
+  const C = Object.assign(E.planContext(AMULET, keepers, [], [], 82, 'rare', 'finish'), {league: 'challenge'});
+  const done = E.simTrial(C, {fracture: true, label: 'fracture'}, E.mulberry(5), {trace: true});
+  assert.equal(done.status, 'completed'); assert.equal(done.operations, 0); assert.deepEqual(Object.keys(done.counts), []);
+  // With a fifth target missing the same strategy does fracture first.
+  const C2 = Object.assign(E.planContext(AMULET, keepers, [], [flat(SPIRIT, 3)], 82, 'rare', 'finish'), {league: 'challenge'});
+  const first = E.simTrial(C2, {fracture: true, label: 'fracture'}, E.mulberry(5), {trace: true, maxActions: 3});
+  assert.equal(first.trace[0].kind, 'fracture');
+
+  // A scripted Annulment on an item that is illegal before and after: refused as an illegal result, nothing spent.
+  const extra = 'globalThis.__script=null;nextCraftAction=function(C,P,st,rt){return __script.shift()(st);};';
+  const S = createEngine({extra}), SC = Object.assign(S.planContext(S.BASES['2'], [], [], [], 82, 'normal', 'custom'), {league: 'challenge'});
+  const sraw = name => S.BASES['2'].mods.find(m => m.name === name && !m.des);
+  SC.start = {rarity: 'rare', mods: [S.sMod(sraw(MELEE), 0), S.sMod(sraw(SPELL), 0), S.sMod(sraw(STR), 0), S.sMod(sraw(LIFE), 0)]};   // two +Level of Skills modifiers
+  S.context.__script = [() => annul('prefix')];
+  const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'scripted'}, all: [], desTargets: []};
+  const bad = S.simTrial(SC, policy, S.mulberry(2), {trace: true});
+  assert.equal(bad.status, 'failed'); assert.equal(bad.reason, 'illegal_result_state');
+  assert.equal(bad.operations, 0); assert.equal(bad.cost, 0); assert.equal(bad.terminalState.mods.length, 4);
 });
 
 // ---------- sampling: the simulator draws from exactly these chances ----------
