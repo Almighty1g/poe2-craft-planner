@@ -6,7 +6,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 |---|---|---|---|---|---|
 | 1 | Essences below the level of their modifier | #31 | `0a931a4` | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
 | 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
-| 3 | Forgemark upgrades (Upgrading Forgemarks) | #33 | `7457540` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
+| 3 | Forgemark upgrades (Upgrading Forgemarks) | #33 | `72108ae` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
 | 4 | Essence of the Abyss | | | to do | |
 | 5 | Adding a rune socket as a plan step | | | to do | |
 | 6 | Omen of Whittling in the search | | | to do | |
@@ -213,7 +213,7 @@ Verification: whole suite with seeds 211, 212 and 213, the last on `5819296` (37
 
 ## 3. Upgrading Forgemarks
 
-Pull request #33, branch `feat/forgemark-upgrades`, on `feat/jewel-emotions` (#32). Last code commit `7457540`.
+Pull request #33, branch `feat/forgemark-upgrades`, on `feat/jewel-emotions` (#32). Last code commit `72108ae`.
 
 ### 3.1 The rule
 
@@ -239,7 +239,7 @@ Pull request #33, branch `feat/forgemark-upgrades`, on `feat/jewel-emotions` (#3
   - `targetUpgradable`: the tier just below the wanted one can roll here, so a mark can finish it. `targetLockable`: any modifier of this kind that rolled here can be marked. `targetReachable` counts the first.
   - `upgradeLifts`, used by `aboveItemLevel`: a wanted tier one above what rolls is not out of reach at item level 35 or below. A fractured modifier of such a tier is accepted on a starting item.
 - `craft-solver.js`
-  - `t.nextType`: "the tier just below the wanted one" is a kind of blocker of its own (flag `n`), split off from "a tier too low"; only on items that take the mark. `solverBlockerKind` finds the kind of a real modifier.
+  - `t.nextType`: "the tier just below the wanted one" is a kind of blocker of its own (flag `n`), split off from "a tier too low"; only where the mark is a step of the search (`solverModel(C, {lifts})`). `solverBlockerKind` finds the kind of a real modifier.
   - Position field `up`: one bit per wanted modifier with an Upgrading mark on it.
   - Two classes of mark step: `cls.up` (the tier just below) and `cls.lock` (good enough already).
   - `upgradeNote`, code `upgrade_level`.
@@ -255,6 +255,7 @@ Action kind: `mark` with `grade: "upgrading"` (no new kind). Price and tool keys
 - **One bit per wanted modifier** instead of a count per grade: which modifier comes back is the whole point. Both uses set the same bit, because the Reforge gives the same position. The price is that the Reforge step cannot tell which use it follows; its code is given when the plan locks that modifier anywhere.
 - **Included in the limit of two marks per item** from #30. Marking three wanted modifiers for one Reforge would sometimes be better still; the note says that the plan places two at most.
 - **No option to turn it off.** The currencies are in no saved price list, so they are only used when someone types a price.
+- **The split of the low tiers costs positions**, so it is only made where the mark has a price. Without that a ring of item level 30 with three wanted modifiers went from 1,615 to 2,900 positions for nothing.
 - **Dropped:** marks on modifiers that are not wanted (nothing is gained by keeping one for good), and a mark that ends one tier short of the wanted one (it would be fractured there).
 
 ### 3.4 Order of operations
@@ -285,13 +286,13 @@ Cost = 5 + 22.5 = **27.5 ex**. Solver: 27.5. Played out 20,000 times: 27.63, sta
 - *the search's summary*: both classes and the Reforge against the rule functions on hand-made rings, up to two marks deep; and every ordinary step on rings whose modifiers the search knows by name, so the split of the low tiers is held against the real pool.
 - *the mark first*: the worked example to 1e-9, for both uses; a Chaos Orb first costs more; codes, note and page data; 4,000 crafts played out.
 - *the same ring where the mark is not used*: at 500 ex, at item level 36, without a price; and Light Radius, whose highest tier rolls at level 30.
-- *without a price for the mark ... changes no plan*: 25 or more crafts, fresh and bought, cost the same as in an engine that does not split the low tiers.
+- *telling the tier just below from the other low tiers changes no plan*: 25 or more crafts, fresh and bought, cost the same as in an engine that does not split the low tiers; and without a price for the mark they are not split.
 - *two wanted modifiers marked before the one Reforge*: exactly two oils; a tier nothing else gives, through `planItem`; two tiers above the item's level refused.
 - *on random low-level crafts*: 16 plans or more agree with the plan played out, at least six of them with the mark.
 
 In the tests of #30 the menu has one grade more, and the helper that compares a search step with the rule functions moved to `tests/support/solver-kit.cjs`.
 
-Verification: whole suite with seeds 311 and 312 on the last code commit (381 tests, 380 pass, the other is the known defect of the bases without weights). Against #32 the staged engine is identical on 200 random crafts and 6,000 scripts, and the solver gives the same cost on 200 random crafts in markets that have no price for the mark (28 of them have no plan in either). 30 planted mistakes, all caught, four of them only after a test was added. One of those showed a slip, fixed in the last code commit: after the split only one of the two kinds of low tier was marked as having to go. A 31st sat in a check that could never act; the check is gone. Solve times are unchanged.
+Verification: whole suite with seeds 311 and 312 (381 tests, 380 pass, the other is the known defect of the bases without weights) and with 313 on the last code commit's engine; that one found the fault in a test of #32 that is corrected there. Against #32 the staged engine is identical on 200 random crafts and 6,000 scripts, and the solver gives the same cost on 200 random crafts in markets that have no price for the mark (28 of them have no plan in either). 30 planted mistakes, all caught, four of them only after a test was added. One of those showed a slip, fixed since: after the split only one of the two kinds of low tier was marked as having to go. A 31st sat in a check that could never act; the check is gone. Solve times are unchanged (nine crafts, 230 to 21,126 items). The ring of item level 30 with three wanted modifiers: 129 ms before, 123 ms now without a price for the oil, 296 ms with one (3,708 items; its plan goes from 925.62 ex to 276.40 ex).
 
 Not covered: Bloodmarks; the mark on crafted and desecrated modifiers.
 
