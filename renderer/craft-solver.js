@@ -307,9 +307,10 @@ const SOLVER_MAX_POSITIONS=40000;
 // stays positive, so nothing is lost to cancellation and no pivoting for size is needed (these are the equations
 // of a chain that always ends).
 // act(i) is the step of position i (null for a finished or unreachable one); returns V as a Float64Array.
+// fullMax (optional) replaces SOLVER_FULL_MAX; the tests use it to make both stores do the same work.
 const SOLVER_FULL_MAX=2000, SOLVER_FULL_FILL=0.02;
 let solverScratch=null;                                             // the full matrix is kept between calls
-function solverExactValues(N,act,cost){
+function solverExactValues(N,act,cost,fullMax){
   const V=new Float64Array(N), rhs=new Float64Array(N), ridx=new Array(N).fill(null), rval=new Array(N).fill(null), rlen=new Int32Array(N);
   const users=new Array(N).fill(null), todo=[], state=new Uint8Array(N);       // state: 0 no unknown, 1 unknown, 2 never reaches the end, 3 eliminated
   for(let i=0;i<N;i++){ const a=act(i); if(!a) continue;
@@ -326,7 +327,7 @@ function solverExactValues(N,act,cost){
     ridx[i]=idx; rval[i]=val; rlen[i]=m; rhs[i]=stuck?Infinity:cost[a.m]/d; filled+=m;       // (here D(i) = 1)
   }
   let left=todo.length; const order=[];
-  const full=()=>left<=SOLVER_FULL_MAX && filled>=SOLVER_FULL_FILL*left*left;
+  const most=fullMax>0?fullMax:SOLVER_FULL_MAX, full=()=>left<=most && filled>=SOLVER_FULL_FILL*left*left;
   if(left && !full()){
     // Sorted rows. The next unknown to eliminate comes from a heap of (score, position); a score that has grown
     // since it was put in is put back with its present value.
@@ -595,13 +596,32 @@ function solverBranches(R,opts){
   }
   return out;
 }
+// The steps (entries of the menu) the plan can take from the positions it can reach.
+function solverPlanMenu(R){
+  const seen=new Set([R.start]), queue=[R.start], used=new Set();
+  while(queue.length){ const i=queue.pop(), a=R.choice[i]; if(!a) continue;
+    used.add(a.m);
+    for(let k=0;k<a.to.length;k++) if(!seen.has(a.to[k])){ seen.add(a.to[k]); queue.push(a.to[k]); } }
+  return [...used].sort((x,y)=>x-y).map(m=>R.menu[m]);
+}
 // Every ledger key the plan can spend from the positions it can reach.
 function solverPlanKeys(R){
-  const seen=new Set([R.start]), queue=[R.start], keys=new Set();
-  while(queue.length){ const i=queue.pop(), a=R.choice[i]; if(!a) continue;
-    Object.keys(R.menu[a.m].ledger).forEach(k=>keys.add(k));
-    for(let k=0;k<a.to.length;k++) if(!seen.has(a.to[k])){ seen.add(a.to[k]); queue.push(a.to[k]); } }
+  const keys=new Set(); solverPlanMenu(R).forEach(a=>Object.keys(a.ledger).forEach(k=>keys.add(k)));
   return [...keys].sort();
+}
+// What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
+// the solver's.
+function solverCaveats(C,R){
+  const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
+  if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
+  else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
+  if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.");
+  if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
+  if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
+  if(menu.some(a=>a.minLvl>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
+  if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
+  out.push("Modifiers that are neither wanted nor in a wanted modifier's way are counted, not named. For the part of the pool they take out of a roll the plan uses the average, so its cost can differ a little from the same plan played out on full items.");
+  return out;
 }
 // Play the plan on full items with the trial loop and the rule functions. Returns the mean cost with its standard
 // error, so that the solver's own number can be compared with it honestly.
@@ -650,9 +670,11 @@ function solverPlanOf(C,opts){
     leftOut:G.leftOut,builtinPrices:dated,
     // Tools the solver has no model for (today: Omen of Whittling); the staged plans can use them, the solver cannot.
     notModelled:G.notModelled,
-    // New desecrated targets are not part of the search: the plan covers the ordinary modifiers, as the staged plan does.
-    conditional:!!((C.desTargets||[]).length || (C.targets||[]).some(t=>t.des)),
+    // A desecrated modifier that has yet to be added is not part of the search: the plan covers the ordinary
+    // modifiers, as the staged plan does. (One that is already on the item and must stay is part of it.)
+    conditional:((C.plan&&C.plan.targets)||C.targets||[]).some(t=>t.des),
     steps:solverBranches(R,opts),tools:Object.keys(sources),priceSources:sources,
+    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R),
     // A plan that spends something whose price is only a guess cannot be ranked against other plans on that number.
     guessedPrices:guessed,reliable:guessed.length===0,solution:R};
 }
@@ -742,5 +764,6 @@ function solverPlanHTML(plan,simulated){
   return `<div class="simbox"><h4>Order worked out for this craft</h4>
     <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${notes}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>
-    <ol>${rows}</ol></div>`;
+    <ol>${rows}</ol>
+    <p class="legend">${plan.oddsBasis==="placeholder"?"<b>⚠ </b>":""}${plan.caveats.map(escapeHTML).join(" ")}</p></div>`;
 }

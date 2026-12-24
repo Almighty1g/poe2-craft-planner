@@ -119,7 +119,7 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   // A last check of the starting item against the rule functions themselves.
   if (start && E.simStateError(C.start, C.cap))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
-  const solved = solver === false ? undefined : solverSummary(E, C, seed, solver || {});
+  const solved = solver === false ? undefined : solverAnswer(E, C, seed, solver || {});
   const result = E.autoSimulate(C, {seed, ...search});
   const choice = result.best || result.bestConditional || null;
   const recipeHtml = E.buildPolicyPlan(C, choice);
@@ -149,6 +149,11 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
     engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
 }
 
+// The solver's answer, or what went wrong: a fault in the solver must never take the staged plan down with it.
+function solverAnswer(E, C, seed, options) {
+  try { return solverSummary(E, C, seed, options); }
+  catch (error) { return {ok: false, reason: 'error', detail: String(error && error.message || error)}; }
+}
 // The solver's answer for one craft, as plain data.
 function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs, simMs, sensitivity = false, guessed = false, compare = null} = {}) {
   const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs ? {maxMs} : {}), guessed});
@@ -162,6 +167,7 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs, simMs, sensi
       meanExalted: sim.mean, standardErrorExalted: sim.standardError, reasons: sim.reasons, counts: sim.counts, agrees: !!agrees},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
     leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, provenCheapest: plan.converged,
+    oddsBasis: plan.oddsBasis, caveats: plan.caveats,
     steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined,
     compare: compare ? E.solverCompare(plan.solution, compare).map(({solution, ...rest}) => rest) : undefined};
 }

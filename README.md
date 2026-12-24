@@ -17,6 +17,7 @@ poe2-craft-planner-app/
 ├─ renderer/          the actual app (the web UI)
 │  ├─ index.html      the UI
 │  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
+│  ├─ craft-solver.js works out the order of steps for a craft: the cheapest step on every item that can come up (no DOM)
 │  ├─ data.js         mod database (from Craft of Exile)
 │  └─ client-facts.js facts read from the game client: Standard-only items, minimum modifier levels, bones (generated)
 ├─ engine.cjs         runs the same engine in Node (used by tests and other tools)
@@ -52,6 +53,38 @@ the assumptions the plan makes, as plain sentences.
 Prices for one call: `prices: {'Orb of Annulment': 124, ...}` (Exalted Orbs, by in-game name; they count as the
 caller's own prices and are gone after the call) and `basePrice: 5`, what a fresh base of the same kind costs.
 Without a base price the planner never starts over. The page sets the same through `PRICES.basePrice`.
+
+### The order of steps, worked out per craft
+`planItem` also answers under `solver`. Where the tested strategies above follow a fixed order of stages, the
+solver finds, for every item that can come up during the craft, the step that makes the expected total cost
+lowest; the order of steps is its result. Both answers are returned, and the page shows both.
+```js
+const r = planItem(E, {baseId, targets, itemLevel: 82, prices, basePrice: 5, solver: {trials: 400}});
+r.solver.ok                      // false with a reason: 'impossible-goal', 'invalid-item', 'search-limited', 'no-certain-plan'
+r.solver.expectedExalted         // the expected cost of the plan
+r.solver.simulated               // the same plan played out on full items: meanExalted, standardErrorExalted, agrees
+r.solver.steps                   // the items the craft most often passes through: item, position, step, tools, price,
+                                 // toGo, and for every result its chance and which item it leads to
+r.solver.tools, r.solver.priceSources
+r.solver.leftOut                 // tools that were not considered because they have no price at all
+r.solver.builtinPrices           // tools of the plan priced from the dated built-in table
+r.solver.reliable                // false when the plan spends something whose price is only a guess (solver: {guessed: true})
+r.solver.provenCheapest          // false when the search was cut short by solver.maxMs; the plan is still valid
+```
+`solver: {sensitivity: true}` adds which prices the plan hangs on: for each tool, the nearest change of its price
+(half, double, a tenth, ten times) that makes another plan the best one, what the old plan would then cost and what
+the new one costs. `solver: {compare: {name: {tool: price}}}` solves the same craft under several price tables and
+says what each table's plan would cost at the others' prices. `solver: false` skips the solver.
+
+What the plan promises and what it does not: it finishes for certain (a craft that could only succeed by luck is
+answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
+modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
+takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
+numbers are given. Omen of Whittling and desecration are not part of the search yet.
+
+In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
+`E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
+`E.solverForPage(C)`, which never throws and returns `{plan, sim, html}`.
 
 The crafting rules themselves can be asked directly. With `C = E.planContext(...)` and an item
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`

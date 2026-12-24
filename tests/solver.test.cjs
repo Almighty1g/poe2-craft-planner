@@ -10,7 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
-const {prng, pick} = require('./support/random-crafts.cjs');
+const {prng, pick, randomCraft: awkwardCraft, contextOf} = require('./support/random-crafts.cjs');
 const {market, MARKETS} = require('./support/markets.cjs');
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
@@ -22,6 +22,9 @@ function ringCraft(E, opts = {}) {
   const ring = baseNamed(E, 'Ring'), t = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
   return Object.assign(E.planContext(ring, [], [], [t(LIFE, 2), t(FIRE, 2)], 82, 'normal', 'custom', opts), {league: 'challenge'});
 }
+// Every playing-out in these tests gets a minute at most. A sound plan needs a few seconds; a broken one could run
+// for hours, and then the test should fail ("not every trial finished"), not hang.
+const GUARD = {maxMs: 60000};
 // The solver's number and the simulated mean agree when they are within four standard errors plus 2 per cent.
 const agrees = (expected, sim) => Math.abs(sim.mean - expected) <= 4 * sim.standardError + 0.02 * expected;
 
@@ -39,7 +42,7 @@ test('one ring, three markets: three different plans, each confirmed by playing 
     assert.ok(plan.expected > low && plan.expected < high, `${name}: expected ${plan.expected.toFixed(1)} ex`);
     for (const tool of mustUse) assert.ok(plan.tools.includes(tool), `${name} uses ${tool}`);
     for (const tool of mustNotUse) assert.ok(!plan.tools.includes(tool), `${name} does not use ${tool}`);
-    const sim = E.solverSimulate(C, plan.solution, 2500, 11);
+    const sim = E.solverSimulate(C, plan.solution, 2500, 11, GUARD);
     assert.equal(sim.completed, sim.trials, `${name}: every trial finishes`);
     assert.ok(agrees(plan.expected, sim), `${name}: solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     seen[name] = plan.tools.join(' | ');
@@ -54,7 +57,7 @@ test('with a 5 ex base the same ring is made by starting over, at a small fracti
   assert.ok(plan.expected < repair.expected / 10, `${plan.expected.toFixed(1)} against ${repair.expected.toFixed(1)}`);
   assert.ok(plan.tools.includes('a fresh base'));
   assert.equal(plan.priceSources['a fresh base'], 'typed');
-  const sim = E.solverSimulate(C, plan.solution, 2500, 12);
+  const sim = E.solverSimulate(C, plan.solution, 2500, 12, GUARD);
   assert.equal(sim.completed, sim.trials);
   assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
   assert.ok(sim.counts['base:new'] > 1, 'several bases are used up on the way');
@@ -82,6 +85,15 @@ test('the plan as data: it starts at the starting item, chances add up, and ever
     for (const r of s.results) if (r.chance >= 0.2) assert.ok(ids.has(r.to), `${s.item}: a likely result is in the list`);
   }
   assert.ok(steps.some(s => s.done), 'the finished item is in the list');
+  // The position as data says the same as the sentence: every wanted modifier is on, missing or blocked.
+  const wanted = [...plan.solution.M.T].map(t => t.name);
+  for (const s of steps) {
+    const {on, missing, blocked} = s.position;
+    assert.deepEqual([...on, ...missing, ...blocked].sort(), [...wanted].sort(), s.item);
+    for (const [list, word] of [[on, 'on'], [missing, 'missing'], [blocked, 'blocked']]) for (const name of list) assert.ok(s.item.includes(`${name} ${word}`), `${s.item}: ${name} ${word}`);
+    assert.equal(s.item.startsWith(s.position.rarity[0].toUpperCase() + s.position.rarity.slice(1) + ':'), true);
+  }
+  assert.ok(steps.some(s => s.position.blocked.length > 0), 'a tier that is too low blocks its modifier somewhere in the list');
   assert.equal(JSON.stringify(E.solvePlan(ringCraft(E)).steps), JSON.stringify(steps), 'the same craft gives the same plan');
 });
 
@@ -185,7 +197,7 @@ test('on 30 random crafts in three markets the solver\'s number agrees with the 
     const plan = E.solvePlan(C), what = `${craft.base.name}, item level ${craft.ilvl}, ${craft.targets.map(t => t.tierLabel + ' ' + t.name).join(' + ')}, ${name}, base price ${basePrice}`;
     assert.equal(plan.ok, true, `${what}: ${plan.reason}`);
     // Dear plans take long to play out: fewer trials for them (the test of agreement allows for the standard error).
-    const trials = plan.expected > 3000 ? 250 : 700, sim = E.solverSimulate(C, plan.solution, trials, 100 + n, {maxActions: 400000});
+    const trials = plan.expected > 3000 ? 250 : 700, sim = E.solverSimulate(C, plan.solution, trials, 100 + n, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
     assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     checked++; if (basePrice != null) withBase++;
@@ -212,6 +224,42 @@ test('the solver\'s plan never costs more than the staged plan for the same craf
   assert.ok(cheaper >= compared / 2, `${cheaper} of ${compared} are at least a fifth cheaper`);
 });
 
+test('on 120 random crafts with awkward starting items the plan never leaves its own positions and never asks for a step the rules refuse', () => {
+  // The starting items come from the generator of the engine comparison: Magic and Rare items with kept, unwanted,
+  // fractured, crafted and desecrated modifiers, low item levels, full items, some of them not legal at all.
+  const E = engineFor('BUILTIN_LIKE'), tally = {}; let played = 0, exact = 0;
+  for (let n = 0; n < 120; n++) {
+    const seed = 3000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 7 + 1), C = contextOf(E, craft);
+    if (R() < 0.4) C.basePrice = pick(R, [1, 5, 40]);
+    const what = `seed ${seed}: ${craft.base}, ${craft.rarity}, kept ${JSON.stringify(craft.keepers)}, unwanted ${JSON.stringify(craft.junk)}, ${craft.targets.length} to add, base price ${C.basePrice}`;
+    const plan = E.solvePlan(C, {maxStates: 2500});
+    const said = plan.ok ? 'plan' : plan.reason; tally[said] = (tally[said] || 0) + 1;
+    if (!plan.ok) { assert.ok(['impossible-goal', 'invalid-item', 'search-limited', 'no-certain-plan'].includes(plan.reason), `${what}: ${plan.reason}`); continue; }
+    assert.ok(plan.expected >= 0 && Number.isFinite(plan.expected), what);
+    // Played out: every trial ends on the wanted item, or runs into the limit on steps; nothing else.
+    const sim = E.solverSimulate(C, plan.solution, 8, seed, {maxActions: 3000, ...GUARD}); played++;
+    assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
+    // One trial step by step: the results the plan lists for the item are the results the rules give
+    // (exactly, when the item carries no modifier that the plan only counts).
+    const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S); let st = E.craftStart(C);
+    for (let step = 0; step < 25; step++) {
+      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
+      assert.equal(E.craftRefusal(C, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
+      const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s)), listed = new Map(), real = new Map();
+      for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
+      for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+      for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
+      if (s === 'dead' || s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) {     // (an item that cannot be finished is started over)
+        exact++;
+        for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`);
+      }
+      st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+    }
+  }
+  assert.ok(played >= 80 && exact >= 200, `${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
+  assert.ok(tally['no-certain-plan'] > 0, JSON.stringify(tally));
+});
+
 // ---------- 5. nothing to plan; prices ----------
 
 test('what the solver says when there is nothing to plan', () => {
@@ -230,6 +278,20 @@ test('what the solver says when there is nothing to plan', () => {
   assert.deepEqual([none.ok, none.reason], [false, 'no-certain-plan']);
   const again = E.solvePlan(context([], stuck, [flat(LIFE, 4)], 'rare', {basePrice: 5}));
   assert.equal(again.ok, true); assert.match(again.steps[0].step, /start over/);
+  // A craft that could only succeed by luck is not offered as a plan. The item holds a desecrated prefix that must
+  // stay and an unwanted prefix beside it: every tool that can take the unwanted one can take the other instead,
+  // and a desecrated modifier cannot be put back. (With the unwanted modifier on the other side an omen makes the
+  // removal safe, and there is a plan.)
+  const veiled = E.flatten(ring.mods.find(m => m.des && m.type === 'prefix'), 0);
+  const luck = E.solvePlan(context([veiled], [flat(MANA, 5)], [flat(FIRE, 2)], 'rare'));
+  assert.deepEqual([luck.ok, luck.reason], [false, 'no-certain-plan']);
+  const luckGraph = E.solverGraph(context([veiled], [flat(MANA, 5)], [flat(FIRE, 2)], 'rare'));
+  assert.ok(luckGraph.acts[luckGraph.start].length > 0, 'steps exist from the starting item; none of them is safe');
+  const sided = context([veiled], [flat(COLD, 5)], [flat(FIRE, 2)], 'rare'), safePlan = E.solvePlan(sided);
+  assert.equal(safePlan.ok, true); assert.match(safePlan.steps[0].step, /^Orb of Annulment with Omen of Dextral Annulment$/);
+  assert.equal(safePlan.conditional, false, 'the desecrated modifier is already on the item: nothing about it is left open');
+  const kept = E.solverSimulate(sided, safePlan.solution, 300, 4, GUARD);
+  assert.equal(kept.allFinished, true, JSON.stringify(kept.reasons));
   // More positions than the limit: nothing is claimed.
   const limited = E.solvePlan(ringCraft(E), {maxStates: 50});
   assert.deepEqual([limited.ok, limited.reason], [false, 'search-limited']);
@@ -251,7 +313,7 @@ test('a half-finished item: the plan starts from it; an unwanted modifier makes 
   const C = context([flat(COLD, 5)]), plan = E.solvePlan(C);
   assert.equal(plan.ok, true); assert.match(plan.steps[0].item, /^Rare: .*Fire Resistance missing; .*maximum Life on; 1 other suffix$/);
   assert.ok(plan.expected > clean.expected, `${plan.expected.toFixed(1)} against ${clean.expected.toFixed(1)} without the unwanted suffix`);
-  const sim = E.solverSimulate(C, plan.solution, 1500, 3);
+  const sim = E.solverSimulate(C, plan.solution, 1500, 3, GUARD);
   assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
   // With a base price the item is never dearer than a fresh base plus the craft from nothing.
   for (const basePrice of [1, 5, 40]) {
@@ -330,6 +392,12 @@ test('planItem carries the solver\'s answer next to the staged plan', () => {
   assert.ok(!few.solver.tools.some(n => /Essence/.test(n))); assert.ok(few.solver.expectedExalted > 5 * r.solver.expectedExalted);
   const none = planItem(E, {...ask, targets: [{id: id(FIRE), tier: 0}], itemLevel: 60});
   assert.equal(none.reason, 'target-cannot-roll');
+  // A fault inside the solver is reported in its own field; the staged plan is returned as before.
+  const sound = planItem(E, {...ask, solver: false}), faulty = createEngine();
+  faulty.solvePlan = () => { throw new Error('planted fault'); };
+  const survived = planItem(faulty, ask);
+  assert.deepEqual([survived.solver.ok, survived.solver.reason, survived.solver.detail], [false, 'error', 'planted fault']);
+  assert.equal(survived.budgetExalted, sound.budgetExalted); assert.equal(survived.ok, sound.ok);
 });
 
 test('a time limit leaves a plan that finishes for certain, marked as not proven cheapest', () => {
@@ -337,7 +405,7 @@ test('a time limit leaves a plan that finishes for certain, marked as not proven
   const full = E.solverSolve(G), cut = E.solverSolve(G, null, {maxRounds: 2});
   assert.equal(full.converged, true); assert.equal(cut.converged, false); assert.equal(cut.certain, true);
   assert.ok(cut.expected >= full.expected - 1e-9 && Number.isFinite(cut.expected), `${cut.expected} against ${full.expected}`);
-  const sim = E.solverSimulate(C, cut, 1500, 9);
+  const sim = E.solverSimulate(C, cut, 1500, 9, GUARD);
   assert.equal(sim.completed, sim.trials, 'the unfinished plan still finishes every time');
   assert.ok(agrees(cut.expected, sim), `its cost is known: ${cut.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
 });
@@ -381,7 +449,7 @@ test('a two-hand mace with six wanted modifiers (three physical prefixes, attack
 test('three of the mace\'s modifiers: the solver\'s number agrees with the plan played out', () => {
   const E = engineFor('LIVE_LIKE'), C = maceCraft(E, [0, 5, 0, 5, 0, 2], 5), plan = E.solvePlan(C);
   assert.equal(plan.ok, true);
-  const sim = E.solverSimulate(C, plan.solution, 2500, 21);
+  const sim = E.solverSimulate(C, plan.solution, 2500, 21, GUARD);
   assert.equal(sim.allFinished, true);
   assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
 });
@@ -419,6 +487,24 @@ test('the solver leaves no trace in the staged plan: its price notes and its led
   const plan = E.solvePlan(C, {guessed: true}); E.solverSimulate(C, plan.solution, 50, 1); E.solverSensitivity(plan.solution);
   assert.equal(vm.runInContext('budgetNote()', E.context), before);
   assert.doesNotMatch(before, /No price for/);
+});
+
+test('a plan says what its numbers rest on, and on a base without weights that they are not real', () => {
+  const E = engineFor('LIVE_LIKE'), plan = E.solvePlan(ringCraft(E));
+  assert.equal(plan.oddsBasis, 'community');
+  assert.match(plan.caveats[0], /community weights/);
+  assert.ok(plan.tools.includes('Orb of Annulment') && plan.caveats.some(c => /Orb of Annulment removes is assumed to be equally likely/.test(c)));
+  assert.ok(plan.tools.some(t => /^(Greater|Perfect) /.test(t)) && plan.caveats.some(c => /Greater or Perfect orb's minimum level/.test(c)));
+  assert.ok(!plan.caveats.some(c => /Fracturing Orb|Orb of Alchemy/.test(c)), 'nothing is said about tools the plan does not use');
+  assert.match(plan.caveats[plan.caveats.length - 1], /counted, not named/);
+  assert.match(E.solverPlanHTML(plan), /The odds use community weights for each modifier tier/);
+  // A base whose tiers all carry one placeholder weight.
+  const claw = baseNamed(E, 'Claw'); assert.equal(E.weightsKnown(claw), false);
+  const prefix = claw.mods.find(m => !m.des && m.type === 'prefix'), C = Object.assign(E.planContext(claw, [], [], [E.flatten(prefix, prefix.tiers.length - 1)], 82, 'normal', 'custom'), {league: 'challenge'});
+  const unreal = E.solvePlan(C);
+  assert.equal(unreal.ok, true); assert.equal(unreal.oddsBasis, 'placeholder');
+  assert.match(unreal.caveats[0], /^No weights are known for Claw: .* Use the steps, not the numbers\.$/);
+  assert.match(E.solverPlanHTML(unreal), /<b>⚠ <\/b>No weights are known for Claw/);
 });
 
 test('one call for the page: the plan, the plan played out and a block of HTML; it never throws', () => {
@@ -488,7 +574,32 @@ test('tools that cost nothing do not break the search: the plan still finishes a
   const C = ringCraft(E), plan = E.solvePlan(C);
   assert.equal(plan.ok, true); assert.equal(plan.converged, true);
   assert.ok(plan.expected > 0 && plan.expected < 5, `${plan.expected} ex: only the first step is paid for`);
-  const sim = E.solverSimulate(C, plan.solution, 300, 3, {maxActions: 2000000});
+  const sim = E.solverSimulate(C, plan.solution, 300, 3, {maxActions: 2000000, ...GUARD});
   assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons));
   assert.ok(Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 0.02 * plan.expected + 1e-9);
+});
+
+test('the exact cost of a plan satisfies its own equations, whichever way the rows are stored', () => {
+  // V(position) = price of its step + sum of chance x V(result), with V = 0 on the finished item. Checked directly
+  // on the plan in hand after one, three and all rounds, for the full matrix and for sorted rows down to 40 unknowns.
+  const E = engineFor('LIVE_LIKE'), ring = baseNamed(E, 'Ring'), names = [LIFE, MANA, FIRE, COLD];
+  const C = Object.assign(E.planContext(ring, [], [], names.map(n => E.flatten(ring.mods.find(m => m.name === n && !m.des), 2)), 82, 'normal', 'custom', {basePrice: 5}), {league: 'challenge'});
+  const G = E.solverGraph(C), N = G.positions; assert.ok(N > 800, `${N} positions`);
+  for (const rounds of [1, 3, 200]) {
+    const S = E.solverSolve(G, null, {maxRounds: rounds}), act = i => S.choice[i];
+    const full = E.solverExactValues(N, act, S.cost), rows = E.solverExactValues(N, act, S.cost, 40);
+    let worst = 0, apart = 0, live = 0;
+    for (let i = 0; i < N; i++) {
+      const a = S.choice[i]; if (!a) continue; live++;
+      for (const V of [full, rows]) {
+        let sum = S.cost[a.m]; for (let k = 0; k < a.to.length; k++) sum += a.p[k] * V[a.to[k]];
+        worst = Math.max(worst, Math.abs(sum - V[i]) / Math.max(1, Math.abs(V[i])));
+      }
+      apart = Math.max(apart, Math.abs(full[i] - rows[i]) / Math.max(1, Math.abs(full[i])));
+      assert.ok(full[i] > 0 && Number.isFinite(full[i]));
+    }
+    assert.ok(live > 800); assert.ok(worst < 1e-8, `after ${rounds} rounds the equations are off by ${worst}`);
+    assert.ok(apart < 1e-8, `the two stores differ by ${apart}`);
+    assert.ok(Math.abs(full[G.start] - S.expected) <= 1e-9 * S.expected);
+  }
 });
