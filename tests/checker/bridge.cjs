@@ -1,0 +1,73 @@
+'use strict';
+// Translates between the engine's objects and the checker's, and compares the two. It holds no crafting rule:
+// every rule is either in renderer/craft-engine.js or in tests/checker/rules.cjs.
+const checker = require('./rules.cjs');
+
+// The engine's item, as the checker's. base is the raw record from renderer/data.js.
+function itemOf(E, C, st) {
+  return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0,
+    corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
+    mods: st.mods.map(m => ({id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured}))};
+}
+// The in-game names of what a step uses up, from the engine's ledger of that step.
+function toolsOf(E, ledger) {
+  return Object.keys(ledger || {}).map(key => {
+    const i = key.indexOf(':'), kind = key.slice(0, i), name = key.slice(i + 1);
+    if (kind === 'orb') return E.ORBS[name] ? E.ORBS[name].n : 'unknown orb ' + name;
+    if (kind === 'omen') return E.OMENS[name] ? E.OMENS[name].n : 'unknown omen ' + name;
+    return name;                                     // essences are entered under their own name
+  });
+}
+const modKey = m => m ? `${m.id}|${m.tier == null ? m.ti : m.tier}` : '-';
+const itemKey = item => item.rarity + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+// One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
+const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
+const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? r.fractured.id : '-'].join(' ');
+
+// Replay one traced trial through the checker. Returns every step the checker would not have allowed,
+// every result it says cannot happen, and every item that differs from the one it works out itself.
+function replayTrial(E, C, trial) {
+  const found = [];
+  let item = itemOf(E, C, E.craftStart(C));
+  const start = checker.problems(item);
+  start.forEach(p => found.push({step: -1, rule: 'start:' + p.rule, text: p.text}));
+  trial.trace.forEach((step, i) => {
+    const tools = toolsOf(E, step.ledger), verdict = checker.use(item, tools, {league: C.league || 'challenge'});
+    const where = {step: i, kind: step.kind, tools};
+    if (verdict.refused) found.push({...where, rule: verdict.rule, text: verdict.refused});
+    else if (verdict.unsettled) found.push({...where, rule: 'unsettled:' + verdict.rule, text: verdict.unsettled});
+    else {
+      const did = engineResultKey({rarity: step.state.rarity, removed: step.removed, added: step.added, fractured: step.fractured});
+      const match = verdict.results.find(r => checkerResultKey(r) === did);
+      if (!match) found.push({...where, rule: 'impossible-result', text: `the engine's result (${did}) is not one of the ${verdict.results.length} results the rules allow`});
+      else if (itemKey(checker.after(item, match)) !== itemKey(itemOf(E, C, step.state)))
+        found.push({...where, rule: 'item-differs', text: `after the step the engine has ${itemKey(itemOf(E, C, step.state))}, the checker ${itemKey(checker.after(item, match))}`});
+    }
+    item = itemOf(E, C, step.state);                 // carry on from the engine's item, so one difference is reported once
+  });
+  return found;
+}
+
+// Compare what the engine and the checker say about one action on one item.
+// Returns {agree: true}, or {agree: false, kind, ...} where kind is one of:
+//   engine-allows-refused     the engine would do it, the rules refuse it
+//   engine-allows-unsettled   the engine would do it, the sources do not settle what happens
+//   engine-refuses-allowed    the engine will not do it, the rules allow it
+//   chances-differ            both allow it and disagree on the results or their chances
+function compareAction(E, C, st, action) {
+  const item = itemOf(E, C, st), tools = toolsOf(E, action.ledger);
+  const verdict = checker.use(item, tools, {league: C.league || 'challenge'});
+  const league = C.league || 'challenge';
+  const engineReason = Object.keys(action.ledger || {}).some(k => !E.toolAvailable(k, league)) ? 'tool_unavailable_in_league' : E.craftRefusal(C, st, action);
+  const base = {tools, engineReason, rule: verdict.rule || null, text: verdict.refused || verdict.unsettled || null};
+  if (engineReason) return verdict.results ? {agree: false, kind: 'engine-refuses-allowed', results: verdict.results.length, ...base} : {agree: true, ...base};
+  if (verdict.refused) return {agree: false, kind: 'engine-allows-refused', ...base};
+  if (verdict.unsettled) return {agree: false, kind: 'engine-allows-unsettled', ...base};
+  const mine = new Map(E.craftOutcomes(C, st, action).map(o => [engineResultKey(o), o.p]));
+  const theirs = new Map(verdict.results.map(r => [checkerResultKey(r), r.p]));
+  for (const [k, p] of theirs) if (!(Math.abs((mine.get(k) || 0) - p) < 1e-9)) return {agree: false, kind: 'chances-differ', result: k, engine: mine.get(k) || 0, checker: p, ...base};
+  for (const k of mine.keys()) if (!theirs.has(k)) return {agree: false, kind: 'chances-differ', result: k, engine: mine.get(k), checker: 0, ...base};
+  return {agree: true, results: theirs.size, ...base};
+}
+
+module.exports = {itemOf, toolsOf, itemKey, replayTrial, compareAction, engineResultKey, checkerResultKey};
