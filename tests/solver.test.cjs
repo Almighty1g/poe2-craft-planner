@@ -373,7 +373,8 @@ test('planItem carries the solver\'s answer next to the staged plan', () => {
   const quick = {screenN: 12, finalN: 60, screenMs: 0, finalMs: 0, minTrials: 10};
   const everything = {...market(createEngine(), 'LIVE_LIKE')};          // a price for every tool, as a plain table
   const ask = {baseId: ring[0], targets: [{id: id(LIFE), tier: 2}, {id: id(FIRE), tier: 2}], seed: 7, search: quick, prices: everything};
-  const r = planItem(E, {...ask, basePrice: 5, solver: {trials: 600}});
+  const exactly = {trials: 600, simMs: 0, maxMs: 0};                    // no limits of time: the answer repeats exactly
+  const r = planItem(E, {...ask, basePrice: 5, solver: exactly});
   assert.equal(r.solver.ok, true); assert.ok(r.solver.expectedExalted > 50 && r.solver.expectedExalted < 100, `${r.solver.expectedExalted}`);
   assert.equal(r.solver.simulated.trials, 600); assert.equal(r.solver.simulated.completed, 600); assert.equal(r.solver.simulated.agrees, true);
   assert.ok(r.solver.tools.includes('a fresh base')); assert.ok(r.solver.steps.length > 3);
@@ -381,7 +382,7 @@ test('planItem carries the solver\'s answer next to the staged plan', () => {
   assert.equal(r.solverSha256, E.solverSha256);
   assert.ok(r.budgetExalted > 100 * r.solver.expectedExalted, 'the staged plan at these prices costs over a hundred times as much');
   assert.equal(planItem(E, {...ask, solver: false}).solver, undefined);
-  assert.deepEqual(planItem(E, {...ask, basePrice: 5, solver: {trials: 600}}).solver, r.solver, 'the same call gives the same answer');
+  assert.deepEqual(planItem(E, {...ask, basePrice: 5, solver: exactly}).solver, r.solver, 'the same call gives the same answer');
   assert.equal(E.PRICES.loaded, false, 'the price table of the call is gone afterwards');
   // A table without essences: they are left out of the plan and named, and the plan is dearer for it.
   const few = planItem(E, {...ask, prices: MARKETS.LIVE_LIKE, basePrice: 5, solver: {trials: 0}});

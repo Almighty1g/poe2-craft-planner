@@ -75,6 +75,9 @@ r.solver.provenCheapest          // false when the search was cut short by solve
 (half, double, a tenth, ten times) that makes another plan the best one, what the old plan would then cost and what
 the new one costs. `solver: {compare: {name: {tool: price}}}` solves the same craft under several price tables and
 says what each table's plan would cost at the others' prices. `solver: false` skips the solver.
+By default the search stops after 20 seconds and the playing-out after 3 (`maxMs`, `simMs`); a plan from a search
+that was cut short is valid and marked `provenCheapest: false`. Pass `maxMs: 0, simMs: 0` for an answer that
+repeats exactly for a fixed `seed` however long it takes.
 
 What the plan promises and what it does not: it finishes for certain (a craft that could only succeed by luck is
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the

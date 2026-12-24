@@ -833,8 +833,8 @@ async function planWithSim(ctx){
     }});
     if(request!==planRun||controller.signal.aborted)return;
     AUTOSIM=result;
-    // The order of steps worked out for this craft (craft-solver.js). It is shown above the tested strategy and
-    // changes nothing in it. The page is given one moment to show the note before the search starts.
+    // The order of steps worked out for this craft (craft-solver.js). It is shown between the tested strategy's box
+    // and its steps, and changes nothing in either. The page gets one moment to show the note before the search starts.
     if(typeof solverForPage==="function"){
       const note=$("#simprogress"); if(note) note.textContent="Working out the order of steps for this craft…";
       await new Promise(resolve=>setTimeout(resolve,0));

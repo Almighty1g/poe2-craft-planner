@@ -52,9 +52,10 @@ function createEngine({extra = ''} = {}) {
 // basePrice: what a fresh base of the same kind costs, in Exalted Orbs. Without it the planner never starts over.
 // solver: {trials, maxStates, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
 //   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
-//   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds. maxMs stops the
-//   search after that many milliseconds: the plan in hand is then valid, only not proven cheapest (provenCheapest
-//   false). sensitivity: true adds which prices the plan hangs on (slower). compare: {name: {tool: price}} adds
+//   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds (default 3000).
+//   maxMs stops the search after that many milliseconds (default 20000): the plan in hand is then valid, only not
+//   proven cheapest (provenCheapest false). Pass simMs: 0 and maxMs: 0 for an answer that repeats exactly for a
+//   fixed seed however long it takes. sensitivity: true adds which prices the plan hangs on (slower). compare: {name: {tool: price}} adds
 //   the best plan under each of those price tables and what each plan would cost under the others. A tool with no
 //   price at all is left out of the plan and named in solver.leftOut; guessed: true keeps such tools in at the
 //   engine's rough guess, and the plan is then marked as not reliable.
@@ -155,10 +156,10 @@ function solverAnswer(E, C, seed, options) {
   catch (error) { return {ok: false, reason: 'error', detail: String(error && error.message || error)}; }
 }
 // The solver's answer for one craft, as plain data.
-function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs, simMs, sensitivity = false, guessed = false, compare = null} = {}) {
-  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs ? {maxMs} : {}), guessed});
+function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, guessed = false, compare = null} = {}) {
+  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
   if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut};
-  const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs ? {maxMs: simMs} : {}) : null;
+  const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
   // The two numbers agree when every trial finished and they are within four standard errors plus 2 per cent of
   // each other. With trials cut short the mean is too low, and nothing is claimed.
   const agrees = sim && sim.allFinished && Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 0.02 * plan.expected;
