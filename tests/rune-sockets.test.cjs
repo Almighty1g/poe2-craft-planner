@@ -131,6 +131,10 @@ test('the search\'s summary of the step, and of every step on items with a rune,
     }
     // Omen of Greater Exaltation needs two open slots; the rune gives the second.
     const twice = [...G.menu].find(a => a.kind === 'exalt' && a.two && a.side === 'suffix' && !a.minLvl), pair = [S[0], S[1]].map(low); assert.equal(E.solverOutcomes(M, E.solverPosition(M, item('rare', pair)), twice), null); assert.ok(E.solverOutcomes(M, E.solverPosition(M, item('rare', pair, ['serles'])), twice));
+    // (The graph makes that step from the plain orb's; it has to offer it on the same items as the rules do.)
+    const twos = [...G.menu].map((a, m) => a.kind === 'exalt' && a.two ? m : -1).filter(m => m >= 0); let offered = 0;
+    [...G.states].forEach((s, i) => { if (s === 'dead' || s.pend || G.done[i] || !s.rn) return; for (const m of twos) { const there = G.acts[i].some(x => x.m === m); assert.equal(there, !!E.solverOutcomes(M, s, G.menu[m]), `${E.solverStepText(G.menu[m])} on ${E.solverDescribe(M, s)}`); if (there) offered++; } });
+    assert.ok(offered > 100, `${offered} double adds on items with a rune`);
     // An Orb of Alchemy keeps the rune: it is no modifier.
     const alch = [...G.menu].find(a => a.kind === 'alch'); assert.ok(E.solverOutcomes(M, E.solverPosition(M, item('normal', [], ['serles'])), alch).every(o => o[1].rn === 1));
   }
