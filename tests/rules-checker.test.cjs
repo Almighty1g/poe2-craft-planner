@@ -91,6 +91,35 @@ test('checker: each tool on the game\'s own terms', () => {
     assert.ok(level >= 50 || !raw.tiers.some(x => x.ilvl >= 50 && x.ilvl <= 82), `${raw.name} at level ${level}`);
   }
   assert.equal(rule(item('rare', [[LIFE]]), ['Exalted Orb', 'Omen of Dextral Annulment']), 'omen-does-not-apply');
+  // Omen of Greater Exaltation: two modifiers from one Exalted Orb. It needs two open slots, on the side omen's side
+  // when one is used with it; the second modifier is owed and follows at once, drawn like the first.
+  const sideOf = r => AMULET.mods.find(m => m.id === r.added.id).type, GREATER = 'Omen of Greater Exaltation';
+  const oneOpen = item('rare', [[LIFE], [MANA], [SPIRIT], [FIRE], [COLD]]), lopsided = item('rare', [[LIFE], [MANA], [FIRE]]);   // lopsided: one open prefix, two open suffixes
+  assert.equal(rule(oneOpen, ['Exalted Orb', GREATER]), 'needs-two-open-slots');
+  assert.ok(use(oneOpen, ['Exalted Orb']).results.length > 0, 'the orb alone still fits');
+  assert.equal(rule(lopsided, ['Exalted Orb', GREATER, 'Omen of Sinistral Exaltation']), 'needs-two-open-slots');
+  assert.equal(rule(item('rare', [[LIFE], [MANA], [SPIRIT]]), ['Exalted Orb', GREATER, 'Omen of Sinistral Exaltation']), 'no-open-slot');
+  assert.equal(rule(item('magic', [[LIFE]]), ['Regal Orb', GREATER]), 'omen-does-not-apply');
+  assert.equal(rule(lopsided, ['Exalted Orb', GREATER, GREATER]), 'two-omens');
+  assert.equal(rule(lopsided, ['Exalted Orb', 'Omen of Sinistral Exaltation', 'Omen of Dextral Exaltation']), 'two-omens');
+  const plainFirst = use(lopsided, ['Greater Exalted Orb', 'Omen of Dextral Exaltation']), first = use(lopsided, ['Greater Exalted Orb', GREATER, 'Omen of Dextral Exaltation']);
+  assert.equal(first.results.length, plainFirst.results.length);
+  first.results.forEach((r, i) => { assert.equal(r.added.id, plainFirst.results[i].added.id); assert.ok(Math.abs(r.p - plainFirst.results[i].p) < 1e-12); });
+  assert.ok(first.results.every(r => r.pending === 1 && r.owed.side === 'suffix' && r.owed.minLevel === 35 && sideOf(r) === 'suffix'));
+  assert.ok(first.assumed.some(a => /drawn one after the other/.test(a)), 'what is assumed is said');
+  const half = checker.after(lopsided, first.results[0]);
+  assert.equal(half.pending, 1); assert.deepEqual(half.owed, {side: 'suffix', minLevel: 35});
+  assert.equal(rule(half, ['Exalted Orb']), 'modifiers-owed'); assert.equal(rule(half, ['New base']), 'modifiers-owed'); assert.equal(rule(lopsided, [checker.NEXT_OWED]), 'nothing-owed');
+  const second = use(half, [checker.NEXT_OWED]), alone = use(checker.after(lopsided, plainFirst.results[0]), ['Greater Exalted Orb', 'Omen of Dextral Exaltation']);
+  assert.equal(second.results.length, alone.results.length);
+  second.results.forEach((r, i) => { assert.equal(r.added.id, alone.results[i].added.id); assert.equal(r.added.tier, alone.results[i].added.tier); assert.ok(Math.abs(r.p - alone.results[i].p) < 1e-12); });
+  assert.ok(second.results.every(r => sideOf(r) === 'suffix' && r.pending === 0 && !r.owed && r.added.id !== first.results[0].added.id));
+  const filled = checker.after(half, second.results[0]);
+  assert.equal(filled.pending, 0); assert.equal(filled.owed, null); assert.equal(filled.mods.length, 5); assert.deepEqual(checker.problems(filled), []);
+  // Without a side omen any two open slots will do, and the second modifier goes wherever a slot is still open.
+  const anywhere = use(lopsided, ['Exalted Orb', GREATER]), onPrefix = anywhere.results.find(r => sideOf(r) === 'prefix');
+  assert.ok(anywhere.results.every(r => r.pending === 1 && r.owed.side === null && r.owed.minLevel === 0));
+  assert.ok(use(checker.after(lopsided, onPrefix), [checker.NEXT_OWED]).results.every(r => sideOf(r) === 'suffix'), 'the prefix side is full after the first');
   // Annulment: Magic or Rare; never a fractured modifier.
   assert.equal(rule(item('normal'), ['Orb of Annulment']), 'wrong-rarity');
   const locked = item('rare', [[LIFE, 0, {fractured: true}], [MANA], [FIRE]]);

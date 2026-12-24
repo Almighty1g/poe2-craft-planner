@@ -6,13 +6,14 @@ const checker = require('./rules.cjs');
 // The engine's item, as the checker's. base is the raw record from renderer/data.js.
 function itemOf(E, C, st) {
   return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0, plusCrafted: C.extraCrafted ? 1 : 0, pending: st.pending || 0,
+    owed: st.pending > 0 && st.owed ? {side: st.owed.side === 'any' ? null : st.owed.side, minLevel: st.owed.minLvl} : null,
     corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
     mods: st.mods.map(m => ({id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured}))};
 }
 // The in-game names of what a step uses up, from the engine's ledger of that step. Two steps use up no item:
-// a further modifier of an Orb of Alchemy (kind "roll", empty ledger) and a fresh base (ledger "base:new").
+// a further modifier that the last orb owes (kind "roll", empty ledger) and a fresh base (ledger "base:new").
 function toolsOf(E, ledger, kind) {
-  if (kind === 'roll') return [checker.NEXT_ALCHEMY];
+  if (kind === 'roll') return [checker.NEXT_OWED];
   return Object.keys(ledger || {}).map(key => {
     const i = key.indexOf(':'), what = key.slice(0, i), name = key.slice(i + 1);
     if (what === 'orb') return E.ORBS[name] ? E.ORBS[name].n : 'unknown orb ' + name;
@@ -22,7 +23,7 @@ function toolsOf(E, ledger, kind) {
   });
 }
 const modKey = m => m ? `${m.id}|${m.tier == null ? m.ti : m.tier}` : '-';
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
 const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
 const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? r.fractured.id : '-'].join(' ');

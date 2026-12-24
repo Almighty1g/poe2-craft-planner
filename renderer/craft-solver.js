@@ -122,20 +122,22 @@ function solverMask(M,m){
 }
 
 // ---------- a position ----------
-// {r: "normal"|"magic"|"rare", pend, t: per target 0 absent | 1 present, f: per target fractured, c: per target crafted,
+// {r: "normal"|"magic"|"rare", pend: how many modifiers the last orb still owes, os and ol: on which side ("any",
+//  "prefix", "suffix") and from which minimum level they are drawn (an Orb of Alchemy: anywhere, any level),
+//  t: per target 0 absent | 1 present, f: per target fractured, c: per target crafted,
 //  b: per blocker type how many are on the item, j: {prefix, suffix} other modifiers that are plain,
 //  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated,
 //  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay)}
 const SOLVER_DEAD="dead";
-function solverFresh(M){ return {r:"normal",pend:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
+function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
   j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0}}; }
-function solverClone(s){ return {r:s.r,pend:s.pend,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf}}; }
+function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf}}; }
 // The key is worked out once and kept on the position, so a position must not be changed after its key was asked for
 // (every step makes a copy first; solverClone does not copy the key).
 function solverKey(s){
   if(s===SOLVER_DEAD) return "dead";
   if(s.k) return s.k;
-  let k=s.r[0]+s.pend+"|"; const n=s.t.length;
+  let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
   return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix;
@@ -144,6 +146,7 @@ function solverKey(s){
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
 function solverPosition(M,st){
   const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0;
+  if(s.pend && st.owed){ s.os=st.owed.side; s.ol=st.owed.minLvl; }
   for(const m of st.mods){
     const i=M.T.findIndex((t,k)=>!s.t[k] && simSatisfies(m,t.flat));
     if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted?1:0; continue; }
@@ -259,7 +262,9 @@ const solverUnmodelled=a=>a.kind==="chaos" && a.removal==="whittle";
 // What one of the engine's actions does to a position, or null when it cannot be used there.
 function solverOutcomes(M,s,a){
   const C=M.C, both=M.sides, sidesOf=x=>x==="any"?both:[x];
-  if(s!==SOLVER_DEAD && s.pend>0) return a.kind!=="roll"?null:solverAdd(M,Object.assign(solverClone(s),{pend:s.pend-1}),both,0,"rare");
+  // Modifiers the last orb still owes come first: the next one is drawn on the side and from the level noted.
+  if(s!==SOLVER_DEAD && s.pend>0) return a.kind!=="roll"?null
+    :solverAdd(M,Object.assign(solverClone(s),s.pend>1?{pend:s.pend-1}:{pend:0,os:"any",ol:0}),sidesOf(s.os),s.ol,"rare");
   if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base"]];
   if(s===SOLVER_DEAD) return null;
   if(a.kind==="roll") return null;
@@ -268,7 +273,14 @@ function solverOutcomes(M,s,a){
     case "transmute": return s.r==="normal"?solverAdd(M,s,both,a.minLvl,"magic"):null;
     case "augment": return s.r==="magic"?solverAdd(M,s,both,a.minLvl,"magic"):null;
     case "regal": return s.r==="magic"?solverAdd(M,s,sidesOf(a.side),a.minLvl,"rare"):null;
-    case "exalt": return s.r==="rare"?solverAdd(M,s,sidesOf(a.side),a.minLvl,"rare"):null;
+    case "exalt": {
+      if(s.r!=="rare") return null;
+      if(!a.two) return solverAdd(M,s,sidesOf(a.side),a.minLvl,"rare");
+      // Omen of Greater Exaltation: two open slots are needed (on the side omen's side when there is one); the second
+      // modifier is owed and follows as a step of its own.
+      const lim=craftLimits(C.cap,"rare"), open=sidesOf(a.side).reduce((n,x)=>n+lim[x]-solverCount(M,s,x),0);
+      return open<2?null:solverAdd(M,Object.assign(solverClone(s),{pend:1,os:a.side,ol:a.minLvl}),sidesOf(a.side),a.minLvl,"rare");
+    }
     case "alch": {
       if(s.r!=="normal" && s.r!=="magic") return null;
       if(s.f.some(x=>x)) return null;                           // not modelled: an Orb of Alchemy on an item with a fractured modifier
@@ -340,24 +352,60 @@ function solverGraphOf(C,opts){
   });
   const index=new Map(), states=[], acts=[];
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
-  const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false, visited=0;
+  const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false, visited=0, ordinary=1;
   const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity;
-  while(queue.length){
-    const i=queue.pop(), s=states[i];
-    if(s!==SOLVER_DEAD && solverDone(M,s)){ acts[i]=[]; continue; }
-    const list=[];
-    for(let m=0;m<menu.length;m++){
-      const raw=solverOutcomes(M,s,menu[m]); if(!raw) continue;
-      const outs=solverMerge(raw), to=new Int32Array(outs.length), p=new Float64Array(outs.length), why=[];
-      outs.forEach(([q,u,w],k)=>{ const had=index.size; const j=add(u); if(index.size>had) queue.push(j); to[k]=j; p[k]=q; why.push(w); });
-      list.push({m,to,p,why});
+  // Omen of Greater Exaltation. Its first modifier is drawn exactly like that of the same Exalted Orb without the
+  // omen, so the step is made from that one (twin): same chances, each result with one more modifier owed. A position
+  // that owes one modifier has a single step, and that step is the plain Exalted Orb step of the item underneath
+  // (same side, same level), without its price; it is linked once the item underneath has been worked out.
+  // Such positions are many (one per item, side and level) and cost next to nothing. The number of positions that is
+  // reported, and held against the limit, is that of the items between steps: those that owe nothing.
+  const twin=new Map(), rollAt=menu.findIndex(a=>a.kind==="roll"), limits=craftLimits(C.cap,"rare"), owing=[], underOf=new Map();
+  menu.forEach((a,m)=>{ if(a.kind==="exalt" && !a.two){ const m2=menu.findIndex(b=>b.kind==="exalt" && b.two && b.orb===a.orb && b.side===a.side); if(m2>=0) twin.set(m,m2); } });
+  const fresh=u=>{ const had=index.size, j=add(u); if(index.size>had){ queue.push(j); if(u===SOLVER_DEAD || u.pend===0) ordinary++; } return j; };
+  const build=(m,raw)=>{ const outs=solverMerge(raw), to=new Int32Array(outs.length), p=new Float64Array(outs.length), why=[];
+    outs.forEach(([q,u,w],k)=>{ to[k]=fresh(u); p[k]=q; why.push(w); }); return {m,to,p,why}; };
+  for(;;){
+    while(queue.length){
+      const i=queue.pop(), s=states[i];
+      if(s!==SOLVER_DEAD && solverDone(M,s)){ acts[i]=[]; continue; }
+      if(s!==SOLVER_DEAD && s.pend===1 && rollAt>=0){ owing.push(i); continue; }
+      const list=[];
+      for(let m=0;m<menu.length;m++){
+        const a=menu[m];
+        if(a.kind==="exalt" && a.two) continue;                        // made from its twin, just below
+        const raw=solverOutcomes(M,s,a); if(!raw) continue;
+        const act=build(m,raw); list.push(act);
+        const m2=twin.get(m);
+        if(m2!=null && (a.side==="any"?["prefix","suffix"]:[a.side]).reduce((n,x)=>n+limits[x]-solverCount(M,s,x),0)>=2){
+          const to=new Int32Array(act.to.length);
+          for(let k=0;k<to.length;k++){
+            const u=states[act.to[k]]; if(u===SOLVER_DEAD){ to[k]=act.to[k]; continue; }
+            // The item in between shares its modifiers with the item underneath (a position is never changed once
+            // it is made), and remembers which item that is.
+            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf};
+            to[k]=fresh(z); underOf.set(to[k],act.to[k]);
+          }
+          list.push({m:m2,to,p:act.p,why:act.why});
+        }
+      }
+      acts[i]=list;
+      // Too many positions, or too long (opts.maxMs): nothing is claimed about such a craft.
+      if(ordinary>maxStates){ limited="positions"; break; }
+      if((++visited&127)===0 && clock()>=until){ limited="time"; break; }
     }
-    acts[i]=list;
-    // Too many positions, or too long (opts.maxMs): nothing is claimed about such a craft.
-    if(states.length>maxStates){ limited="positions"; break; }
-    if((++visited&127)===0 && clock()>=until){ limited="time"; break; }
+    if(limited || !owing.length) break;
+    for(const i of owing.splice(0)){
+      const s=states[i]; let j=underOf.get(i);
+      if(j==null){ const u=solverClone(s); u.pend=0; u.os="any"; u.ol=0; j=index.get(solverKey(u)); }     // (the last modifier of an Orb of Alchemy)
+      const under=j!=null && acts[j]?acts[j].find(x=>{ const a=menu[x.m]; return a.kind==="exalt" && !a.two && a.side===s.os && a.minLvl===s.ol; }):null;
+      if(under) acts[i]=[{m:rollAt,to:under.to,p:under.p,why:under.why}];
+      else { const raw=solverOutcomes(M,s,menu[rollAt]); acts[i]=raw?[build(rollAt,raw)]:[]; }      // (no such plain step in this menu: worked out directly)
+    }
   }
   for(let i=0;i<states.length;i++) if(!acts[i]) acts[i]=[];
+  // Positions that only pass on: they owe a modifier, so their one step is forced and free.
+  const through=new Uint8Array(states.length); states.forEach((u,i)=>{ if(u!==SOLVER_DEAD && u.pend>0) through[i]=1; });
   const N=states.length, done=states.map(s=>s!==SOLVER_DEAD && solverDone(M,s));
   // From which positions can the craft be finished for certain? Shrink the set until every position in it has a
   // step that stays inside it and can make progress. (A graph computation; no numbers.)
@@ -374,7 +422,7 @@ function solverGraphOf(C,opts){
   }
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
-  return {C,M,menu,states,index,acts,done,safe,first,start,limited,positions:N,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort()};
+  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort()};
 }
 const SOLVER_MAX_POSITIONS=40000;
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
@@ -390,9 +438,37 @@ const SOLVER_MAX_POSITIONS=40000;
 // of a chain that always ends).
 // act(i) is the step of position i (null for a finished or unreachable one); returns V as a Float64Array.
 // fullMax (optional) replaces SOLVER_FULL_MAX; the tests use it to make both stores do the same work.
+// through (optional) marks positions that only pass on (they owe a modifier: one forced step). They are not
+// unknowns: wherever a step leads to one, its results are put in its place, and its own cost is read off at the end.
 const SOLVER_FULL_MAX=2000, SOLVER_FULL_FILL=0.02;
 let solverScratch=null;                                             // the full matrix is kept between calls
-function solverExactValues(N,act,cost,fullMax){
+function solverExactValues(N,act,cost,fullMax,through){
+  if(through && through.some(x=>x)){
+    // The same equations with every passing position replaced by its results (and its price, if it has one).
+    const direct=new Array(N).fill(null), flatten=(i,depth)=>{
+      if(direct[i]) return direct[i];
+      const a=act(i); if(!a) return null;
+      let passes=false; for(let k=0;k<a.to.length;k++) if(through[a.to[k]]){ passes=true; break; }
+      if(!passes) return direct[i]={m:a.m,extra:cost[a.m],to:a.to,p:a.p};
+      if(depth>8) throw new Error("solver: owed modifiers that never run out");       // cannot happen: each such step owes one fewer
+      const sum=new Map(); let extra=cost[a.m];
+      for(let k=0;k<a.to.length;k++){
+        const j=a.to[k];
+        if(through[j]){ const inner=flatten(j,depth+1); if(!inner){ sum.set(j,(sum.get(j)||0)+a.p[k]); continue; }
+          extra+=a.p[k]*inner.extra; for(let q=0;q<inner.to.length;q++) sum.set(inner.to[q],(sum.get(inner.to[q])||0)+a.p[k]*inner.p[q]); }
+        else sum.set(j,(sum.get(j)||0)+a.p[k]);
+      }
+      return direct[i]={m:a.m,extra,to:Int32Array.from(sum.keys()),p:Float64Array.from(sum.values())};
+    };
+    const flatCost=new Float64Array(N), view=i=>through[i]?null:(act(i)?flatten(i,0):null);
+    for(let i=0;i<N;i++) if(!through[i] && act(i)) flatCost[i]=flatten(i,0).extra;
+    // Each position gets a step entry of its own (m = i), so that its price can include what it passed through.
+    const own=new Array(N).fill(null); for(let i=0;i<N;i++){ const d=view(i); if(d) own[i]={m:i,to:d.to,p:d.p}; }
+    const V=solverExactValues(N,i=>own[i],flatCost,fullMax,null);
+    const read=i=>{ const d=flatten(i,0); if(!d) return Infinity; let v=d.extra; for(let k=0;k<d.to.length;k++) v+=d.p[k]*V[d.to[k]]; return v; };
+    for(let i=0;i<N;i++) if(through[i]) V[i]=act(i)?read(i):0;
+    return V;
+  }
   const V=new Float64Array(N), rhs=new Float64Array(N), ridx=new Array(N).fill(null), rval=new Array(N).fill(null), rlen=new Int32Array(N);
   const users=new Array(N).fill(null), todo=[], state=new Uint8Array(N);       // state: 0 no unknown, 1 unknown, 2 never reaches the end, 3 eliminated
   for(let i=0;i<N;i++){ const a=act(i); if(!a) continue;
@@ -494,7 +570,7 @@ function solverExactValues(N,act,cost,fullMax){
 // out and treating the others as "try again". Each step so chosen has a result with a lower estimate than its own,
 // so the plan finishes for certain; it is too hopeful about bad results, which the solver then corrects.
 function solverFirstPlan(G,live,usable,cost){
-  const N=G.positions, est=new Float64Array(N).fill(Infinity), choice=new Array(N).fill(null);
+  const N=G.states.length, est=new Float64Array(N).fill(Infinity), choice=new Array(N).fill(null);
   for(let i=0;i<N;i++) if(G.done[i]) est[i]=0;
   // Positions near the finished item first, so that one pass gives every position an estimate.
   const near=new Int32Array(N).fill(-1); for(let i=0;i<N;i++) if(G.done[i]) near[i]=0;
@@ -575,7 +651,7 @@ function solverSolve(G,priceOf,opts){
     }
     return switched;
   };
-  const exact=()=>{ const v=solverExactValues(N,i=>choice[i],cost); for(let i=0;i<N;i++) if(!safe[i]) v[i]=Infinity; return v; };
+  const exact=()=>{ const v=solverExactValues(N,i=>choice[i],cost,0,G.through); for(let i=0;i<N;i++) if(!safe[i]) v[i]=Infinity; return v; };
   // Every round begins with a plan that finishes for certain and its exact cost, so the work can be cut short
   // (opts.maxRounds, opts.maxMs): the plan in hand is then valid, only not proven to be the cheapest.
   const trace=opts.trace?[]:null, order=Int32Array.from(live); let before=Infinity, stalled=0;
@@ -597,13 +673,14 @@ function solverSolve(G,priceOf,opts){
     if(trace) trace.push({round:rounds,exactMs:t1-t0,passesMs:clock()-t1,value,switchedFirst:first,switchedLater:more});
   }
   // The cost reported is that of the plan at the real prices.
-  if(floored){ V=solverExactValues(N,i=>choice[i],trueCost); for(let i=0;i<N;i++) if(!safe[i]) V[i]=Infinity; }
+  if(floored){ V=solverExactValues(N,i=>choice[i],trueCost,0,G.through); for(let i=0;i<N;i++) if(!safe[i]) V[i]=Infinity; }
   return Object.assign({},G,{choice,V,cost:trueCost,certain:!!safe[G.start],expected:V[G.start],rounds,converged,trace});
 }
 const SOLVER_MIN_STEP=1e-9, SOLVER_PASSES=12;
 function solveCraft(C,opts){ return solverSolve(solverGraph(C,opts),null,opts); }
 // Drop a step that does exactly what a cheaper step does: it can never be part of a cheaper plan.
 function solverPrune(list,cost){
+  if(list.length<2) return list;
   const seen=new Map();
   for(const a of list){
     if(!a.sig) a.sig=[...a.to].map((j,k)=>j+":"+a.p[k].toFixed(12)).sort().join(",");
@@ -633,7 +710,7 @@ function solverDescribe(M,s){
   M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(b.name?`${b.name} still to remove`:`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
   for(const x of M.sides){ const n=s.j[x]+s.jc[x]+s.jd[x]; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(s.jd[x]?" (one desecrated)":""));
     if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
-  if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the Orb of Alchemy to come`);
+  if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the last orb to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
 // The same position as data, for a page that wants to draw it: which wanted modifiers are on the item, missing or
@@ -654,13 +731,46 @@ function solverTools(a){
 }
 // The step in words: "Greater Chaos Orb with Omen of Dextral Erasure".
 function solverStepText(a){
-  if(a.kind==="roll") return "the Orb of Alchemy's next modifier";
+  if(a.kind==="roll") return "the next modifier the orb still owes";
   if(a.kind==="restart") return "start over on a fresh base";
   const names=solverTools(a), omens=names.filter(n=>/^Omen /.test(n)), rest=names.filter(n=>!/^Omen /.test(n));
   return rest.join(" + ")+(omens.length?" with "+omens.join(" and "):"");
 }
+// What was added between two positions, in words: "hits +# to maximum Life; another suffix".
+function solverAddedText(M,s,u){
+  const parts=[];
+  M.T.forEach((t,i)=>{ if(u.t[i] && !s.t[i]) parts.push("hits "+t.name); });
+  M.btypes.forEach((b,k)=>{ const n=u.b[k]-s.b[k]; if(n>0) parts.push(b.name?"brings back "+b.name+", which was marked for removal"
+    :`${n>1?n+" modifiers":"a modifier"} that block${n>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
+  for(const x of M.sides){ const n=u.j[x]-s.j[x]; if(n>0) parts.push(n>1?`${n} other ${x}es`:"another "+x); }
+  return parts.join("; ")||"no change";
+}
+// Where a step of the plan leads once every modifier it owes has been added. An Exalted Orb with Omen of Greater
+// Exaltation adds two modifiers and an Orb of Alchemy four; the solver works with the items in between (they owe
+// one or more modifiers and have a single, forced step), a person never sees them. Returns [chance, position, text].
+function solverResults(R,i,a){
+  const direct=[]; let passes=false;
+  // (The forced step of an item in between: the plan's own, or the only one the search knows for it.)
+  const forced=j=>R.through && R.through[j]?(R.choice && R.choice[j])||R.acts[j][0]||null:null;
+  for(let k=0;k<a.to.length;k++){ direct.push([a.p[k],a.to[k],a.why[k]]); if(forced(a.to[k])) passes=true; }
+  if(!passes) return direct;
+  let cur=new Map(direct.map(([p,j])=>[j,p]));
+  for(let depth=0;depth<8;depth++){
+    const next=new Map(); let more=false;
+    for(const [j,p] of cur){
+      const b=forced(j);
+      if(!b){ next.set(j,(next.get(j)||0)+p); continue; }
+      more=true; for(let k=0;k<b.to.length;k++) next.set(b.to[k],(next.get(b.to[k])||0)+p*b.p[k]);
+    }
+    cur=next; if(!more) break;
+  }
+  // An Orb of Alchemy clears the item first; every other step adds to the item it is used on.
+  const before=R.menu[a.m].kind==="alch"?solverFresh(R.M):R.states[i];
+  return [...cur].map(([j,p])=>[p,j,R.states[j]===SOLVER_DEAD||before===SOLVER_DEAD?"an item that can no longer be finished":solverAddedText(R.M,before,R.states[j])]);
+}
 // The positions the plan passes through, most likely first, each with its step and where every result leads.
 // A position is listed when the chance of reaching it along some line of results is at least minChance.
+// The results of a step are those after every modifier it adds (see solverResults).
 function solverBranches(R,opts){
   opts=opts||{}; const minChance=opts.minChance==null?0.01:opts.minChance, max=opts.max||60;
   const reach=new Map([[R.start,1]]), order=[R.start], out=[];
@@ -670,9 +780,9 @@ function solverBranches(R,opts){
     if(R.done[i]){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,done:true,toGo:0}); continue; }
     if(!a){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,stuck:true,toGo:R.V[i]}); continue; }
     const step=R.menu[a.m], results=[];
-    for(let k=0;k<a.to.length;k++){
-      const j=a.to[k]; results.push({chance:a.p[k],what:a.why[k],to:j,done:!!R.done[j]});
-      if(j!==i && !reach.has(j) && pr*a.p[k]>=minChance){ reach.set(j,pr*a.p[k]); order.push(j); }
+    for(const [p,j,what] of solverResults(R,i,a)){
+      results.push({chance:p,what,to:j,done:!!R.done[j]});
+      if(j!==i && !reach.has(j) && pr*p>=minChance){ reach.set(j,pr*p); order.push(j); }
     }
     results.sort((x,y)=>y.chance-x.chance);
     out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,step:solverStepText(step),kind:step.kind,tools:solverTools(step),
@@ -713,6 +823,7 @@ function solverCaveats(C,R){
   if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
+  if(menu.some(a=>a.two)) out.push(GREATER_EXALTATION_NOTE);
   if(menu.some(a=>a.minLvl>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
   if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
   out.push("Modifiers that are neither wanted nor in a wanted modifier's way are counted, not named. For the part of the pool they take out of a roll the plan uses the average, so its cost can differ a little from the same plan played out on full items.");
@@ -814,7 +925,7 @@ function solverPlanOf(C,opts){
 // The cost of keeping to a solved plan when the prices are different (every position keeps its step).
 function solverEvaluate(R,priceOf){
   const cost=solverApart(()=>R.menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
-  return solverExactValues(R.states.length,i=>R.choice[i],cost)[R.start];
+  return solverExactValues(R.states.length,i=>R.choice[i],cost,0,R.through)[R.start];
 }
 // Which prices decide the plan. One tool at a time, its price is moved to half, double, a tenth and ten times and
 // the craft is solved again (the positions and chances do not change, only the costs). For each tool the nearest
@@ -855,6 +966,48 @@ function solverCompare(G,tables,opts){
     const at={}; for(const m of names) at[m]=m===n?solved[n].expected:solverEvaluate(solved[n],priceOf(tables[m]));
     return {market:n,expected:solved[n].expected,converged:solved[n].converged,tools:solverPlanKeys(solved[n]).map(label),costOfThisPlanAt:at,solution:solved[n]};
   });
+}
+
+// ---------- a method given as a rule ----------
+// What a craft costs when every item is handled by a fixed rule instead of the solver's plan. This is how a method
+// that players describe is held against the plan at the same prices: the method has to be expressible with the steps
+// the search knows, and the plan must not cost more than it.
+// rule(item, steps, id) is asked for every item the method can come to that is not finished. item is the position
+// as data (solverPositionData; {dead: true} for an item that can no longer be finished); steps are the steps known
+// for it, each {step (the menu entry), text, tools, price, act}; id is the position's number in G.states. It returns
+// one of the steps, or nothing when the method has no answer for that item. Modifiers that an orb still owes are
+// added without asking.
+// G is a graph (solverGraph) or a solution. Returns {ok: true, expected, positions, tools}, or {ok: false, reason}
+// with reason "no-step" (item names the item the rule had no step for), "not-certain" (following the rule can
+// leave an item from which it never finishes) or "search-limited" (the craft was too large to list every item).
+function solverFollow(G,rule,priceOf){
+  if(G.limited) return {ok:false,reason:"search-limited",detail:G.limited};
+  priceOf=priceOf||G.C.p;
+  const {states,acts,done,menu}=G, N=states.length;
+  const cost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
+  const choice=new Array(N).fill(null), seen=new Uint8Array(N), queue=[G.start], reached=[]; seen[G.start]=1;
+  while(queue.length){
+    const i=queue.pop(); if(done[i]) continue;
+    let a=null;
+    if(G.through[i]) a=acts[i][0]||null;
+    else {
+      const options=acts[i].map(x=>({step:menu[x.m],text:solverStepText(menu[x.m]),tools:solverTools(menu[x.m]),price:cost[x.m],act:x}));
+      const picked=rule(solverPositionData(G.M,states[i]),options,i);
+      a=picked && acts[i].indexOf(picked.act)>=0?picked.act:null;
+    }
+    if(!a) return {ok:false,reason:"no-step",item:solverDescribe(G.M,states[i]),positions:reached.length};
+    choice[i]=a; reached.push(i);
+    for(let k=0;k<a.to.length;k++){ const j=a.to[k]; if(!seen[j]){ seen[j]=1; queue.push(j); } }
+  }
+  // Does it finish for certain? Every item it can come to must have a line of results that ends on a finished item.
+  const ends=new Uint8Array(N); for(let i=0;i<N;i++) if(done[i]) ends[i]=1;
+  for(let grew=true;grew;){ grew=false;
+    for(const i of reached){ if(ends[i]) continue; const a=choice[i]; for(let k=0;k<a.to.length;k++) if(ends[a.to[k]]){ ends[i]=1; grew=true; break; } } }
+  const stuck=reached.find(i=>!ends[i]);
+  if(stuck!=null) return {ok:false,reason:"not-certain",item:solverDescribe(G.M,states[stuck]),positions:reached.length};
+  const V=solverExactValues(N,i=>choice[i],cost,0,G.through), tools=new Set();
+  for(const i of reached) solverTools(menu[choice[i].m]).forEach(t=>tools.add(t));
+  return {ok:true,expected:V[G.start],positions:reached.length,tools:[...tools].sort()};
 }
 
 // ---------- the smallest display ----------

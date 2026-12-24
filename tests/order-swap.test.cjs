@@ -152,3 +152,32 @@ test('steps that close a later step off: after the first, the second is refused 
   }
   assert.deepEqual(closes.map(e => e.id).filter(id => !seen[id]), [], 'each of these entries was met');
 });
+
+test('SL6: Omen of Greater Exaltation needs two open slots, so the removal that opens the second one comes first; used the other way round the orb is refused', () => {
+  // A Rare amulet with five modifiers and one open slot: an Annulment, then an Exalted Orb with the omen and its
+  // second modifier. With a side omen the open slot is on that side, and the Annulment takes a modifier there.
+  const base = E.BASES['2'], C = Object.assign(E.planContext(base, [], [], [], 82, 'normal', 'custom'), {league: 'challenge'});
+  const raw = name => base.mods.find(m => m.name === name && !m.des), rare = names => ({rarity: 'rare', mods: names.map(n => E.sMod(raw(n), 0))});
+  const openSuffix = rare(['+# to maximum Life', '+# to maximum Mana', '+# to Spirit', '+#% to Fire Resistance', '+#% to Cold Resistance']);
+  const openPrefix = rare(['+# to maximum Life', '+# to maximum Mana', '+#% to Fire Resistance', '+#% to Cold Resistance', '+# to Strength']);
+  const menu = E.craftMenu(C), annul = menu.find(a => a.kind === 'annul' && a.side === 'any'), roll = menu.find(a => a.kind === 'roll');
+  const stepOf = (a, r) => ({action: a, result: resultKey(r), tools: bridge.toolsOf(E, a.ledger, a.kind),
+    removed: r.removed ? {id: r.removed.id, tier: r.removed.ti} : null, added: r.added ? {id: r.added.id, tier: r.added.ti} : null, fractured: r.fractured ? r.fractured.id : null});
+  for (const side of ['any', 'prefix', 'suffix']) {
+    const start = side === 'prefix' ? openPrefix : openSuffix;
+    const two = menu.find(a => a.kind === 'exalt' && a.two && a.orb === 'exalt' && a.side === side);
+    assert.equal(E.craftRefusal(C, start, two), 'needs_two_open_slots', 'one open slot is not enough');
+    // The Annulment takes a modifier of the side the omens will fill (any side without a side omen).
+    const gone = E.craftOutcomes(C, start, annul).find(o => side === 'any' || o.removed.type === side);
+    let st = E.craftResultState(start, gone); const units = [[stepOf(annul, gone)], []];
+    const first = E.craftOutcomes(C, st, two)[0]; units[1].push(stepOf(two, first)); st = E.craftResultState(st, first);
+    const second = E.craftOutcomes(C, st, roll)[0]; units[1].push(stepOf(roll, second)); st = E.craftResultState(st, second);
+    assert.equal(st.mods.length, 6);
+    const item0 = bridge.itemOf(E, C, start), theirs = order.swapped(item0, units, 0, {league: 'challenge'}), mine = engineSwapped(C, start, units, 0);
+    assert.equal(theirs.kind, 'illegal'); assert.equal(theirs.rule, 'needs-two-open-slots'); assert.equal(theirs.failing, 'the later step, used first');
+    assert.equal(mine.kind, 'illegal'); assert.equal(mine.reason, 'needs_two_open_slots');
+    const explained = order.explains(order.labels(item0, units[0]), order.labels(order.replay(item0, units[0], {league: 'challenge'}).item, units[1]), 'illegal').map(e => e.id);
+    assert.ok(explained.includes('SL6'), `explained by ${explained.join(', ')}`);
+    assert.ok(order.labels(item0, units[1]).has('two-at-once') && !order.labels(item0, [{tools: ['Exalted Orb']}]).has('two-at-once'));
+  }
+});
