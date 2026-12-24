@@ -67,8 +67,10 @@ const ORBS = {
 // Exaltation two; they are checked one at a time, the first with the orb and each further one as a step of its own
 // that must follow at once (NEXT_OWED; item.pending counts them, item.owed says on which side and from which
 // minimum level they are drawn when that is not "anywhere, any level").
-// Starting over is putting the item aside and taking a fresh Normal base of the same kind.
-const NEXT_OWED = 'Next modifier the orb owes', NEW_BASE = 'New base';
+// Starting over is putting the item aside and taking a fresh Normal base of the same kind, or another item like the
+// one the craft started from (a bought Magic base with a chosen modifier, a base with a fractured modifier). Both
+// are the planner's own steps, not the game's: what they need is a price, which is none of the checker's business.
+const NEXT_OWED = 'Next modifier the orb owes', NEW_BASE = 'New base', SAME_ITEM = 'Another item like the starting one';
 // [item] Sinistral omens act on prefixes, Dextral omens on suffixes. The Coronation omens can no longer be
 // obtained in a challenge league (client exchange data, patch 1.0.0.5.3); old copies exist in Standard.
 const OMENS = {
@@ -168,6 +170,7 @@ const blank = rarity => ({rarity, removed: null, added: null, fractured: null});
 // owed-next, annul, fracture, upgrade (an essence on a Magic item), swap (an essence on a Rare item), restart.
 function actOf(item, tools) {
   if (tools.length === 1 && tools[0] === NEW_BASE) return 'restart';
+  if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
   if (tools.length === 1 && tools[0] === NEXT_OWED) return 'owed-next';
   const orb = tools.find(t => ORBS[t]);
   if (orb) return ORBS[orb].act;
@@ -180,13 +183,20 @@ function actOf(item, tools) {
 // Returns {refused, rule} when the game refuses the step, {unsettled, rule} when the sources do not settle what
 // happens (the planner must not build on it), or {results: [{p, rarity, removed, added, fractured}], assumed: [...]}.
 // removed and fractured are modifiers of the item passed in; added is {id, tier, crafted}.
-function use(item, tools, {league = 'challenge'} = {}) {
+// start (optional): the item the craft started from, for the step that takes another one like it.
+function use(item, tools, {league = 'challenge', start = null} = {}) {
   // The modifiers an orb still owes come first, and only then: an Orb of Alchemy gives all four at once, an Exalted
   // Orb with Omen of Greater Exaltation both.
   const next = tools.length === 1 && tools[0] === NEXT_OWED;
   if (next !== (item.pending > 0)) return next ? refuse('nothing-owed', 'No orb owes this item a modifier.') : refuse('modifiers-owed', 'The modifiers the last orb still owes come first.');
   // Starting over: any item can be put aside for a fresh Normal base of the same kind and level. Nothing carries over.
   if (tools.length === 1 && tools[0] === NEW_BASE) return {assumed: [], results: [Object.assign(blank('normal'), {p: 1, reset: true})]};
+  // Buying again: any item can be put aside for another one like the starting item, as that one was. Nothing carries over.
+  if (tools.length === 1 && tools[0] === SAME_ITEM) {
+    if (!start) return refuse('no-starting-item', 'Nothing says what the craft started from.');
+    if (problems(start).length) return refuse('starting-item-cannot-exist', 'The starting item is not one that can exist.');
+    return {assumed: ['another item like the starting one can be bought'], results: [Object.assign(blank(start.rarity), {p: 1, again: start})]};
+  }
   // [glossary: Corrupted Items, Sanctified Items, Mirrored Items] "Most methods of item crafting and modification
   // cannot be used on" such items. None of the tools here is an exception.
   if (item.corrupted || item.sanctified || item.mirrored) return refuse('locked-item', 'A corrupted, sanctified or mirrored item cannot be crafted on.');
@@ -330,11 +340,13 @@ function use(item, tools, {league = 'challenge'} = {}) {
 
 // The item after one result. The item passed in is not changed.
 function after(item, result) {
-  if (result.reset) return Object.assign({}, item, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0});
+  if (result.reset) return Object.assign({}, item, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0, owed: null});
+  if (result.again) return Object.assign({}, item, {rarity: result.again.rarity, mods: result.again.mods.map(m => Object.assign({}, m)),
+    corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null});
   const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
   const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
   if (result.added) mods.push({id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: false});
   return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, ORBS, OMENS, NEXT_OWED, NEW_BASE};
+module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, ORBS, OMENS, NEXT_OWED, NEW_BASE, SAME_ITEM};

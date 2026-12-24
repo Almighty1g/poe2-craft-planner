@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
-const {prng} = require('./support/random-crafts.cjs');
+const {prng, randomStart} = require('./support/random-crafts.cjs');
 const checker = require('./checker/rules.cjs');
 const bridge = require('./checker/bridge.cjs');
 
@@ -253,29 +253,79 @@ test('starting over: needs a base price, replaces any item by a fresh Normal bas
   assert.equal(context(82, {basePrice: -1}).basePrice, null); assert.equal(context(82, {basePrice: 'cheap'}).basePrice, null);
 });
 
+test('buying the starting item again: needs its price, replaces any item by the item the craft started from, and costs that price', () => {
+  // A craft that starts from a bought item: a Magic amulet with Life, the modifier that is hard to roll.
+  const bought = (opts, extra) => Object.assign(E.planContext(AMULET, [Object.assign(E.flatten(raw(LIFE), 1), extra || {})], [], [], 82, 'magic', 'finish', opts), {league: 'challenge'});
+  const C = bought({startPrice: 12}), rebuy = action(C, a => a.kind === 'rebuy');
+  assert.deepEqual({...rebuy.ledger}, {'base:start': 1}); assert.equal(C.p('base:start'), 12); assert.equal(E.toolAvailable('base:start', 'challenge'), true);
+  assert.equal(E.craftMenu(C).filter(a => a.kind === 'restart').length, 0, 'a fresh base is another matter: it needs its own price');
+  // Without a price the step does not exist.
+  assert.equal(E.craftMenu(bought()).filter(a => a.kind === 'rebuy').length, 0);
+  assert.equal(E.craftRefusal(bought(), item('rare', [mod(FIRE)]), {kind: 'rebuy', ledger: {'base:start': 1}}), 'no_start_price');
+  assert.equal(bought({startPrice: -1}).startPrice, null); assert.equal(bought({startPrice: 'a lot'}).startPrice, null);
+  assert.equal(E.craftMenu(bought({startPrice: 0})).filter(a => a.kind === 'rebuy').length, 1, 'a price of 0 is a price');
+  // Any item is replaced, whatever became of it: one result, the starting item as it was.
+  const ruined = item('rare', [mod(MANA), mod(FIRE), mod(COLD)], {corrupted: true});
+  const outcomes = E.craftOutcomes(C, ruined, rebuy);
+  assert.equal(outcomes.length, 1); assert.equal(outcomes[0].p, 1); assert.equal(outcomes[0].rarity, 'magic');
+  const again = E.craftResultState(ruined, outcomes[0]), start = E.craftStart(C);
+  assert.deepEqual([again.rarity, again.corrupted, again.mods.length, again.mods[0].id, again.mods[0].ti], ['magic', false, 1, raw(LIFE).id, 1]);
+  assert.deepEqual(JSON.parse(JSON.stringify(again)), JSON.parse(JSON.stringify(start)), 'exactly the item the craft starts from');
+  assert.notEqual(again.mods[0], E.craftResultState(ruined, outcomes[0]).mods[0], 'each time as an item of its own');
+  assert.equal(E.simStateError(again, C.cap), null);
+  // It is a step like any other for the item in hand: not while an orb still owes a modifier.
+  const owing = E.craftResultState(item('normal'), E.craftOutcomes(C, item('normal'), action(C, a => a.kind === 'alch'))[0]);
+  assert.equal(E.craftRefusal(C, owing, rebuy), 'roll_pending');
+  // A fractured modifier on the bought item comes with every copy.
+  const locked = bought({startPrice: 30}, {fractured: true}), back = E.craftResultState(ruined, E.craftOutcomes(locked, ruined, action(locked, a => a.kind === 'rebuy'))[0]);
+  assert.equal(back.mods.length, 1); assert.equal(back.mods[0].fractured, true);
+  // An item that cannot exist cannot be bought: two modifiers of one group.
+  const twice = Object.assign(E.planContext(AMULET, [E.flatten(raw(LIFE), 1), E.flatten(raw(LIFE), 3)], [], [], 82, 'rare', 'finish', {startPrice: 5}), {league: 'challenge'});
+  assert.equal(E.craftRefusal(twice, item('rare', [mod(FIRE)]), action(twice, a => a.kind === 'rebuy')), 'illegal_start_item');
+  // The independent checker says the same: allowed with the same single result, refused while a modifier is owed, refused for an item that cannot exist.
+  for (const [X, st] of [[C, ruined], [C, start], [C, owing], [locked, ruined], [twice, item('rare', [mod(FIRE)])]]) assert.equal(bridge.compareAction(E, X, st, action(X, a => a.kind === 'rebuy')).agree, true);
+  assert.equal(checker.use(bridge.itemOf(E, C, ruined), [checker.SAME_ITEM], {league: 'challenge'}).rule, 'no-starting-item');
+  // In the trial loop: the price is charged, the trace says what happened, and the new item can be crafted on.
+  const extra = 'globalThis.__script=null;nextCraftAction=function(C,P,st,rt){return __script.shift()(st);};';
+  const S = createEngine({extra}), amulet = S.BASES['2'], flat = name => S.flatten(amulet.mods.find(m => m.name === name && !m.des), 1);
+  const SC = Object.assign(S.planContext(amulet, [flat(LIFE)], [], [], 82, 'magic', 'finish', {startPrice: 12}), {league: 'challenge'});
+  S.context.__script = [() => ({kind: 'augment', orb: 'augment', side: 'any', minLvl: 0, ledger: {'orb:augment': 1}}), () => ({kind: 'rebuy', ledger: {'base:start': 1}}),
+    () => ({kind: 'regal', orb: 'regal', side: 'any', minLvl: 0, ledger: {'orb:regal': 1}}), () => ({kind: 'rebuy', ledger: {'base:start': 1}}),
+    () => ({kind: 'terminal', status: 'completed', reason: 'targets_satisfied'})];
+  const trial = S.simTrial(SC, {version: 1, stages: {}, scope: 'full', S: {label: 'scripted'}, all: [], desTargets: []}, S.mulberry(3), {trace: true});
+  assert.equal(trial.status, 'completed'); assert.equal(trial.operations, 4); assert.equal(trial.counts['base:start'], 2);
+  assert.deepEqual([...trial.trace].map(s => [s.kind, s.state.rarity, s.state.mods.length, !!s.again]), [['augment', 'magic', 2, false], ['rebuy', 'magic', 1, true], ['regal', 'rare', 2, false], ['rebuy', 'magic', 1, true]]);
+  assert.ok(Math.abs(trial.cost - (2 * 12 + SC.p('orb:augment') + SC.p('orb:regal'))) < 1e-9, 'two items bought and two orbs');
+  assert.deepEqual(bridge.replayTrial(S, SC, trial), [], 'and the checker allows every step of it');
+});
+
 test('the trial loop carries out the new actions: a random policy, 300 trials, every step replayed through the checker', () => {
   // The policy is replaced by "any legal action, at random"; the loop itself (pending modifiers, starting over,
   // the ledger and its cost) is the engine's.
   const extra = `globalThis.__pick=null;nextCraftAction=function(C,P,st,rt){
     if(st.__steps==null) Object.defineProperty(st,'__steps',{value:0,writable:true,enumerable:false});
-    const legal=legalCraftActions(C,st).filter(a=>a.kind!=='restart'||__pick()<0.15);
+    const legal=legalCraftActions(C,st).filter(a=>(a.kind!=='restart'&&a.kind!=='rebuy')||__pick()<0.15);
     if(!legal.length || (st.__steps++>=14 && !(st.pending>0))) return {kind:'terminal',status:'completed',reason:'targets_satisfied'};
     return Object.assign({stageId:'random'},legal[Math.floor(__pick()*legal.length)]);};`;
   // POE2_CHECK_SEED=n runs it on other items and choices (used for the verification rounds).
   const S = createEngine({extra}), bases = Object.values(S.BASES), R = prng(31337 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003);
   S.context.__pick = R;
   const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'random'}, all: [], desTargets: []};
-  const kinds = {}; let steps = 0, restarts = 0, twice = 0;
+  const kinds = {}; let steps = 0, restarts = 0, twice = 0, boughtAgain = 0;
   for (let n = 0; n < 300; n++) {
-    const base = bases[Math.floor(R() * bases.length)];
-    const C = Object.assign(S.planContext(base, [], [], [], [20, 44, 70, 82][Math.floor(R() * 4)], 'normal', 'custom', {basePrice: 3}), {league: R() < 0.5 ? 'standard' : 'challenge'});
+    const base = bases[Math.floor(R() * bases.length)], itemLvl = [20, 44, 70, 82][Math.floor(R() * 4)];
+    // A third of the crafts start from a bought item (Magic or Rare, sometimes with a fractured or crafted modifier)
+    // that can be bought again; the others from a Normal base.
+    const start = n % 3 === 2 ? randomStart(S, R, base, itemLvl) : null;
+    const C = Object.assign(S.planContext(base, start ? start.mods : [], [], [], itemLvl, start ? start.rarity : 'normal', start ? 'finish' : 'custom', start ? {basePrice: 3, startPrice: 4} : {basePrice: 3}),
+      {league: R() < 0.5 ? 'standard' : 'challenge'});
     const trial = S.simTrial(C, policy, S.mulberry(1000 + n), {trace: true});
     assert.equal(trial.status, 'completed');
     assert.deepEqual(bridge.replayTrial(S, C, trial), [], `trial ${n} on ${base.name}`);
     // The cost is the ledger at the context's prices, a fresh base at the base price.
     const priced = Object.entries(trial.counts).reduce((sum, [k, q]) => sum + q * C.p(k), 0);
     near(trial.cost, priced, 'cost equals the ledger');
-    restarts += trial.counts['base:new'] || 0;
+    restarts += trial.counts['base:new'] || 0; boughtAgain += trial.counts['base:start'] || 0;
     trial.trace.forEach(s => { kinds[s.kind] = (kinds[s.kind] || 0) + 1; steps++; if (s.ledger['omen:greater_exalt']) twice++; });
     assert.equal(trial.counts['omen:greater_exalt'] || 0, trial.trace.filter(s => s.ledger['omen:greater_exalt']).length, 'the omen is paid for once per orb, the second modifier is free');
     assert.ok(!trial.terminalState.pending, 'no trial ends with modifiers still owed');
@@ -284,7 +334,7 @@ test('the trial loop carries out the new actions: a random policy, 300 trials, e
   for (const kind of ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'restart']) assert.ok(kinds[kind] > 0, kind);
   assert.ok(twice > 50, `${twice} Exalted Orbs with Omen of Greater Exaltation`);
   assert.equal(kinds.roll, 3 * kinds.alch + twice, 'three further modifiers for every Orb of Alchemy, one for every Greater Exaltation');
-  assert.equal(kinds.restart, restarts);
+  assert.equal(kinds.restart, restarts); assert.equal(kinds.rebuy, boughtAgain); assert.ok(boughtAgain > 5, `${boughtAgain} items bought again`);
   void checker;
 });
 

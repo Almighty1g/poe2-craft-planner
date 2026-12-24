@@ -75,6 +75,29 @@ function randomCraft(E, seed) {
     keepers: strip(keepers), junk: strip(junk), targets: strip(targets), strategyPick: R(), strategyTwist: R(), trialSeed: Math.floor(R() * 1e9)};
 }
 
+// A legal item to start a craft from, as someone might buy it: Magic or Rare, one to four modifiers, now and then
+// one of them fractured or crafted. Returns {rarity, mods} with the engine's flattened modifiers, or null when the
+// base has nothing for this item level. opts are the context's options (extraSuffix, extraCrafted).
+function randomStart(E, R, base, itemLvl, opts) {
+  const usable = base.mods.filter(m => !m.des && m.tiers.some(t => t.ilvl <= itemLvl));
+  if (!usable.length) return null;
+  const probe = E.planContext(base, [], [], [], itemLvl, 'normal', 'custom', opts || {});
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const rarity = R() < 0.45 ? 'magic' : 'rare', want = rarity === 'magic' ? 1 + Math.floor(R() * 2) : 1 + Math.floor(R() * 4), mods = [];
+    for (let tries = 0; tries < 30 && mods.length < want; tries++) {
+      const raw = pick(R, usable), tiers = raw.tiers.map((t, i) => i).filter(i => raw.tiers[i].ilvl <= itemLvl);
+      if (mods.some(m => m.id === raw.id || (m.groups || []).some(g => (raw.groups || []).includes(g)))) continue;
+      const next = mods.concat([E.flatten(raw, pick(R, tiers))]);
+      if (!E.simStateError({rarity, mods: next.map(m => E.sMod(m, m.tierIdx))}, probe.cap)) mods.push(next[next.length - 1]);
+    }
+    if (!mods.length) continue;
+    if (R() < 0.25) pick(R, mods).fractured = true;
+    if (R() < 0.15 && !mods.some(m => m.crafted)) { const m = pick(R, mods); if (!m.fractured) m.crafted = true; }
+    if (!E.simStateError({rarity, mods: mods.map(m => E.sMod(m, m.tierIdx))}, probe.cap)) return {rarity, mods};
+  }
+  return null;
+}
+
 // Turn the plain problem into the engine's own objects.
 function contextOf(E, craft) {
   const base = E.BASES[craft.baseId];
@@ -98,4 +121,4 @@ function strategyOf(E, C, craft) {
   return S;
 }
 
-module.exports = {prng, pick, randomCraft, contextOf, strategyOf};
+module.exports = {prng, pick, randomCraft, randomStart, contextOf, strategyOf};
