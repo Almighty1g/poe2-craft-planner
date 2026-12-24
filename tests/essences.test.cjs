@@ -164,6 +164,21 @@ function maceCraft(prices, opts = {}) {
   return {E, C, mace, skills, prefixes, spare, suffixes};
 }
 
+// The search's results for one step on one item against the rule functions': the same positions with the same
+// chances, or no step where the rules refuse. Returns whether the step was allowed.
+function sameAsRules(E, C, M, st, a) {
+  const s = E.solverPosition(M, st), mine = E.solverOutcomes(M, s, a), why = `${st.mods.map(m => m.name).join(' | ')}; ${a.essence}, ${a.side}`;
+  assert.notEqual(s, 'dead', why);
+  if (E.craftRefusal(C, st, a)) { assert.equal(mine, null, `refused by the rules, so no step: ${why}`); return false; }
+  assert.ok(mine, `allowed by the rules: ${why}`);
+  const real = new Map(), got = new Map();
+  for (const o of E.craftOutcomes(C, st, a)) { const k = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(k, (real.get(k) || 0) + o.p); }
+  for (const [p, u] of mine) { const k = E.solverKey(u); got.set(k, (got.get(k) || 0) + p); }
+  assert.deepEqual([...got.keys()].sort(), [...real.keys()].sort(), why);
+  for (const [k, p] of real) assert.ok(Math.abs(p - got.get(k)) < 1e-12, `${why}: ${p} against ${got.get(k)}`);
+  return true;
+}
+
 test('the search\'s summary of the essence step agrees with the rule functions on every item of a hand-made set', () => {
   const {E, C, skills, prefixes, spare, suffixes} = maceCraft({}, {ctx: {leftovers: true}}), M = E.solverModel(C);
   const mod = (raw, extra) => E.sMod(raw, raw.tiers.length - 1, extra), P = prefixes.map(m => E.sMod(m, 1)), S = suffixes.map(m => mod(m));
@@ -171,16 +186,7 @@ test('the search\'s summary of the essence step agrees with the rule functions o
     [...P, mod(suffixes[0], {fractured: true}), S[1]], [...P, mod(suffixes[0], {crafted: true}), S[1]], [P[0], mod(spare, {fractured: true}), S[0]], [P[0], P[1], mod(spare), S[0], S[1]]];
   let compared = 0, refused = 0;
   for (const mods of items) for (const a of E.craftMenu(C).filter(x => x.kind === 'essence_replace' && x.random && x.essence === BATTLE)) {
-    const st = item('rare', mods), s = E.solverPosition(M, st), mine = E.solverOutcomes(M, s, a), why = `${mods.map(m => m.name).join(' | ')}; ${a.side}`;
-    assert.notEqual(s, 'dead', why);
-    if (E.craftRefusal(C, st, a)) { assert.equal(mine, null, `refused by the rules, so no step: ${why}`); refused++; continue; }
-    assert.ok(mine, `allowed by the rules: ${why}`);
-    const real = new Map(), got = new Map();
-    for (const o of E.craftOutcomes(C, st, a)) { const k = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(k, (real.get(k) || 0) + o.p); }
-    for (const [p, u] of mine) { const k = E.solverKey(u); got.set(k, (got.get(k) || 0) + p); }
-    assert.deepEqual([...got.keys()].sort(), [...real.keys()].sort(), why);
-    for (const [k, p] of real) assert.ok(Math.abs(p - got.get(k)) < 1e-12, `${why}: ${p} against ${got.get(k)}`);
-    compared++;
+    if (sameAsRules(E, C, M, item('rare', mods), a)) compared++; else refused++;
   }
   assert.ok(compared >= 18 && refused >= 8, `${compared} compared, ${refused} refused`);
   assert.equal(skills.essOnly, true);
@@ -228,6 +234,9 @@ test('the gamble: with a wanted suffix beside a junk one the essence takes eithe
   const S = plan.solution, first = S.choice[S.start], step = S.menu[first.m];
   assert.deepEqual([step.kind, step.essence, step.side, step.random], ['essence_replace', BATTLE, 'suffix', true]);
   assert.deepEqual([...first.p], [0.5, 0.5], 'either suffix');
+  // The search carries only the essence steps that can give a wanted modifier, each once: the game's own step.
+  const essenceSteps = [...S.menu].filter(a => a.kind === 'essence_upgrade' || a.kind === 'essence_replace');
+  assert.deepEqual(essenceSteps.map(a => `${a.essence} ${a.side} ${!!a.random}`).sort(), ['any', 'prefix', 'suffix'].map(side => `${BATTLE} ${side} true`));
   const done = [...first.to].map(i => E.solverDone(S.M, S.states[i]));
   assert.deepEqual(done.sort(), [false, true], 'one of the two results is the finished item');
   assert.ok(plan.expected > 340 && plan.expected < 2000, `${plan.expected.toFixed(1)} ex`);
@@ -305,4 +314,26 @@ test('two modifiers that only essences give: not on one item, unless Astrid\'s C
     const crafted = [...done.terminalState.mods].filter(m => m.crafted).map(m => m.id).sort();
     assert.deepEqual(crafted, [two.skills.id, two.onslaught.id].sort(), 'both crafted modifiers on the finished mace');
   }
+});
+
+
+test('the search follows Essence of the Breach: its modifier is locked in the position too, and a plan that is after it plays out as the solver says', () => {
+  const E = createEngine(); setPrices(E, {...MARKETS.CHEAP_OMENS, [BREACH]: 50, [DEXTRAL]: 40, [SINISTRAL]: 40});
+  const ring = baseNamed(E, 'Ring'), quality = ring.mods.find(m => m.name === QUALITY && m.essOnly);
+  const apart = side => ring.mods.filter(m => !m.des && !m.essOnly && m.type === side).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i);
+  const low = raw => E.sMod(raw, raw.tiers.length - 1), [p1] = apart('prefix').map(low), [s1, s2] = apart('suffix').map(low);
+  const C = Object.assign(E.planContext(ring, [], [], [Object.assign(E.flatten(quality, 0), {must: true})], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'}), M = E.solverModel(C);
+  let compared = 0;
+  for (const mods of [[p1, s1], [p1, s1, s2], [s1], [p1]]) for (const a of E.craftMenu(C).filter(x => x.kind === 'essence_replace' && x.random && x.essence === BREACH))
+    if (sameAsRules(E, C, M, item('rare', mods), a)) compared++;
+  assert.ok(compared >= 8, `${compared} compared`);
+  // In the position the modifier is on the item, crafted and fractured; the Fracturing Orb is then no step.
+  const after = E.solverPosition(M, E.craftResultState(item('rare', [p1, s1]), E.craftOutcomes(C, item('rare', [p1, s1]), stepFor(E, C, BREACH, 'suffix'))[0]));
+  assert.deepEqual([[...after.t], [...after.c], [...after.f]], [[1], [1], [1]]);
+  assert.equal(E.solverOutcomes(M, after, {kind: 'fracture', ledger: {'orb:fracture': 1}}), null);
+  const plan = E.solvePlan(C);
+  assert.equal(plan.ok, true, plan.reason); assert.ok(plan.tools.includes(BREACH), plan.tools.join(', '));
+  const sim = E.solverSimulate(C, plan.solution, 2000, 6, GUARD);
+  assert.equal(sim.completed, sim.trials, JSON.stringify(sim.reasons));
+  assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
 });
