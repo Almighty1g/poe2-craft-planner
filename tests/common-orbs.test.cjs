@@ -433,7 +433,7 @@ test('the trial loop carries out the new actions: a random policy, 300 trials or
   const kinds = {}; let steps = 0, restarts = 0, twice = 0, boughtAgain = 0, trials = 0;
   // 300 trials, and more (up to 1,500) until every kind of step has come up often enough: the more steps the rules
   // allow on an item, the more rarely a random choice takes any one of them.
-  const KINDS = ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'essence_replace', 'restart', 'desecrate', 'reveal'];
+  const KINDS = ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'essence_replace', 'restart', 'desecrate', 'reveal', 'mark', 'reforge'];
   const enough = () => KINDS.every(k => kinds[k] > 0) && kinds.desecrate > 40 && kinds.reveal > 3 && twice > 50 && boughtAgain > 5;
   for (let n = 0; n < 1500 && (n < 300 || !enough()); n++) {
     trials++;

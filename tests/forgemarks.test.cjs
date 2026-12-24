@@ -249,9 +249,15 @@ test('the search\'s summary of a mark and of the Reforge agrees with the rule fu
   const rare = mods => ({rarity: 'rare', mods});
   // Every mark step on rings with and without modifiers of each class.
   let compared = 0;
-  for (const st of [rare([life, fire, cold]), rare([life, fire, cold, op1, os1]), rare([life, lowFire, op1]), rare([life, fire]), rare([life, fire, sm(COLD, 6, {fractured: true})]), {rarity: 'magic', mods: [life]}])
-    for (const a of marks) if (searchAgainstRules(P, C, G, st, a)) compared++;
-  assert.ok(compared >= 10, `${compared} mark steps compared`);
+  // (The last three take no mark: a wanted modifier that is fractured, an item that cannot be finished, a Magic ring.)
+  let refusedAll = 0;
+  for (const st of [rare([life, fire, cold]), rare([life, fire, cold, op1, os1]), rare([life, lowFire, op1]), rare([life, fire]),
+    rare([sm(LIFE, 2, {fractured: true}), fire, cold, op1]), rare([life, fire, sm(COLD, 6, {fractured: true})]), {rarity: 'magic', mods: [life]}]) {
+    let allowed = 0;
+    for (const a of marks) if (searchAgainstRules(P, C, G, st, a)) allowed++;
+    compared += allowed; if (!allowed) refusedAll++;
+  }
+  assert.ok(compared >= 10, `${compared} mark steps compared`); assert.equal(refusedAll, 4, 'the ring without a modifier to mark, and the three that take no mark');
   // The Reforge on rings whose modifiers are all named (so the search's chances are exact): one mark, and two.
   const place = (st, grade, mod) => P.craftResultState(st, P.craftOutcomes(C, st, Object.assign({}, marks.find(a => a.grade === grade), {modId: mod.id}))[0]);
   const one = place(rare([life, fire, cold]), 'greater', cold), low = place(rare([life, lowFire]), 'perfect', lowFire), two = place(place(rare([life, lowFire, cold]), 'greater', cold), 'perfect', lowFire);
@@ -265,7 +271,20 @@ test('the search\'s summary of a mark and of the Reforge agrees with the rule fu
     if (pos !== 'dead' && pos.jf.prefix + pos.jf.suffix === 0) { assert.equal(searchAgainstRules(P, C, G, next, reforge), true); second++; }
   }
   assert.ok(second >= 1, 'the first Reforge can give Fire Resistance, and the second is then compared');
-  // On a marked ring nothing else is a step of the search, as in the rule functions.
+  // A prefix mark and a suffix mark: the prefix one is turned first, in the search as in the rule functions.
+  {
+    const probe = createEngine(), ringOf = Q => Object.values(Q.BASES).find(x => x.name === 'Ring'), f = (Q, name, tier) => Q.flatten(ringOf(Q).mods.find(m => m.name === name && !m.des), tier);
+    const both = markedRing({}, {}, {keep: [f(probe, LIFE, 2)], junk: [f(probe, COLD, 6), f(probe, '+# to maximum Mana', 6)], targets: [f(probe, FIRE, 2)]});
+    const G2 = both.P.solverGraph(both.C), marks2 = [...G2.menu].filter(a => a.kind === 'mark'), reforge2 = [...G2.menu].find(a => a.kind === 'reforge');
+    const mod = (name, tier) => both.P.sMod(ringOf(both.P).mods.find(m => m.name === name && !m.des), tier), cold2 = mod(COLD, 6), mana = mod('+# to maximum Mana', 6);
+    const put = (st, grade, m) => both.P.craftResultState(st, both.P.craftOutcomes(both.C, st, Object.assign({}, marks2.find(a => a.grade === grade), {modId: m.id}))[0]);
+    const mixed = put(put({rarity: 'rare', mods: [mod(LIFE, 2), cold2, mana]}, 'greater', cold2), 'perfect', mana);
+    assert.deepEqual(mixed.mods.filter(m => m.mark).map(m => `${m.type} ${m.mark}`), ['suffix greater', 'prefix perfect']);
+    assert.ok(both.P.craftOutcomes(both.C, mixed, reforge2).every(o => o.removed.type === 'prefix'));
+    assert.equal(searchAgainstRules(both.P, both.C, G2, mixed, reforge2), true);
+  }
+  // On a marked ring nothing else is a step of the search, as in the rule functions. The mark holds a suffix slot.
+  assert.deepEqual([P.context.solverCount(M, P.solverPosition(M, one), 'prefix'), P.context.solverCount(M, P.solverPosition(M, one), 'suffix')], [1, 2]);
   const s = P.solverPosition(M, one);
   for (const a of G.menu) if (!['mark', 'reforge', 'restart', 'rebuy'].includes(a.kind)) assert.equal(P.solverOutcomes(M, s, a), null, a.kind);
   assert.equal(P.solverDone(M, s), false, 'an item with a mark is not finished');
@@ -288,9 +307,13 @@ test('a plan that uses a Forgemark: the unwanted modifier is marked and reforged
   assert.ok(plan.caveats.some(c => /Forgemarks, not confirmed in game/.test(c)), 'every plan that uses a mark says what is not confirmed');
   const html = P.solverPlanHTML(plan);
   assert.match(html, /use <b>Auric Gold on \+#% to Cold Resistance/); assert.match(html, /<br><b>reforge at the Reforging Bench/); assert.doesNotMatch(html, /use <b>reforge/);
-  // The steps as data, for a page.
+  // The steps as data, for a page: the mark, then the Reforge on an item whose position says where the mark is.
   const kinds = plan.steps.map(x => x.kind);
   assert.ok(kinds.includes('mark') && kinds.includes('reforge'), kinds.join(', '));
+  const reforging = plan.steps.find(x => x.kind === 'reforge');
+  assert.deepEqual({...reforging.position.marks.suffix}, {plain: 0, greater: 1, perfect: 0}); assert.deepEqual({...reforging.position.marks.prefix}, {plain: 0, greater: 0, perfect: 0});
+  assert.equal(plan.steps.find(x => x.kind === 'mark').position.marks, undefined);
+  assert.match(reforging.item, /1 Forgemark in place of suffixes/);
   // Played out: the number holds; every finished ring has Life and Fire Resistance, no Cold Resistance, and nearly
   // all of them the Fractured modifier of the Reforge.
   const sim = P.solverSimulate(C, S, 3000, 17, GUARD);
@@ -314,6 +337,18 @@ test('a plan that uses a Forgemark: the unwanted modifier is marked and reforged
   // Where nothing else may stay, a mark only helps when the new modifier is a wanted one: this ring has none to add, so no plan with a mark.
   const strict = markedRing({}, {leftovers: false}), tight = strict.P.solvePlan(strict.C);
   assert.equal(tight.ok, true); assert.ok(!tight.tools.some(n => / Gold$/.test(n)), tight.tools.join(', '));
+});
+
+test('a crafted modifier in a wanted one\'s way is not a class the search marks; the rule functions refuse it too', () => {
+  const probe = createEngine(), ringOf = Q => Object.values(Q.BASES).find(x => x.name === 'Ring'), f = (Q, name, tier, extra) => Object.assign(Q.flatten(ringOf(Q).mods.find(m => m.name === name && !m.des), tier), extra || {});
+  const {P, C} = markedRing({}, {}, {keep: [f(probe, LIFE, 2)], junk: [f(probe, FIRE, 7, {crafted: true})], targets: [f(probe, FIRE, 2)]}), G = P.solverGraph(C), M = G.M;
+  const crafted = [...M.btypes.keys()].filter(k => M.btypes[k].flag === 'c');
+  assert.equal(crafted.length, 1, 'the crafted low Fire Resistance is a kind of its own');
+  const marks = [...G.menu].filter(a => a.kind === 'mark');
+  assert.ok(marks.length > 0 && marks.every(a => a.cls.b !== crafted[0]), 'no mark step for it');
+  const start = P.craftStart(C), s = P.solverPosition(M, start), asked = Object.assign({}, marks[0], {cls: {b: crafted[0]}});
+  assert.equal(s.b[crafted[0]], 1); assert.equal(P.solverOutcomes(M, s, asked), null, 'and none when asked for directly');
+  assert.equal(P.craftRefusal(C, start, Object.assign({}, marks[0], {modId: start.mods.find(m => m.crafted).id})), 'mark_not_planned_on_this_modifier');
 });
 
 test('the search places two marks per item at most; where that makes it too large it tries one, then none, and says so', () => {

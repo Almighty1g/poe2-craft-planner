@@ -326,7 +326,6 @@ function solverOutcomes(M,s,a){
     return out;
   }
   if(a.kind==="reveal") return null;
-  if(s!==SOLVER_DEAD && s.u && a.kind==="mark") return null;         // (an unrevealed modifier is revealed first)
   // Forgemarks. A mark replaces one modifier of a class the position knows: one that is in a wanted modifier's way
   // or marked for removal (a.cls.b: its kind), or another ordinary one (a.cls.j: its side). The Reforge then turns
   // the marks into Fractured modifiers one after another, prefixes first and plain before Greater before Perfect:
@@ -898,7 +897,9 @@ function solverPositionData(M,s){
     fractured:names(i=>s.f[i]===1),crafted:names(i=>s.c[i]===1),
     blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k],hasToGo:!!b.go})).filter(b=>b.count>0 && b.blocks.length>0),
     toRemove:M.btypes.filter((b,k)=>b.name && s.b[k]>0).map(b=>b.name),
-    others,pending:s.pend,unrevealed:!!s.u};
+    others,pending:s.pend,unrevealed:!!s.u,
+    // Forgemarks on the item, by side and grade (present only when there is one).
+    ...(solverMarked(s)?{marks:{prefix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.prefix[i]])),suffix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.suffix[i]]))}}:{})};
 }
 // What a ledger key stands for, by in-game name; the two items the planner buys to start over are named in words.
 function solverToolName(k){ return k===NEW_BASE?"a fresh base":k===SAME_ITEM?"another item like the starting one":keyName(k).name; }
