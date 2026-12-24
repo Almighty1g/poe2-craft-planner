@@ -7,7 +7,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | 1 | Essences below the level of their modifier | #31 | `0a931a4` | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
 | 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
 | 3 | Forgemark upgrades (Upgrading Forgemarks) | #33 | `72108ae` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
-| 4 | Essence of the Abyss | PR4 | `CODE4` | built, planned in crafts with a desecrated modifier and a typed chance; labelled "not confirmed" in part | does the desecrated modifier come on the Mark's side; does a lich omen work on that bone; what does "of a higher tier" do to the reveal |
+| 4 | Essence of the Abyss | #34 | `8b09481` | built, planned in crafts with a desecrated modifier and a typed chance; labelled "not confirmed" in part | does the desecrated modifier come on the Mark's side; does a lich omen work on that bone; what does "of a higher tier" do to the reveal |
 | 5 | Adding a rune socket as a plan step | | | to do | |
 | 6 | Omen of Whittling in the search | | | to do | |
 
@@ -307,7 +307,7 @@ Not covered: Bloodmarks; the mark on crafted and desecrated modifiers.
 
 ## 4. Essence of the Abyss
 
-Pull request PR4, branch `feat/essence-of-the-abyss`, on `feat/forgemark-upgrades` (#33). Last code commit `CODE4`.
+Pull request #34, branch `feat/essence-of-the-abyss`, on `feat/forgemark-upgrades` (#33). Last code commit `8b09481`.
 
 ### 4.1 The rule
 
@@ -380,16 +380,16 @@ V = 158.94 + 0.7 x (50 + V), so V = 193.94 / 0.3 = **646.4667 ex**. Solver: 646.
 - *takes one modifier at random and puts the Mark on either side*: exact chances with room on both sides, with one side full, with each omen; every refusal; both Marks on every base that takes essences, none on jewels. Checker beside it.
 - *a bone on an item with the Mark*: on full items, both sides, with and without the lich omen; what is refused; the checker's assumptions by name; the order entry.
 - *on random walks that go through the Mark*: engine and checker agree on more than 5,000 steps.
-- *the search's summary*: every step of the search, exact, on every ring that eight named modifiers can make, with and without a Mark.
+- *the search's summary*: every step of the search, exact, on every ring that six named modifiers can make, with and without a Mark; and on a mace, one and two crafted modifiers allowed, the essences next to the Mark.
 - *the order*: the worked example to 1e-9; the essence at once costs more; codes, note, page data; 4,000 crafts played out.
 - *a similar ring where the essence is not used*: with a suffix slot open the bone goes in with its Necromancy omen; at 900 ex for that omen the plan turns to the essence; at 9,000 ex for the essence, or without a price, it does not. Crafts without a desecrated modifier never see it.
 - *a search that grows too large*: made again without the essence, with the sentence that says so.
 - *a ring that bears the Mark already*: the bone first; the goal that cannot be; `planItem`.
 - *on random crafts*: 14 plans or more agree with the plan played out, at least six of them with the essence.
 
-Three older tests that list the menu know the new entries.
+Four older tests that list the menu or the client facts know the new entries.
 
-Verification: SEEDS4. DIFF4. MUT4.
+Verification: whole suite with seeds 401 and 402, the second on the last code commit (391 tests, 390 pass, the other is the known defect of the bases without weights). Against #33 the staged engine is identical on 200 random crafts and 6,000 scripts, and the solver gives the same cost on 200 random crafts without a desecration. 36 planted mistakes, all caught, two of them only after a test was added (the Mark and the crafted slot).
 
 Not covered: the essence on an item with a desecrated modifier; a bone on a fractured Mark; whether a try that the game refuses costs anything (players say no).
 
