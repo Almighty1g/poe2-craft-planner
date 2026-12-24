@@ -5,7 +5,7 @@ const checker = require('./rules.cjs');
 
 // The engine's item, as the checker's. base is the raw record from renderer/data.js.
 function itemOf(E, C, st) {
-  return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0,
+  return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0, plusCrafted: C.extraCrafted ? 1 : 0,
     corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
     mods: st.mods.map(m => ({id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured}))};
 }

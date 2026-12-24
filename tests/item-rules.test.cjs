@@ -35,6 +35,9 @@ test('limits: a Magic item holds one prefix and one suffix, a Rare item three an
   assert.deepEqual(plain(E.craftLimits(2, 'rare')), {prefix: 2, suffix: 2, total: 4});
   assert.deepEqual(plain(E.craftLimits({prefix: 3, suffix: 4}, 'rare')), {prefix: 3, suffix: 4, total: 7}, "Serle's Triumph: one more suffix");
   assert.deepEqual(plain(E.craftLimits(3, 'magic')), {prefix: 1, suffix: 1, total: 2});
+  const rune = context(DAGGER, 82, {extraSuffix: true}).cap;
+  assert.deepEqual(plain(E.craftLimits(rune, 'magic')), {prefix: 1, suffix: 2, total: 3}, "Serle's Triumph on a Magic item: the glossary's example");
+  assert.deepEqual(plain(E.craftLimits(rune, 'rare')), {prefix: 3, suffix: 4, total: 7});
   assert.deepEqual(plain(E.craftLimits(3, 'normal')), {prefix: 0, suffix: 0, total: 0});
   assert.equal(context(AMULET).cap, 3);
   assert.equal(context(RUBY).cap, 2);
@@ -50,7 +53,9 @@ test('adding a modifier: every reason the rules refuse it, in the order they are
   assert.equal(E.addRefusal(rare([mod(LIFE), mod(MANA), mod(SPIRIT)]), mod(ES), 3), 'no_open_slot', 'three prefixes on a Rare item');
   assert.equal(E.addRefusal(rare([mod(LIFE), mod(MANA)]), mod(ES), 2), 'no_open_slot', 'two prefixes on a Rare jewel');
   assert.equal(E.addRefusal(rare([mod(LIFE, 0, {crafted: true})]), mod(MANA, 0, {crafted: true}), 3), 'second_crafted_modifier');
-  assert.equal(E.addRefusal(rare([mod(LIFE, 0, {fractured: true})]), mod(MANA, 0, {fractured: true}), 3), 'second_fractured_modifier');
+  assert.equal(E.addRefusal(rare([mod(LIFE, 0, {fractured: true})]), mod(MANA, 0, {fractured: true}), 3), null, 'several fractured modifiers are fine: a Reforged item has them');
+  assert.equal(E.addRefusal(rare([mod(LIFE, 0, {crafted: true})]), mod(MANA, 0, {crafted: true}), {prefix: 3, suffix: 3, crafted: 2}), null, "Astrid's Creativity: a second crafted modifier");
+  assert.equal(E.addRefusal(rare([mod(LIFE, 0, {crafted: true}), mod(FIRE, 0, {crafted: true})]), mod(MANA, 0, {crafted: true}), {prefix: 3, suffix: 3, crafted: 2}), 'second_crafted_modifier', 'but not a third');
   const des = AMULET.mods.filter(m => m.des);
   assert.equal(E.addRefusal(rare([E.sMod(des[0], 0)]), E.sMod(des[1], 0), 3), 'second_desecrated_modifier');
   assert.equal(E.addRefusal(rare([mod(LIFE, 3)]), mod(LIFE, 0), 3), 'modifier_group_taken', 'the same modifier at another tier');

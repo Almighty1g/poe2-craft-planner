@@ -12,7 +12,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor',
   // item state and rules
   'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
-  'craftResultState','craftMenu','legalCraftActions','finishInputError'];
+  'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -35,12 +35,13 @@ function createEngine({extra = ''} = {}) {
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
 // Runs the same strategy search as the app and returns plain data plus the engine's HTML recipe.
 // league: 'challenge' (default) or 'standard'. Challenge plans never use Standard-only tools.
-// serlesTriumph: true models the augment rune's '+1 Suffix Modifier allowed' (3 prefixes / 4 suffixes).
+// serlesTriumph: true models the augment rune's '+1 Suffix Modifier allowed' (3 prefixes / 4 suffixes; 1 / 2 on a Magic item).
+// astridsCreativity: true models the augment rune's 'Can have 1 additional Crafted Modifier'.
 // start: a half-finished item to plan from instead of a Normal base (what the app's Finish My Item tab does):
 //   {rarity: 'magic' | 'rare', keep: [{id, tier, crafted, fractured}], remove: [{id, tier, crafted, fractured}],
 //    corrupted, sanctified, mirrored}. keep = modifiers on the item that stay; remove = modifiers on it that must go.
 //   An item the planner cannot work on comes back as {ok: false, reason: 'invalid-item', message}.
-function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, start = null}) {
+function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -59,16 +60,18 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (conflict) return {ok: false, reason: 'conflicting-modifiers', conflict: conflict.map(m => m.id)};
   E.resetLedger();
   if (typeof serlesTriumph !== 'boolean') throw Error('serlesTriumph must be a boolean');
-  if (serlesTriumph && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
+  if (typeof astridsCreativity !== 'boolean') throw Error('astridsCreativity must be a boolean');
+  if ((serlesTriumph || astridsCreativity) && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
-    const invalid = E.finishInputError(keepers, junk, mods, rarity, itemLevel, {...flags, extraSuffix: serlesTriumph});
+    const invalid = E.finishInputError(keepers, junk, mods, rarity, itemLevel, {...flags, ...runes, jewel: !!base.jewel});
     if (invalid) return {ok: false, reason: 'invalid-item', message: invalid};
   }
-  const C = E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, {extraSuffix: serlesTriumph});
+  const C = E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, runes);
   C.league = league;
-  // The app's check allows three modifiers a side on every base; the base's own limits decide here (a jewel holds two).
+  // A last check of the starting item against the rule functions themselves.
   if (start && E.simStateError(C.start, C.cap))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
   const result = E.autoSimulate(C, {seed, ...search});

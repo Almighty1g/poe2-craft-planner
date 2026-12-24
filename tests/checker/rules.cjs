@@ -34,6 +34,8 @@ function limits(item, rarity = item.rarity) {
   return {prefix: side, suffix: side + plus};
 }
 
+const craftedLimit = item => 1 + (item.plusCrafted || 0);
+
 // ---------- the tools ----------
 // [item] each orb's text. Minimum modifier levels: [item] "Minimum Modifier Level: 35" (Greater Exalted Orb), 50 (Perfect).
 const ORBS = {
@@ -81,7 +83,8 @@ function essenceOutcomes(base, name) {
 }
 
 // ---------- the item ----------
-// item: {base, itemLevel, rarity, mods: [{id, tier, crafted, fractured}], corrupted, sanctified, mirrored, plusSuffix}
+// item: {base, itemLevel, rarity, mods: [{id, tier, crafted, fractured}], corrupted, sanctified, mirrored, plusSuffix, plusCrafted}
+// plusSuffix: 1 with the rune Serle's Triumph ("+1 Suffix Modifier allowed"); plusCrafted: 1 with Astrid's Creativity.
 // Everything that is wrong with an item as it stands. An empty list means the rules allow such an item to exist.
 function problems(item) {
   const out = [], lim = limits(item);
@@ -92,7 +95,8 @@ function problems(item) {
   const seen = new Set();
   for (const g of groupsOn(item)) { if (seen.has(g)) out.push({rule: 'same-group', text: `two modifiers of the group ${g}`}); seen.add(g); }
   // [glossary: Crafted Modifiers] "An item can only have one Crafted Modifier".
-  if (item.mods.filter(m => m.crafted).length > 1) out.push({rule: 'second-crafted', text: 'more than one crafted modifier'});
+  // [item: Astrid's Creativity] "Can have 1 additional Crafted Modifier".
+  if (item.mods.filter(m => m.crafted).length > craftedLimit(item)) out.push({rule: 'second-crafted', text: `more than ${craftedLimit(item)} crafted modifier(s)`});
   // [glossary: Desecrated Modifiers] "Items with Desecrated Modifiers cannot be Desecrated again", so one at most.
   if (item.mods.filter(m => isDesecrated(item, m)).length > 1) out.push({rule: 'second-desecrated', text: 'more than one desecrated modifier'});
   // [glossary: Fractured Modifiers] "Desecrated Modifiers cannot be Fractured."
@@ -199,7 +203,7 @@ function use(item, tools, {league = 'challenge'} = {}) {
   const out = essence[0], add = {id: out.id, tier: out.tier, crafted: true}, addSide = sideOf(item, add);
   const needs = act === 'upgrade' ? 'magic' : 'rare';                                    // [notes 0.3.0] which essences work on which rarity
   if (item.rarity !== needs) return refuse('wrong-rarity', `${others[0]} needs a ${needs} item.`);
-  if (item.mods.some(m => m.crafted)) return refuse('second-crafted', 'This item already has a crafted modifier.');
+  if (item.mods.filter(m => m.crafted).length >= craftedLimit(item)) return refuse('second-crafted', 'This item already has a crafted modifier.');
   // [message] "This item already has a mod of this type". [players] For a swap this holds even when the modifier of
   // that group is the one the essence would remove (two first-hand reports, patches 0.4 and 0.5).
   const groups = new Set(rawOf(item, add).groups || []);

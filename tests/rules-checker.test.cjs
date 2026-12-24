@@ -211,7 +211,7 @@ test('the replay notices a wrong trace: seven ways of falsifying a true one are 
 function compareOnWalks(seed, walks) {
   const R = prng(seed), bases = Object.values(E.BASES), kinds = {}, examples = {}; let compared = 0, agreedAllowed = 0, agreedRefused = 0;
   for (let i = 0; i < walks; i++) {
-    const base = pick(R, bases), opts = {extraSuffix: R() < 0.2 && E.canSocketAugment(base)};
+    const base = pick(R, bases), opts = {extraSuffix: R() < 0.2 && E.canSocketAugment(base), extraCrafted: R() < 0.15 && E.canSocketAugment(base)};
     const C = Object.assign(E.planContext(base, [], [], [], pick(R, [12, 20, 34, 35, 44, 49, 50, 64, 82, 86]), 'normal', 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
     let st = E.craftStart(C);
     // Some walks start from an item nobody crafted here: corrupted, or with a fractured or crafted modifier.
@@ -253,8 +253,8 @@ test('on 1,500 random walks the engine and the checker agree on every action: al
 function compareItems(seed, count) {
   const R = prng(seed), bases = Object.values(E.BASES), kinds = {}, examples = {}; let agree = 0, legal = 0;
   for (let i = 0; i < count; i++) {
-    const base = pick(R, bases), plus = R() < 0.2 && E.canSocketAugment(base), itemLvl = pick(R, [35, 64, 82, 86]);
-    const C = Object.assign(E.planContext(base, [], [], [], itemLvl, 'normal', 'custom', {extraSuffix: plus}), {league: 'challenge'});
+    const base = pick(R, bases), plus = R() < 0.2 && E.canSocketAugment(base), astrid = R() < 0.15 && E.canSocketAugment(base), itemLvl = pick(R, [35, 64, 82, 86]);
+    const C = Object.assign(E.planContext(base, [], [], [], itemLvl, 'normal', 'custom', {extraSuffix: plus, extraCrafted: astrid}), {league: 'challenge'});
     const rarity = pick(R, ['normal', 'magic', 'rare', 'rare', 'rare']), n = rarity === 'normal' ? (R() < 0.1 ? 1 : 0) : Math.floor(R() * (rarity === 'magic' ? 4 : 8));
     const usable = base.mods.filter(m => m.tiers.some(t => t.ilvl <= itemLvl)), mods = [];
     for (let k = 0; k < n && usable.length; k++) {
@@ -271,36 +271,36 @@ function compareItems(seed, count) {
   return {kinds, examples, agree, legal};
 }
 const ITEMS = compareItems(4407 + SHIFT, 6000);
-// The two known defects that make the engine refuse an item the game allows.
-const ITEM_DEFECTS = k => /^engine-refuses-item\/illegal_affix_state\/(rare|magic)(\+suffix)?\/several-fractured$/.test(k) || /^engine-refuses-item\/illegal_affix_state\/magic\+suffix\/other$/.test(k);
 
 test('6,000 random items, legal or not: the engine and the checker agree on which can exist', () => {
   assert.ok(ITEMS.legal > 800 && ITEMS.agree - ITEMS.legal > 1500, `${ITEMS.legal} legal and ${ITEMS.agree - ITEMS.legal} illegal by both`);
-  const unexpected = Object.keys(ITEMS.kinds).filter(k => !ITEM_DEFECTS(k));
-  assert.deepEqual(unexpected.map(k => `${k} x${ITEMS.kinds[k]}: ${ITEMS.examples[k]}`), []);
+  assert.deepEqual(Object.keys(ITEMS.kinds).map(k => `${k} x${ITEMS.kinds[k]}: ${ITEMS.examples[k]}`), []);
 });
 
 // ---------- 5. known defects, as expected failures ----------
 
 const todo = (issue, name, fn) => test(`known defect (${issue}): ${name}`, {todo: 'fixed in the state-rules branch'}, fn);
 
-todo('several fractured modifiers', 'an item with two fractured modifiers can exist (a Reforged item has one for every Forgemark)', () => {
+test('an item with two fractured modifiers can exist (a Reforged item has one for every Forgemark)', () => {
   const C = E.planContext(AMULET, [], [], [], 82, 'normal', 'custom');
   const two = {rarity: 'rare', mods: [E.sMod(AMULET.mods.find(m => m.id === idOf(LIFE)), 0, {fractured: true}), E.sMod(AMULET.mods.find(m => m.id === idOf(FIRE)), 0, {fractured: true})]};
   assert.deepEqual(checker.problems(bridge.itemOf(E, C, two)), []);
   assert.equal(E.simStateError(two, C.cap), null);
-  assert.equal(Object.keys(ITEMS.kinds).filter(k => /several-fractured/.test(k)).length, 0);
 });
 
-todo("Astrid's Creativity", 'an item with the rune "Can have 1 additional Crafted Modifier" holds two crafted modifiers', () => {
+test('an item with the rune Astrid\'s Creativity ("Can have 1 additional Crafted Modifier") holds two crafted modifiers', () => {
   const C = E.planContext(HELMET, [], [], [], 82, 'normal', 'custom', {extraCrafted: true});
   const pick2 = HELMET.mods.filter(m => !m.des).slice(0, 12), a = pick2.find(m => m.type === 'prefix'), b = pick2.find(m => m.type === 'suffix');
   const two = {rarity: 'rare', mods: [E.sMod(a, 0, {crafted: true}), E.sMod(b, 0, {crafted: true})]};
   assert.equal(C.extraCrafted, true, 'the engine has an input for the rune');
   assert.equal(E.simStateError(two, C.cap), null);
+  assert.deepEqual(checker.problems(bridge.itemOf(E, C, two)), []);
+  const plain = E.planContext(HELMET, [], [], [], 82, 'normal', 'custom');
+  assert.equal(E.simStateError(two, plain.cap), 'illegal_affix_state', 'without the rune: one crafted modifier');
+  assert.deepEqual(checker.problems(bridge.itemOf(E, plain, two)).map(p => p.rule), ['second-crafted']);
 });
 
-todo("Serle's Triumph on a Magic item", 'a Magic item with "+1 Suffix Modifier allowed" holds one prefix and two suffixes (the glossary\'s own example)', () => {
+test('a Magic item with "+1 Suffix Modifier allowed" holds one prefix and two suffixes (the glossary\'s own example)', () => {
   const C = E.planContext(HELMET, [], [], [], 82, 'normal', 'custom', {extraSuffix: true});
   const suffixes = HELMET.mods.filter(m => !m.des && m.type === 'suffix'), other = suffixes.find(m => !m.groups.some(g => suffixes[0].groups.includes(g)) && m !== suffixes[0]);
   const st = {rarity: 'magic', mods: [E.sMod(suffixes[0], 0), E.sMod(other, 0)]};

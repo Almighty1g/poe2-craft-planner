@@ -229,15 +229,17 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(start.concat(targets).some(m=>m.unresolved)) return "Choose an actual tier for every selected modifier before Generate.";
   if(junk.some(m=>m.fractured)) return "A fractured modifier cannot be removed. Keep it or use a different item.";
   if(targets.some(m=>m.fractured)) return "Fractured marks an existing locked modifier; it cannot be promised for a new target.";
+  // meta.jewel: the base is a jewel (two and two when Rare). meta.extraSuffix / meta.extraCrafted: the runes.
+  const rareSide=meta.jewel?2:3, craftedMax=meta.extraCrafted?2:1;
   for(const side of ["prefix","suffix"]){
-    const extra=side==="suffix"&&meta.extraSuffix?1:0, cap=rarity==="magic"?1:3+extra, goalCap=3+extra;
-    if(start.filter(m=>m.type===side).length>cap) return `A ${rarity==="magic"?"Magic":"Rare"} item can already have at most ${cap} ${side}${cap===1?"":"es"}. Check its rarity and existing mods.`;
-    if(goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!extra?", or socket Serle's Triumph for a 4th suffix":""}.`;
+    const extra=side==="suffix"&&meta.extraSuffix?1:0, cap=rarity==="magic"?1+extra:rareSide+extra, goalCap=rareSide+extra;
+    if(start.filter(m=>m.type===side).length>cap) return `A ${rarity==="magic"?"Magic":"Rare"} ${meta.jewel?"jewel":"item"} can already have at most ${cap} ${side}${cap===1?"":"es"}. Check its rarity and existing mods.`;
+    if(goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!extra&&!meta.jewel?", or socket Serle's Triumph for a 4th suffix":""}.`;
   }
   for(const [label,mods] of [["starting item",start],["finished item",goal]]){
     if(mods.filter(m=>m.des).length>1) return `The ${label} can have only 1 desecrated modifier.`;
-    if(mods.filter(m=>m.crafted).length>1) return `The ${label} can have only 1 crafted modifier.`;
-    if(mods.filter(m=>m.fractured).length>1) return `The ${label} can have only 1 fractured modifier.`;
+    if(mods.filter(m=>m.crafted).length>craftedMax) return `The ${label} can have only ${craftedMax} crafted modifier${craftedMax>1?"s":""}${craftedMax>1?"":" (two with Astrid's Creativity)"}.`;
+    // Several fractured modifiers are fine: a Reforged item has one for every Forgemark it carried.
     const conflict=findConflict(mods);
     if(conflict) return `“${conflict[0].name}” and “${conflict[1].name}” conflict on the ${label}.`;
   }
@@ -391,13 +393,22 @@ function mulberry(seed){ let a=seed>>>0; return ()=>{ a=a+0x6D2B79F5|0; let t=Ma
 
 // Rings, Amulets, Belts and Quivers (Craft of Exile base ids 1-4) and jewels cannot have an Augment Socket,
 // so no rune, including Serle's Triumph, can be placed in them.
+// The augment runes the planner knows as options of a craft. The names are the in-game ones, as in the price feed.
+const AUGMENT_RUNES={serles:"Serle's Triumph",astrids:"Astrid's Creativity"};
 const NO_AUGMENT_SOCKET=new Set(["Ring","Amulet","Belt","Quiver"]);
 function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.has(base.name); }
 function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // Serle's Triumph (augment rune, any equipment): "+1 Suffix Modifier allowed". Socketed before or
   // during crafting, it is permanent. Bases without an augment socket never get the extra slot.
   const extraSuffix=!!(opts&&opts.extraSuffix)&&canSocketAugment(base);
-  const cap=base.jewel?2:extraSuffix?{prefix:3,suffix:4}:3, tabs={}, price={};
+  // Astrid's Creativity (augment rune): "Can have 1 additional Crafted Modifier". Same socket rule.
+  const extraCrafted=!!(opts&&opts.extraCrafted)&&canSocketAugment(base);
+  // cap: a number (that many prefixes and suffixes on a Rare item, one and one on a Magic item, one crafted
+  // modifier), or with a rune the limits written out. "+1 Suffix Modifier allowed" applies to the limit of the
+  // item's rarity: 1 prefix and 2 suffixes when Magic, 3 and 4 when Rare (the glossary's own example).
+  const side=base.jewel?2:3, tabs={}, price={};
+  const cap=!(extraSuffix||extraCrafted)?side:Object.assign({prefix:side,suffix:side+(extraSuffix?1:0),
+    magic:{prefix:MAGIC_SIDE,suffix:MAGIC_SIDE+(extraSuffix?1:0)}},extraCrafted?{crafted:2}:{});
   const table=(side,minLvl)=>{
     const k=side+"|"+minLvl; if(tabs[k]) return tabs[k];
     const items=[],cum=[]; let tot=0;
@@ -410,7 +421,7 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const p=k=>{ if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
   // League mode follows the selected price league unless a caller sets C.league explicitly.
   const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
-  return {base,itemLvl,cap,extraSuffix,start,targets:targets||[],des:des||[],mode,league,table,p};
+  return {base,itemLvl,cap,extraSuffix,extraCrafted,start,targets:targets||[],des:des||[],mode,league,table,p};
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -437,23 +448,26 @@ function simSatisfies(x,t){
    Result       {rarity, removed, added, fractured}: the item's rarity afterwards and the modifiers involved. */
 // cap is a number (same prefix/suffix limit) or {prefix,suffix}; Serle's Triumph adds one suffix slot.
 function sideCap(cap,side){ return cap&&typeof cap==="object"?cap[side]:cap; }
-const MAGIC_SIDE=1;   // a Magic item holds one prefix and one suffix, whatever the base's cap
+const MAGIC_SIDE=1;   // a Magic item holds one prefix and one suffix, unless the cap says otherwise (cap.magic)
+function magicCap(cap,side){ return cap&&typeof cap==="object"&&cap.magic?cap.magic[side]:MAGIC_SIDE; }
+// How many crafted modifiers an item may hold: one, or two with Astrid's Creativity (cap.crafted).
+function craftedCap(cap){ return cap&&typeof cap==="object"&&cap.crafted?cap.crafted:1; }
 // How many modifiers fit on each side at this rarity: the cap on a Rare item, one on a Magic item, none on a Normal one.
 function craftLimits(cap,rarity){
   const rare=rarity==="rare", magic=rarity==="magic";
-  const prefix=magic?MAGIC_SIDE:rare?sideCap(cap,"prefix"):0, suffix=magic?MAGIC_SIDE:rare?sideCap(cap,"suffix"):0;
+  const prefix=magic?magicCap(cap,"prefix"):rare?sideCap(cap,"prefix"):0, suffix=magic?magicCap(cap,"suffix"):rare?sideCap(cap,"suffix"):0;
   return {prefix,suffix,total:prefix+suffix};
 }
 // Why this modifier cannot be added to this item, or null when it can. (The limits are worked out in place
 // rather than through craftLimits: this runs for every candidate of every roll.)
 function addRefusal(st,mod,cap){
   if(!mod || !mod.id || (mod.type!=="prefix" && mod.type!=="suffix")) return "not_a_modifier";
-  const rare=st.rarity==="rare", magic=st.rarity==="magic", c=magic?MAGIC_SIDE:rare?sideCap(cap,mod.type):0;
-  const total=magic?2*MAGIC_SIDE:rare?sideCap(cap,"prefix")+sideCap(cap,"suffix"):0;
+  const rare=st.rarity==="rare", magic=st.rarity==="magic", c=magic?magicCap(cap,mod.type):rare?sideCap(cap,mod.type):0;
+  const total=magic?magicCap(cap,"prefix")+magicCap(cap,"suffix"):rare?sideCap(cap,"prefix")+sideCap(cap,"suffix"):0;
   if(st.mods.length>=total || st.mods.filter(x=>x.type===mod.type).length>=c) return "no_open_slot";
-  if(mod.crafted && st.mods.some(x=>x.crafted)) return "second_crafted_modifier";
+  if(mod.crafted && st.mods.filter(x=>x.crafted).length>=craftedCap(cap)) return "second_crafted_modifier";
   if(mod.des && st.mods.some(x=>x.des)) return "second_desecrated_modifier";
-  if(mod.fractured && st.mods.some(x=>x.fractured)) return "second_fractured_modifier";
+  // No limit on fractured modifiers: a Reforged item has one for every Forgemark it carried.
   const g=mod.groups||[];
   return st.mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg)))?"modifier_group_taken":null;
 }
@@ -496,7 +510,7 @@ function craftSpec(C,st,a,keep){
       return pool.length?{rarity:st.rarity,remove:{pool}}:{refusal:"no_removable_modifier"};
     }
     case "essence_upgrade": case "essence_replace": {
-      if(st.mods.some(m=>m.crafted)) return {refusal:"crafted_slot_occupied"};
+      if(st.mods.filter(m=>m.crafted).length>=craftedCap(C.cap)) return {refusal:"crafted_slot_occupied"};
       let rarity=st.rarity,removed=null;
       if(a.kind==="essence_upgrade"){
         if(st.rarity!=="magic") return {refusal:"wrong_essence_rarity"}; rarity="rare";
@@ -715,7 +729,7 @@ function simCleanupAction(policy,st,stageId,forcedSide){
   return {stageId,kind:"annul",side,ledger:{"orb:annul":1,["omen:"+ANNUL_OMEN[side]]:1}};
 }
 function simSwapSide(C,policy,st,stage,rt){
-  if(rt.replUsed || st.rarity!=="rare" || st.mods.some(m=>m.crafted) || st.mods.some(m=>simSatisfies(m,stage.target))) return null;
+  if(rt.replUsed || st.rarity!=="rare" || st.mods.filter(m=>m.crafted).length>=craftedCap(C.cap) || st.mods.some(m=>simSatisfies(m,stage.target))) return null;
   const order=[stage.output.type,stage.output.type==="prefix"?"suffix":"prefix"];
   return order.find(side=>{
     const mods=st.mods.filter(m=>m.type===side);
@@ -910,7 +924,7 @@ function runStrategy(C,S,n,seed,deadline,minN,opts){
 }
 function candidateStrategies(C,opts){
   const T=C.targets.filter(t=>!t.des&&!t.isKeeper),startState=C.start.mods;
-  const retainedCrafted=startState.some(m=>m.crafted && C.targets.some(t=>simSatisfies(m,t)));
+  const retainedCrafted=startState.filter(m=>m.crafted && C.targets.some(t=>simSatisfies(m,t))).length>=craftedCap(C.cap);
   const anchors=[null],repls=[null];
   if(!retainedCrafted && (C.start.rarity==="normal"||C.start.rarity==="magic")){
     const up=T.filter(t=>simEssenceRecipe(C,t,"u")); if(up.length) anchors.push(up.reduce((a,m)=>m.weight<a.weight?m:a).id);
@@ -1061,10 +1075,17 @@ function buildPolicyPlan(C, result){
   // A starting item that already holds 4 suffixes must already have the rune: do not list or charge another.
   const runeSocketed=C.start.mods.filter(m=>m.type==="suffix").length>3;
   if(C.extraSuffix&&!runeSocketed){
-    ledgerAdd(craftTally,"rune:Serle's Triumph",1); runeCost=unitPrice("Serle's Triumph","rune");
+    ledgerAdd(craftTally,"rune:"+AUGMENT_RUNES.serles,1); runeCost=unitPrice(AUGMENT_RUNES.serles,"rune");
     steps.unshift({stageId:"augment_serles",h:"Socket Serle's Triumph (+1 suffix allowed)",
       p:`Place <b>Serle's Triumph</b> in an empty Augment Socket on the ${escapeHTML(C.base.name)}. It grants <b>+1 Suffix Modifier allowed</b>, so the item can hold 3 prefixes and <b>4 suffixes</b>. You can socket it now or at any point before the 4th suffix is added; it cannot be removed or replaced afterwards, and it uses the socket another rune could have taken.${startRarity==="normal"?"":" If your item already has it socketed, skip this step and its cost."}`,
       why:"The planner treats the item as having 4 suffix slots for every step below. Without the rune, a Rare can hold only 3.",chips:[]});
+  }
+  // Astrid's Creativity, likewise. An item that already holds two crafted modifiers must already have it.
+  if(C.extraCrafted && C.start.mods.filter(m=>m.crafted).length<2){
+    ledgerAdd(craftTally,"rune:"+AUGMENT_RUNES.astrids,1); runeCost+=unitPrice(AUGMENT_RUNES.astrids,"rune");
+    steps.unshift({stageId:"augment_astrids",h:"Socket Astrid's Creativity (a second crafted modifier allowed)",
+      p:`Place <b>Astrid's Creativity</b> in an empty Augment Socket on the ${escapeHTML(C.base.name)}. It grants <b>Can have 1 additional Crafted Modifier</b>, so two essence modifiers can be on the item at once. Socket it before the second essence; it cannot be removed or replaced afterwards, and it uses the socket for good.`,
+      why:"The planner allows two crafted modifiers in every step below. Without the rune an item can hold only one."+(C.extraSuffix?" Whether this rune and Serle's Triumph can both be in one item is not confirmed.":""),chips:[]});
   }
   const ordinaryCost=ledgerPrice(result.counts||{})+runeCost, attemptCost=ds&&ds.status==="ready"?ds.cost:0;
   const blockedDes=ds&&ds.status==="blocked";
@@ -1132,7 +1153,7 @@ function desAttempt(base, des, presentOrState, itemLvl, rarity){
   if(state.mods.some(x=>!["prefix","suffix"].includes(x.type))) return block("unknown_modifier","The recorded item has a modifier with an unknown prefix/suffix type. Resolve its occupied side before scheduling desecration.");
   if(counts.prefix>pcap || counts.suffix>scap) return block("invalid_capacity",`The supplied item exceeds its ${pcap}-prefix/${scap}-suffix capacity. Correct its recorded modifiers first.`);
   if(state.rarity==="normal" && state.mods.length) return block("invalid_normal","A Normal item cannot already have explicit modifiers. Correct the recorded rarity or modifiers first.");
-  if(state.rarity==="magic" && (counts.prefix>1 || counts.suffix>1)) return block("invalid_magic","A Magic item can have at most one prefix and one suffix. Correct its recorded rarity or modifiers first.");
+  if(state.rarity==="magic" && (counts.prefix>1 || counts.suffix>1+(scap-pcap))) return block("invalid_magic",`A Magic item can have at most one prefix and ${scap>pcap?"two suffixes (with Serle's Triumph)":"one suffix"}. Correct its recorded rarity or modifiers first.`);
   const existing=state.mods.filter(x=>x.des || x.unrevealedDesecrated);
   if(existing.length>1) return block("multiple_existing","The supplied item already lists more than one desecrated modifier. Correct its recorded state first.");
   const tier=x=>x.tierIdx??x.ti??0;

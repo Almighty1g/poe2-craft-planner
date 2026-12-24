@@ -57,5 +57,6 @@ function pricedNames(){
   for(const o of Object.values(OMENS)) names.add(o.n);
   for(const b of Object.values(BONES)) for(const t of Object.keys(BONE_TIERS)) names.add(`${t} ${b.bone}`);
   for(const b of Object.values(BASES)) for(const m of b.mods) for(const e of m.ess||[]) if(e.n) names.add(e.n);
+  if(typeof AUGMENT_RUNES!=="undefined") for(const n of Object.values(AUGMENT_RUNES)) names.add(n);   // Serle's Triumph, Astrid's Creativity
   return [...names].sort((a,b)=>a.localeCompare(b));
 }
