@@ -147,7 +147,7 @@ A method of your own can be priced against the plan: `E.solverFollow(plan.soluti
 `rule(item, steps, id)` for a step on every item the method can come to and returns its expected cost, or says that
 the rule has no step for some item (`no-step`) or can go on for ever (`not-certain`). `item` is the position as data,
 `steps` the steps the search knows for it. The plan never costs more than a method that can be written this way;
-`tests/solver.test.cjs` holds methods players describe as such rules.
+`tests/solver.test.cjs`, `tests/solver-steps.test.cjs` and `tests/essences.test.cjs` hold methods players describe as such rules.
 
 The crafting rules themselves can be asked directly. With `C = E.planContext(...)` and an item
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`
