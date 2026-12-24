@@ -86,7 +86,7 @@ test('on random crafts with awkward starting items (120 or more, until 90 of the
 
 test('on random crafts the list of steps tells how to finish: every tool that half of the finished crafts use is in a listed step, a listed way leads from every listed item to a finished one, and the chances are those of crafts played out', t => {
   const R = prng(6161 + SHIFT), tally = {drawn: 0, checked: 0, played: 0, manyBases: 0, longLists: 0};
-  while (tally.checked < 40 && tally.drawn < 600) {
+  while (!(tally.checked >= 40 && tally.played >= 8 && tally.manyBases >= 5) && tally.drawn < 1200) {
     tally.drawn++;
     const name = pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS']), E = engineFor(name), craft = randomCraft(E, R);
     const opts = {basePrice: R() < 0.65 ? pick(R, [1, 5, 40]) : null, leftovers: R() < 0.4};
@@ -113,5 +113,5 @@ test('on random crafts the list of steps tells how to finish: every tool that ha
     tally.checked++;
   }
   t.diagnostic(`${tally.drawn} crafts drawn, ${tally.checked} lists checked, ${tally.played} of them against crafts played out; ${tally.manyBases} use more than five bases, ${tally.longLists} list 30 items or more`);
-  assert.ok(tally.checked === 40 && tally.played >= 8 && tally.manyBases >= 5, JSON.stringify(tally));
+  assert.ok(tally.checked >= 40 && tally.played >= 8 && tally.manyBases >= 5, JSON.stringify(tally));
 });
