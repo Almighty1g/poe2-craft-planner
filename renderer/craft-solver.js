@@ -170,6 +170,9 @@ function solverMerge(outs){
   for(const [p,u,why] of outs){ const k=solverKey(u), e=m.get(k); if(e){ e[0]+=p; if(e[2].indexOf(why)<0 && e[2].length<160) e[2]+=" / "+why; } else m.set(k,[p,u,why]); }
   return [...m.values()];
 }
+// Steps the solver has no model for. Whittling removes the modifier with the lowest level, and a position does not
+// record the level of the modifiers it only counts.
+const solverUnmodelled=a=>a.kind==="chaos" && a.removal==="whittle";
 // What one of the engine's actions does to a position, or null when it cannot be used there.
 function solverOutcomes(M,s,a){
   const C=M.C, both=M.sides, sidesOf=x=>x==="any"?both:[x];
@@ -190,7 +193,7 @@ function solverOutcomes(M,s,a){
     }
     case "annul": return s.r==="normal"?null:solverRemove(M,s,sidesOf(a.side));
     case "chaos": {
-      if(s.r!=="rare" || a.removal==="whittle") return null;    // Whittling needs the level of every modifier, which a position does not have
+      if(s.r!=="rare" || solverUnmodelled(a)) return null;
       return solverChain(solverRemove(M,s,sidesOf(a.removal)),u=>solverAdd(M,u,both,a.minLvl,"rare"));
     }
     case "essence_upgrade": case "essence_replace": {
@@ -223,7 +226,19 @@ function solverOutcomes(M,s,a){
 function solverGraph(C,opts){
   opts=opts||{};
   const M=solverModel(C), league=C.league||"challenge", maxStates=opts.maxStates||SOLVER_MAX_POSITIONS;
-  const menu=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league)));
+  // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
+  // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
+  // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
+  const priced=k=>k===NEW_BASE || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), notModelled=new Set();
+  const menu=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
+    // A step the solver has no model for is never offered (see solverOutcomes); it is named so the result can say so.
+    if(solverUnmodelled(a)){ Object.keys(a.ledger).filter(k=>/^omen:/.test(k)).forEach(k=>notModelled.add(keyName(k).name)); return false; }
+    const missing=Object.keys(a.ledger).filter(k=>!priced(k));
+    if(!missing.length || opts.guessed) return true;
+    // Essences are listed only when they could give a target: the others are of no use to this craft anyway.
+    if(a.kind!=="essence_upgrade"&&a.kind!=="essence_replace" || M.T.some(t=>t.id===a.targetId)) missing.forEach(k=>leftOut.add(keyName(k).name));
+    return false;
+  });
   const index=new Map(), states=[], acts=[];
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
   const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false;
@@ -257,7 +272,7 @@ function solverGraph(C,opts){
   }
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
-  return {C,M,menu,states,index,acts,done,safe,first,start,limited,positions:N};
+  return {C,M,menu,states,index,acts,done,safe,first,start,limited,positions:N,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort()};
 }
 const SOLVER_MAX_POSITIONS=60000;
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
@@ -308,8 +323,10 @@ function solverSolve(G,priceOf,opts){
   // Only steps that stay among the positions with a certain finish; of two that do exactly the same, the cheaper.
   const usable=new Array(N).fill(null);
   for(const i of live) usable[i]=solverPrune(acts[i].filter(a=>{ for(let k=0;k<a.to.length;k++) if(!safe[a.to[k]]) return false; return true; }),cost);
-  // A first plan that finishes for certain (from the graph), then improved round by round.
-  const choice=new Array(N).fill(null); for(const i of live) choice[i]=G.first[i];
+  // A first plan that finishes for certain, then improved round by round: the plan of an earlier solution of the
+  // same graph when one is given (opts.from; a small change of prices then needs few rounds), else the graph's own.
+  const from=opts.from&&opts.from.states===states?opts.from.choice:null;
+  const choice=new Array(N).fill(null); for(const i of live) choice[i]=(from&&from[i])||G.first[i];
   let V=new Float64Array(N), rounds=0, changed=true;
   const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity;
   const value=(i,a)=>{ let self=0,sum=cost[a.m]; for(let k=0;k<a.to.length;k++){ if(a.to[k]===i) self+=a.p[k]; else sum+=a.p[k]*V[a.to[k]]; } return self>=1-1e-12?Infinity:sum/(1-self); };
@@ -430,11 +447,15 @@ function solvePlan(C,opts){
   const G=solverGraph(C,opts);
   if(G.limited) return {ok:false,reason:"search-limited",positions:G.positions};
   const R=solverSolve(G,null,opts);
-  if(!R.certain) return {ok:false,reason:"no-certain-plan",positions:R.positions,solution:R};
+  if(!R.certain) return {ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R};
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[k===NEW_BASE?"a fresh base":keyName(k).name]=sourceOf(k); });
-  const guessed=Object.keys(sources).filter(n=>sources[n]==="guess");
+  const guessed=Object.keys(sources).filter(n=>sources[n]==="guess"), dated=Object.keys(sources).filter(n=>sources[n]==="builtin");
   return {ok:true,expected:R.expected,positions:R.positions,converged:R.converged,
+    // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
+    leftOut:G.leftOut,builtinPrices:dated,
+    // Tools the solver has no model for (today: Omen of Whittling); the staged plans can use them, the solver cannot.
+    notModelled:G.notModelled,
     // New desecrated targets are not part of the search: the plan covers the ordinary modifiers, as the staged plan does.
     conditional:!!((C.desTargets||[]).length || (C.targets||[]).some(t=>t.des)),
     steps:solverBranches(R,opts),tools:Object.keys(sources),priceSources:sources,
@@ -445,16 +466,8 @@ function solvePlan(C,opts){
 // ---------- prices: what the plan hangs on ----------
 // The cost of keeping to a solved plan when the prices are different (every position keeps its step).
 function solverEvaluate(R,priceOf){
-  const N=R.states.length, V=new Float64Array(N), cost=R.menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0));
-  for(let i=0;i<N;i++) if(!R.safe[i]) V[i]=Infinity;
-  for(let sweep=0;sweep<20000;sweep++){
-    let delta=0;
-    for(let i=0;i<N;i++){ const a=R.choice[i]; if(!a) continue;
-      let self=0,sum=cost[a.m]; for(let k=0;k<a.to.length;k++){ if(a.to[k]===i) self+=a.p[k]; else sum+=a.p[k]*V[a.to[k]]; }
-      const v=sum/(1-self), d=Math.abs(v-V[i])/Math.max(1,Math.abs(v)); if(d>delta) delta=d; V[i]=v; }
-    if(delta<1e-10) break;
-  }
-  return V[R.start];
+  const cost=R.menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0));
+  return solverExactValues(R.states.length,i=>R.choice[i],cost)[R.start];
 }
 // Which prices decide the plan. One tool at a time, its price is moved to half, double, a tenth and ten times and
 // the craft is solved again (the positions and chances do not change, only the costs). For each tool the nearest
@@ -468,7 +481,7 @@ function solverSensitivity(R,opts){
     if(!(price(key)>0)) continue;
     for(const direction of [[0.5,0.1],[2,10]]){
       for(const factor of direction){
-        const moved=k=>k===key?price(k)*factor:price(k), S=solverSolve(R,moved,opts), tools=solverPlanKeys(S);
+        const moved=k=>k===key?price(k)*factor:price(k), S=solverSolve(R,moved,Object.assign({},opts,{from:R})), tools=solverPlanKeys(S);
         if(tools.join("|")===now) continue;
         out.push({tool:key===NEW_BASE?"a fresh base":keyName(key).name,key,price:price(key),factor,priceThen:price(key)*factor,
           expectedNow:R.expected,expectedIfPlanKept:solverEvaluate(R,moved),expectedBestThen:S.expected,
@@ -493,7 +506,9 @@ function solverPlanHTML(plan,simulated){
   const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>use <b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
     `<br><span class="legend">${(s.results||[]).slice(0,4).map(r=>pct(r.chance)+" "+escapeHTML(r.what)).join(" · ")}</span></li>`).join("");
   const check=simulated&&simulated.completed?` Played out ${simulated.completed} times on full items: about <b>${costDisp(simulated.mean)}</b>.`:"";
-  const guess=plan.guessedPrices.length?`<p class="legend"><b>⚠ Not reliable:</b> no price is known for ${plan.guessedPrices.map(escapeHTML).join(", ")}, so this plan rests on a rough guess.</p>`:"";
+  const guess=(plan.guessedPrices.length?`<p class="legend"><b>⚠ Not reliable:</b> no price is known for ${plan.guessedPrices.map(escapeHTML).join(", ")}, so this plan rests on a rough guess.</p>`:"")
+    +(plan.builtinPrices.length?`<p class="legend"><b>⚠ Dated prices:</b> ${plan.builtinPrices.map(escapeHTML).join(", ")} ${plan.builtinPrices.length>1?"are":"is"} priced from the built-in estimates of ${FALLBACK_DATE}, which may be far off.</p>`:"")
+    +(plan.leftOut.length?`<p class="legend"><b>Not considered, for lack of a price:</b> ${plan.leftOut.map(escapeHTML).join(", ")}. Enter a price for any of them and the planner will use it where it pays.</p>`:"");
   return `<div class="simbox"><h4>Order worked out for this craft</h4>
     <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${check}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${guess}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>

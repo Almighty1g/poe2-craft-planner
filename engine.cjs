@@ -50,9 +50,11 @@ function createEngine({extra = ''} = {}) {
 // prices: {name: Exalted Orbs} for this call only, by in-game name ("Orb of Annulment": 124). They count as the
 //   caller's own prices; a name that is not given falls back as usual (built-in estimate, then a guess).
 // basePrice: what a fresh base of the same kind costs, in Exalted Orbs. Without it the planner never starts over.
-// solver: {trials, maxStates, sensitivity} or false. The solver works out the order of steps for this craft
+// solver: {trials, maxStates, sensitivity, guessed} or false. The solver works out the order of steps for this craft
 //   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
-//   check (default 400; 0 for none). sensitivity: true adds which prices the plan hangs on (slower).
+//   check (default 400; 0 for none). sensitivity: true adds which prices the plan hangs on (slower). A tool with no
+//   price at all is left out of the plan and named in solver.leftOut; guessed: true keeps such tools in at the
+//   engine's rough guess, and the plan is then marked as not reliable.
 function planItem(E, args) {
   const {prices = null, basePrice = null} = args;
   if (prices != null && (typeof prices !== 'object' || Array.isArray(prices))) throw Error('prices must be an object of name: Exalted Orbs');
@@ -145,15 +147,16 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
 }
 
 // The solver's answer for one craft, as plain data.
-function solverSummary(E, C, seed, {trials = 400, maxStates, sensitivity = false} = {}) {
-  const plan = E.solvePlan(C, maxStates ? {maxStates} : {});
-  if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions};
+function solverSummary(E, C, seed, {trials = 400, maxStates, sensitivity = false, guessed = false} = {}) {
+  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), guessed});
+  if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut};
   const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed) : null;
   // The two numbers agree when they are within four standard errors plus 2 per cent of each other.
   const agrees = sim && sim.completed === sim.trials && Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 0.02 * plan.expected;
   return {ok: true, expectedExalted: plan.expected, positions: plan.positions, conditional: plan.conditional,
     simulated: sim && {trials: sim.trials, completed: sim.completed, meanExalted: sim.mean, standardErrorExalted: sim.standardError, reasons: sim.reasons, counts: sim.counts, agrees: !!agrees},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
+    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, provenCheapest: plan.converged,
     steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined};
 }
 
