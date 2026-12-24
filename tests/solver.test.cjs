@@ -205,9 +205,9 @@ test('on 30 random crafts in three markets the solver\'s number agrees with the 
   assert.equal(checked, 30); assert.ok(withBase >= 5);
 });
 
-test('the solver\'s plan never costs more than the staged plan for the same craft (16 random crafts, built-in-like prices)', () => {
+test('the solver\'s plan never costs more than the staged plan for the same craft (30 random crafts, built-in-like prices)', () => {
   const R = prng(9090 + SHIFT), E = engineFor('BUILTIN_LIKE'); let compared = 0, cheaper = 0;
-  for (let n = 0; n < 16; n++) {
+  for (let n = 0; n < 30; n++) {
     const craft = randomCraft(E, R);
     const C = Object.assign(E.planContext(craft.base, [], [], craft.targets, craft.ilvl, 'normal', 'custom'), {league: 'challenge'});
     const what = `${craft.base.name}, item level ${craft.ilvl}, ${craft.targets.map(t => t.tierLabel + ' ' + t.name).join(' + ')}`;
@@ -220,7 +220,7 @@ test('the solver\'s plan never costs more than the staged plan for the same craf
     assert.ok(plan.expected <= best.mean * 1.1, `${what}: solver ${plan.expected.toFixed(1)} ex, staged ${best.mean.toFixed(1)} ex (${best.S.label})`);
     if (plan.expected < best.mean * 0.8) cheaper++;
   }
-  assert.ok(compared >= 10, `${compared} crafts compared`);
+  assert.ok(compared >= 18, `${compared} crafts compared`);
   assert.ok(cheaper >= compared / 2, `${cheaper} of ${compared} are at least a fifth cheaper`);
 });
 
@@ -539,6 +539,54 @@ test('the page works the order out after the tested strategies and shows its blo
   assert.equal(shown[0].solved.plan.ok, true);
   assert.match(shown[0].solved.html, /Order worked out for this craft/);
   assert.ok(shown[0].solved.plan.expected > 20 && shown[0].solved.plan.expected < 120, `${shown[0].solved.plan.expected}`);
+});
+
+// Every step the plan can take from the items it can reach: [{rarity, kind, tools}].
+function stepsOf(E, plan) {
+  const R = plan.solution, seen = new Set([R.start]), queue = [R.start], out = [];
+  while (queue.length) {
+    const i = queue.pop(), a = R.choice[i]; if (!a) continue;
+    out.push({rarity: R.states[i].r, kind: R.menu[a.m].kind, tools: E.solverTools(R.menu[a.m])});
+    for (let k = 0; k < a.to.length; k++) if (!seen.has(a.to[k])) { seen.add(a.to[k]); queue.push(a.to[k]); }
+  }
+  return out;
+}
+
+test('pair 7 of the design: with the Orb of Annulment at 1 ex the plan uses it on Magic items and is cheaper; at 220 ex it uses none there', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  const at = price => { const E = createEngine(); setPrices(E, {...MARKETS.BUILTIN_LIKE, 'Orb of Annulment': price}); const plan = E.solvePlan(ringCraft(E)); return {plan, steps: stepsOf(E, plan)}; };
+  const cheap = at(1), dear = at(220);
+  const onMagic = x => x.steps.filter(s => s.rarity === 'magic' && s.tools.includes('Orb of Annulment')).length;
+  assert.ok(onMagic(cheap) > 0, 'at 1 ex a Magic item with the wrong modifier is annulled');
+  assert.equal(onMagic(dear), 0, 'at 220 ex no Magic item is annulled');
+  assert.ok(cheap.plan.expected < dear.plan.expected / 2, `${cheap.plan.expected.toFixed(1)} against ${dear.plan.expected.toFixed(1)}`);
+});
+
+test('pair 4 of the design: an unwanted modifier on the other side than the one to keep is removed without risk; on the same side the first step can cost the keeper, and the craft is dearer', () => {
+  const E = engineFor('BUILTIN_LIKE'), ring = baseNamed(E, 'Ring'), flat = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  const craft = junk => Object.assign(E.planContext(ring, [flat(LIFE, 2)], [junk], [flat(FIRE, 2)], 82, 'rare', 'finish'), {league: 'challenge'});
+  const other = E.solvePlan(craft(flat(COLD, 5))), same = E.solvePlan(craft(flat(MANA, 5)));
+  assert.equal(other.ok && same.ok, true);
+  const loses = plan => plan.steps[0].results.some(r => /loses \+80–99 to maximum Life/.test(r.what));
+  assert.equal(loses(other), false, `first step with the unwanted modifier on the other side: ${other.steps[0].step}`);
+  assert.equal(loses(same), true, `first step with it on the same side: ${same.steps[0].step}`);
+  assert.notEqual(other.steps[0].step, same.steps[0].step);
+  assert.ok(same.expected > other.expected, `${same.expected.toFixed(1)} against ${other.expected.toFixed(1)}`);
+});
+
+test('the ring near 30 ex for the Orb of Annulment hangs on that price, and at 5 ex the plan costs no more than the tested strategy', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  const ringOf = E => Object.entries(E.BASES).find(([, b]) => b.name === 'Ring'), id = (E, n) => ringOf(E)[1].mods.find(m => m.name === n && !m.des).id;
+  const table = price => ({...market(createEngine(), 'BUILTIN_LIKE'), 'Orb of Annulment': price});
+  const solve = price => { const E = createEngine(); setPrices(E, table(price)); return {E, plan: E.solvePlan(ringCraft(E))}; };
+  const thirty = solve(30), list = thirty.E.solverSensitivity(thirty.plan.solution);
+  assert.ok(list.some(x => x.tool === 'Orb of Annulment'), 'near 30 ex a change of the Annulment price changes the plan: ' + list.map(x => `${x.tool} x${x.factor}`).join(', '));
+  const five = solve(5), E = createEngine();
+  const staged = planItem(E, {baseId: ringOf(E)[0], targets: [{id: id(E, LIFE), tier: 2}, {id: id(E, FIRE), tier: 2}], seed: 7, prices: table(5),
+    search: {screenN: 40, finalN: 300, screenMs: 0, finalMs: 0, minTrials: 20}, solver: false});
+  assert.equal(staged.ok, true);
+  assert.ok(five.plan.tools.includes('Orb of Annulment'));
+  assert.ok(five.plan.expected <= staged.strategy.meanCostExalted * 1.05, `solver ${five.plan.expected.toFixed(1)} ex, tested strategy ${staged.strategy.meanCostExalted.toFixed(1)} ex`);
 });
 
 test('the same craft under three price tables: each table\'s plan is the cheapest at its own prices', () => {
