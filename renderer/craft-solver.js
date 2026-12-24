@@ -61,6 +61,7 @@ function solverModel(C){
   const M={C,base,ilvl,levels,T,n,hit,low,junk,btypes,bw,exc,sides,blockerType};
   // The starting item may carry blockers of a kind no roll produces: give them their types before solving.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d"); levels.forEach(L=>{ bw[k][L]=0; }); } }
+  M.freshKey=solverKey(solverFresh(M));
   return M;
 }
 // Which targets a modifier blocks without satisfying them: null when it satisfies or blocks none.
@@ -78,7 +79,16 @@ const SOLVER_DEAD="dead";
 function solverFresh(M){ return {r:"normal",pend:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
   j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0}}; }
 function solverClone(s){ return {r:s.r,pend:s.pend,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd}}; }
-function solverKey(s){ return s===SOLVER_DEAD?"dead":s.r[0]+s.pend+"|"+s.t.join("")+"|"+s.f.join("")+"|"+s.c.join("")+"|"+s.b.join("")+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix; }
+// The key is worked out once and kept on the position, so a position must not be changed after its key was asked for
+// (every step makes a copy first; solverClone does not copy the key).
+function solverKey(s){
+  if(s===SOLVER_DEAD) return "dead";
+  if(s.k) return s.k;
+  let k=s.r[0]+s.pend+"|"; const n=s.t.length;
+  for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
+  k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix;
+}
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
 function solverPosition(M,st){
@@ -177,7 +187,7 @@ const solverUnmodelled=a=>a.kind==="chaos" && a.removal==="whittle";
 function solverOutcomes(M,s,a){
   const C=M.C, both=M.sides, sidesOf=x=>x==="any"?both:[x];
   if(s!==SOLVER_DEAD && s.pend>0) return a.kind!=="roll"?null:solverAdd(M,Object.assign(solverClone(s),{pend:s.pend-1}),both,0,"rare");
-  if(a.kind==="restart") return C.basePrice==null||solverKey(s)===solverKey(solverFresh(M))?null:[[1,solverFresh(M),"a fresh base"]];
+  if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base"]];
   if(s===SOLVER_DEAD) return null;
   if(a.kind==="roll") return null;
   if(a.minLvl!=null && C.itemLvl<a.minLvl) return null;
@@ -276,76 +286,228 @@ function solverGraph(C,opts){
 }
 const SOLVER_MAX_POSITIONS=60000;
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
-// equations V(i) = price(i) + sum of chance x V(result), with V = 0 on a finished item. The unknowns are eliminated
-// one at a time, the one with the fewest connections first, so the work stays small although a craft has loops.
+// equations V(i) = price(i) + sum of chance x V(result), with V = 0 on a finished item.
+// The unknowns are eliminated one at a time, the one that ties the fewest others together first, so the work
+// stays small although a craft has loops. Two stores are used for the rows:
+//   while there are many unknowns and the rows are short: each row as sorted columns in typed arrays;
+//   once at most SOLVER_FULL_MAX unknowns are left and the rows have filled up: one full matrix, in which the
+//   elimination still skips every zero. (Most of the arithmetic happens there, and an indexed update of a full
+//   matrix is several times quicker than merging two sorted rows.)
+// Every row reads D(i) V(i) + sum of c(j) V(j) = rhs(i); all c(j) are negative or zero and stay so, and every D(i)
+// stays positive, so nothing is lost to cancellation and no pivoting for size is needed (these are the equations
+// of a chain that always ends).
 // act(i) is the step of position i (null for a finished or unreachable one); returns V as a Float64Array.
-// (The order of elimination is found afresh every time: reusing the order of an earlier plan was measured and
-// made the work eight times larger, because a different plan connects the positions differently.)
+const SOLVER_FULL_MAX=2000, SOLVER_FULL_FILL=0.02;
+let solverScratch=null;                                             // the full matrix is kept between calls
 function solverExactValues(N,act,cost){
-  const V=new Float64Array(N), rows=new Array(N).fill(null), rhs=new Float64Array(N), users=new Array(N).fill(null), todo=[];
+  const V=new Float64Array(N), rhs=new Float64Array(N), ridx=new Array(N).fill(null), rval=new Array(N).fill(null), rlen=new Int32Array(N);
+  const users=new Array(N).fill(null), todo=[], state=new Uint8Array(N);       // state: 0 no unknown, 1 unknown, 2 never reaches the end, 3 eliminated
   for(let i=0;i<N;i++){ const a=act(i); if(!a) continue;
-    const row=new Map(); let diag=1;
-    for(let k=0;k<a.to.length;k++){ const j=a.to[k]; if(j===i) diag-=a.p[k]; else if(act(j)) row.set(j,(row.get(j)||0)-a.p[k]); }
-    if(!(diag>1e-12)){ V[i]=Infinity; continue; }           // a step that never leaves the position
-    row.forEach((v,j)=>row.set(j,v/diag)); rows[i]=row; rhs[i]=cost[a.m]/diag; todo.push(i);
+    let self=0; for(let k=0;k<a.to.length;k++) if(a.to[k]===i) self+=a.p[k];
+    if(self>=1-1e-12){ state[i]=2; V[i]=Infinity; } else { state[i]=1; todo.push(i); }      // a step that never leaves the position
   }
-  for(const i of todo) users[i]=new Set();
-  for(const i of todo) rows[i].forEach((v,j)=>{ if(users[j]) users[j].add(i); else rows[i].delete(j); });
-  // Eliminate: V(i) = rhs(i) - sum row(i)[j] V(j). Substituting it into every row that mentions i removes i.
-  const alive=new Set(todo), order=[];
-  while(alive.size){
-    let pick=-1, score=Infinity;
-    for(const i of alive){ const sc=users[i].size*rows[i].size; if(sc<score){ score=sc; pick=i; if(sc===0) break; } }
-    const i=pick, ri=rows[i]; alive.delete(i); order.push(i);
-    for(const r of users[i]){
-      const rr=rows[r], f=rr.get(i); rr.delete(i);
-      let diag=1;
-      for(const [j,v] of ri){ if(j===r) diag-=f*v; else { const had=rr.has(j); rr.set(j,(rr.get(j)||0)-f*v); if(!had) users[j].add(r); } }
-      rhs[r]-=f*rhs[i];
-      // r may now mention itself (through i): fold that back into its own coefficient.
-      if(diag!==1){ if(!(diag>1e-12)){ rhs[r]=Infinity; } else { for(const [j,v] of rr) rr.set(j,v/diag); rhs[r]/=diag; } }
+  const pair=[]; let filled=0;
+  for(const i of todo){
+    const a=act(i); let self=0, stuck=false; pair.length=0;
+    for(let k=0;k<a.to.length;k++){ const j=a.to[k]; if(j===i) self+=a.p[k]; else if(state[j]===1) pair.push([j,a.p[k]]); else if(state[j]===2) stuck=true; }
+    pair.sort((x,y)=>x[0]-y[0]);
+    const d=1-self, n=pair.length, idx=new Int32Array(Math.max(4,n)), val=new Float64Array(Math.max(4,n)); let m=0;
+    for(let k=0;k<n;k++){ if(m && idx[m-1]===pair[k][0]) val[m-1]-=pair[k][1]/d; else { idx[m]=pair[k][0]; val[m]=-pair[k][1]/d; m++; } }
+    ridx[i]=idx; rval[i]=val; rlen[i]=m; rhs[i]=stuck?Infinity:cost[a.m]/d; filled+=m;       // (here D(i) = 1)
+  }
+  let left=todo.length; const order=[];
+  const full=()=>left<=SOLVER_FULL_MAX && filled>=SOLVER_FULL_FILL*left*left;
+  if(left && !full()){
+    // Sorted rows. The next unknown to eliminate comes from a heap of (score, position); a score that has grown
+    // since it was put in is put back with its present value.
+    for(const i of todo) users[i]=new Set();
+    for(const i of todo){ const idx=ridx[i]; for(let k=0;k<rlen[i];k++) users[idx[k]].add(i); }
+    const hk=[], hi=[];
+    const push=(key,id)=>{ let n=hk.length; hk.push(key); hi.push(id);
+      while(n>0){ const up=(n-1)>>1; if(hk[up]<=key) break; hk[n]=hk[up]; hi[n]=hi[up]; n=up; } hk[n]=key; hi[n]=id; };
+    const pop=()=>{ const key=hk[0], id=hi[0], lastK=hk.pop(), lastI=hi.pop(), size=hk.length;
+      if(size){ let n=0; for(;;){ let c=2*n+1; if(c>=size) break; if(c+1<size && hk[c+1]<hk[c]) c++; if(hk[c]>=lastK) break; hk[n]=hk[c]; hi[n]=hi[c]; n=c; } hk[n]=lastK; hi[n]=lastI; }
+      return [key,id]; };
+    for(const i of todo) push(users[i].size*rlen[i],i);
+    const wi=new Int32Array(N), wv=new Float64Array(N);
+    while(left && !full()){
+      const [key,i]=pop(); if(state[i]!==1) continue;
+      const score=users[i].size*rlen[i];
+      if(score>key){ push(score,i); continue; }
+      // Eliminate i: V(i) = rhs(i) - sum c(j) V(j) goes into every row that mentions i.
+      const bi=ridx[i], bv=rval[i], bn=rlen[i];
+      state[i]=3; left--; order.push(i); filled-=bn;
+      for(const r of users[i]){
+        const ai=ridx[r], av=rval[r], an=rlen[r];
+        // The coefficient of i in row r (binary search), then one merge of the two rows.
+        let lo=0, hi2=an-1, at=-1; while(lo<=hi2){ const mid=(lo+hi2)>>1; if(ai[mid]<i) lo=mid+1; else if(ai[mid]>i) hi2=mid-1; else { at=mid; break; } }
+        const f=av[at]; let x=0,y=0,n=0,diag=1;
+        while(x<an || y<bn){
+          if(x===at){ x++; continue; }
+          if(y<bn && bi[y]===r){ diag-=f*bv[y]; y++; continue; }           // row r now mentions itself: fold it into its own coefficient
+          const ja=x<an?ai[x]:0x7fffffff, jb=y<bn?bi[y]:0x7fffffff;
+          if(ja<jb){ wi[n]=ja; wv[n++]=av[x++]; }
+          else if(ja>jb){ wi[n]=jb; wv[n++]=-f*bv[y++]; users[jb].add(r); }
+          else { wi[n]=ja; wv[n++]=av[x++]-f*bv[y++]; }
+        }
+        let b=rhs[r]-f*rhs[i];
+        if(!(diag>1e-12)){ b=Infinity; diag=1; }
+        if(diag!==1){ const inv=1/diag; for(let k=0;k<n;k++) wv[k]*=inv; b*=inv; }
+        rhs[r]=b; filled+=n-an-1;
+        if(n>ai.length){ const cap=Math.max(n,2*ai.length); ridx[r]=new Int32Array(cap); rval[r]=new Float64Array(cap); }
+        ridx[r].set(wi.subarray(0,n)); rval[r].set(wv.subarray(0,n)); rlen[r]=n;
+      }
+      for(let k=0;k<bn;k++) users[bi[k]].delete(i);
+      users[i]=null;
     }
-    for(const j of ri.keys()) users[j].delete(i);
-    users[i]=null;
   }
-  for(let n=order.length-1;n>=0;n--){ const i=order[n]; let v=rhs[i]; for(const [j,c] of rows[i]) v-=c*V[j]; V[i]=v; }
+  if(left){
+    // The full matrix of what is left. Rows and columns keep a count of their entries; the next unknown is the one
+    // with the smallest product of the two.
+    const ids=todo.filter(i=>state[i]===1), K=ids.length, where=new Int32Array(N).fill(-1); ids.forEach((i,k)=>{ where[i]=k; });
+    if(!solverScratch || solverScratch.length<K*K) solverScratch=new Float64Array(K*K);
+    const A=solverScratch; A.fill(0,0,K*K);
+    const b=new Float64Array(K), x=new Float64Array(K), rows=new Int32Array(K), cols=new Int32Array(K), gone=new Uint8Array(K);
+    const nz=new Int32Array(K), pv=new Float64Array(K), seq=new Int32Array(K);
+    ids.forEach((i,r)=>{ A[r*K+r]=1; const idx=ridx[i], val=rval[i]; for(let k=0;k<rlen[i];k++){ const c=where[idx[k]]; A[r*K+c]=val[k]; rows[r]++; cols[c]++; } b[r]=rhs[i]; });
+    for(let step=0;step<K;step++){
+      let k=-1, best=Infinity; for(let r=0;r<K;r++){ if(gone[r]) continue; const sc=rows[r]*cols[r]; if(sc<best){ best=sc; k=r; if(sc===0) break; } }
+      gone[k]=1; seq[step]=k;
+      const kk=k*K, pivot=A[kk+k], dead=!(pivot>1e-13); let L=0;
+      for(let c=0;c<K;c++){ if(gone[c]) continue; const v=A[kk+c]; if(v!==0){ nz[L]=c; pv[L]=v; L++; cols[c]--; } }
+      if(dead) b[k]=Infinity;                                        // this position never reaches the end
+      for(let r=0;r<K;r++){
+        if(gone[r]) continue;
+        const rk=r*K, q=A[rk+k]; if(q===0) continue;
+        A[rk+k]=0; rows[r]--;
+        if(dead){ b[r]=Infinity; continue; }
+        const f=q/pivot;
+        for(let n=0;n<L;n++){ const c=nz[n], at=rk+c, old=A[at]; if(old===0){ rows[r]++; cols[c]++; } A[at]=old-f*pv[n]; }
+        b[r]-=f*b[k];
+      }
+    }
+    for(let step=K-1;step>=0;step--){
+      const k=seq[step], kk=k*K; let v=b[k];
+      if(v!==Infinity) for(let c=0;c<K;c++){ if(c===k) continue; const q=A[kk+c]; if(q!==0) v-=q*x[c]; }
+      x[k]=v===Infinity?Infinity:v/A[kk+k];
+    }
+    ids.forEach((i,k)=>{ V[i]=x[k]; });
+  }
+  for(let n=order.length-1;n>=0;n--){ const i=order[n], idx=ridx[i], val=rval[i]; let v=rhs[i]; for(let k=0;k<rlen[i];k++) v-=val[k]*V[idx[k]]; V[i]=v; }
   return V;
 }
-// The cheapest expected cost among the plans that finish for certain, for one price of every step. Howard's
-// policy iteration: start from a plan that is known to finish, work out its cost exactly, then in every position
-// switch to the step that is cheapest given those costs; repeat until no position switches.
+// A first plan that finishes for certain and already looks at the prices. Every position takes the step that gets
+// it nearer to the finished item most cheaply, counting only the results that lead to a position already worked
+// out and treating the others as "try again". Each step so chosen has a result with a lower estimate than its own,
+// so the plan finishes for certain; it is too hopeful about bad results, which the solver then corrects.
+function solverFirstPlan(G,live,usable,cost){
+  const N=G.positions, est=new Float64Array(N).fill(Infinity), choice=new Array(N).fill(null);
+  for(let i=0;i<N;i++) if(G.done[i]) est[i]=0;
+  // Positions near the finished item first, so that one pass gives every position an estimate.
+  const near=new Int32Array(N).fill(-1); for(let i=0;i<N;i++) if(G.done[i]) near[i]=0;
+  for(let grew=true;grew;){ grew=false;
+    for(const i of live){ if(near[i]>=0) continue; let best=-1;
+      for(const a of usable[i]) for(let k=0;k<a.to.length;k++){ const d=near[a.to[k]]; if(d>=0 && (best<0||d<best)) best=d; }
+      if(best>=0){ near[i]=best+1; grew=true; } } }
+  const order=live.slice().sort((x,y)=>near[x]-near[y]);
+  for(let pass=0;pass<4;pass++){
+    let changed=false;
+    for(const i of order){
+      let be=est[i], ba=null;
+      for(const a of usable[i]){
+        let p=0,sum=0; for(let k=0;k<a.to.length;k++){ const j=a.to[k]; if(j!==i && est[j]<Infinity){ p+=a.p[k]; sum+=a.p[k]*est[j]; } }
+        if(!(p>0)) continue;
+        const e=(cost[a.m]+sum)/p; if(e<be*(1-1e-9)){ be=e; ba=a; }
+      }
+      if(ba){ est[i]=be; choice[i]=ba; changed=true; }
+    }
+    if(!changed) break;
+  }
+  for(const i of live) if(!choice[i]) choice[i]=G.first[i];
+  return choice;
+}
+// The cheapest expected cost among the plans that finish for certain, for one price of every step.
+// Policy iteration: take a plan that is known to finish, work out its cost exactly, then let every position switch
+// to the step that is cheapest given those costs (a few passes, each using the improvements of the one before);
+// repeat until the exact costs offer no position a cheaper step.
 // priceOf(ledgerKey) defaults to the craft's own prices.
 function solverSolve(G,priceOf,opts){
   opts=opts||{}; priceOf=priceOf||G.C.p;
   const {states,acts,done,safe,menu}=G, N=states.length;
-  const cost=menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0));
+  const trueCost=menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0));
+  // A step that costs nothing could be repeated for ever at no cost, and then a plan that never ends would look
+  // as good as one that does. Every step is given a price of at least a billionth of an Exalted Orb while solving.
+  const floored=trueCost.some(c=>!(c>=SOLVER_MIN_STEP)), cost=floored?trueCost.map(c=>c>=SOLVER_MIN_STEP?c:SOLVER_MIN_STEP):trueCost;
   const live=[]; for(let i=0;i<N;i++) if(safe[i] && !done[i]) live.push(i);
   // Only steps that stay among the positions with a certain finish; of two that do exactly the same, the cheaper.
   const usable=new Array(N).fill(null);
   for(const i of live) usable[i]=solverPrune(acts[i].filter(a=>{ for(let k=0;k<a.to.length;k++) if(!safe[a.to[k]]) return false; return true; }),cost);
-  // A first plan that finishes for certain, then improved round by round: the plan of an earlier solution of the
-  // same graph when one is given (opts.from; a small change of prices then needs few rounds), else the graph's own.
+  // The plan to start from: that of an earlier solution of the same graph when one is given (opts.from; a small
+  // change of prices then needs few rounds), else a first plan made from the prices.
   const from=opts.from&&opts.from.states===states?opts.from.choice:null;
-  const choice=new Array(N).fill(null); for(const i of live) choice[i]=(from&&from[i])||G.first[i];
-  let V=new Float64Array(N), rounds=0, changed=true;
-  const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity;
-  const value=(i,a)=>{ let self=0,sum=cost[a.m]; for(let k=0;k<a.to.length;k++){ if(a.to[k]===i) self+=a.p[k]; else sum+=a.p[k]*V[a.to[k]]; } return self>=1-1e-12?Infinity:sum/(1-self); };
-  // Every round ends with a plan that finishes for certain and whose cost is known exactly, so the work can be cut
-  // short (opts.maxRounds, opts.maxMs): the plan in hand is then valid, only not proven to be the cheapest.
-  let stopped=false;
-  while(changed && !stopped){
-    rounds++; changed=false;
-    V=solverExactValues(N,i=>choice[i],cost);
-    for(let i=0;i<N;i++) if(!safe[i]) V[i]=Infinity;
-    if(rounds>=(opts.maxRounds||200) || clock()>=until){ stopped=true; break; }
-    for(const i of live){
-      const now=value(i,choice[i]); let bv=now, ba=choice[i];
-      for(const a of usable[i]){ if(a===choice[i]) continue; const v=value(i,a); if(v<bv*(1-1e-10)-1e-12){ bv=v; ba=a; } }
-      if(ba!==choice[i]){ choice[i]=ba; changed=true; }
+  const choice=from?from.slice():solverFirstPlan(G,live,usable,cost);
+  for(const i of live){ if(!choice[i]) choice[i]=G.first[i]; if(usable[i].indexOf(choice[i])<0) usable[i].push(choice[i]); }
+  // The same steps once more in flat arrays, for the passes: per step its price, 1 / (1 - chance of no change) and
+  // its results other than "no change".
+  let steps=0, results=0; for(const i of live){ steps+=usable[i].length; for(const a of usable[i]) results+=a.to.length; }
+  const uFrom=new Int32Array(N+1), uCost=new Float64Array(steps), uInv=new Float64Array(steps), uEdge=new Int32Array(steps+1), uAct=new Array(steps),
+    eTo=new Int32Array(results), eP=new Float64Array(results), cu=new Int32Array(N).fill(-1);
+  { let u=0,e=0, at=0;
+    for(let i=0;i<N;i++){
+      uFrom[i]=u; if(at>=live.length || live[at]!==i) continue; at++;
+      for(const a of usable[i]){
+        let self=0; uEdge[u]=e;
+        for(let k=0;k<a.to.length;k++){ if(a.to[k]===i) self+=a.p[k]; else { eTo[e]=a.to[k]; eP[e]=a.p[k]; e++; } }
+        uCost[u]=cost[a.m]; uInv[u]=self>=1-1e-12?0:1/(1-self); uAct[u]=a; if(a===choice[i]) cu[i]=u; u++;
+      }
     }
+    uFrom[N]=u; uEdge[u]=e; }
+  let V=new Float64Array(N), rounds=0, converged=false;
+  const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity, passes=opts.passes==null?SOLVER_PASSES:opts.passes;
+  // One pass over the positions, cheapest to finish first: each takes its cheapest step given the costs so far and
+  // its own cost is lowered to match. Costs only ever go down, and never below those of the best plan.
+  const pass=order=>{
+    let switched=0;
+    for(let n=0;n<order.length;n++){
+      const i=order[n], now=cu[i]; let bu=now, sum=uCost[now];
+      for(let e=uEdge[now],end=uEdge[now+1];e<end;e++) sum+=eP[e]*V[eTo[e]];
+      let bv=sum*uInv[now];
+      for(let u=uFrom[i],last=uFrom[i+1];u<last;u++){
+        if(u===now || uInv[u]===0) continue;
+        sum=uCost[u]; for(let e=uEdge[u],end=uEdge[u+1];e<end;e++) sum+=eP[e]*V[eTo[e]];
+        const v=sum*uInv[u]; if(v<bv*(1-1e-9)-1e-12){ bv=v; bu=u; }
+      }
+      if(bu!==now){ cu[i]=bu; choice[i]=uAct[bu]; switched++; }
+      if(bv<V[i]) V[i]=bv;
+    }
+    return switched;
+  };
+  const exact=()=>{ const v=solverExactValues(N,i=>choice[i],cost); for(let i=0;i<N;i++) if(!safe[i]) v[i]=Infinity; return v; };
+  // Every round begins with a plan that finishes for certain and its exact cost, so the work can be cut short
+  // (opts.maxRounds, opts.maxMs): the plan in hand is then valid, only not proven to be the cheapest.
+  const trace=opts.trace?[]:null, order=Int32Array.from(live); let before=Infinity, stalled=0;
+  for(;;){
+    rounds++;
+    const t0=trace?clock():0;
+    V=exact();
+    const t1=trace?clock():0;
+    // A round that lowers the costs by less than the arithmetic can tell apart has found nothing: two such rounds
+    // end the search (otherwise two plans of the same cost could be swapped for ever).
+    let total=0; for(const i of live) total+=V[i];
+    stalled=before-total>1e-9*total?0:stalled+1; before=Math.min(before,total);
+    if(stalled>=2){ converged=true; break; }
+    if(rounds>=(opts.maxRounds||200) || clock()>=until) break;
+    order.sort((x,y)=>V[x]-V[y]); const value=V[G.start], kept=V.slice();
+    const first=pass(order);
+    if(!first){ converged=true; V=kept; break; }               // no position found a cheaper step: these exact costs are the answer
+    let more=0; for(let n=1;n<passes;n++){ const sw=pass(order); more+=sw; if(!sw) break; }
+    if(trace) trace.push({round:rounds,exactMs:t1-t0,passesMs:clock()-t1,value,switchedFirst:first,switchedLater:more});
   }
-  return Object.assign({},G,{choice,V,cost,certain:!!safe[G.start],expected:V[G.start],rounds,converged:!changed&&!stopped});
+  // The cost reported is that of the plan at the real prices.
+  if(floored){ V=solverExactValues(N,i=>choice[i],trueCost); for(let i=0;i<N;i++) if(!safe[i]) V[i]=Infinity; }
+  return Object.assign({},G,{choice,V,cost:trueCost,certain:!!safe[G.start],expected:V[G.start],rounds,converged,trace});
 }
+const SOLVER_MIN_STEP=1e-9, SOLVER_PASSES=12;
 function solveCraft(C,opts){ return solverSolve(solverGraph(C,opts),null,opts); }
 // Drop a step that does exactly what a cheaper step does: it can never be part of a cheaper plan.
 function solverPrune(list,cost){
