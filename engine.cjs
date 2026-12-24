@@ -17,7 +17,8 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // the solver (renderer/craft-solver.js)
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
-  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck'];
+  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck',
+  'solverFollow'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -50,6 +51,9 @@ function createEngine({extra = ''} = {}) {
 // prices: {name: Exalted Orbs} for this call only, by in-game name ("Orb of Annulment": 124). They count as the
 //   caller's own prices; a name that is not given falls back as usual (built-in estimate, then a guess).
 // basePrice: what a fresh base of the same kind costs, in Exalted Orbs. Without it the planner never starts over.
+// startPrice: what another item like the starting one (start) costs, in Exalted Orbs: a bought Magic base with a
+//   chosen modifier, a base with a fractured modifier. With it the solver can give an item up for another such
+//   item; the first one is not part of the cost. It needs a start.
 // Two settings of the goal. The solver follows them; the staged strategies always aim for every wanted modifier and
 // remove everything else, and the result says so (goalNote).
 //   leftovers: true   modifiers that were not asked for may stay on the finished item. Those in start.remove still go.
@@ -65,9 +69,11 @@ function createEngine({extra = ''} = {}) {
 //   price at all is left out of the plan and named in solver.leftOut; guessed: true keeps such tools in at the
 //   engine's rough guess, and the plan is then marked as not reliable.
 function planItem(E, args) {
-  const {prices = null, basePrice = null} = args;
+  const {prices = null, basePrice = null, startPrice = null} = args;
   if (prices != null && (typeof prices !== 'object' || Array.isArray(prices))) throw Error('prices must be an object of name: Exalted Orbs');
   if (basePrice != null && !(typeof basePrice === 'number' && Number.isFinite(basePrice) && basePrice >= 0)) throw Error('basePrice must be a number of Exalted Orbs, 0 or more');
+  if (startPrice != null && !(typeof startPrice === 'number' && Number.isFinite(startPrice) && startPrice >= 0)) throw Error('startPrice must be a number of Exalted Orbs, 0 or more');
+  if (startPrice != null && !args.start) throw Error('startPrice needs a start: the item that is bought again');
   if (prices == null && basePrice == null) return planWith(E, args);
   // The engine reads prices through its PRICES object: put the caller's in for this call and take them out again.
   const P = E.PRICES, saved = {loaded: P.loaded, byName: P.byName, meta: P.meta, basePrice: P.basePrice};
@@ -85,7 +91,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, leftovers = false, atLeast = null, solver = {}}) {
+function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, leftovers = false, atLeast = null, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -110,7 +116,7 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (typeof leftovers !== 'boolean') throw Error('leftovers must be a boolean');
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, leftovers, atLeast};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, leftovers, atLeast};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
@@ -155,6 +161,7 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
     // and every assumption the plan makes, as plain sentences.
     oddsBasis: E.weightsKnown(base) ? 'community' : 'placeholder', caveats: choice ? E.oddsCaveats(C, choice.policy) : E.oddsCaveats(C, null),
     basePriceExalted: C.basePrice == null ? undefined : C.basePrice,
+    startPriceExalted: C.startPrice == null ? undefined : C.startPrice,
     solver: solved, solverSha256: E.solverSha256,
     // The goal as set (how many of the wanted modifiers, which are a must, whether others may stay), and what the
     // staged strategy does about it: it always aims for every wanted modifier and removes everything else.

@@ -6,23 +6,28 @@ const checker = require('./rules.cjs');
 // The engine's item, as the checker's. base is the raw record from renderer/data.js.
 function itemOf(E, C, st) {
   return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0, plusCrafted: C.extraCrafted ? 1 : 0, pending: st.pending || 0,
+    owed: st.pending > 0 && st.owed ? {side: st.owed.side === 'any' ? null : st.owed.side, minLevel: st.owed.minLvl} : null,
     corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
     mods: st.mods.map(m => ({id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured}))};
 }
-// The in-game names of what a step uses up, from the engine's ledger of that step. Two steps use up no item:
-// a further modifier of an Orb of Alchemy (kind "roll", empty ledger) and a fresh base (ledger "base:new").
+// The in-game names of what a step uses up, from the engine's ledger of that step. Three steps use up no currency:
+// a further modifier that the last orb owes (kind "roll", empty ledger), a fresh base (ledger "base:new") and
+// another item like the starting one (ledger "base:start").
 function toolsOf(E, ledger, kind) {
-  if (kind === 'roll') return [checker.NEXT_ALCHEMY];
+  if (kind === 'roll') return [checker.NEXT_OWED];
   return Object.keys(ledger || {}).map(key => {
     const i = key.indexOf(':'), what = key.slice(0, i), name = key.slice(i + 1);
     if (what === 'orb') return E.ORBS[name] ? E.ORBS[name].n : 'unknown orb ' + name;
     if (what === 'omen') return E.OMENS[name] ? E.OMENS[name].n : 'unknown omen ' + name;
-    if (what === 'base') return checker.NEW_BASE;
+    if (what === 'base') return name === 'start' ? checker.SAME_ITEM : checker.NEW_BASE;
     return name;                                     // essences are entered under their own name
   });
 }
+// What the checker is told about the craft besides the item: the league, and the item the craft started from (for
+// the step that takes another one like it).
+const optionsOf = (E, C) => ({league: C.league || 'challenge', start: itemOf(E, C, E.craftStart(C))});
 const modKey = m => m ? `${m.id}|${m.tier == null ? m.ti : m.tier}` : '-';
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
 const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
 const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? r.fractured.id : '-'].join(' ');
@@ -35,7 +40,7 @@ function replayTrial(E, C, trial) {
   const start = checker.problems(item);
   start.forEach(p => found.push({step: -1, rule: 'start:' + p.rule, text: p.text}));
   trial.trace.forEach((step, i) => {
-    const tools = toolsOf(E, step.ledger, step.kind), verdict = checker.use(item, tools, {league: C.league || 'challenge'});
+    const tools = toolsOf(E, step.ledger, step.kind), verdict = checker.use(item, tools, optionsOf(E, C));
     const where = {step: i, kind: step.kind, tools};
     if (verdict.refused) found.push({...where, rule: verdict.rule, text: verdict.refused});
     else if (verdict.unsettled) found.push({...where, rule: 'unsettled:' + verdict.rule, text: verdict.unsettled});
@@ -59,7 +64,7 @@ function replayTrial(E, C, trial) {
 //   chances-differ            both allow it and disagree on the results or their chances
 function compareAction(E, C, st, action) {
   const item = itemOf(E, C, st), tools = toolsOf(E, action.ledger, action.kind);
-  const verdict = checker.use(item, tools, {league: C.league || 'challenge'});
+  const verdict = checker.use(item, tools, optionsOf(E, C));
   const league = C.league || 'challenge';
   const engineReason = Object.keys(action.ledger || {}).some(k => !E.toolAvailable(k, league)) ? 'tool_unavailable_in_league' : E.craftRefusal(C, st, action);
   const base = {tools, engineReason, rule: verdict.rule || null, text: verdict.refused || verdict.unsettled || null};
@@ -73,4 +78,4 @@ function compareAction(E, C, st, action) {
   return {agree: true, results: theirs.size, ...base};
 }
 
-module.exports = {itemOf, toolsOf, itemKey, replayTrial, compareAction, engineResultKey, checkerResultKey};
+module.exports = {itemOf, toolsOf, optionsOf, itemKey, replayTrial, compareAction, engineResultKey, checkerResultKey};

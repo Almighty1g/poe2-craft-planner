@@ -54,6 +54,14 @@ Prices for one call: `prices: {'Orb of Annulment': 124, ...}` (Exalted Orbs, by 
 caller's own prices and are gone after the call) and `basePrice: 5`, what a fresh base of the same kind costs.
 Without a base price the planner never starts over. The page sets the same through `PRICES.basePrice`.
 
+A craft can also start from a bought item: a Magic base that already has the modifier that is hard to roll, or a base
+with a fractured modifier. Give it as `start` and say what another one like it costs with `startPrice: 40`
+(`opts.startPrice` of `simCtx`, or `PRICES.startPrice`). The solver can then give an item up for another such item,
+as players do, and takes whichever way of starting over is cheaper for each item when both prices are known. The
+first item is not part of the cost. The plan says how often it buys again (`solver.startOver.boughtAgain`) and that
+it assumes such an item is for sale at that price whenever one is needed. In the played-out counts these items are
+under `base:start`, next to `base:new` for fresh bases.
+
 ### The order of steps, worked out per craft
 `planItem` also answers under `solver`. Where the tested strategies above follow a fixed order of stages, the
 solver finds, for every item that can come up during the craft, the step that makes the expected total cost
@@ -104,9 +112,21 @@ modifiers that are neither wanted nor in a wanted modifier's way without naming 
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
 numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Omen of Whittling and desecration are not part of the search yet.
 
+A step that adds more than one modifier (an Orb of Alchemy: four; an Exalted Orb with Omen of Greater Exaltation:
+two) is listed once, with the items it ends on. The omen is used only when two slots are open, on the side omen's
+side when one is used with it; players report that the orb is refused otherwise, and a plan that uses the omen says
+which parts of that are not confirmed in game. Omen of Catalysing Exaltation is not part of the planner yet.
+`positions` counts the items between steps.
+
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
 `E.solverForPage(C)`, which never throws and returns `{plan, sim, html}`.
+
+A method of your own can be priced against the plan: `E.solverFollow(plan.solution, rule)` asks
+`rule(item, steps, id)` for a step on every item the method can come to and returns its expected cost, or says that
+the rule has no step for some item (`no-step`) or can go on for ever (`not-certain`). `item` is the position as data,
+`steps` the steps the search knows for it. The plan never costs more than a method that can be written this way;
+`tests/solver.test.cjs` holds methods players describe as such rules.
 
 The crafting rules themselves can be asked directly. With `C = E.planContext(...)` and an item
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`

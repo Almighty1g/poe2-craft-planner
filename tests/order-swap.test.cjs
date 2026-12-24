@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine} = require('../engine.cjs');
-const {prng, pick} = require('./support/random-crafts.cjs');
+const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const checker = require('./checker/rules.cjs');
 const order = require('./checker/order.cjs');
 const bridge = require('./checker/bridge.cjs');
@@ -46,14 +46,18 @@ function engineSwapped(C, start, units, i) {
 // each, except that an Orb of Alchemy and the three modifiers that follow it at once are one unit.
 function walks(seed, count) {
   const R = prng(seed), bases = Object.values(E.BASES), out = [];
-  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart'];
+  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart', 'rebuy'];
   for (let n = 0; n < count; n++) {
-    const base = pick(R, bases), opts = {extraSuffix: R() < 0.15 && E.canSocketAugment(base), basePrice: R() < 0.5 ? 5 : null};
-    const C = Object.assign(E.planContext(base, [], [], [], pick(R, [20, 35, 50, 64, 82, 82]), 'normal', 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
+    const base = pick(R, bases), opts = {extraSuffix: R() < 0.15 && E.canSocketAugment(base), basePrice: R() < 0.5 ? 5 : null}, itemLvl = pick(R, [20, 35, 50, 64, 82, 82]);
+    // One craft in four starts from a bought item (Magic or Rare, sometimes with a fractured or crafted modifier)
+    // that can be bought again.
+    const bought = R() < 0.25 ? randomStart(E, R, base, itemLvl, opts) : null;
+    if (bought) opts.startPrice = 7;
+    const C = Object.assign(E.planContext(base, bought ? bought.mods : [], [], [], itemLvl, bought ? bought.rarity : 'normal', bought ? 'finish' : 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
     const start = E.craftStart(C); let st = start; const units = [];
     for (let k = 0, len = 3 + Math.floor(R() * 10); k < len || st.pending > 0; k++) {
       // Starting over is always possible once a base price is known; keep it occasional, or it crowds out the rest.
-      const legal = E.legalCraftActions(C, st).filter(x => x.kind !== 'restart' || R() < 0.12);
+      const legal = E.legalCraftActions(C, st).filter(x => (x.kind !== 'restart' && x.kind !== 'rebuy') || R() < 0.12);
       if (!legal.length) break;
       // Lean towards the rarer tools so that every kind of pair turns up; take only a step the checker allows too.
       let a = null;
@@ -80,7 +84,7 @@ const SWAPS = (() => {
   const kinds = {same: 0, differs: 0, impossible: 0, illegal: 0}, unexplained = [], disagreements = [], used = {}, pairs = {};
   let total = 0;
   for (const w of WALKS) {
-    const item0 = bridge.itemOf(E, w.C, w.start), opts = {league: w.C.league};
+    const item0 = bridge.itemOf(E, w.C, w.start), opts = {league: w.C.league, start: item0};
     const replayed = order.replay(item0, w.units.flat(), opts);
     assert.ok(replayed.ok, 'the walk itself is legal for the checker');
     let done = 0;
@@ -120,16 +124,16 @@ test('the engine says the same as the checker about every exchange, apart from t
 
 test('every entry of the precedence table is seen at work', () => {
   // Entries about two steps that cannot both be in one legal craft are checked directly, below.
-  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'FR22', 'RS1', 'RS2', 'RS3']);
+  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3']);
   const idle = order.PRECEDENCE.filter(e => !direct.has(e.id) && !SWAPS.used[e.id]).map(e => e.id);
   assert.deepEqual(idle, []);
 });
 
 test('steps that close a later step off: after the first, the second is refused on every item reached', () => {
-  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'FR22', 'RS1', 'RS2', 'RS3'];
+  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3'];
   const closes = order.PRECEDENCE.filter(e => e.relation === 'closes' && ids.includes(e.id)), seen = {};
   for (const w of WALKS.slice(0, 400)) {
-    const item0 = bridge.itemOf(E, w.C, w.start), steps = w.units.flat(), replayed = order.replay(item0, steps, {league: w.C.league});
+    const item0 = bridge.itemOf(E, w.C, w.start), steps = w.units.flat(), replayed = order.replay(item0, steps, {league: w.C.league, start: item0});
     let st = w.start;
     steps.forEach((s, i) => {
       const before = i ? replayed.items[i - 1] : item0, la = order.labels(before, s);
@@ -142,7 +146,7 @@ test('steps that close a later step off: after the first, the second is refused 
           const tools = bridge.toolsOf(E, a.ledger, a.kind);
           if (a.kind === 'roll' || !Object.keys(a.ledger).every(k => E.toolAvailable(k, w.C.league))) continue;
           if (!order.labels(item, {tools}).has(e.later)) continue;
-          const verdict = checker.use(item, tools, {league: w.C.league});
+          const verdict = checker.use(item, tools, {league: w.C.league, start: item0});
           assert.ok(!verdict.results, `${e.id}: the checker allows [${tools.join(' + ')}] right after [${s.tools.join(' + ')}]`);
           assert.notEqual(E.craftRefusal(w.C, st, a), null, `${e.id}: the engine allows [${tools.join(' + ')}] right after [${s.tools.join(' + ')}]`);
           seen[e.id] = (seen[e.id] || 0) + 1;
@@ -151,4 +155,33 @@ test('steps that close a later step off: after the first, the second is refused 
     });
   }
   assert.deepEqual(closes.map(e => e.id).filter(id => !seen[id]), [], 'each of these entries was met');
+});
+
+test('SL6: Omen of Greater Exaltation needs two open slots, so the removal that opens the second one comes first; used the other way round the orb is refused', () => {
+  // A Rare amulet with five modifiers and one open slot: an Annulment, then an Exalted Orb with the omen and its
+  // second modifier. With a side omen the open slot is on that side, and the Annulment takes a modifier there.
+  const base = E.BASES['2'], C = Object.assign(E.planContext(base, [], [], [], 82, 'normal', 'custom'), {league: 'challenge'});
+  const raw = name => base.mods.find(m => m.name === name && !m.des), rare = names => ({rarity: 'rare', mods: names.map(n => E.sMod(raw(n), 0))});
+  const openSuffix = rare(['+# to maximum Life', '+# to maximum Mana', '+# to Spirit', '+#% to Fire Resistance', '+#% to Cold Resistance']);
+  const openPrefix = rare(['+# to maximum Life', '+# to maximum Mana', '+#% to Fire Resistance', '+#% to Cold Resistance', '+# to Strength']);
+  const menu = E.craftMenu(C), annul = menu.find(a => a.kind === 'annul' && a.side === 'any'), roll = menu.find(a => a.kind === 'roll');
+  const stepOf = (a, r) => ({action: a, result: resultKey(r), tools: bridge.toolsOf(E, a.ledger, a.kind),
+    removed: r.removed ? {id: r.removed.id, tier: r.removed.ti} : null, added: r.added ? {id: r.added.id, tier: r.added.ti} : null, fractured: r.fractured ? r.fractured.id : null});
+  for (const side of ['any', 'prefix', 'suffix']) {
+    const start = side === 'prefix' ? openPrefix : openSuffix;
+    const two = menu.find(a => a.kind === 'exalt' && a.two && a.orb === 'exalt' && a.side === side);
+    assert.equal(E.craftRefusal(C, start, two), 'needs_two_open_slots', 'one open slot is not enough');
+    // The Annulment takes a modifier of the side the omens will fill (any side without a side omen).
+    const gone = E.craftOutcomes(C, start, annul).find(o => side === 'any' || o.removed.type === side);
+    let st = E.craftResultState(start, gone); const units = [[stepOf(annul, gone)], []];
+    const first = E.craftOutcomes(C, st, two)[0]; units[1].push(stepOf(two, first)); st = E.craftResultState(st, first);
+    const second = E.craftOutcomes(C, st, roll)[0]; units[1].push(stepOf(roll, second)); st = E.craftResultState(st, second);
+    assert.equal(st.mods.length, 6);
+    const item0 = bridge.itemOf(E, C, start), theirs = order.swapped(item0, units, 0, {league: 'challenge'}), mine = engineSwapped(C, start, units, 0);
+    assert.equal(theirs.kind, 'illegal'); assert.equal(theirs.rule, 'needs-two-open-slots'); assert.equal(theirs.failing, 'the later step, used first');
+    assert.equal(mine.kind, 'illegal'); assert.equal(mine.reason, 'needs_two_open_slots');
+    const explained = order.explains(order.labels(item0, units[0]), order.labels(order.replay(item0, units[0], {league: 'challenge'}).item, units[1]), 'illegal').map(e => e.id);
+    assert.ok(explained.includes('SL6'), `explained by ${explained.join(', ')}`);
+    assert.ok(order.labels(item0, units[1]).has('two-at-once') && !order.labels(item0, [{tools: ['Exalted Orb']}]).has('two-at-once'));
+  }
 });

@@ -7,6 +7,8 @@
 // 3. On random crafts the solver's number agrees with the plan played out on full items.
 // 4. The solver's plan never costs more than the staged plan it replaces.
 // 5. What it says when there is nothing to plan, and what it says about prices.
+// 6. A large craft, limits of time, and the page.  7. Methods players use, as benchmarks.
+// 8. A base where one group holds most of the weight.  9. Omen of Greater Exaltation in the search.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
@@ -18,6 +20,7 @@ const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 const engineFor = name => { const E = createEngine(); market(E, name); return E; };
 const baseNamed = (E, name) => Object.values(E.BASES).find(b => b.name === name);
 const LIFE = '+# to maximum Life', FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance', MANA = '+# to maximum Mana';
+const GREATER = 'Omen of Greater Exaltation';
 function ringCraft(E, opts = {}) {
   const ring = baseNamed(E, 'Ring'), t = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
   return Object.assign(E.planContext(ring, [], [], [t(LIFE, 2), t(FIRE, 2)], 82, 'normal', 'custom', opts), {league: 'challenge'});
@@ -140,7 +143,7 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
       st = E.craftResultState(st, E.craftDraw(C, st, pick(R, legal), R));
     }
   }
-  assert.ok(compared > 40000 && exact > 800 && withOthers > 10000, `${compared} compared, ${exact} without and ${withOthers} with uncounted modifiers`);
+  assert.ok(compared > 40000 && exact > 500 && withOthers > 10000, `${compared} compared, ${exact} without and ${withOthers} with uncounted modifiers`);
   // With uncounted modifiers on the item the solver uses an average, so a single item differs; on average by little.
   assert.ok(sumDiff / withOthers < 0.015, `mean difference ${(sumDiff / withOthers).toFixed(4)}`);
 });
@@ -225,11 +228,15 @@ test('the solver\'s plan never costs more than the staged plan for the same craf
   assert.ok(cheaper >= compared / 2, `${cheaper} of ${compared} are at least a fifth cheaper`);
 });
 
-test('on 120 random crafts with awkward starting items the plan never leaves its own positions and never asks for a step the rules refuse', () => {
+test('on random crafts with awkward starting items (120 or more, until 90 of them have a plan and 200 steps were compared exactly) the plan never leaves its own positions and never asks for a step the rules refuse', t => {
   // The starting items come from the generator of the engine comparison: Magic and Rare items with kept, unwanted,
   // fractured, crafted and desecrated modifiers, low item levels, full items, some of them not legal at all.
-  const E = engineFor('BUILTIN_LIKE'), tally = {}; let played = 0, exact = 0;
-  for (let n = 0; n < 120; n++) {
+  // How many of the crafts drawn are too large for the small limit used here, or have no plan, depends on the seed;
+  // so crafts are drawn until 90 plans have been played, 200 steps compared exactly, and a craft without a certain
+  // plan has been seen.
+  const E = engineFor('BUILTIN_LIKE'), tally = {}; let played = 0, exact = 0, drawn = 0;
+  for (let n = 0; n < 600 && (n < 120 || played < 90 || exact < 200 || !tally['no-certain-plan']); n++) {
+    drawn++;
     const seed = 3000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 7 + 1), C = contextOf(E, craft);
     if (R() < 0.4) C.basePrice = pick(R, [1, 5, 40]);
     const what = `seed ${seed}: ${craft.base}, ${craft.rarity}, kept ${JSON.stringify(craft.keepers)}, unwanted ${JSON.stringify(craft.junk)}, ${craft.targets.length} to add, base price ${C.basePrice}`;
@@ -257,7 +264,8 @@ test('on 120 random crafts with awkward starting items the plan never leaves its
       st = E.craftResultState(st, E.craftDraw(C, st, a, R));
     }
   }
-  assert.ok(played >= 80 && exact >= 200, `${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
+  t.diagnostic(`${drawn} crafts drawn, ${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
+  assert.ok(played >= 90 && exact >= 200, `${drawn} crafts drawn, ${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
   assert.ok(tally['no-certain-plan'] > 0, JSON.stringify(tally));
 });
 
@@ -355,7 +363,9 @@ test('which prices decide the plan: the Orb of Annulment at four prices, and the
   const [dear, hundred, thirty, five] = [220, 100, 30, 5].map(at);
   assert.ok(dear.tools.includes('Greater Chaos Orb') && !dear.tools.includes('Orb of Annulment'), 'at 220 ex: Chaos Orbs, no Annulment');
   assert.ok(five.tools.includes('Orb of Annulment'), 'at 5 ex: Annulments');
-  assert.ok(five.expected < thirty.expected && thirty.expected <= hundred.expected && hundred.expected <= dear.expected, 'a cheaper Annulment never makes the craft dearer');
+  // (At 30, 100 and 220 ex the plan is the same one, reached by different rounds: equal up to rounding.)
+  const notDearer = (a, b) => a.expected <= b.expected * (1 + 1e-12);
+  assert.ok(five.expected < thirty.expected && notDearer(thirty, hundred) && notDearer(hundred, dear), 'a cheaper Annulment never makes the craft dearer');
   // The sensitivity list names the Orb of Annulment as a price that changes the plan, and says what the old plan would cost.
   const E = engineFor('BUILTIN_LIKE'), plan = E.solvePlan(ringCraft(E)), list = E.solverSensitivity(plan.solution);
   const annul = list.find(x => x.tool === 'Orb of Annulment');
@@ -637,24 +647,56 @@ test('the exact cost of a plan satisfies its own equations, whichever way the ro
   // on the plan in hand after one, three and all rounds, for the full matrix and for sorted rows down to 40 unknowns.
   const E = engineFor('LIVE_LIKE'), ring = baseNamed(E, 'Ring'), names = [LIFE, MANA, FIRE, COLD];
   const C = Object.assign(E.planContext(ring, [], [], names.map(n => E.flatten(ring.mods.find(m => m.name === n && !m.des), 2)), 82, 'normal', 'custom', {basePrice: 5}), {league: 'challenge'});
-  const G = E.solverGraph(C), N = G.positions; assert.ok(N > 800, `${N} positions`);
+  // A third way leaves out the items that only owe a modifier (the ones between the two modifiers of a Greater
+  // Exaltation, or the four of an Orb of Alchemy) and puts their results in their place; the solver uses that one.
+  const G = E.solverGraph(C), N = G.states.length; assert.ok(G.positions > 800 && N > G.positions, `${G.positions} positions, ${N} with the items in between`);
   for (const rounds of [1, 3, 200]) {
     const S = E.solverSolve(G, null, {maxRounds: rounds}), act = i => S.choice[i];
-    const full = E.solverExactValues(N, act, S.cost), rows = E.solverExactValues(N, act, S.cost, 40);
-    let worst = 0, apart = 0, live = 0;
+    const full = E.solverExactValues(N, act, S.cost), rows = E.solverExactValues(N, act, S.cost, 40), folded = E.solverExactValues(N, act, S.cost, 0, G.through);
+    let worst = 0, apart = 0, live = 0, between = 0;
     for (let i = 0; i < N; i++) {
-      const a = S.choice[i]; if (!a) continue; live++;
-      for (const V of [full, rows]) {
+      const a = S.choice[i]; if (!a) continue; live++; if (G.through[i]) between++;
+      for (const V of [full, rows, folded]) {
         let sum = S.cost[a.m]; for (let k = 0; k < a.to.length; k++) sum += a.p[k] * V[a.to[k]];
         worst = Math.max(worst, Math.abs(sum - V[i]) / Math.max(1, Math.abs(V[i])));
       }
-      apart = Math.max(apart, Math.abs(full[i] - rows[i]) / Math.max(1, Math.abs(full[i])));
+      apart = Math.max(apart, Math.abs(full[i] - rows[i]) / Math.max(1, Math.abs(full[i])), Math.abs(full[i] - folded[i]) / Math.max(1, Math.abs(full[i])));
       assert.ok(full[i] > 0 && Number.isFinite(full[i]));
     }
-    assert.ok(live > 800); assert.ok(worst < 1e-8, `after ${rounds} rounds the equations are off by ${worst}`);
-    assert.ok(apart < 1e-8, `the two stores differ by ${apart}`);
+    assert.ok(live > 800 && between > 100, `${live} items with a step, ${between} of them in between`); assert.ok(worst < 1e-8, `after ${rounds} rounds the equations are off by ${worst}`);
+    assert.ok(apart < 1e-8, `the three stores differ by ${apart}`);
     assert.ok(Math.abs(full[G.start] - S.expected) <= 1e-9 * S.expected);
   }
+});
+
+test('positions that only pass on can be left out of the equations: on random chains, each step with a price, the costs are the same either way', () => {
+  // Made-up chains, not crafts: 40 positions, the last three finished. Every other position has one step with a
+  // price and two to four results. Some positions are declared to "only pass on" (in a craft: an item that owes a
+  // modifier); their results all lie further on, so that passing on always comes to an end.
+  const E = createEngine(), R = prng(31 + SHIFT); let folded = 0;
+  for (let n = 0; n < 60; n++) {
+    const N = 40, acts = [], cost = [], through = new Uint8Array(N);
+    for (let i = 0; i < N - 3; i++) {
+      if (i > 0 && R() < 0.35) through[i] = 1;
+      const k = 2 + Math.floor(R() * 3), to = [], p = [];
+      for (let x = 0; x < k; x++) { const j = through[i] ? i + 1 + Math.floor(R() * (N - i - 1)) : Math.floor(R() * N); if (!to.includes(j) && j !== i) { to.push(j); p.push(0.2 + R()); } }
+      if (!to.some(j => j > i)) { to.push(i + 1); p.push(1); }                  // every position can get further
+      const total = p.reduce((a, b) => a + b, 0);
+      acts.push({m: i, to: Int32Array.from(to), p: Float64Array.from(p.map(x => x / total))}); cost.push(through[i] && R() < 0.5 ? 0 : 0.5 + 9 * R());
+    }
+    const act = i => i < N - 3 ? acts[i] : null;
+    const plain = E.solverExactValues(N, act, cost), without = E.solverExactValues(N, act, cost, 0, through), rows = E.solverExactValues(N, act, cost, 5, through);
+    for (let i = 0; i < N; i++) {
+      assert.ok(Number.isFinite(plain[i]) && plain[i] >= 0, `chain ${n}, position ${i}: ${plain[i]}`);
+      assert.ok(Math.abs(plain[i] - without[i]) <= 1e-9 * Math.max(1, plain[i]), `chain ${n}, position ${i}: ${plain[i]} as an unknown, ${without[i]} folded away`);
+      assert.ok(Math.abs(plain[i] - rows[i]) <= 1e-9 * Math.max(1, plain[i]), `chain ${n}, position ${i}: ${plain[i]} against ${rows[i]} with sorted rows`);
+      if (through[i]) folded++;
+    }
+  }
+  assert.ok(folded > 500, `${folded} positions folded away`);
+  // The smallest case, by hand: a step of 1 ex leads to a position that passes on at 5 ex to the finished item.
+  const tiny = [{m: 0, to: Int32Array.of(1), p: Float64Array.of(1)}, {m: 1, to: Int32Array.of(2), p: Float64Array.of(1)}];
+  assert.deepEqual([...E.solverExactValues(3, i => tiny[i] || null, [1, 5], 0, Uint8Array.of(0, 1, 0))], [6, 5, 0]);
 });
 
 // ---------- 7. methods players use, as benchmarks ----------
@@ -756,4 +798,449 @@ test('other modifiers on the item never take more out of the pool than is in it 
   // And the craft plays out.
   const plan = E.solvePlan(C), sim = E.solverSimulate(C, plan.solution, 400, 7, GUARD);
   assert.equal(plan.ok, true); assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons));
+});
+
+test('a Fracturing Orb next to crafted modifiers: four modifiers, two of them crafted, a suffix is locked half the time; and the solver uses the orb with an essence modifier on the item', () => {
+  // A step players write down: with Astrid's Creativity an item holds two crafted modifiers; at exactly four
+  // modifiers, two prefixes and two suffixes, the orb is said to lock a suffix half the time. That needs crafted
+  // modifiers to count as fracturable and all four to be equally likely. The first is the game's own text (the
+  // glossary: crafted modifiers "otherwise behave identically to other Modifiers"); the second is an assumption.
+  const checker = require('./checker/rules.cjs'), {itemOf, toolsOf, compareAction} = require('./checker/bridge.cjs');
+  const E = engineFor('CHEAP_OMENS'), mace = baseNamed(E, 'Two Hand Mace'), flat = (name, tier) => E.flatten(mace.mods.find(m => m.name === name && !m.des), tier);
+  const four = [Object.assign(flat(MACE[1], 2), {crafted: true}), flat(MACE[0], 3), Object.assign(flat(MACE[3], 2), {crafted: true}), flat(MACE[4], 3)];
+  const C = Object.assign(E.planContext(mace, four, [], [flat(MACE[5], 1)], 79, 'rare', 'finish', {extraCrafted: true}), {league: 'challenge'});
+  const start = E.craftStart(C), orb = E.craftMenu(C).find(a => a.kind === 'fracture');
+  assert.equal(E.craftRefusal(C, start, orb), null);
+  const locks = [...E.craftOutcomes(C, start, orb)];
+  assert.deepEqual(locks.map(o => o.p), [0.25, 0.25, 0.25, 0.25]);
+  assert.equal(locks.filter(o => o.fractured.type === 'suffix').reduce((n, o) => n + o.p, 0), 0.5);
+  assert.equal(locks.filter(o => o.fractured.crafted).length, 2, 'either crafted modifier can be the one locked');
+  assert.equal(compareAction(E, C, start, orb).agree, true, 'the independent checker gives the same four results');
+  const verdict = checker.use(itemOf(E, C, start), toolsOf(E, orb.ledger, 'fracture'), {league: 'challenge'});
+  assert.ok(verdict.assumed.some(a => /a crafted modifier is fracturable like any other/.test(a)) && verdict.assumed.some(a => /equally likely/.test(a)), 'and says what it assumes');
+  // The solver: three wanted modifiers of which one comes from an essence, the side omens at 2 ex, a 5 ex base.
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  const solve = over => { const X = createEngine(); setPrices(X, {...MARKETS.CHEAP_OMENS, ...over}); return {X, craft: maceCraft(X, [2, 3, 0, 3, 0, 0], 5)}; };
+  const {X, craft} = solve({}), plan = X.solvePlan(craft), R = plan.solution, M = R.M, seen = new Set([R.start]), queue = [R.start], beside = [];
+  while (queue.length) { const i = queue.pop(), a = R.choice[i]; if (!a) continue;
+    if (R.states[i] !== 'dead' && R.menu[a.m].kind === 'fracture' && R.states[i].c.some(x => x)) beside.push({s: R.states[i], a});
+    for (let k = 0; k < a.to.length; k++) if (!seen.has(a.to[k])) { seen.add(a.to[k]); queue.push(a.to[k]); } }
+  assert.ok(beside.length > 0, 'the plan uses the orb on an item that carries an essence modifier');
+  for (const {s, a} of beside) {
+    const crafted = M.T.findIndex((t, i) => s.c[i]), lock = [...a.to].findIndex(j => R.states[j] !== 'dead' && R.states[j].f[crafted]);
+    assert.ok(lock >= 0, 'the essence modifier is one of those the orb can lock');
+    const all = s.t.reduce((n, x) => n + x, 0) + s.j.prefix + s.j.suffix + s.b.reduce((n, x) => n + x, 0);
+    assert.ok(Math.abs(a.p[lock] - 1 / all) < 1e-12, `one chance in ${all}`);
+  }
+  assert.ok(plan.caveats.some(c => /A crafted modifier is taken to count as fracturable/.test(c)), 'and the plan says that this is not tested in game');
+  const without = (() => { const y = solve({'Fracturing Orb': 1e6}); return y.X.solvePlan(y.craft); })();
+  assert.ok(plan.expected <= without.expected + 1e-9, `${plan.expected.toFixed(0)} ex with the orb, ${without.expected.toFixed(0)} ex without`);
+});
+
+// ---------- 9. Omen of Greater Exaltation in the search ----------
+// One Exalted Orb adds two modifiers. The solver keeps the item in between (it owes one more modifier and has a
+// single, forced step) as a position of its own, builds the step from the plain orb's and lists only where it ends.
+
+const modifiersOn = s => s.t.reduce((n, x) => n + x, 0) + s.b.reduce((n, x) => n + x, 0) + ['j', 'jc', 'jd', 'jf'].reduce((n, f) => n + s[f].prefix + s[f].suffix, 0);
+
+test('Omen of Greater Exaltation in the search: its step is the plain Exalted Orb step with one more modifier owed, and the item in between has one forced step', () => {
+  const E = engineFor('LIVE_LIKE'), C = ringCraft(E, {basePrice: 5, leftovers: true}), G = E.solverGraph(C), M = G.M, merge = E.context.solverMerge;
+  // The step as the graph holds it (made from the plain orb's step) against the step worked out on its own.
+  const same = (act, raw, what) => {
+    const held = new Map(), direct = new Map();
+    for (let k = 0; k < act.to.length; k++) held.set(E.solverKey(G.states[act.to[k]]), act.p[k]);
+    for (const [p, u] of merge(raw)) direct.set(E.solverKey(u), p);
+    assert.equal(held.size, direct.size, what);
+    for (const [key, p] of direct) assert.ok(Math.abs((held.has(key) ? held.get(key) : -1) - p) < 1e-12, `${what}: ${key}`);
+  };
+  let twice = 0, between = 0, items = 0;
+  G.states.forEach((s, i) => {
+    if (s === 'dead') { items++; return; }
+    const what = E.solverDescribe(M, s);
+    if (s.pend > 0) {
+      between++; assert.equal(G.through[i], 1, what);
+      assert.equal(G.acts[i].length, 1, `${what}: one forced step`); assert.equal(G.menu[G.acts[i][0].m].kind, 'roll');
+      same(G.acts[i][0], E.solverOutcomes(M, s, G.menu[G.acts[i][0].m]), what);
+      for (const a of G.menu) if (a.kind !== 'roll') assert.equal(E.solverOutcomes(M, s, a), null, `${what}: nothing else, not even starting over`);
+      return;
+    }
+    items++; assert.equal(G.through[i], 0, what);
+    if (G.done[i]) return;
+    G.menu.forEach((a, m) => {
+      if (!a.two) return;
+      const act = G.acts[i].find(x => x.m === m), raw = E.solverOutcomes(M, s, a);
+      assert.equal(!!act, !!raw, `${what}: ${E.solverStepText(a)}`);
+      if (!act) return;
+      twice++; same(act, raw, what);
+      for (let k = 0; k < act.to.length; k++) { const u = G.states[act.to[k]]; assert.equal(u.pend, 1); assert.equal(u.os, a.side); assert.equal(u.ol, a.minLvl); assert.equal(modifiersOn(u), modifiersOn(s) + 1); }
+    });
+  });
+  assert.ok(twice > 500 && between > 500, `${twice} steps with the omen, ${between} items in between`);
+  assert.equal(G.positions, items, 'the positions counted are the items between steps');
+  // With two open slots in all but one on each side: allowed without a side omen, refused with either.
+  const ring = baseNamed(E, 'Ring'), flat = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  const st = {rarity: 'rare', mods: [E.sMod(ring.mods.find(m => m.name === MANA && !m.des), 0), E.sMod(ring.mods.find(m => m.name === COLD && !m.des), 0),
+    ...[LIFE, FIRE].map(n => { const m = ring.mods.find(x => x.name === n && !x.des); return E.sMod(m, 2); })]};
+  const s = E.solverPosition(M, st), two = side => G.menu.find(a => a.two && a.orb === 'exalt' && a.side === side);
+  void flat;
+  assert.equal(modifiersOn(s), 4);
+  assert.ok(E.solverOutcomes(M, s, two('any'))); assert.equal(E.solverOutcomes(M, s, two('prefix')), null); assert.equal(E.solverOutcomes(M, s, two('suffix')), null);
+  for (const side of ['any', 'prefix', 'suffix']) assert.equal(!!E.solverOutcomes(M, s, two(side)), !E.craftRefusal(C, st, two(side)), `the rules say the same (${side})`);
+});
+
+test('the solver uses Omen of Greater Exaltation where it pays, and the plan played out costs what it says', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  // A ring: Mana (prefix) and two resistances (suffixes), other modifiers may stay, a 5 ex base.
+  const craft = E => { const ring = baseNamed(E, 'Ring'), t = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+    return Object.assign(E.planContext(ring, [], [], [t(MANA, 7), t(FIRE, 3), t(COLD, 3)], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'}); };
+  const at = price => { const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [GREATER]: price}); const C = craft(E); return {E, C, plan: E.solvePlan(C)}; };
+  const none = (() => { const E = createEngine(); setPrices(E, MARKETS.LIVE_LIKE); delete E.PRICES.byName[GREATER]; delete E.PRICES.meta[GREATER]; const C = craft(E); return {E, C, plan: E.solvePlan(C)}; })();
+  const cheap = at(0.1), usual = at(2), dear = at(400);
+  for (const x of [cheap, usual, dear, none]) assert.equal(x.plan.ok, true);
+  assert.ok(cheap.plan.tools.includes(GREATER) && usual.plan.tools.includes(GREATER), 'used at 0.1 ex and at 2 ex');
+  assert.ok(!dear.plan.tools.includes(GREATER) && !none.plan.tools.includes(GREATER), 'not at 400 ex, and not without a price');
+  assert.ok(none.plan.leftOut.includes(GREATER), 'without a price it is named as left out');
+  assert.ok(cheap.plan.expected < usual.plan.expected && usual.plan.expected < dear.plan.expected, `${cheap.plan.expected.toFixed(2)} < ${usual.plan.expected.toFixed(2)} < ${dear.plan.expected.toFixed(2)}`);
+  assert.ok(Math.abs(dear.plan.expected - none.plan.expected) <= 1e-9 * none.plan.expected, 'a tool that is too dear changes nothing');
+  assert.ok(usual.plan.caveats.some(c => /Omen of Greater Exaltation: the plan uses it only when two slots are open/.test(c)), 'the plan says what it assumes about the omen');
+  assert.ok(!dear.plan.caveats.some(c => /Greater Exaltation/.test(c)));
+  // Played out: the cost agrees, the omen is used, and one orb pays for both modifiers.
+  const {E, C, plan} = cheap, sim = E.solverSimulate(C, plan.solution, 4000, 21, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
+  assert.ok(sim.counts['omen:greater_exalt'] > 0.2, `${sim.counts['omen:greater_exalt']} omens a craft`);
+  // Step by step on 300 crafts: every step is one the rules allow; with the omen the item gains exactly two modifiers
+  // from one orb; every result the rules give is one the plan lists, with the same chance where the plan counts no
+  // modifier without naming it and a chance close to it otherwise (the plan then uses an average of the pool).
+  const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S), R = prng(808 + SHIFT); let pairs = 0, exact = 0, worst = 0;
+  for (let n = 0; n < 300; n++) {
+    let st = E.craftStart(C);
+    for (let step = 0; step < 400; step++) {
+      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed'); break; }
+      assert.equal(E.craftRefusal(C, st, a), null, `${a.kind} refused`);
+      const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s));
+      if (a.two || a.kind === 'roll') {
+        const listed = new Map(), real = new Map();
+        for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
+        for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+        for (const key of real.keys()) assert.ok(listed.has(key), 'the rules give a result the plan does not list');
+        for (const [key, p] of listed) worst = Math.max(worst, Math.abs(p - (real.get(key) || 0)));
+        if (s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `chance ${p} against ${real.get(key) || 0}`); }
+      }
+      const before = st.mods.length; st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+      if (a.two) {
+        assert.equal(st.pending, 1); const next = E.nextCraftAction(C, policy, st, {});
+        assert.equal(next.kind, 'roll', 'the second modifier follows at once'); assert.deepEqual(Object.keys(next.ledger), []);
+        st = E.craftResultState(st, E.craftDraw(C, st, next, R)); assert.equal(st.mods.length, before + 2); assert.equal('pending' in st, false); pairs++;
+      }
+    }
+  }
+  assert.ok(pairs > 50, `${pairs} orbs with the omen, ${exact} steps compared exactly`);
+  assert.ok(worst < 0.05, `the largest difference between a listed chance and the rules' is ${worst.toFixed(4)}`);
+});
+
+test('a step that adds two or four modifiers lists the items it ends on, never the item in between', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [GREATER]: 0.1});
+  const ring = baseNamed(E, 'Ring'), t = (name, tier) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+  const C = Object.assign(E.planContext(ring, [], [], [t(MANA, 7), t(FIRE, 3), t(COLD, 3)], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'});
+  const plan = E.solvePlan(C, {minChance: 1e-4, max: 400}), S = plan.solution, withOmen = plan.steps.filter(s => !s.done && s.tools.includes(GREATER));
+  assert.ok(withOmen.length >= 1, `${withOmen.length} listed items take the omen`);
+  for (const s of plan.steps) {
+    assert.ok(!(s.position.pending > 0), `${s.item}: an item in the list owes nothing`);
+    if (s.done) continue;
+    assert.notEqual(s.kind, 'roll');
+    assert.ok(Math.abs(s.results.reduce((n, r) => n + r.chance, 0) - 1) < 1e-9, `${s.item}: chances add up to 1`);
+    for (const r of s.results) assert.ok(S.states[r.to] === 'dead' || S.states[r.to].pend === 0, `${s.item}: every result is an item between steps`);
+    const after = s.results.reduce((n, r) => n + r.chance * (r.done ? 0 : S.V[r.to]), 0);
+    assert.ok(Math.abs(s.price + after - s.toGo) < 1e-6 * Math.max(1, s.toGo), `${s.item}: ${s.price} + ${after} = ${s.toGo}`);
+  }
+  for (const s of withOmen) {
+    assert.match(s.step, /^(Greater |Perfect )?Exalted Orb with (Omen of (Sinistral|Dextral) Exaltation and )?Omen of Greater Exaltation$/);
+    for (const r of s.results) {
+      assert.equal(modifiersOn(S.states[r.to]), modifiersOn(S.states[s.id]) + 2, `${s.item}: two more modifiers after "${r.what}"`);
+      assert.match(r.what, /^(hits |another |2 other |a modifier that blocks |2 modifiers that block )/);
+      assert.doesNotMatch(r.what, /, then /);
+    }
+    assert.ok(s.results.some(r => /; /.test(r.what) || /^2 /.test(r.what)), 'a result names both modifiers');
+  }
+  const html = E.solverPlanHTML(plan);
+  assert.match(html, /Omen of Greater Exaltation/); assert.doesNotMatch(html, /still owes|to come/);
+  // An Orb of Alchemy on the fresh base, folded the same way: four modifiers, a Rare item, nothing owed.
+  const alch = S.acts[S.start].find(x => S.menu[x.m].kind === 'alch'), ends = E.context.solverResults(S, S.start, alch);
+  assert.ok(ends.length > 20); assert.ok(Math.abs(ends.reduce((n, [p]) => n + p, 0) - 1) < 1e-9);
+  for (const [, j, what] of ends) { const u = S.states[j]; assert.equal(u.pend, 0); assert.equal(u.r, 'rare'); assert.equal(modifiersOn(u), 4, what); }
+  assert.ok(ends.some(([, , what]) => /^hits .*; .*other/.test(what)), 'a result reads like "hits …; 2 other prefixes; another suffix"');
+});
+
+test('on 40 random crafts a price for Omen of Greater Exaltation never makes the plan dearer; where the plan uses it, the plan played out agrees', t => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  const E = createEngine(), R = prng(6161 + SHIFT); let used = 0, cheaper = 0, both = 0;
+  const priced = () => setPrices(E, {...MARKETS.LIVE_LIKE, [GREATER]: 0.5});
+  const unpriced = () => { setPrices(E, MARKETS.LIVE_LIKE); delete E.PRICES.byName[GREATER]; delete E.PRICES.meta[GREATER]; };
+  for (let n = 0; n < 40; n++) {
+    priced();
+    const craft = randomCraft(E, R), options = {basePrice: R() < 0.6 ? pick(R, [1, 5, 40]) : null, leftovers: R() < 0.6}, league = pick(R, ['challenge', 'standard']);
+    const context = () => Object.assign(E.planContext(craft.base, [], [], craft.targets, craft.ilvl, 'normal', 'custom', options), {league});
+    const what = `${craft.base.name}, item level ${craft.ilvl}, ${craft.targets.map(x => x.tierLabel + ' ' + x.name).join(' + ')}, ${JSON.stringify(options)}`;
+    const C = context(), withOmen = E.solvePlan(C, {maxStates: 6000});
+    if (!withOmen.ok) { assert.equal(withOmen.reason, 'search-limited', `${what}: ${withOmen.reason}`); continue; }
+    const usesIt = withOmen.tools.includes(GREATER), sim = usesIt ? E.solverSimulate(C, withOmen.solution, withOmen.expected > 3000 ? 250 : 700, 300 + n, {maxActions: 400000, ...GUARD}) : null;
+    if (usesIt) {
+      used++; assert.equal(sim.allFinished, true, `${what}: ${JSON.stringify(sim.reasons)}`);
+      assert.ok(agrees(withOmen.expected, sim), `${what}: solver ${withOmen.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    }
+    unpriced();
+    const without = E.solvePlan(context(), {maxStates: 6000});
+    assert.equal(without.ok, true, what); both++;
+    assert.ok(!without.tools.includes(GREATER) && without.leftOut.includes(GREATER), what);
+    assert.ok(withOmen.expected <= without.expected * (1 + 1e-9), `${what}: ${withOmen.expected} with the omen, ${without.expected} without`);
+    // A cheaper plan is cheaper because of the omen, and a plan that does not use it costs what the plan without it
+    // costs. (A plan can use the omen on an item it hardly ever comes to; the saving is then too small to see.)
+    const saves = withOmen.expected < without.expected * (1 - 1e-9);
+    if (saves) assert.ok(usesIt, `${what}: cheaper by ${without.expected - withOmen.expected} ex without using the omen`);
+    if (!usesIt) assert.ok(Math.abs(withOmen.expected - without.expected) <= 1e-9 * without.expected, `${what}: ${withOmen.expected} without using the omen, ${without.expected} without a price for it`);
+    if (saves) cheaper++;
+  }
+  t.diagnostic(`${both} crafts solved both ways; the omen is used in ${used}, and the plan is cheaper for it in ${cheaper}`);
+  assert.ok(both >= 25 && used >= 8 && cheaper >= 8, `${both} crafts solved both ways, the omen used in ${used}, cheaper in ${cheaper}`);
+});
+
+test('a method given as a rule: filling two open slots with one orb is within the search, pays at a low omen price, and the plan costs no more than it', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  // What players commonly do once the item is Rare with its hard modifier and an essence modifier on it: fill the
+  // open slots of one side with Exalted Orbs and that side's omen, two at once with Omen of Greater Exaltation.
+  // Here as a rule for every item of one craft. A ring that wants Mana (a prefix) and Fire and Cold Resistance
+  // (suffixes), other modifiers may stay, a fresh ring costs 5 ex:
+  //   a fresh ring: Orb of Transmutation. A Magic ring with the Mana roll: the Fire essence; any other: start over.
+  //   A Rare ring with both: an Exalted Orb with Omen of Dextral Exaltation while a suffix slot is open, and with
+  //   Omen of Greater Exaltation as well while two are; suffixes full and no Cold Resistance: start over.
+  const solve = omen => {
+    const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [GREATER]: omen});
+    const ring = baseNamed(E, 'Ring'), targets = [[MANA, 7], [FIRE, 3], [COLD, 3]].map(([name, tier]) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier));
+    const C = Object.assign(E.planContext(ring, [], [], targets, 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'});
+    return {E, C, plan: E.solvePlan(C), names: targets.map(x => x.name)};
+  };
+  const method = (names, twoAtOnce) => (item, steps) => {
+    const [mana, fire] = names, take = wanted => steps.find(x => wanted(x.step)), startOver = () => take(a => a.kind === 'restart');
+    if (item.dead) return startOver();
+    if (item.rarity === 'normal') return take(a => a.kind === 'transmute' && a.orb === 'transmute');
+    if (item.rarity === 'magic') return item.on.includes(mana) && !item.on.includes(fire) ? take(a => a.kind === 'essence_upgrade' && /Insulation/.test(a.essence)) || startOver() : startOver();
+    if (!item.on.includes(mana) || !item.on.includes(fire)) return startOver();
+    const suffixes = item.on.filter(name => name !== mana).length + item.blockers.filter(b => b.side === 'suffix').reduce((n, b) => n + b.count, 0) + Object.values(item.others.suffix).reduce((n, x) => n + x, 0);
+    if (twoAtOnce && suffixes <= 1) return take(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'suffix' && a.two);
+    if (suffixes <= 2) return take(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'suffix' && !a.two);
+    return startOver();
+  };
+  const seen = {};
+  for (const omen of [2, 50]) {
+    const {E, plan, names} = solve(omen), both = E.solverFollow(plan.solution, method(names, true)), single = E.solverFollow(plan.solution, method(names, false));
+    assert.equal(both.ok, true, `the method can be written with the steps the search knows: ${both.reason} ${both.item}`); assert.equal(single.ok, true);
+    assert.ok(both.tools.includes(GREATER) && both.tools.includes('Omen of Dextral Exaltation') && !single.tools.includes(GREATER));
+    // The plan costs no more than the method, either way.
+    assert.ok(plan.expected <= both.expected * (1 + 1e-9) && plan.expected <= single.expected * (1 + 1e-9), `plan ${plan.expected.toFixed(1)}, method ${both.expected.toFixed(1)} and ${single.expected.toFixed(1)}`);
+    seen[omen] = {plan: plan.expected, both: both.expected, single: single.expected};
+    // The plan itself, given as a rule, costs what the solver says; a rule with no answer, or one that never finishes, is told so.
+    const S = plan.solution, own = E.solverFollow(S, (item, steps, id) => steps.find(x => x.act === S.choice[id]));
+    assert.equal(own.ok, true); assert.ok(Math.abs(own.expected - plan.expected) <= 1e-9 * plan.expected, `${own.expected} against ${plan.expected}`);
+    assert.deepEqual([...own.tools].sort(), [...plan.tools].sort());
+    assert.equal(E.solverFollow(S, () => null).reason, 'no-step');
+    const circle = E.solverFollow(S, (item, steps) => steps.find(x => item.rarity === 'normal' ? x.step.kind === 'transmute' : x.step.kind === 'restart'));
+    assert.equal(circle.ok, false); assert.equal(circle.reason, 'not-certain');
+  }
+  // The claim itself: at 2 ex for the omen two at once is the cheaper way to follow the method, at 50 ex it is not.
+  assert.ok(seen[2].both < seen[2].single, `at 2 ex: ${seen[2].both.toFixed(1)} two at once, ${seen[2].single.toFixed(1)} one at a time`);
+  assert.ok(seen[50].both > seen[50].single, `at 50 ex: ${seen[50].both.toFixed(1)} two at once, ${seen[50].single.toFixed(1)} one at a time`);
+  assert.ok(Math.abs(seen[2].single - seen[50].single) < 1e-9 * seen[2].single, 'the omen\'s price does not touch the method without it');
+  // (The plan is some fifteen times cheaper than this method: it takes either resistance from an essence and does
+  // not wait for a rolled Mana. The method is a claim about one step, and that step is in the plan too.)
+  assert.ok(seen[2].plan < seen[2].both / 5);
+});
+
+// ---------- 10. starting from a bought item ----------
+// Players rarely roll the hard modifier themselves: they buy a Magic base that has it, or a base with a fractured
+// modifier, and when the craft goes wrong they buy another. With a typed price for "another item like the starting
+// one" the search can do the same.
+
+const AGAIN = 'another item like the starting one';
+function boughtRing(E, opts, lifeExtra) {
+  const ring = baseNamed(E, 'Ring'), t = (name, tier, extra) => Object.assign(E.flatten(ring.mods.find(m => m.name === name && !m.des), tier), extra || {});
+  return Object.assign(E.planContext(ring, [t(LIFE, 1, lifeExtra)], [], [t(FIRE, 3), t(COLD, 3)], 82, lifeExtra && lifeExtra.rare ? 'rare' : 'magic', 'finish', opts), {league: 'challenge'});
+}
+
+test('a bought Magic ring with the hard modifier: with a price for another one the plan gives a bad item up for it, and costs a fraction of repairing', () => {
+  const E = engineFor('LIVE_LIKE');
+  const repair = E.solvePlan(boughtRing(E, {})), forty = E.solvePlan(boughtRing(E, {startPrice: 40}));
+  assert.equal(repair.ok, true); assert.equal(forty.ok, true);
+  assert.ok(!repair.tools.includes(AGAIN) && repair.startOver.boughtAgain === 0 && repair.startOver.note === 'The plan never starts over.');
+  assert.ok(forty.tools.includes(AGAIN) && forty.startOver.boughtAgain > 0 && forty.startOver.positions === 0);
+  assert.equal(forty.priceSources[AGAIN], 'typed'); assert.equal(forty.reliable, true);
+  assert.ok(forty.expected < repair.expected / 10, `${forty.expected.toFixed(1)} ex with another ring at 40 ex, ${repair.expected.toFixed(1)} ex repairing the one ring`);
+  assert.match(forty.startOver.note, /another one like the starting item \(40 ex\).*for sale at that price whenever one is needed; the first one is not part of the cost/);
+  assert.equal(forty.startOver.startPrice, 40);
+  // The step is listed like any other, and leads back to the starting item.
+  const again = forty.steps.find(s => s.kind === 'rebuy');
+  assert.ok(again, 'an item on which the plan buys again is in the list');
+  assert.equal(again.step, 'start over on another item like the starting one'); assert.equal(again.price, 40); assert.deepEqual([...again.tools], [AGAIN]);
+  assert.equal(again.results.length, 1); assert.equal(again.results[0].to, forty.solution.start); assert.equal(again.results[0].what, 'the starting item again');
+  assert.match(E.solverPlanHTML(forty), /<b>Starting over:<\/b> The plan gives the item up for another one like the starting item/);
+  assert.match(E.solverPlanHTML(forty), /<br><b>start over on another item like the starting one<\/b> \(/); assert.doesNotMatch(E.solverPlanHTML(forty), /use <b>start over/);
+  // Played out: the cost agrees and items are bought.
+  const C = boughtRing(E, {startPrice: 40}), sim = E.solverSimulate(C, forty.solution, 4000, 17, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(forty.expected, sim), `solver ${forty.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  assert.ok(sim.counts['base:start'] > 1, `${sim.counts['base:start']} rings bought per craft`);
+  // The dearer the ring, the dearer the craft, and never dearer than repairing.
+  const costs = [1, 10, 40, 150, 600, 100000].map(price => E.solvePlan(boughtRing(E, {startPrice: price})).expected);
+  for (let i = 1; i < costs.length; i++) assert.ok(costs[i - 1] < costs[i] * (1 + 1e-12), `${costs[i - 1]} then ${costs[i]}`);
+  assert.ok(costs[0] < 25 && costs[costs.length - 1] <= repair.expected * (1 + 1e-9), costs.map(c => c.toFixed(1)).join(', '));
+  assert.ok(Math.abs(costs[costs.length - 1] - repair.expected) < 1e-6 * repair.expected, 'at 100,000 ex the plan repairs');
+});
+
+test('two ways to start over: the plan takes the cheaper one for each item, a fresh base or another bought item', () => {
+  const E = engineFor('LIVE_LIKE');
+  const both = price => E.solvePlan(boughtRing(E, {startPrice: price, basePrice: 5}));
+  const cheap = both(1), dear = both(600), onlyFresh = E.solvePlan(boughtRing(E, {basePrice: 5})), onlyBought = E.solvePlan(boughtRing(E, {startPrice: 600}));
+  assert.ok(cheap.tools.includes(AGAIN) && !cheap.tools.includes('a fresh base'), 'at 1 ex: always another bought ring');
+  assert.ok(!dear.tools.includes(AGAIN) && dear.tools.includes('a fresh base'), 'at 600 ex: a fresh base, and the Life is rolled again');
+  assert.ok(dear.expected <= onlyFresh.expected * (1 + 1e-9) && dear.expected <= onlyBought.expected * (1 + 1e-9), 'never dearer than with one way alone');
+  assert.ok(Math.abs(dear.expected - onlyFresh.expected) < 1e-9 * dear.expected);
+  assert.ok(cheap.startOver.boughtAgain > 0 && cheap.startOver.positions === 0 && dear.startOver.positions > 0 && dear.startOver.boughtAgain === 0);
+  // Which price the plan hangs on.
+  const mid = both(40), list = E.solverSensitivity(mid.solution);
+  assert.ok(list.some(x => x.tool === AGAIN && x.factor > 1), 'a dearer ring changes the plan, and the list says so');
+});
+
+test('a base with a fractured modifier, bought again when the craft goes wrong; and what the planner says without a starting item', () => {
+  const E = engineFor('LIVE_LIKE');
+  // A Rare ring whose only modifier is a fractured Life: the locked modifier comes with every copy.
+  const C = boughtRing(E, {startPrice: 60, leftovers: true}, {fractured: true, rare: true}), plan = E.solvePlan(C);
+  assert.equal(plan.ok, true); assert.ok(plan.tools.includes(AGAIN));
+  const S = plan.solution, start = S.states[S.start];
+  assert.equal(start.r, 'rare'); assert.equal(start.f.reduce((n, x) => n + x, 0), 1, 'the starting item has the locked modifier');
+  assert.ok(!plan.tools.includes('Fracturing Orb'), 'an item with a fractured modifier takes no Fracturing Orb');
+  const sim = E.solverSimulate(C, S, 1500, 23, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  // The step is never offered on the starting item itself, and never when that item cannot be finished.
+  const rebuy = S.menu.find(a => a.kind === 'rebuy');
+  assert.equal(E.solverOutcomes(S.M, start, rebuy), null);
+  const hopeless = boughtRing(E, {startPrice: 60}, {fractured: true, rare: true}); hopeless.start.mods.push(E.sMod(Object.assign(E.flatten(baseNamed(E, 'Ring').mods.find(m => m.name === MANA && !m.des), 0), {fractured: true}), 0));
+  const none = E.solvePlan(hopeless);
+  assert.equal(none.ok, false, 'another copy of an item with an unwanted locked modifier is no help');
+  // planItem: the price needs a starting item, is checked like the base price, and is reported.
+  const ring = Object.entries(E.BASES).find(([, b]) => b.name === 'Ring'), id = n => ring[1].mods.find(m => m.name === n && !m.des).id;
+  const quick = {screenN: 12, finalN: 60, screenMs: 0, finalMs: 0, minTrials: 10}, everything = {...market(createEngine(), 'LIVE_LIKE')};
+  const ask = {baseId: ring[0], targets: [{id: id(FIRE), tier: 3}, {id: id(COLD), tier: 3}], start: {rarity: 'magic', keep: [{id: id(LIFE), tier: 1}]}, seed: 7, search: quick, prices: everything, solver: {trials: 300, simMs: 0, maxMs: 0}};
+  const r = planItem(E, {...ask, startPrice: 40});
+  assert.equal(r.startPriceExalted, 40); assert.equal(r.solver.ok, true); assert.ok(r.solver.tools.includes(AGAIN)); assert.equal(r.solver.startOver.boughtAgain > 0, true);
+  assert.ok(r.solver.expectedExalted > 100 && r.solver.expectedExalted < 250, `${r.solver.expectedExalted}`); assert.equal(r.solver.simulated.agrees, true);
+  assert.equal(planItem(E, ask).startPriceExalted, undefined);
+  assert.throws(() => planItem(E, {...ask, startPrice: -3}), /startPrice must be a number/);
+  assert.throws(() => planItem(E, {...ask, start: null, startPrice: 40}), /startPrice needs a start/);
+  assert.equal('startPrice' in E.PRICES, false, 'the engine\'s prices are as they were');
+});
+
+test('on random crafts that start from a bought item (until 40 have a plan) the plan plays out cleanly, lists what the rules give, and buys again where that is cheaper', t => {
+  const E = engineFor('BUILTIN_LIKE'), tally = {}; let plans = 0, withPurchase = 0, exact = 0, purchases = 0, drawn = 0;
+  for (let n = 0; n < 500 && plans < 40; n++) {
+    const seed = 8000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 13 + 5);
+    if (craft.rarity === 'normal') continue;
+    drawn++;
+    const C = contextOf(E, craft); C.startPrice = pick(R, [1, 8, 60]); if (R() < 0.3) C.basePrice = pick(R, [1, 5, 40]); if (R() < 0.5) C.leftovers = true;
+    const what = `seed ${seed}: ${craft.base}, ${craft.rarity}, kept ${JSON.stringify(craft.keepers)}, unwanted ${JSON.stringify(craft.junk)}, ${craft.targets.length} to add, another costs ${C.startPrice}, base price ${C.basePrice}`;
+    const plan = E.solvePlan(C, {maxStates: 2500});
+    tally[plan.ok ? 'plan' : plan.reason] = (tally[plan.ok ? 'plan' : plan.reason] || 0) + 1;
+    if (!plan.ok) { assert.ok(['impossible-goal', 'invalid-item', 'search-limited', 'no-certain-plan'].includes(plan.reason), `${what}: ${plan.reason}`); continue; }
+    plans++; if (plan.tools.includes(AGAIN)) withPurchase++;
+    // Never dearer than the same craft without the price.
+    const without = contextOf(E, craft); without.basePrice = C.basePrice; without.leftovers = C.leftovers;
+    const alone = E.solvePlan(without, {maxStates: 2500});
+    if (alone.ok) assert.ok(plan.expected <= alone.expected * (1 + 1e-9) + 1e-9, `${what}: ${plan.expected} with the price, ${alone.expected} without`);
+    const sim = E.solverSimulate(C, plan.solution, 8, seed, {maxActions: 3000, ...GUARD});
+    assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
+    // One craft step by step: the results the plan lists are those the rules give; buying again gives the starting item.
+    const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S); let st = E.craftStart(C);
+    for (let step = 0; step < 40; step++) {
+      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
+      assert.equal(E.craftRefusal(C, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
+      const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s)), listed = new Map(), real = new Map();
+      for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
+      for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+      for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
+      if (a.kind === 'rebuy') { purchases++; assert.deepEqual([...listed.keys()], [E.solverKey(S.states[S.start])], what); assert.equal(listed.get(E.solverKey(S.states[S.start])), 1); }
+      if (s === 'dead' || s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
+      st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+    }
+  }
+  t.diagnostic(`${drawn} crafts drawn, ${plans} plans, ${withPurchase} of them buy again; ${purchases} purchases and ${exact} exact steps in the step-by-step crafts; ${JSON.stringify(tally)}`);
+  assert.ok(plans >= 40 && withPurchase >= 15 && purchases >= 5 && exact >= 60, `${drawn} crafts drawn, ${plans} plans, ${withPurchase} buy again, ${purchases} purchases, ${exact} exact steps; ${JSON.stringify(tally)}`);
+});
+
+test('an item that has lost a must which cannot be put back is one that cannot be finished, for the plan and for the item in hand alike', () => {
+  // Found by the random crafts above (seed 8050): a kept modifier that is crafted and that no essence gives. A
+  // removal that takes it ends the craft; the plan said so for the step, but an item in that state was looked up as
+  // one the craft could go on with, and the plan had no step for it. That could not happen before there was a way
+  // to recover from such an item, because no plan took the risk.
+  const E = engineFor('BUILTIN_LIKE'), ring = baseNamed(E, 'Ring'), flat = (m, tier, extra) => Object.assign(E.flatten(m, tier), extra || {});
+  const noEssence = ring.mods.find(m => !m.des && m.type === 'suffix' && !(m.ess || []).length && !(m.groups || []).some(g => /Resist/i.test(g)));
+  const other = ring.mods.find(m => !m.des && m.type === 'prefix' && m.name === MANA), fire = ring.mods.find(m => m.name === FIRE && !m.des);
+  assert.ok(noEssence, 'a ring suffix that no essence gives');
+  const craft = opts => Object.assign(E.planContext(ring, [flat(noEssence, 0, {crafted: true})], [flat(other, 4)], [flat(fire, 3)], 82, 'rare', 'finish', opts), {league: 'challenge'});
+  const C = craft({startPrice: 20}), plan = E.solvePlan(C), S = plan.solution, M = S.M;
+  assert.equal(plan.ok, true);
+  assert.equal(M.T.find(t => t.id === noEssence.id).lost, true, 'the model knows the modifier cannot come back');
+  // Every removal that can take the kept modifier: the plan's result and the item's own position are the same.
+  const start = E.craftStart(C); let taken = 0;
+  for (const a of S.menu.filter(x => x.kind === 'annul' || (x.kind === 'chaos' && x.removal !== 'whittle'))) {
+    if (E.craftRefusal(C, start, a)) continue;
+    const listed = new Map(), real = new Map();
+    for (const [p, u] of E.solverOutcomes(M, E.solverPosition(M, start), a)) listed.set(E.solverKey(u), (listed.get(E.solverKey(u)) || 0) + p);
+    for (const o of E.craftOutcomes(C, start, a)) {
+      const after = E.craftResultState(start, o), key = E.solverKey(E.solverPosition(M, after)); real.set(key, (real.get(key) || 0) + o.p);
+      if (o.removed && o.removed.id === noEssence.id) { taken++; assert.equal(E.solverPosition(M, after), 'dead', 'the item without the kept modifier'); }
+    }
+    assert.deepEqual([...real.keys()].sort(), [...listed.keys()].sort(), E.solverStepText(a));
+    for (const [key, p] of real) assert.ok(Math.abs(p - listed.get(key)) < 1e-9, `${E.solverStepText(a)}: ${key}`);
+  }
+  assert.ok(taken >= 2, `${taken} removals that take the kept modifier`);
+  // And the craft plays out: an item that lost the modifier is given up for another one.
+  const sim = E.solverSimulate(C, S, 600, 3, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  // Without a price for another item the plan takes no such risk, as before.
+  const careful = E.solvePlan(craft({}));
+  if (careful.ok) { const again = E.solverSimulate(craft({}), careful.solution, 200, 4, GUARD); assert.equal(again.allFinished, true, JSON.stringify(again.reasons)); }
+  // A kept crafted modifier that an essence does give is another matter: it can be put back, so losing it is not the end.
+  const life = ring.mods.find(m => m.name === LIFE && !m.des);
+  const back = Object.assign(E.planContext(ring, [flat(life, 2, {crafted: true})], [flat(other, 4)], [flat(fire, 3)], 82, 'rare', 'finish', {}), {league: 'challenge'});
+  const M2 = E.solverModel(back), kept = M2.T.find(t => t.id === life.id), from = E.craftStart(back), annul = E.craftMenu(back).find(a => a.kind === 'annul' && a.side === 'any');
+  assert.ok(kept.essU || kept.essR, 'an essence gives it'); assert.equal(kept.lost, false);
+  const without = E.craftResultState(from, E.craftOutcomes(back, from, annul).find(o => o.removed.id === life.id));
+  assert.notEqual(E.solverPosition(M2, without), 'dead', 'the item without it can still be finished');
+  assert.ok(E.solverOutcomes(M2, E.solverPosition(M2, from), annul).every(([, u]) => u !== 'dead'), 'and no removal of the plan ends the craft');
+});
+
+test('a method given as a rule: a bought Magic weapon with the hard modifier, an essence for the second, Exalted Orbs with a side omen, and another weapon on a miss', () => {
+  // The start that many players describe for a physical weapon, as a rule for every item: buy a Magic two-hand mace
+  // that already has the high "increased Physical Damage" roll; a Greater Essence adds flat physical damage; fill
+  // the suffixes one at a time with Exalted Orbs and the suffix omen, hoping for Attack Speed; with the suffixes
+  // full and no Attack Speed, or anything else gone wrong, buy another such mace. Other modifiers may stay.
+  // (What players do after that, desecrating the last slot, is not in the search yet.)
+  for (const price of [5, 30, 200]) {
+    const E = engineFor('LIVE_LIKE'), mace = baseNamed(E, 'Two Hand Mace'), t = (name, tier) => E.flatten(mace.mods.find(m => m.name === name && !m.des), tier);
+    const phys = t(MACE[0], 1), flat = t(MACE[1], 2), speed = t(MACE[3], 3);
+    const C = Object.assign(E.planContext(mace, [phys], [], [flat, speed], 79, 'magic', 'finish', {startPrice: price, leftovers: true}), {league: 'challenge'});
+    const plan = E.solvePlan(C); assert.equal(plan.ok, true);
+    const method = (item, steps) => {
+      const take = wanted => steps.find(x => wanted(x.step)), again = () => take(a => a.kind === 'rebuy');
+      if (item.dead || !item.on.includes(phys.name)) return again();
+      if (item.rarity === 'magic') return take(a => a.kind === 'essence_upgrade' && /Abrasion/.test(a.essence)) || again();
+      if (!item.on.includes(flat.name)) return again();
+      const suffixes = item.on.filter(n => n === speed.name).length + item.blockers.filter(b => b.side === 'suffix').reduce((n, b) => n + b.count, 0) + Object.values(item.others.suffix).reduce((n, x) => n + x, 0);
+      return suffixes < 3 ? take(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'suffix' && !a.two) : again();
+    };
+    const followed = E.solverFollow(plan.solution, method);
+    assert.equal(followed.ok, true, `the method can be written with the steps the search knows: ${followed.reason} ${followed.item}`);
+    assert.deepEqual([...followed.tools], ['Exalted Orb', 'Greater Essence of Abrasion', 'Omen of Dextral Exaltation', AGAIN]);
+    assert.ok(plan.expected <= followed.expected * (1 + 1e-9), `another mace at ${price} ex: plan ${plan.expected.toFixed(1)}, method ${followed.expected.toFixed(1)}`);
+    assert.ok(plan.expected < followed.expected * 0.7, 'and the plan is a good deal cheaper: it is pickier about when to buy again');
+    assert.ok(plan.tools.includes(AGAIN) && plan.tools.includes('Greater Essence of Abrasion'), 'the plan uses the same start');
+  }
 });

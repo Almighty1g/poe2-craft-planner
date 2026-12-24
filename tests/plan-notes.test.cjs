@@ -41,7 +41,8 @@ test('the plan names its assumptions: fracture odds, the tier rule of Greater an
   assert.ok(notes.some(n => /Fracturing Orb locks is assumed to be equally likely/.test(n)));
   assert.ok(notes.some(n => /no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier/.test(n)));
   const fracture = greater.stages.find(s => s.kind === 'fracture');
-  assert.match(fracture.condition, /whether a crafted modifier can be fractured in patch 1\.0 is not confirmed/);
+  assert.match(fracture.condition, /A crafted modifier counts as fracturable and can be the one locked \(the game's glossary says crafted modifiers behave like other modifiers; not tested in game for this orb\)/);
+  assert.ok(notes.some(n => /A crafted modifier is taken to count as fracturable .* Not tested in game for the Fracturing Orb\./.test(n)));
 });
 
 test("Hinekora's Lock is described as the game has it: a preview, with nothing to discard", () => {

@@ -11,10 +11,11 @@
 const rules = require('./rules.cjs');
 
 // A step: {tools: [names], removed: {id, tier} | null, added: {id, tier} | null, fractured: id | null}
-// A unit is one step, or a list of steps that belong together (an Orb of Alchemy and its three further modifiers).
+// A unit is one step, or a list of steps that belong together (an Orb of Alchemy and its three further modifiers;
+// an Exalted Orb with Omen of Greater Exaltation and its second modifier).
 const key = m => m ? `${m.id}|${m.tier}` : '-';
 const resultKey = r => [r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(m => `${m.id}|${m.tier}|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
 // Everything a step could do at that point, with the chances, as one comparable line.
 const shapeOf = results => results.map(r => `${resultKey(r)}=${r.p.toFixed(12)}`).sort().join(' ; ');
 const stepsOf = unit => Array.isArray(unit) ? unit : [unit];
@@ -68,10 +69,13 @@ const LABELS = {
   swap: ['needs-rare', 'adds', 'removes', 'crafted', 'essence-swap'],
   fracture: ['needs-rare', 'fracturing-orb', 'makes-fractured'],
   restart: ['restart', 'discards'],
+  rebuy: ['buys-again', 'discards'],
 };
 function labels(item, unit) {
   const step = stepsOf(unit)[0], act = rules.actOf(item, step.tools), set = new Set(LABELS[act]);
   if (act === 'chaos' && step.tools.includes('Omen of Whittling')) set.add('whittling');
+  if (act === 'exalt' && step.tools.includes('Omen of Greater Exaltation')) set.add('two-at-once');
+  set.add('any-step');                               // what every step is; for the entries about an item that is replaced
   return set;
 }
 
@@ -91,6 +95,7 @@ const PRECEDENCE = [
   {id: 'SL3', first: 'adds', later: 'adds', relation: 'changes', text: 'When one side is full an add without a side omen can only land on the other side.', source: 'glossary: Item Rarity'},
   {id: 'SL4', first: 'adds', later: 'removes', relation: 'undo', text: 'A random removal after an add can take the modifier that was just added.', source: 'item texts'},
   {id: 'SL5', first: 'removes', later: 'removes', relation: 'changes', text: 'Each removal changes which modifiers the next random removal can hit.', source: 'item texts'},
+  {id: 'SL6', first: 'removes', later: 'two-at-once', relation: 'first', text: 'Omen of Greater Exaltation needs two open slots, on the side omen\'s side when one is used with it; a removal that opens the second slot comes first.', source: 'item text; player reports and guides'},
   {id: 'SL7', first: 'adds', later: 'essence-swap', relation: 'changes', text: 'A replacing essence removes at random unless its own side is full; filling that side first narrows what it can remove.', source: 'player reports and guides'},
   {id: 'SL10', first: 'adds', later: 'whittling', relation: 'changes', text: 'Omen of Whittling removes the lowest-level modifier, so every add or removal before it can change which one that is.', source: 'item text; player reports'},
   {id: 'SL12', first: 'adds', later: 'removes', relation: 'first', text: 'A removal needs a modifier it is able to remove: not fractured, and on the omen\'s side.', source: 'item texts; glossary: Fractured Modifiers'},
@@ -102,12 +107,15 @@ const PRECEDENCE = [
   {id: 'FR4', first: 'removes', later: 'fracturing-orb', relation: 'changes', text: 'Every removal before the Fracturing Orb changes what it can pick.', source: 'item text'},
   {id: 'FR5', first: 'makes-fractured', later: 'removes', relation: 'protects', text: 'A fractured modifier cannot be removed, so later removals pick among the others.', source: 'glossary: Fractured Modifiers'},
   {id: 'FR6', first: 'makes-fractured', later: 'fracturing-orb', relation: 'closes', text: 'The Fracturing Orb cannot be used on an item that already has a fractured modifier.', source: 'item text "Cannot be used on Fractured items"'},
-  {id: 'FR22', first: 'crafted', later: 'fracturing-orb', relation: 'closes', text: 'Whether a crafted modifier is fracturable in patch 1.0 is an open question, so the planner does not use a Fracturing Orb while a crafted modifier is on the item.', source: 'open question B3'},
-  {id: 'FR23', first: 'removes', later: 'fracturing-orb', relation: 'first', text: 'Removing the crafted modifier takes that open question out of the way, so the Fracturing Orb can be planned again.', source: 'open question B3'},
   {id: 'RS1', first: 'restart', later: 'needs-magic', relation: 'closes', text: 'After starting over the item is a Normal base again: what needs a Magic item comes after it has been made Magic again.', source: 'what starting over is'},
   {id: 'RS2', first: 'restart', later: 'needs-rare', relation: 'closes', text: 'After starting over the item is a Normal base again: what needs a Rare item comes after it has been made Rare again.', source: 'what starting over is'},
   {id: 'RS3', first: 'restart', later: 'annulment', relation: 'closes', text: 'After starting over there is nothing on the item to remove.', source: 'what starting over is'},
   {id: 'RS4', first: 'restart', later: 'from-normal', relation: 'first', text: 'Transmutation needs a Normal item and Alchemy a Normal or Magic one; starting over provides it.', source: 'item texts'},
+  // Buying another item like the starting one. What that item is differs from craft to craft, so these entries are
+  // about every step: after the purchase the steps act on that item, not on the one worked on before.
+  {id: 'RB1', first: 'buys-again', later: 'any-step', relation: 'first', text: 'After buying the starting item again a step can be one that the item worked on before would have refused; such a step comes after the purchase.', source: 'what buying the item again is'},
+  {id: 'RB2', first: 'buys-again', later: 'any-step', relation: 'closes', text: 'A step that needs what the old item had (its rarity, a modifier to remove, an open slot) is refused on the item bought in its place.', source: 'what buying the item again is'},
+  {id: 'RB3', first: 'any-step', later: 'buys-again', relation: 'undo', text: 'Buying the starting item again throws away whatever was done to the old one.', source: 'what buying the item again is'},
 ];
 
 // Is the effect of exchanging A (first) and B (later) covered by an entry?

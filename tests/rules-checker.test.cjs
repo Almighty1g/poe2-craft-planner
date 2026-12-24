@@ -11,7 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const {createEngine} = require('../engine.cjs');
-const {randomCraft, contextOf, strategyOf, prng, pick} = require('./support/random-crafts.cjs');
+const {randomCraft, randomStart, contextOf, strategyOf, prng, pick} = require('./support/random-crafts.cjs');
 const checker = require('./checker/rules.cjs');
 const bridge = require('./checker/bridge.cjs');
 
@@ -91,6 +91,35 @@ test('checker: each tool on the game\'s own terms', () => {
     assert.ok(level >= 50 || !raw.tiers.some(x => x.ilvl >= 50 && x.ilvl <= 82), `${raw.name} at level ${level}`);
   }
   assert.equal(rule(item('rare', [[LIFE]]), ['Exalted Orb', 'Omen of Dextral Annulment']), 'omen-does-not-apply');
+  // Omen of Greater Exaltation: two modifiers from one Exalted Orb. It needs two open slots, on the side omen's side
+  // when one is used with it; the second modifier is owed and follows at once, drawn like the first.
+  const sideOf = r => AMULET.mods.find(m => m.id === r.added.id).type, GREATER = 'Omen of Greater Exaltation';
+  const oneOpen = item('rare', [[LIFE], [MANA], [SPIRIT], [FIRE], [COLD]]), lopsided = item('rare', [[LIFE], [MANA], [FIRE]]);   // lopsided: one open prefix, two open suffixes
+  assert.equal(rule(oneOpen, ['Exalted Orb', GREATER]), 'needs-two-open-slots');
+  assert.ok(use(oneOpen, ['Exalted Orb']).results.length > 0, 'the orb alone still fits');
+  assert.equal(rule(lopsided, ['Exalted Orb', GREATER, 'Omen of Sinistral Exaltation']), 'needs-two-open-slots');
+  assert.equal(rule(item('rare', [[LIFE], [MANA], [SPIRIT]]), ['Exalted Orb', GREATER, 'Omen of Sinistral Exaltation']), 'no-open-slot');
+  assert.equal(rule(item('magic', [[LIFE]]), ['Regal Orb', GREATER]), 'omen-does-not-apply');
+  assert.equal(rule(lopsided, ['Exalted Orb', GREATER, GREATER]), 'two-omens');
+  assert.equal(rule(lopsided, ['Exalted Orb', 'Omen of Sinistral Exaltation', 'Omen of Dextral Exaltation']), 'two-omens');
+  const plainFirst = use(lopsided, ['Greater Exalted Orb', 'Omen of Dextral Exaltation']), first = use(lopsided, ['Greater Exalted Orb', GREATER, 'Omen of Dextral Exaltation']);
+  assert.equal(first.results.length, plainFirst.results.length);
+  first.results.forEach((r, i) => { assert.equal(r.added.id, plainFirst.results[i].added.id); assert.ok(Math.abs(r.p - plainFirst.results[i].p) < 1e-12); });
+  assert.ok(first.results.every(r => r.pending === 1 && r.owed.side === 'suffix' && r.owed.minLevel === 35 && sideOf(r) === 'suffix'));
+  assert.ok(first.assumed.some(a => /drawn one after the other/.test(a)), 'what is assumed is said');
+  const half = checker.after(lopsided, first.results[0]);
+  assert.equal(half.pending, 1); assert.deepEqual(half.owed, {side: 'suffix', minLevel: 35});
+  assert.equal(rule(half, ['Exalted Orb']), 'modifiers-owed'); assert.equal(rule(half, ['New base']), 'modifiers-owed'); assert.equal(rule(lopsided, [checker.NEXT_OWED]), 'nothing-owed');
+  const second = use(half, [checker.NEXT_OWED]), alone = use(checker.after(lopsided, plainFirst.results[0]), ['Greater Exalted Orb', 'Omen of Dextral Exaltation']);
+  assert.equal(second.results.length, alone.results.length);
+  second.results.forEach((r, i) => { assert.equal(r.added.id, alone.results[i].added.id); assert.equal(r.added.tier, alone.results[i].added.tier); assert.ok(Math.abs(r.p - alone.results[i].p) < 1e-12); });
+  assert.ok(second.results.every(r => sideOf(r) === 'suffix' && r.pending === 0 && !r.owed && r.added.id !== first.results[0].added.id));
+  const filled = checker.after(half, second.results[0]);
+  assert.equal(filled.pending, 0); assert.equal(filled.owed, null); assert.equal(filled.mods.length, 5); assert.deepEqual(checker.problems(filled), []);
+  // Without a side omen any two open slots will do, and the second modifier goes wherever a slot is still open.
+  const anywhere = use(lopsided, ['Exalted Orb', GREATER]), onPrefix = anywhere.results.find(r => sideOf(r) === 'prefix');
+  assert.ok(anywhere.results.every(r => r.pending === 1 && r.owed.side === null && r.owed.minLevel === 0));
+  assert.ok(use(checker.after(lopsided, onPrefix), [checker.NEXT_OWED]).results.every(r => sideOf(r) === 'suffix'), 'the prefix side is full after the first');
   // Annulment: Magic or Rare; never a fractured modifier.
   assert.equal(rule(item('normal'), ['Orb of Annulment']), 'wrong-rarity');
   const locked = item('rare', [[LIFE, 0, {fractured: true}], [MANA], [FIRE]]);
@@ -101,8 +130,24 @@ test('checker: each tool on the game\'s own terms', () => {
   assert.equal(use(item('rare', four), ['Fracturing Orb']).results.length, 4);
   assert.equal(rule(item('rare', four.slice(0, 3)), ['Fracturing Orb']), 'needs-4-fracturable');
   assert.equal(rule(item('rare', [[LIFE, 0, {fractured: true}], [MANA], [SPIRIT], [FIRE], [COLD]]), ['Fracturing Orb']), 'already-fractured');
-  assert.equal(rule(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT], [FIRE], [COLD]]), ['Fracturing Orb']), 'B3', 'open question, not a refusal');
-  assert.ok(use(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT], [FIRE], [COLD]]), ['Fracturing Orb']).unsettled);
+  // A crafted modifier counts and can be the one fractured (the glossary's "otherwise behave identically"); the result says it is an assumption.
+  const beside = use(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT], [FIRE], [COLD]]), ['Fracturing Orb']);
+  assert.equal(beside.results.length, 5); assert.ok(beside.results.every(r => Math.abs(r.p - 0.2) < 1e-12));
+  assert.ok(beside.results.some(r => r.fractured.crafted)); assert.ok(beside.assumed.some(a => /a crafted modifier is fracturable like any other/.test(a)));
+  assert.equal(rule(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT]]), ['Fracturing Orb']), 'needs-4-fracturable');
+  // Two steps of the planner's own: a fresh Normal base, and another item like the one the craft started from.
+  const bought = item('magic', [[LIFE, 2]]), worked = item('rare', [[LIFE, 2], [MANA], [FIRE]], {corrupted: true});
+  const fresh = use(worked, [checker.NEW_BASE]).results;
+  assert.equal(fresh.length, 1); assert.deepEqual([checker.after(worked, fresh[0]).rarity, checker.after(worked, fresh[0]).mods.length, checker.after(worked, fresh[0]).corrupted], ['normal', 0, false]);
+  assert.equal(rule(worked, [checker.SAME_ITEM]), 'no-starting-item');
+  const again = use(worked, [checker.SAME_ITEM], {start: bought});
+  assert.equal(again.results.length, 1); assert.equal(again.results[0].p, 1); assert.ok(again.assumed.some(a => /can be bought/.test(a)));
+  const back = checker.after(worked, again.results[0]);
+  assert.deepEqual([back.rarity, back.corrupted, back.mods.length, back.mods[0].id, back.mods[0].tier], ['magic', false, 1, idOf(LIFE), 2]);
+  assert.notEqual(back.mods[0], bought.mods[0], 'a copy, not the same object');
+  assert.equal(rule(Object.assign({}, worked, {corrupted: false, pending: 1}), [checker.SAME_ITEM], {start: bought}), 'modifiers-owed');
+  assert.equal(rule(worked, [checker.SAME_ITEM], {start: item('magic', [[LIFE], [MANA]])}), 'starting-item-cannot-exist');
+  assert.equal(rule(worked, [checker.SAME_ITEM, 'Exalted Orb'], {start: bought}), 'locked-item', 'only on its own');
   // Everything is refused on a corrupted, sanctified or mirrored item.
   for (const flag of ['corrupted', 'sanctified', 'mirrored']) assert.equal(rule(item('rare', four, {[flag]: true}), ['Exalted Orb']), 'locked-item');
   assert.equal(rule(item('rare', four), ['Exalted Orb', 'Orb of Annulment']), 'one-tool');
@@ -207,16 +252,22 @@ test('the replay notices a wrong trace: seven ways of falsifying a true one are 
 // ---------- 3. every action on random items ----------
 
 function compareOnWalks(seed, walks) {
-  const R = prng(seed), bases = Object.values(E.BASES), kinds = {}, examples = {}; let compared = 0, agreedAllowed = 0, agreedRefused = 0;
+  const R = prng(seed), bases = Object.values(E.BASES), kinds = {}, examples = {}; let compared = 0, agreedAllowed = 0, agreedRefused = 0, boughtAgain = 0, startedOver = 0;
   for (let i = 0; i < walks; i++) {
     const base = pick(R, bases), opts = {extraSuffix: R() < 0.2 && E.canSocketAugment(base), extraCrafted: R() < 0.15 && E.canSocketAugment(base)};
-    const C = Object.assign(E.planContext(base, [], [], [], pick(R, [12, 20, 34, 35, 44, 49, 50, 64, 82, 86]), 'normal', 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
+    const itemLvl = pick(R, [12, 20, 34, 35, 44, 49, 50, 64, 82, 86]);
+    // One walk in four starts from a bought item that can be bought again; three in ten can start over on a fresh base.
+    const start = R() < 0.25 ? randomStart(E, R, base, itemLvl, opts) : null;
+    if (R() < 0.3) opts.basePrice = 5;
+    if (start) opts.startPrice = 7;
+    const C = Object.assign(E.planContext(base, start ? start.mods : [], [], [], itemLvl, start ? start.rarity : 'normal', start ? 'finish' : 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
     let st = E.craftStart(C);
     // Some walks start from an item nobody crafted here: corrupted, or with a fractured or crafted modifier.
     for (let step = 0, len = Math.floor(R() * 11); step <= len; step++) {
       const probe = R() < 0.03 ? Object.assign({}, st, {[pick(R, ['corrupted', 'sanctified', 'mirrored'])]: true}) : st;
       for (const a of E.craftMenu(C)) {
         const r = bridge.compareAction(E, C, probe, a); compared++;
+        if (a.kind === 'rebuy') boughtAgain++; if (a.kind === 'restart') startedOver++;
         if (r.agree) { if (r.engineReason) agreedRefused++; else agreedAllowed++; continue; }
         const key = r.kind + '/' + (r.kind === 'engine-refuses-allowed' ? r.engineReason : r.rule || 'chances');
         kinds[key] = (kinds[key] || 0) + 1;
@@ -233,7 +284,7 @@ function compareOnWalks(seed, walks) {
       }
     }
   }
-  return {kinds, examples, compared, agreedAllowed, agreedRefused};
+  return {kinds, examples, compared, agreedAllowed, agreedRefused, boughtAgain, startedOver};
 }
 const COMPARE = compareOnWalks(8801 + SHIFT, 1500);
 
@@ -244,6 +295,7 @@ test('on 1,500 random walks the engine and the checker agree on every action: al
   assert.deepEqual(unexpected.map(k => `${k} x${COMPARE.kinds[k]}: ${COMPARE.examples[k]}`), []);
   // The planner's own restriction is met, so the comparison is not blind to that kind of difference.
   assert.ok(COMPARE.kinds['engine-refuses-allowed/unsafe_essence_replacement'] > 0);
+  assert.ok(COMPARE.boughtAgain > 300 && COMPARE.startedOver > 300, `${COMPARE.boughtAgain} comparisons of buying again, ${COMPARE.startedOver} of starting over`);
 });
 
 // ---------- 4. can such an item exist? ----------

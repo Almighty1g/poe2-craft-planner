@@ -20,7 +20,10 @@
      [open]      an open question; the planner must not rely on either answer
 
    The open questions met here, as numbered in the question list of issue #14:
-     B3  does a crafted (essence) modifier count as fracturable in patch 1.0? (it did in 0.5)
+     B3  (answered by the game's own text, not by a test in game) a crafted modifier counts as fracturable:
+         [glossary: Crafted Modifiers] "An item can only have one Crafted Modifier, but they otherwise behave
+         identically to other Modifiers"; [glossary: Fractured Modifiers] names only Desecrated Modifiers as not
+         fracturable; [item: Essence of the Breach] adds "a new guaranteed Fractured Crafted modifier".
      B6  does an essence give its modifier on an item whose level is below that modifier's level?
 */
 
@@ -60,15 +63,21 @@ const ORBS = {
   'Orb of Annulment': {act: 'annul'},
   'Fracturing Orb': {act: 'fracture'},
 };
-// Two steps that are not items. An Orb of Alchemy gives four modifiers at once; they are checked one at a time,
-// the first with the orb and each of the other three as a step of its own that must follow at once.
-// Starting over is putting the item aside and taking a fresh Normal base of the same kind.
-const NEXT_ALCHEMY = 'Orb of Alchemy: next modifier', NEW_BASE = 'New base';
+// Two steps that are not items. An Orb of Alchemy gives four modifiers at once, an Exalted Orb with Omen of Greater
+// Exaltation two; they are checked one at a time, the first with the orb and each further one as a step of its own
+// that must follow at once (NEXT_OWED; item.pending counts them, item.owed says on which side and from which
+// minimum level they are drawn when that is not "anywhere, any level").
+// Starting over is putting the item aside and taking a fresh Normal base of the same kind, or another item like the
+// one the craft started from (a bought Magic base with a chosen modifier, a base with a fractured modifier). Both
+// are the planner's own steps, not the game's: what they need is a price, which is none of the checker's business.
+const NEXT_OWED = 'Next modifier the orb owes', NEW_BASE = 'New base', SAME_ITEM = 'Another item like the starting one';
 // [item] Sinistral omens act on prefixes, Dextral omens on suffixes. The Coronation omens can no longer be
 // obtained in a challenge league (client exchange data, patch 1.0.0.5.3); old copies exist in Standard.
 const OMENS = {
   'Omen of Sinistral Exaltation': {goesWith: 'exalt', side: 'prefix'},
   'Omen of Dextral Exaltation': {goesWith: 'exalt', side: 'suffix'},
+  // [item] "your next Exalted Orb will add two random modifiers". It is used together with a side omen.
+  'Omen of Greater Exaltation': {goesWith: 'exalt', two: true},
   'Omen of Sinistral Annulment': {goesWith: 'annul', side: 'prefix'},
   'Omen of Dextral Annulment': {goesWith: 'annul', side: 'suffix'},
   'Omen of Sinistral Coronation': {goesWith: 'regal', side: 'prefix', standardOnly: true},
@@ -104,8 +113,9 @@ function essenceOutcomes(base, name) {
 }
 
 // ---------- the item ----------
-// item: {base, itemLevel, rarity, mods: [{id, tier, crafted, fractured}], corrupted, sanctified, mirrored, plusSuffix, plusCrafted, pending}
-// pending: how many modifiers an Orb of Alchemy still owes the item (0 otherwise).
+// item: {base, itemLevel, rarity, mods: [{id, tier, crafted, fractured}], corrupted, sanctified, mirrored, plusSuffix, plusCrafted, pending, owed}
+// pending: how many modifiers the last orb still owes the item (0 otherwise): three after an Orb of Alchemy's first,
+// one after the first of a Greater Exaltation. owed: {side, minLevel} for the latter, null for "anywhere, any level".
 // plusSuffix: 1 with the rune Serle's Triumph ("+1 Suffix Modifier allowed"); plusCrafted: 1 with Astrid's Creativity.
 // Everything that is wrong with an item as it stands. An empty list means the rules allow such an item to exist.
 function problems(item) {
@@ -157,10 +167,11 @@ const unsettled = (rule, text) => ({unsettled: text, rule});
 const even = list => list.map(x => Object.assign({p: 1 / list.length}, x));
 const blank = rarity => ({rarity, removed: null, added: null, fractured: null});
 // What kind of step these tools make on this item: one of transmute, augment, regal, exalt, chaos, alchemy,
-// alchemy-next, annul, fracture, upgrade (an essence on a Magic item), swap (an essence on a Rare item), restart.
+// owed-next, annul, fracture, upgrade (an essence on a Magic item), swap (an essence on a Rare item), restart.
 function actOf(item, tools) {
   if (tools.length === 1 && tools[0] === NEW_BASE) return 'restart';
-  if (tools.length === 1 && tools[0] === NEXT_ALCHEMY) return 'alchemy-next';
+  if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
+  if (tools.length === 1 && tools[0] === NEXT_OWED) return 'owed-next';
   const orb = tools.find(t => ORBS[t]);
   if (orb) return ORBS[orb].act;
   const essence = tools.find(t => !OMENS[t]), outcomes = essence ? essenceOutcomes(item.base, essence) : [];
@@ -172,20 +183,30 @@ function actOf(item, tools) {
 // Returns {refused, rule} when the game refuses the step, {unsettled, rule} when the sources do not settle what
 // happens (the planner must not build on it), or {results: [{p, rarity, removed, added, fractured}], assumed: [...]}.
 // removed and fractured are modifiers of the item passed in; added is {id, tier, crafted}.
-function use(item, tools, {league = 'challenge'} = {}) {
-  // The modifiers an Orb of Alchemy still owes come first, and only then: the orb gives all four at once.
-  const next = tools.length === 1 && tools[0] === NEXT_ALCHEMY;
-  if (next !== (item.pending > 0)) return next ? refuse('nothing-pending', 'No Orb of Alchemy is in progress.') : refuse('alchemy-unfinished', 'The Orb of Alchemy\'s remaining modifiers come first.');
+// start (optional): the item the craft started from, for the step that takes another one like it.
+function use(item, tools, {league = 'challenge', start = null} = {}) {
+  // The modifiers an orb still owes come first, and only then: an Orb of Alchemy gives all four at once, an Exalted
+  // Orb with Omen of Greater Exaltation both.
+  const next = tools.length === 1 && tools[0] === NEXT_OWED;
+  if (next !== (item.pending > 0)) return next ? refuse('nothing-owed', 'No orb owes this item a modifier.') : refuse('modifiers-owed', 'The modifiers the last orb still owes come first.');
   // Starting over: any item can be put aside for a fresh Normal base of the same kind and level. Nothing carries over.
   if (tools.length === 1 && tools[0] === NEW_BASE) return {assumed: [], results: [Object.assign(blank('normal'), {p: 1, reset: true})]};
+  // Buying again: any item can be put aside for another one like the starting item, as that one was. Nothing carries over.
+  if (tools.length === 1 && tools[0] === SAME_ITEM) {
+    if (!start) return refuse('no-starting-item', 'Nothing says what the craft started from.');
+    if (problems(start).length) return refuse('starting-item-cannot-exist', 'The starting item is not one that can exist.');
+    return {assumed: ['another item like the starting one can be bought'], results: [Object.assign(blank(start.rarity), {p: 1, again: start})]};
+  }
   // [glossary: Corrupted Items, Sanctified Items, Mirrored Items] "Most methods of item crafting and modification
   // cannot be used on" such items. None of the tools here is an exception.
   if (item.corrupted || item.sanctified || item.mirrored) return refuse('locked-item', 'A corrupted, sanctified or mirrored item cannot be crafted on.');
   if (next) {
-    const pool = rollPool(item, {}), total = pool.reduce((n, c) => n + c.weight, 0);
+    // An Orb of Alchemy's further modifiers go anywhere, at any level. The second modifier of a Greater Exaltation is
+    // drawn like the first: [players] on the side omen's side, and with the orb's minimum modifier level.
+    const owed = item.owed || {}, pool = rollPool(item, {side: owed.side || null, minLevel: owed.minLevel || 0}), total = pool.reduce((n, c) => n + c.weight, 0);
     if (!(total > 0)) return refuse('nothing-can-roll', 'No modifier is left that can roll.');
-    return {assumed: ['the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
-      results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, pending: item.pending - 1}))};
+    return {assumed: [item.owed ? 'the two modifiers of a Greater Exaltation are drawn one after the other' : 'the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
+      results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, pending: item.pending - 1, owed: item.pending > 1 ? item.owed || null : null}))};
   }
   const orbs = tools.filter(t => ORBS[t]), omens = tools.filter(t => OMENS[t]), others = tools.filter(t => !ORBS[t] && !OMENS[t]);
   if (orbs.length + others.length !== 1) return refuse('one-tool', 'A step uses exactly one orb or one essence.');
@@ -194,9 +215,11 @@ function use(item, tools, {league = 'challenge'} = {}) {
   const act = essence ? (essence[0].kind === 'u' ? 'upgrade' : 'swap') : ORBS[orbs[0]].act;
   // An omen is used up by the next matching action; one that does not match would be wasted or do nothing.
   for (const o of omens) if (OMENS[o].goesWith !== act) return refuse('omen-does-not-apply', `${o} does not change this step.`);
-  if (omens.length > 1) return refuse('two-omens', 'Two omens of one kind on one step.');
-  const omen = omens.length ? OMENS[omens[0]] : null, side = omen ? omen.side : null, assumed = [];
-  if (omen && omen.standardOnly && league !== 'standard') return refuse('not-in-this-league', `${omens[0]} cannot be obtained in a challenge league.`);
+  // [players] Omen of Greater Exaltation works together with a side omen; no other two omens act on one step here.
+  const twice = omens.filter(o => OMENS[o].two), plain = omens.filter(o => !OMENS[o].two);
+  if (plain.length > 1 || twice.length > 1) return refuse('two-omens', 'Two omens of one kind on one step.');
+  const omen = plain.length ? OMENS[plain[0]] : null, side = omen ? omen.side : null, assumed = [];
+  if (omen && omen.standardOnly && league !== 'standard') return refuse('not-in-this-league', `${plain[0]} cannot be obtained in a challenge league.`);
   const lim = limits(item);
 
   if (act === 'alchemy') {
@@ -243,11 +266,18 @@ function use(item, tools, {league = 'challenge'} = {}) {
     const open = s => onSide(item, s).length < after[s];
     // [players] with a side omen the orb is refused when that side has no open slot, even if the other side has one.
     if (!(side ? open(side) : open('prefix') || open('suffix'))) return refuse('no-open-slot', 'No open modifier slot' + (side ? ` on the ${side} side.` : '.'));
+    // [item: Omen of Greater Exaltation] two modifiers. [players] it needs two open slots, on the side omen's side
+    // when there is one; with only one the orb is refused and nothing is used up.
+    const free = s => after[s] - onSide(item, s).length;
+    if (twice.length && (side ? free(side) : free('prefix') + free('suffix')) < 2) return refuse('needs-two-open-slots', 'Omen of Greater Exaltation needs two open modifier slots' + (side ? ` on the ${side} side.` : '.'));
     const pool = rollPool(item, {side, minLevel, rarity}), total = pool.reduce((n, c) => n + c.weight, 0);
     // [assumed] an open slot with nothing left that can roll: the game's behaviour is not documented; not planned.
     if (!(total > 0)) return refuse('nothing-can-roll', 'There is an open slot, but no modifier is left that can roll there.');
     if (minLevel) assumed.push('a modifier with no tier at or above the minimum level rolls at its highest tier');
-    return {assumed, results: pool.map(c => Object.assign(blank(rarity), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}}))};
+    // The second modifier is owed: it follows as a step of its own, drawn like the first.
+    const second = twice.length ? {pending: 1, owed: {side: side || null, minLevel}} : {};
+    if (twice.length) assumed.push('the two modifiers of a Greater Exaltation are drawn one after the other');
+    return {assumed, results: pool.map(c => Object.assign(blank(rarity), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}}, second))};
   }
 
   if (act === 'annul') {
@@ -266,8 +296,9 @@ function use(item, tools, {league = 'challenge'} = {}) {
     if (item.mods.some(m => m.fractured)) return refuse('already-fractured', 'Cannot be used on Fractured items.');
     // [glossary: Desecrated Modifiers; notes 1.0.0] desecrated modifiers cannot be fractured and do not count.
     const can = item.mods.filter(m => !isDesecrated(item, m));
-    // [open: question B3] whether a crafted modifier is fracturable in 1.0. It decides both the count and the odds.
-    if (item.mods.some(m => m.crafted)) return unsettled('B3', 'Whether a crafted modifier counts as fracturable in patch 1.0 is not confirmed.');
+    // [glossary: Crafted Modifiers] crafted modifiers "otherwise behave identically to other Modifiers", so one counts
+    // toward the four and can be the one fractured (question B3; the text, not a test in game).
+    if (item.mods.some(m => m.crafted)) assumed.push('a crafted modifier is fracturable like any other (the glossary; not tested in game for this orb)');
     if (can.length < 4) return refuse('needs-4-fracturable', 'Fracturing Orb needs at least 4 fracturable modifiers.');
     assumed.push('each fracturable modifier is equally likely to be the one fractured');     // guides; the game does not say
     return {assumed, results: even(can.map(m => Object.assign(blank('rare'), {fractured: m})))};
@@ -309,11 +340,13 @@ function use(item, tools, {league = 'challenge'} = {}) {
 
 // The item after one result. The item passed in is not changed.
 function after(item, result) {
-  if (result.reset) return Object.assign({}, item, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0});
+  if (result.reset) return Object.assign({}, item, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0, owed: null});
+  if (result.again) return Object.assign({}, item, {rarity: result.again.rarity, mods: result.again.mods.map(m => Object.assign({}, m)),
+    corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null});
   const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
   const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
   if (result.added) mods.push({id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: false});
-  return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0});
+  return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, ORBS, OMENS, NEXT_ALCHEMY, NEW_BASE};
+module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, ORBS, OMENS, NEXT_OWED, NEW_BASE, SAME_ITEM};
