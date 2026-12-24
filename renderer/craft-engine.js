@@ -27,7 +27,7 @@ const ORBS = {
   pchaos:{av:"both",n:"Perfect Chaos Orb",e:"✨",d:"Removes 1 random affix and adds 1 with modifier level 50+"},
   paug:{av:"both",n:"Perfect Orb of Augmentation",e:"✨",d:"Adds 1 affix to a Magic item with modifier level 70+"},
   ptransmute:{av:"both",n:"Perfect Orb of Transmutation",e:"✨",d:"Normal → Magic, adds 1 affix with modifier level 70+"},
-  hinekora:{av:"both",n:"Hinekora's Lock",e:"🔮",d:"Foresight — preview the NEXT currency's outcome before committing, then keep or discard it"}
+  hinekora:{av:"both",n:"Hinekora's Lock",e:"🔮",d:"Foresight — shows the result of the NEXT currency used on the item before you commit. Looking is free. The Lock is used up as soon as the item is changed in any way, so a shown result can only be avoided by changing the item with something else"}
 };
 const OMENS = {
   sin_exalt:{av:"both",n:"Omen of Sinistral Exaltation",d:"next Exalted Orb adds only a PREFIX"},
@@ -88,7 +88,7 @@ const FALLBACK_EX={"Exalted Orb":1,"Greater Exalted Orb":4.5,"Perfect Exalted Or
   "Orb of Transmutation":0.4,"Regal Orb":1.5,"Divine Orb":375,"Vaal Orb":3,"Fracturing Orb":20,"Chaos Orb":0.6};
 const FALLBACK_DATE="3 December 2026";   // when FALLBACK_EX was last set; shown with every plan that uses it
 const GUESS_EX={omen:2, ess:6, bone:0};
-let priceGaps=new Set();
+let priceGaps=new Set(), priceZero=new Set();   // no price anywhere; and, of those, the ones with no guess either (counted as 0)
 function keyName(k){
   const i=k.indexOf(":"), kind=k.slice(0,i), key=k.slice(i+1);
   return {kind, key, name: kind==="orb"?ORBS[key].n : kind==="omen"?OMENS[key].n : key};
@@ -127,11 +127,12 @@ function unitPrice(name, kind){
   if(typeof PRICES!=="undefined" && PRICES.loaded && PRICES.byName[name]!=null) return PRICES.byName[name];
   if(name in FALLBACK_EX) return FALLBACK_EX[name];
   priceGaps.add(name);
+  if(!(GUESS_EX[kind]>0)) priceZero.add(name);
   return GUESS_EX[kind]||0;
 }
 let extraTally={};     // finishing + desecration spend that the auto-simulator doesn't play out
 let STRAT=null, SIMRES=null;   // the auto-simulator's winning strategy + its results (null → analytic plan only)
-function resetLedger(){ craftTally={}; extraTally={}; priceGaps=new Set(); }
+function resetLedger(){ craftTally={}; extraTally={}; priceGaps=new Set(); priceZero=new Set(); }
 function spendExtra(k,q){ ledgerAdd(extraTally,k,q); return spend(k,q); }
 // Simulation counts and percentiles describe the same completed-trial population. Aborted trials are
 // reported separately; dividing all trial spend by successes would assume free replacement items.
@@ -156,7 +157,10 @@ function ledgerPrice(L){ let c=0; for(const k in L){ const {kind,name}=keyName(k
 function ledgerCost(){ return ledgerPrice(craftTally); }
 function budgetNote(){
   const optional="The selected policy's fracture actions are included when used. Optional Divines, Sanctification, corruption and Hinekora's Lock are excluded. A desecration is priced as one attempt; its success chance and retry cost are unknown. Base items and replacement items are not priced.";
-  return priceGaps.size ? `No price for: ${[...priceGaps].join(", ")} — those use a rough guess. ${optional}` : optional;
+  // An unpriced tool is not free: one with no guess either (bones, runes) is counted as 0 and the note says so.
+  const guessed=[...priceGaps].filter(n=>!priceZero.has(n)), zero=[...priceZero];
+  return (guessed.length?`No price for: ${guessed.join(", ")} — those use a rough guess. `:"")
+    + (zero.length?`No price and no guess for: ${zero.join(", ")} — counted as 0, so the real cost is higher. `:"") + optional;
 }
 
 /* shopping-list tally — build functions add to this; renderPlan shows it. Keys like "orb:exalt" / "omen:sin_exalt". */
@@ -658,6 +662,28 @@ function legalCraftActions(C,st,keep){
 function craftStart(C){
   return simSnapshot({rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
 }
+// Can this target come onto the item at all: by a roll (a tier at least as good as the wanted one, within the item's
+// level, with a spawn weight on this base) or by an essence the planner would use? Desecrated targets come from bones.
+function targetReachable(C,t){
+  if(!t || t.des) return true;
+  const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
+  if(!raw) return false;
+  if(raw.tiers.some((x,i)=>i<=simTier(t) && x.ilvl<=C.itemLvl && x.weight>0)) return true;
+  return !!(simEssenceRecipe(C,t,"u") || simEssenceRecipe(C,t,"r"));
+}
+// (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
+// a base); the numbers are Craft of Exile's. For some bases there are none: every tier carries one placeholder weight.
+function weightsKnown(base){ const seen=new Set(); base.mods.forEach(m=>{ if(!m.des) m.tiers.forEach(t=>seen.add(t.weight)); }); return seen.size>1; }
+function oddsCaveats(C,policy){
+  const out=[];
+  if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
+  else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
+  const stages=Array.isArray(policy&&policy.stages)?policy.stages:[];
+  if(stages.some(s=>s.kind==="fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.");
+  if(Object.values((policy&&policy.orbFor)||{}).some(k=>MIN_MOD_LVL[k]>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
+  if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
+  return out;
+}
 function simEssenceRecipe(C,t,kind){
   if(!t || t.des) return null;
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
@@ -715,7 +741,7 @@ function compileCraftPolicy(C,S){
   }
   stages.push({id:"cleanup",kind:"cleanup",condition:"Remove unwanted modifiers before adding any target. Prefer sides without desecrated/crafted keepers, then the side with fewer ordinary keepers. Inspect every removal and recover losses."});
   if(S.fracture) stages.push({id:"fracture",kind:"fracture",ledger:{"orb:fracture":1},
-    condition:"Once only: Rare, at least four satisfied fracturable keepers, another ordinary target missing, no existing fracture, and no crafted modifier. Desecrated modifiers cannot be fractured and do not count toward the four (patch 1.0). The protected modifier is random among the fracturable ones."});
+    condition:"Once only: Rare, at least four satisfied fracturable keepers, another ordinary target missing, no existing fracture, and no crafted modifier (whether a crafted modifier can be fractured in patch 1.0 is not confirmed, so the planner does not fracture next to one). Desecrated modifiers cannot be fractured and do not count toward the four (patch 1.0). The protected modifier is random among the fracturable ones; equal chances are assumed, the game does not say."});
   stages.push({id:"recover_keeper",kind:"recover_keeper",targetKind:"keeper",order:targetOrder,orbFor,
     condition:"Recover missing original ordinary keepers before new additions, using their selected orb and checking the resulting tier. Missing desecrated or unknown crafted provenance stops as unresolved."});
   stages.push({id:"add_target",kind:"add_target",targetKind:"ordinary",order:targetOrder,orbFor,
@@ -724,7 +750,8 @@ function compileCraftPolicy(C,S){
     unknownOdds:true,condition:"After ordinary targets and keepers are satisfied, stop the known-odds simulation. Obtain the new desecrated modifier separately; reveal odds and full-craft cost are unresolved."});
   stages.push({id:"complete",kind:"complete",condition:"Complete only when every required known modifier is satisfied, no unwanted modifier remains, and the complete item state is legal."});
   const canonicalS=Object.assign({},S,{orbFor,order:targetOrder,regalSide});
-  const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap);
+  const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap)
+    || (targets.some(t=>!t.isKeeper && !targetReachable(C,t))?"target_cannot_roll":null);
   const policy={version:1,label:S.label||"Directed crafting policy",S:canonicalS,targets,desKeepers,desTargets,all,
     targetOrder,orbFor,stages,scope:desTargets.length?"ordinary":"full",goalError,warnings:[]};
   policy.tools=policyToolKeys(policy);
@@ -1112,7 +1139,8 @@ function buildPolicyPlan(C, result){
     <div class="banner"><b>Follow this repeating checklist.</b> After each random action, inspect the item, return to the top and perform the first applicable rule. Skip rules whose conditions are not met. The simulator uses these same policy stages.</div>
     ${policyStepsHTML(steps.concat(finishing))}
     <div class="summary"><div class="stat"><b>~${costDisp(estimate)}</b><span>${blockedDes?"completed ordinary-stage mean only; desecration blocked":conditional?"completed ordinary-stage mean + one desecration attempt; full craft total unknown":"mean currency spend in completed trials"}</span></div></div>
-    <p class="legend">${blockedDes?"No desecration attempt is scheduled or priced for this state. ":conditional?`Ordinary-stage mean: ${costDisp(ordinaryCost)}. One desecration attempt: ${costDisp(attemptCost)}. The attempt does not guarantee the chosen reveal. `:""}Unfinished-trial spending is reported separately, and base/replacement item prices are excluded. ${budgetNote()}</p>`;
+    <p class="legend">${blockedDes?"No desecration attempt is scheduled or priced for this state. ":conditional?`Ordinary-stage mean: ${costDisp(ordinaryCost)}. One desecration attempt: ${costDisp(attemptCost)}. The attempt does not guarantee the chosen reveal. `:""}Unfinished-trial spending is reported separately, and base/replacement item prices are excluded. ${budgetNote()}</p>
+    <p class="legend"><b>${weightsKnown(C.base)?"What the odds rest on":"⚠ Odds not known for this base"}:</b> ${oddsCaveats(C,policy).map(escapeHTML).join(" ")}</p>`;
 }
 // Compatibility entry points also use the shared simulator/policy; no separate analytic recipe exists.
 function planContext(base, keepers, junk, targets, itemLvl, rarity, mode, opts){

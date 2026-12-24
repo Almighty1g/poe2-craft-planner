@@ -186,8 +186,10 @@ test('censored spending is explicitly excluded from completion counts, means, an
 });
 
 test('deadline is enforced within a trial and never overridden by minimum sample count', () => {
-  const target = raw('target', 'prefix', {tiers: [{t: 'T1', ilvl: 1, weight: 0, val: 'target'}]}), junk = raw('junk'), t = flat(target);
-  const C = ctx(baseOf(target, junk), {rarity: 'rare', mods: []}, [t]);
+  // A target that can roll but practically never does (1 against a million million), so the trial is as long as it is
+  // allowed to be. It used to be a target with no weight at all, which the engine now refuses before any trial.
+  const target = raw('target'), junk = raw('junk', 'prefix', {tiers: [{t: 'T1', ilvl: 1, weight: 1e12, val: 'junk'}]}), t = flat(target);
+  const C = ctx(baseOf(junk, target), {rarity: 'rare', mods: []}, [t]);
   let tick = 0;
   const result = P.simTrial(C, strategy([t]), zero, {deadline: 20, now: () => ++tick, maxActions: 60000});
   assert.equal(result.status, 'censored');
@@ -199,8 +201,10 @@ test('deadline is enforced within a trial and never overridden by minimum sample
 });
 
 test('async search yields within long trials and honours cancellation without electing a winner', async () => {
-  const target = raw('target', 'prefix', {tiers: [{t: 'T1', ilvl: 1, weight: 0, val: 'target'}]}), junk = raw('junk'), t = flat(target);
-  const C = ctx(baseOf(target, junk), {rarity: 'rare', mods: []}, [t]);
+  // A target that can roll but practically never does (1 against a million million), so the trial is as long as it is
+  // allowed to be. It used to be a target with no weight at all, which the engine now refuses before any trial.
+  const target = raw('target'), junk = raw('junk', 'prefix', {tiers: [{t: 'T1', ilvl: 1, weight: 1e12, val: 'junk'}]}), t = flat(target);
+  const C = ctx(baseOf(junk, target), {rarity: 'rare', mods: []}, [t]);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10), started = Date.now();
   try {

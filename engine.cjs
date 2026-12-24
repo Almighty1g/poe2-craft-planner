@@ -12,7 +12,8 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor',
   // item state and rules
   'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
-  'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES'];
+  'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
+  'targetReachable','weightsKnown','oddsCaveats'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -71,6 +72,13 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   }
   const C = E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, runes);
   C.league = league;
+  // A target that can never come onto this item is refused here, with the reason, instead of being searched for.
+  const stuck = C.targets.filter(t => !t.isKeeper && !E.targetReachable(C, t));
+  if (stuck.length) return {ok: false, reason: 'target-cannot-roll',
+    targets: stuck.map(t => ({id: t.id, name: t.name, tier: t.tierLabel, needsItemLevel: t.ilvl})),
+    message: stuck.map(t => t.ilvl > itemLevel
+      ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence the planner uses gives it.`
+      : `${t.name} (${t.tierLabel}) cannot roll on a ${base.name}, and no modelled tool adds it.`).join(' ')};
   // A last check of the starting item against the rule functions themselves.
   if (start && E.simStateError(C.start, C.cap))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
@@ -95,6 +103,9 @@ function planItem(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel})),
     start: start ? {rarity, keep: keepers.map(shown), remove: junk.map(shown)} : undefined,
     strategy: summary, budgetExalted: E.finalBudget(), recipeHtml,
+    // What the numbers rest on: 'community' weights (Craft of Exile's) or 'placeholder' (none known for this base),
+    // and every assumption the plan makes, as plain sentences.
+    oddsBasis: E.weightsKnown(base) ? 'community' : 'placeholder', caveats: choice ? E.oddsCaveats(C, choice.policy) : E.oddsCaveats(C, null),
     engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
 }
 
