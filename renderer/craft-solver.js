@@ -39,9 +39,11 @@ function solverModel(C){
   // steps are then worked out with the real pool, not an average. They have to go ("go"), and to go again if they
   // come back. Where other modifiers may stay on the finished item (C.leftovers) these, and the crafted and
   // desecrated modifiers that were not asked for, are the only ones that still have to go.
-  // (A too-low tier of a wanted modifier on the starting item is that modifier's own blocker; it is marked "go" below.)
+  // (A too-low tier of a wanted modifier on the starting item is that modifier's own blocker; it is marked "go" below.
+  // A marked modifier that is crafted or desecrated on the starting item is counted with the crafted and desecrated
+  // ones while it is there; the name is for the same modifier coming back as an ordinary one.)
   const leftovers=!!C.leftovers, mustGo=new Map(), isWanted=m=>T.some(t=>!t.des && t.id===m.id && t.side===m.type);
-  for(const m of C.start.mods){ if(!m.crafted && !m.des && !T.some(t=>simSatisfies(m,t.flat)) && !isWanted(m)) mustGo.set(m.id,-1); }
+  for(const m of C.start.mods){ if(!T.some(t=>simSatisfies(m,t.flat)) && !isWanted(m)) mustGo.set(m.id,-1); }
   T.forEach((t,i)=>{ if(!t.des) t.lowType=blockerType(t.side,[i]); });      // a worse tier of the target itself
   for(const m of C.start.mods){ const i=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type); if(i>=0 && !m.crafted && !simSatisfies(m,T[i].flat)) btypes[T[i].lowType].go=true; }
   const others=[];

@@ -105,6 +105,20 @@ test('a modifier marked for removal still goes when others may stay, and goes ag
   assert.equal(E.solverDone(strict, E.solverPosition(strict, {rarity: 'rare', mods: [life, fire, mana]})), false, 'with the setting off nothing else may stay');
 });
 
+test('a crafted modifier that was marked for removal: once it is gone, the same modifier rolled again has to go too', () => {
+  // Found by a random craft (a One Hand Axe with a crafted modifier to remove): the crafted one was removed, the
+  // same modifier came back from an ordinary roll, and the plan let it stay as "another modifier".
+  const E = engineFor('BUILTIN_LIKE'), ring = baseNamed(E, 'Ring'), flat = flatOf(E, ring), cold = ring.mods.find(m => m.name === COLD && !m.des).id;
+  const C = Object.assign(E.planContext(ring, [flat(LIFE, 2)], [Object.assign(flat(COLD, 5), {crafted: true})], [flat(FIRE, 2)], 82, 'rare', 'finish', {leftovers: true}), {league: 'challenge'});
+  const plan = E.solvePlan(C), M = plan.solution.M; assert.equal(plan.ok, true);
+  const life = E.sMod(flat(LIFE, 2), 2), fire = E.sMod(flat(FIRE, 2), 2), again = E.sMod(flat(COLD, 3), 3), mana = E.sMod(flat(MANA, 5), 5);
+  const back = E.solverPosition(M, {rarity: 'rare', mods: [life, fire, again]});
+  assert.deepEqual([...E.solverPositionData(M, back).toRemove], [COLD]);
+  assert.equal(E.solverDone(M, back), false, 'the marked modifier, rolled again as an ordinary one, has to go');
+  assert.equal(E.solverDone(M, E.solverPosition(M, {rarity: 'rare', mods: [life, fire, mana]})), true, 'another modifier may stay');
+  assert.equal(finishedItems(E, C, plan, 400, 18).filter(mods => mods.some(m => m.id === cold)).length, 0, 'no finished item carries it, crafted or not');
+});
+
 test('the starting item\'s modifiers to remove are followed by name, so the first steps use the real pool, not an average', () => {
   // Rare ring with Life to keep and two suffixes to remove; Fire Resistance wanted. Every step the plan lists for
   // the starting item and for the items one step on is compared with the rule functions: exactly equal.
