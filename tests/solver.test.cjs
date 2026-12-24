@@ -652,3 +652,72 @@ test('the exact cost of a plan satisfies its own equations, whichever way the ro
     assert.ok(Math.abs(full[G.start] - S.expected) <= 1e-9 * S.expected);
   }
 });
+
+// ---------- 7. methods players use, as benchmarks ----------
+// A method is a claim to check, never a rule. The solver is not told about it: the test states a craft and prices
+// under which the method should pay, and asserts that the plan the solver finds contains it and costs less with it.
+
+test('the isolation trick is found by the solver itself: a Fracturing Orb with unwanted modifiers still on the item, then removals that cannot take the fractured modifier', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs'), checker = require('./checker/rules.cjs'), {itemOf, toolsOf, compareAction} = require('./checker/bridge.cjs');
+  // Two rare prefixes on a two-hand mace (physical damage T2 and added physical damage T1), the side omens at 2 ex.
+  const solve = (over, basePrice) => { const E = createEngine(); setPrices(E, {...MARKETS.CHEAP_OMENS, ...over}); const C = maceCraft(E, [2, 1, 0, 0, 0, 0], basePrice); return {E, C, plan: E.solvePlan(C)}; };
+  // Every step the plan can take from the items it can reach.
+  const reached = plan => { const R = plan.solution, seen = new Set([R.start]), queue = [R.start], out = [];
+    while (queue.length) { const i = queue.pop(), a = R.choice[i]; if (!a) continue; out.push({s: R.states[i], a, step: R.menu[a.m]});
+      for (let k = 0; k < a.to.length; k++) if (!seen.has(a.to[k])) { seen.add(a.to[k]); queue.push(a.to[k]); } }
+    return out; };
+  const unwantedOn = s => s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix + s.jd.prefix + s.jd.suffix + s.b.reduce((a, b) => a + b, 0);
+
+  // With a 5 ex base.
+  const {E, C, plan} = solve({}, 5), R = plan.solution, M = R.M, steps = reached(plan);
+  assert.equal(plan.ok, true); assert.equal(plan.converged, true);
+  // 1. The gamble. The orb locks one modifier at random; on an unwanted one the item can never be finished, and the plan starts over.
+  const gambles = steps.filter(x => x.s !== 'dead' && x.step.kind === 'fracture' && unwantedOn(x.s) > 0);
+  assert.ok(gambles.length > 0, 'the plan uses a Fracturing Orb while unwanted modifiers are on the item');
+  for (const {s, a} of gambles) {
+    const wanted = s.t.reduce((n, x) => n + x, 0), all = wanted + unwantedOn(s);
+    assert.ok(all >= 4, E.solverDescribe(M, s));
+    const bad = [...a.to].findIndex((j, k) => /locks a modifier that has to go/.test(a.why[k]));
+    assert.ok(bad >= 0 && Math.abs(a.p[bad] - unwantedOn(s) / all) < 1e-12, `${E.solverDescribe(M, s)}: chance of locking an unwanted modifier ${a.p[bad]}`);
+    assert.equal(R.states[a.to[bad]], 'dead'); assert.equal(R.menu[R.choice[a.to[bad]].m].kind, 'restart');
+    [...a.to].forEach((j, k) => { if (k !== bad) { assert.match(a.why[k], /^locks /); assert.ok(Math.abs(a.p[k] - 1 / all) < 1e-12); assert.equal(R.states[j].f.reduce((n, x) => n + x, 0), 1); } });
+  }
+  // 2. After a lucky fracture: a removal that can only reach fractured wanted modifiers never loses one, whatever it removes.
+  const isolated = steps.filter(x => { if (x.s === 'dead' || !x.s.f.some(f => f)) return false;
+    const side = x.step.kind === 'annul' ? x.step.side : x.step.kind === 'chaos' ? x.step.removal : null; if (!side) return false;
+    const reach = side === 'any' ? ['prefix', 'suffix'] : [side];
+    return M.T.some((t, k) => x.s.f[k] && reach.includes(t.side)) && !M.T.some((t, k) => x.s.t[k] && !x.s.f[k] && reach.includes(t.side)); });
+  assert.ok(isolated.length >= 3, `${isolated.length} such removals in the plan`);
+  for (const {a} of isolated) assert.ok(a.why.every(w => /^removes /.test(w)), a.why.join(' ; '));
+  // 3. The trick pays: without the Fracturing Orb (priced out of reach) the same craft costs several times as much.
+  const without = solve({'Fracturing Orb': 1e6}, 5).plan;
+  assert.ok(!without.tools.includes('Fracturing Orb') && without.expected > 3 * plan.expected, `${without.expected.toFixed(0)} ex without the orb, ${plan.expected.toFixed(0)} ex with it`);
+  // 4. Without a base price a bad lock cannot be answered by starting over, so no plan that is certain can take the gamble.
+  const repair = solve({}, null).plan;
+  assert.equal(repair.ok, true);
+  assert.equal(reached(repair).filter(x => x.s !== 'dead' && x.step.kind === 'fracture' && unwantedOn(x.s) > 0).length, 0);
+  // 5. The plan played out: the solver's number holds on full items.
+  const sim = E.solverSimulate(C, R, 400, 31, {maxActions: 2000000, ...GUARD});
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons));
+  assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(0)}, played out ${sim.mean.toFixed(0)} ± ${sim.standardError.toFixed(0)}`);
+  assert.ok(sim.counts['orb:fracture'] > 0.5, `${sim.counts['orb:fracture']} Fracturing Orbs per finished item`);
+
+  // The rule the trick rests on, on a real item, by the rule functions and by the independent checker: a fractured
+  // prefix and one other prefix; an Orb of Annulment with the prefix omen has one result, and it is the other prefix.
+  const mace = baseNamed(E, 'Two Hand Mace'), keep = E.flatten(mace.mods.find(m => m.name === MACE[0] && !m.des), 1), want = E.flatten(mace.mods.find(m => m.name === MACE[1] && !m.des), 0);
+  const groups = new Set([...keep.groups, ...want.groups]);
+  const other = E.flatten(mace.mods.find(m => !m.des && m.type === 'prefix' && !MACE.includes(m.name) && !m.groups.some(g => groups.has(g))), 0);
+  const suffix = E.flatten(mace.mods.find(m => !m.des && m.type === 'suffix' && !MACE.includes(m.name)), 0);
+  const item = fractured => Object.assign(E.planContext(mace, [Object.assign({}, keep, fractured ? {fractured: true} : {})], [other, suffix], [want], 79, 'rare', 'finish'), {league: 'challenge'});
+  const locked = item(true), loose = item(false), annul = c => E.craftMenu(c).find(a => a.kind === 'annul' && a.side === 'prefix');
+  assert.deepEqual([...E.solverTools(annul(locked))].sort(), ['Omen of Sinistral Annulment', 'Orb of Annulment']);
+  const certain = E.craftOutcomes(locked, E.craftStart(locked), annul(locked)), risky = E.craftOutcomes(loose, E.craftStart(loose), annul(loose));
+  assert.deepEqual([...certain].map(o => [o.p, o.removed.id]), [[1, other.id]], 'with the fracture the omen\'s Annulment can only take the other prefix');
+  assert.deepEqual([...risky].map(o => o.p), [0.5, 0.5]); assert.ok(risky.some(o => o.removed.id === keep.id), 'without it the same step takes the wanted prefix half the time');
+  for (const c of [locked, loose]) assert.equal(compareAction(E, c, E.craftStart(c), annul(c)).agree, true, 'the independent checker gives the same results');
+  const verdict = checker.use(itemOf(E, locked, E.craftStart(locked)), toolsOf(E, annul(locked).ledger, 'annul'), {league: 'challenge'});
+  assert.equal(verdict.results.length, 1); assert.equal(verdict.results[0].p, 1); assert.equal(verdict.results[0].removed.id, other.id);
+  // And the solver's own summary of that item says the same.
+  const model = E.solverModel(locked), listed = E.solverOutcomes(model, E.solverPosition(model, E.craftStart(locked)), annul(locked));
+  assert.equal(listed.length, 1); assert.equal(listed[0][0], 1); assert.match(listed[0][2], /^removes /);
+});
