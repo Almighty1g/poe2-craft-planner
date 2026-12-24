@@ -29,6 +29,9 @@ function solverModel(C){
   const need=craftGoal(C).atLeast;
   // Essences the planner would use for a target (the same choice as the staged policy makes).
   T.forEach(t=>{ t.essU=t.des?null:simEssenceRecipe(C,t.flat,"u"); t.essR=t.des?null:simEssenceRecipe(C,t.flat,"r"); });
+  // A must that cannot be put back once it is gone: a desecrated keeper, one that had to be crafted and has no
+  // essence, one that has to be fractured. An item without it cannot be finished.
+  T.forEach(t=>{ t.lost=!!(t.must && (t.des || ((t.needsCrafted||t.source) && !t.essU && !t.essR) || t.needsFractured)); });
   // Every ordinary modifier of the base is a target, a blocker of one or more targets (same group), or "other".
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
   const hit=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];
@@ -112,6 +115,8 @@ function solverModel(C){
   // before solving. They were not asked for, so they have to go.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d"); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
   M.freshKey=solverKey(solverFresh(M));
+  // The item the craft starts from, for the step that buys another one like it.
+  M.startPosition=solverPosition(M,craftStart(C)); M.startKey=solverKey(M.startPosition);
   return M;
 }
 // Which targets a modifier blocks without satisfying them: null when it satisfies or blocks none.
@@ -166,6 +171,9 @@ function solverPosition(M,st){
     }
     (m.crafted?s.jc:m.des?s.jd:s.j)[m.type]++;
   }
+  // An item that has lost a must which cannot be put back is one that cannot be finished, as a removal that takes
+  // such a modifier says (solverRemove).
+  for(let i=0;i<M.n;i++) if(!s.t[i] && M.T[i].lost) return SOLVER_DEAD;
   return s;
 }
 function solverCount(M,s,side){
@@ -224,8 +232,8 @@ function solverRemove(M,s,sideList){
   M.T.forEach((t,i)=>{
     if(!s.t[i] || s.f[i] || !sideList.includes(t.side)) return;
     // A desecrated keeper, or one that had to be crafted and has no essence, cannot be put back once it is gone.
-    // If it is a must that ends the craft; if not, the item simply goes on without it.
-    const gone=t.must && (t.des || ((t.needsCrafted||t.source) && !t.essU && !t.essR) || t.needsFractured)?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; return u; })();
+    // If it is a must that ends the craft (t.lost); if not, the item simply goes on without it.
+    const gone=t.lost?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; return u; })();
     out.push([1,gone,"loses "+t.name]); count++;
   });
   M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.name?"removes "+b.name:"removes a blocker"]); count+=s.b[k]; } });
@@ -266,6 +274,8 @@ function solverOutcomes(M,s,a){
   if(s!==SOLVER_DEAD && s.pend>0) return a.kind!=="roll"?null
     :solverAdd(M,Object.assign(solverClone(s),s.pend>1?{pend:s.pend-1}:{pend:0,os:"any",ol:0}),sidesOf(s.os),s.ol,"rare");
   if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base"]];
+  // Another item like the starting one: from any item but that one itself (and pointless when it cannot be finished).
+  if(a.kind==="rebuy") return C.startPrice==null||solverKey(s)===M.startKey||M.startPosition===SOLVER_DEAD?null:[[1,solverClone(M.startPosition),"the starting item again"]];
   if(s===SOLVER_DEAD) return null;
   if(a.kind==="roll") return null;
   if(a.minLvl!=null && C.itemLvl<a.minLvl) return null;
@@ -340,7 +350,7 @@ function solverGraphOf(C,opts){
   // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
   // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
   // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
-  const priced=k=>k===NEW_BASE || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), notModelled=new Set();
+  const priced=k=>k===NEW_BASE || k===SAME_ITEM || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), notModelled=new Set();
   const menu=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
     // A step the solver has no model for is never offered (see solverOutcomes); it is named so the result can say so.
     if(solverUnmodelled(a)){ Object.keys(a.ledger).filter(k=>/^omen:/.test(k)).forEach(k=>notModelled.add(keyName(k).name)); return false; }
@@ -725,14 +735,15 @@ function solverPositionData(M,s){
     toRemove:M.btypes.filter((b,k)=>b.name && s.b[k]>0).map(b=>b.name),
     others,pending:s.pend};
 }
-// What a step uses up, by in-game name. A further modifier of an Orb of Alchemy uses up nothing.
-function solverTools(a){
-  return Object.keys(a.ledger).map(k=>k===NEW_BASE?"a fresh base":keyName(k).name);
-}
+// What a ledger key stands for, by in-game name; the two items the planner buys to start over are named in words.
+function solverToolName(k){ return k===NEW_BASE?"a fresh base":k===SAME_ITEM?"another item like the starting one":keyName(k).name; }
+// What a step uses up. A further modifier that an orb owes uses up nothing.
+function solverTools(a){ return Object.keys(a.ledger).map(solverToolName); }
 // The step in words: "Greater Chaos Orb with Omen of Dextral Erasure".
 function solverStepText(a){
   if(a.kind==="roll") return "the next modifier the orb still owes";
   if(a.kind==="restart") return "start over on a fresh base";
+  if(a.kind==="rebuy") return "start over on another item like the starting one";
   const names=solverTools(a), omens=names.filter(n=>/^Omen /.test(n)), rest=names.filter(n=>!/^Omen /.test(n));
   return rest.join(" + ")+(omens.length?" with "+omens.join(" and "):"");
 }
@@ -806,13 +817,17 @@ function solverPlanKeys(R){
 // When the plan starts over on a fresh base: the items (among those it can reach) on which it does so, and what
 // that assumes about the item given up.
 function solverStartOver(C,R){
-  const seen=new Set([R.start]), queue=[R.start]; let positions=0, unfinishable=0;
+  const seen=new Set([R.start]), queue=[R.start]; let positions=0, unfinishable=0, again=0, againUnfinishable=0;
   while(queue.length){ const i=queue.pop(), a=R.choice[i]; if(!a) continue;
     if(R.menu[a.m].kind==="restart"){ positions++; if(R.states[i]===SOLVER_DEAD) unfinishable++; }
+    if(R.menu[a.m].kind==="rebuy"){ again++; if(R.states[i]===SOLVER_DEAD) againUnfinishable++; }
     for(let k=0;k<a.to.length;k++) if(!seen.has(a.to[k])){ seen.add(a.to[k]); queue.push(a.to[k]); } }
-  const note=!positions?"The plan never starts over."
-    :`The plan gives the item up for a fresh base (${costDisp(C.basePrice)}) on ${positions} of the items it can reach${unfinishable?", among them every item that can no longer be finished":""}; they are marked “start over” in the list. An item that is given up is counted as worth nothing.`;
-  return {positions,basePrice:C.basePrice,note};
+  const parts=[];
+  if(positions) parts.push(`The plan gives the item up for a fresh base (${costDisp(C.basePrice)}) on ${positions} of the items it can reach${unfinishable?", among them every item that can no longer be finished":""}; they are marked “start over” in the list.`);
+  if(again) parts.push(`The plan gives the item up for another one like the starting item (${costDisp(C.startPrice)}) on ${again} of the items it can reach${againUnfinishable&&!unfinishable?", among them every item that can no longer be finished":""}. That assumes such an item is for sale at that price whenever one is needed; the first one is not part of the cost.`);
+  if(parts.length) parts.push("An item that is given up is counted as worth nothing.");
+  // positions: how often for a fresh base; boughtAgain: how often for another item like the starting one.
+  return {positions,basePrice:C.basePrice,boughtAgain:again,startPrice:C.startPrice,note:parts.length?parts.join(" "):"The plan never starts over."};
 }
 // What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
 // the solver's.
@@ -901,8 +916,8 @@ function solverPlanOf(C,opts){
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
   const R=solverSolve(G,null,opts.maxMs>0?Object.assign({},opts,{maxMs:Math.max(1,opts.maxMs-(clock()-began))}):opts);
   if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R},setting);
-  const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE?"typed":priceSource(keyName(k).name);
-  const sources={}; keys.forEach(k=>{ sources[k===NEW_BASE?"a fresh base":keyName(k).name]=sourceOf(k); });
+  const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE||k===SAME_ITEM?"typed":priceSource(keyName(k).name);
+  const sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=sourceOf(k); });
   const guessed=Object.keys(sources).filter(n=>sources[n]==="guess"), dated=Object.keys(sources).filter(n=>sources[n]==="builtin");
   return {ok:true,expected:R.expected,positions:R.positions,converged:R.converged,
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
@@ -942,9 +957,9 @@ function solverSensitivity(R,opts){
       for(const factor of direction){
         const moved=k=>k===key?price(k)*factor:price(k), S=solverSolve(R,moved,Object.assign({},opts,{from:R})), tools=solverPlanKeys(S);
         if(tools.join("|")===now) continue;
-        out.push({tool:key===NEW_BASE?"a fresh base":keyName(key).name,key,price:price(key),factor,priceThen:price(key)*factor,
+        out.push({tool:solverToolName(key),key,price:price(key),factor,priceThen:price(key)*factor,
           expectedNow:R.expected,expectedIfPlanKept:solverEvaluate(R,moved),expectedBestThen:S.expected,
-          toolsThen:tools.map(k=>k===NEW_BASE?"a fresh base":keyName(k).name)});
+          toolsThen:tools.map(solverToolName)});
         break;
       }
     }
@@ -958,7 +973,7 @@ function solverSensitivity(R,opts){
 // can be read off). The positions and chances are those of G, so a tool that was left out of G stays out.
 function solverCompare(G,tables,opts){
   const names=Object.keys(tables), own={}; solverApart(()=>G.menu.forEach(a=>Object.keys(a.ledger).forEach(k=>{ own[k]=G.C.p(k); })));
-  const label=k=>k===NEW_BASE?"a fresh base":keyName(k).name;
+  const label=solverToolName;
   const priceOf=table=>k=>{ const v=table[label(k)]; return v!=null?v:own[k]; };
   const solved={}; let from=null;
   for(const n of names){ solved[n]=solverSolve(G,priceOf(tables[n]),Object.assign({},opts||{},from?{from}:{})); from=solved[n]; }
@@ -1035,7 +1050,7 @@ function solverPlanHTML(plan,simulated){
     return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p>${plan&&plan.goalNotes?`<p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>`:""}</div>`;
   }
   const pct=x=>x>=0.995?"100%":x<0.005?"<1%":Math.round(x*100)+"%";
-  const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>use <b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
+  const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>${s.kind==="restart"||s.kind==="rebuy"?"":"use "}<b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
     `<br><span class="legend">${(s.results||[]).slice(0,4).map(r=>pct(r.chance)+" "+escapeHTML(r.what)).join(" · ")}</span></li>`).join("");
   // The played-out average with its margin, and what the two numbers say about each other.
   const check=simulated?solverCheck(plan.expected,simulated):null;
@@ -1050,7 +1065,7 @@ function solverPlanHTML(plan,simulated){
     <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${notes}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>
     <ol>${rows}</ol>
-    <p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>${plan.startOver.positions?`
+    <p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>${plan.startOver.positions||plan.startOver.boughtAgain?`
     <p class="legend"><b>Starting over:</b> ${escapeHTML(plan.startOver.note)}</p>`:""}
     <p class="legend">${plan.oddsBasis==="placeholder"?"<b>⚠ </b>":""}${plan.caveats.map(escapeHTML).join(" ")}</p></div>`;
 }

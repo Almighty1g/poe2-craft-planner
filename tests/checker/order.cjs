@@ -69,11 +69,13 @@ const LABELS = {
   swap: ['needs-rare', 'adds', 'removes', 'crafted', 'essence-swap'],
   fracture: ['needs-rare', 'fracturing-orb', 'makes-fractured'],
   restart: ['restart', 'discards'],
+  rebuy: ['buys-again', 'discards'],
 };
 function labels(item, unit) {
   const step = stepsOf(unit)[0], act = rules.actOf(item, step.tools), set = new Set(LABELS[act]);
   if (act === 'chaos' && step.tools.includes('Omen of Whittling')) set.add('whittling');
   if (act === 'exalt' && step.tools.includes('Omen of Greater Exaltation')) set.add('two-at-once');
+  set.add('any-step');                               // what every step is; for the entries about an item that is replaced
   return set;
 }
 
@@ -109,6 +111,11 @@ const PRECEDENCE = [
   {id: 'RS2', first: 'restart', later: 'needs-rare', relation: 'closes', text: 'After starting over the item is a Normal base again: what needs a Rare item comes after it has been made Rare again.', source: 'what starting over is'},
   {id: 'RS3', first: 'restart', later: 'annulment', relation: 'closes', text: 'After starting over there is nothing on the item to remove.', source: 'what starting over is'},
   {id: 'RS4', first: 'restart', later: 'from-normal', relation: 'first', text: 'Transmutation needs a Normal item and Alchemy a Normal or Magic one; starting over provides it.', source: 'item texts'},
+  // Buying another item like the starting one. What that item is differs from craft to craft, so these entries are
+  // about every step: after the purchase the steps act on that item, not on the one worked on before.
+  {id: 'RB1', first: 'buys-again', later: 'any-step', relation: 'first', text: 'After buying the starting item again a step can be one that the item worked on before would have refused; such a step comes after the purchase.', source: 'what buying the item again is'},
+  {id: 'RB2', first: 'buys-again', later: 'any-step', relation: 'closes', text: 'A step that needs what the old item had (its rarity, a modifier to remove, an open slot) is refused on the item bought in its place.', source: 'what buying the item again is'},
+  {id: 'RB3', first: 'any-step', later: 'buys-again', relation: 'undo', text: 'Buying the starting item again throws away whatever was done to the old one.', source: 'what buying the item again is'},
 ];
 
 // Is the effect of exchanging A (first) and B (later) covered by an entry?

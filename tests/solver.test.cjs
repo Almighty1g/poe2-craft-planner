@@ -1055,3 +1055,192 @@ test('a method given as a rule: filling two open slots with one orb is within th
   // not wait for a rolled Mana. The method is a claim about one step, and that step is in the plan too.)
   assert.ok(seen[2].plan < seen[2].both / 5);
 });
+
+// ---------- 10. starting from a bought item ----------
+// Players rarely roll the hard modifier themselves: they buy a Magic base that has it, or a base with a fractured
+// modifier, and when the craft goes wrong they buy another. With a typed price for "another item like the starting
+// one" the search can do the same.
+
+const AGAIN = 'another item like the starting one';
+function boughtRing(E, opts, lifeExtra) {
+  const ring = baseNamed(E, 'Ring'), t = (name, tier, extra) => Object.assign(E.flatten(ring.mods.find(m => m.name === name && !m.des), tier), extra || {});
+  return Object.assign(E.planContext(ring, [t(LIFE, 1, lifeExtra)], [], [t(FIRE, 3), t(COLD, 3)], 82, lifeExtra && lifeExtra.rare ? 'rare' : 'magic', 'finish', opts), {league: 'challenge'});
+}
+
+test('a bought Magic ring with the hard modifier: with a price for another one the plan gives a bad item up for it, and costs a fraction of repairing', () => {
+  const E = engineFor('LIVE_LIKE');
+  const repair = E.solvePlan(boughtRing(E, {})), forty = E.solvePlan(boughtRing(E, {startPrice: 40}));
+  assert.equal(repair.ok, true); assert.equal(forty.ok, true);
+  assert.ok(!repair.tools.includes(AGAIN) && repair.startOver.boughtAgain === 0 && repair.startOver.note === 'The plan never starts over.');
+  assert.ok(forty.tools.includes(AGAIN) && forty.startOver.boughtAgain > 0 && forty.startOver.positions === 0);
+  assert.equal(forty.priceSources[AGAIN], 'typed'); assert.equal(forty.reliable, true);
+  assert.ok(forty.expected < repair.expected / 10, `${forty.expected.toFixed(1)} ex with another ring at 40 ex, ${repair.expected.toFixed(1)} ex repairing the one ring`);
+  assert.match(forty.startOver.note, /another one like the starting item \(40 ex\).*for sale at that price whenever one is needed; the first one is not part of the cost/);
+  assert.equal(forty.startOver.startPrice, 40);
+  // The step is listed like any other, and leads back to the starting item.
+  const again = forty.steps.find(s => s.kind === 'rebuy');
+  assert.ok(again, 'an item on which the plan buys again is in the list');
+  assert.equal(again.step, 'start over on another item like the starting one'); assert.equal(again.price, 40); assert.deepEqual([...again.tools], [AGAIN]);
+  assert.equal(again.results.length, 1); assert.equal(again.results[0].to, forty.solution.start); assert.equal(again.results[0].what, 'the starting item again');
+  assert.match(E.solverPlanHTML(forty), /<b>Starting over:<\/b> The plan gives the item up for another one like the starting item/);
+  assert.match(E.solverPlanHTML(forty), /<br><b>start over on another item like the starting one<\/b> \(/); assert.doesNotMatch(E.solverPlanHTML(forty), /use <b>start over/);
+  // Played out: the cost agrees and items are bought.
+  const C = boughtRing(E, {startPrice: 40}), sim = E.solverSimulate(C, forty.solution, 4000, 17, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(forty.expected, sim), `solver ${forty.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  assert.ok(sim.counts['base:start'] > 1, `${sim.counts['base:start']} rings bought per craft`);
+  // The dearer the ring, the dearer the craft, and never dearer than repairing.
+  const costs = [1, 10, 40, 150, 600, 100000].map(price => E.solvePlan(boughtRing(E, {startPrice: price})).expected);
+  for (let i = 1; i < costs.length; i++) assert.ok(costs[i - 1] < costs[i] * (1 + 1e-12), `${costs[i - 1]} then ${costs[i]}`);
+  assert.ok(costs[0] < 25 && costs[costs.length - 1] <= repair.expected * (1 + 1e-9), costs.map(c => c.toFixed(1)).join(', '));
+  assert.ok(Math.abs(costs[costs.length - 1] - repair.expected) < 1e-6 * repair.expected, 'at 100,000 ex the plan repairs');
+});
+
+test('two ways to start over: the plan takes the cheaper one for each item, a fresh base or another bought item', () => {
+  const E = engineFor('LIVE_LIKE');
+  const both = price => E.solvePlan(boughtRing(E, {startPrice: price, basePrice: 5}));
+  const cheap = both(1), dear = both(600), onlyFresh = E.solvePlan(boughtRing(E, {basePrice: 5})), onlyBought = E.solvePlan(boughtRing(E, {startPrice: 600}));
+  assert.ok(cheap.tools.includes(AGAIN) && !cheap.tools.includes('a fresh base'), 'at 1 ex: always another bought ring');
+  assert.ok(!dear.tools.includes(AGAIN) && dear.tools.includes('a fresh base'), 'at 600 ex: a fresh base, and the Life is rolled again');
+  assert.ok(dear.expected <= onlyFresh.expected * (1 + 1e-9) && dear.expected <= onlyBought.expected * (1 + 1e-9), 'never dearer than with one way alone');
+  assert.ok(Math.abs(dear.expected - onlyFresh.expected) < 1e-9 * dear.expected);
+  assert.ok(cheap.startOver.boughtAgain > 0 && cheap.startOver.positions === 0 && dear.startOver.positions > 0 && dear.startOver.boughtAgain === 0);
+  // Which price the plan hangs on.
+  const mid = both(40), list = E.solverSensitivity(mid.solution);
+  assert.ok(list.some(x => x.tool === AGAIN && x.factor > 1), 'a dearer ring changes the plan, and the list says so');
+});
+
+test('a base with a fractured modifier, bought again when the craft goes wrong; and what the planner says without a starting item', () => {
+  const E = engineFor('LIVE_LIKE');
+  // A Rare ring whose only modifier is a fractured Life: the locked modifier comes with every copy.
+  const C = boughtRing(E, {startPrice: 60, leftovers: true}, {fractured: true, rare: true}), plan = E.solvePlan(C);
+  assert.equal(plan.ok, true); assert.ok(plan.tools.includes(AGAIN));
+  const S = plan.solution, start = S.states[S.start];
+  assert.equal(start.r, 'rare'); assert.equal(start.f.reduce((n, x) => n + x, 0), 1, 'the starting item has the locked modifier');
+  assert.ok(!plan.tools.includes('Fracturing Orb'), 'an item with a fractured modifier takes no Fracturing Orb');
+  const sim = E.solverSimulate(C, S, 1500, 23, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  // The step is never offered on the starting item itself, and never when that item cannot be finished.
+  const rebuy = S.menu.find(a => a.kind === 'rebuy');
+  assert.equal(E.solverOutcomes(S.M, start, rebuy), null);
+  const hopeless = boughtRing(E, {startPrice: 60}, {fractured: true, rare: true}); hopeless.start.mods.push(E.sMod(Object.assign(E.flatten(baseNamed(E, 'Ring').mods.find(m => m.name === MANA && !m.des), 0), {fractured: true}), 0));
+  const none = E.solvePlan(hopeless);
+  assert.equal(none.ok, false, 'another copy of an item with an unwanted locked modifier is no help');
+  // planItem: the price needs a starting item, is checked like the base price, and is reported.
+  const ring = Object.entries(E.BASES).find(([, b]) => b.name === 'Ring'), id = n => ring[1].mods.find(m => m.name === n && !m.des).id;
+  const quick = {screenN: 12, finalN: 60, screenMs: 0, finalMs: 0, minTrials: 10}, everything = {...market(createEngine(), 'LIVE_LIKE')};
+  const ask = {baseId: ring[0], targets: [{id: id(FIRE), tier: 3}, {id: id(COLD), tier: 3}], start: {rarity: 'magic', keep: [{id: id(LIFE), tier: 1}]}, seed: 7, search: quick, prices: everything, solver: {trials: 300, simMs: 0, maxMs: 0}};
+  const r = planItem(E, {...ask, startPrice: 40});
+  assert.equal(r.startPriceExalted, 40); assert.equal(r.solver.ok, true); assert.ok(r.solver.tools.includes(AGAIN)); assert.equal(r.solver.startOver.boughtAgain > 0, true);
+  assert.ok(r.solver.expectedExalted > 100 && r.solver.expectedExalted < 250, `${r.solver.expectedExalted}`); assert.equal(r.solver.simulated.agrees, true);
+  assert.equal(planItem(E, ask).startPriceExalted, undefined);
+  assert.throws(() => planItem(E, {...ask, startPrice: -3}), /startPrice must be a number/);
+  assert.throws(() => planItem(E, {...ask, start: null, startPrice: 40}), /startPrice needs a start/);
+  assert.equal('startPrice' in E.PRICES, false, 'the engine\'s prices are as they were');
+});
+
+test('on random crafts that start from a bought item (until 40 have a plan) the plan plays out cleanly, lists what the rules give, and buys again where that is cheaper', t => {
+  const E = engineFor('BUILTIN_LIKE'), tally = {}; let plans = 0, withPurchase = 0, exact = 0, purchases = 0, drawn = 0;
+  for (let n = 0; n < 500 && plans < 40; n++) {
+    const seed = 8000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 13 + 5);
+    if (craft.rarity === 'normal') continue;
+    drawn++;
+    const C = contextOf(E, craft); C.startPrice = pick(R, [1, 8, 60]); if (R() < 0.3) C.basePrice = pick(R, [1, 5, 40]); if (R() < 0.5) C.leftovers = true;
+    const what = `seed ${seed}: ${craft.base}, ${craft.rarity}, kept ${JSON.stringify(craft.keepers)}, unwanted ${JSON.stringify(craft.junk)}, ${craft.targets.length} to add, another costs ${C.startPrice}, base price ${C.basePrice}`;
+    const plan = E.solvePlan(C, {maxStates: 2500});
+    tally[plan.ok ? 'plan' : plan.reason] = (tally[plan.ok ? 'plan' : plan.reason] || 0) + 1;
+    if (!plan.ok) { assert.ok(['impossible-goal', 'invalid-item', 'search-limited', 'no-certain-plan'].includes(plan.reason), `${what}: ${plan.reason}`); continue; }
+    plans++; if (plan.tools.includes(AGAIN)) withPurchase++;
+    // Never dearer than the same craft without the price.
+    const without = contextOf(E, craft); without.basePrice = C.basePrice; without.leftovers = C.leftovers;
+    const alone = E.solvePlan(without, {maxStates: 2500});
+    if (alone.ok) assert.ok(plan.expected <= alone.expected * (1 + 1e-9) + 1e-9, `${what}: ${plan.expected} with the price, ${alone.expected} without`);
+    const sim = E.solverSimulate(C, plan.solution, 8, seed, {maxActions: 3000, ...GUARD});
+    assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
+    // One craft step by step: the results the plan lists are those the rules give; buying again gives the starting item.
+    const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S); let st = E.craftStart(C);
+    for (let step = 0; step < 40; step++) {
+      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
+      assert.equal(E.craftRefusal(C, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
+      const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s)), listed = new Map(), real = new Map();
+      for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
+      for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+      for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
+      if (a.kind === 'rebuy') { purchases++; assert.deepEqual([...listed.keys()], [E.solverKey(S.states[S.start])], what); assert.equal(listed.get(E.solverKey(S.states[S.start])), 1); }
+      if (s === 'dead' || s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
+      st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+    }
+  }
+  t.diagnostic(`${drawn} crafts drawn, ${plans} plans, ${withPurchase} of them buy again; ${purchases} purchases and ${exact} exact steps in the step-by-step crafts; ${JSON.stringify(tally)}`);
+  assert.ok(plans >= 40 && withPurchase >= 15 && purchases >= 5 && exact >= 60, `${drawn} crafts drawn, ${plans} plans, ${withPurchase} buy again, ${purchases} purchases, ${exact} exact steps; ${JSON.stringify(tally)}`);
+});
+
+test('an item that has lost a must which cannot be put back is one that cannot be finished, for the plan and for the item in hand alike', () => {
+  // Found by the random crafts above (seed 8050): a kept modifier that is crafted and that no essence gives. A
+  // removal that takes it ends the craft; the plan said so for the step, but an item in that state was looked up as
+  // one the craft could go on with, and the plan had no step for it. That could not happen before there was a way
+  // to recover from such an item, because no plan took the risk.
+  const E = engineFor('BUILTIN_LIKE'), ring = baseNamed(E, 'Ring'), flat = (m, tier, extra) => Object.assign(E.flatten(m, tier), extra || {});
+  const noEssence = ring.mods.find(m => !m.des && m.type === 'suffix' && !(m.ess || []).length && !(m.groups || []).some(g => /Resist/i.test(g)));
+  const other = ring.mods.find(m => !m.des && m.type === 'prefix' && m.name === MANA), fire = ring.mods.find(m => m.name === FIRE && !m.des);
+  assert.ok(noEssence, 'a ring suffix that no essence gives');
+  const craft = opts => Object.assign(E.planContext(ring, [flat(noEssence, 0, {crafted: true})], [flat(other, 4)], [flat(fire, 3)], 82, 'rare', 'finish', opts), {league: 'challenge'});
+  const C = craft({startPrice: 20}), plan = E.solvePlan(C), S = plan.solution, M = S.M;
+  assert.equal(plan.ok, true);
+  assert.equal(M.T.find(t => t.id === noEssence.id).lost, true, 'the model knows the modifier cannot come back');
+  // Every removal that can take the kept modifier: the plan's result and the item's own position are the same.
+  const start = E.craftStart(C); let taken = 0;
+  for (const a of S.menu.filter(x => x.kind === 'annul' || (x.kind === 'chaos' && x.removal !== 'whittle'))) {
+    if (E.craftRefusal(C, start, a)) continue;
+    const listed = new Map(), real = new Map();
+    for (const [p, u] of E.solverOutcomes(M, E.solverPosition(M, start), a)) listed.set(E.solverKey(u), (listed.get(E.solverKey(u)) || 0) + p);
+    for (const o of E.craftOutcomes(C, start, a)) {
+      const after = E.craftResultState(start, o), key = E.solverKey(E.solverPosition(M, after)); real.set(key, (real.get(key) || 0) + o.p);
+      if (o.removed && o.removed.id === noEssence.id) { taken++; assert.equal(E.solverPosition(M, after), 'dead', 'the item without the kept modifier'); }
+    }
+    assert.deepEqual([...real.keys()].sort(), [...listed.keys()].sort(), E.solverStepText(a));
+    for (const [key, p] of real) assert.ok(Math.abs(p - listed.get(key)) < 1e-9, `${E.solverStepText(a)}: ${key}`);
+  }
+  assert.ok(taken >= 2, `${taken} removals that take the kept modifier`);
+  // And the craft plays out: an item that lost the modifier is given up for another one.
+  const sim = E.solverSimulate(C, S, 600, 3, GUARD);
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+  // Without a price for another item the plan takes no such risk, as before.
+  const careful = E.solvePlan(craft({}));
+  if (careful.ok) { const again = E.solverSimulate(craft({}), careful.solution, 200, 4, GUARD); assert.equal(again.allFinished, true, JSON.stringify(again.reasons)); }
+  // A kept crafted modifier that an essence does give is another matter: it can be put back, so losing it is not the end.
+  const life = ring.mods.find(m => m.name === LIFE && !m.des);
+  const back = Object.assign(E.planContext(ring, [flat(life, 2, {crafted: true})], [flat(other, 4)], [flat(fire, 3)], 82, 'rare', 'finish', {}), {league: 'challenge'});
+  const M2 = E.solverModel(back), kept = M2.T.find(t => t.id === life.id), from = E.craftStart(back), annul = E.craftMenu(back).find(a => a.kind === 'annul' && a.side === 'any');
+  assert.ok(kept.essU || kept.essR, 'an essence gives it'); assert.equal(kept.lost, false);
+  const without = E.craftResultState(from, E.craftOutcomes(back, from, annul).find(o => o.removed.id === life.id));
+  assert.notEqual(E.solverPosition(M2, without), 'dead', 'the item without it can still be finished');
+  assert.ok(E.solverOutcomes(M2, E.solverPosition(M2, from), annul).every(([, u]) => u !== 'dead'), 'and no removal of the plan ends the craft');
+});
+
+test('a method given as a rule: a bought Magic weapon with the hard modifier, an essence for the second, Exalted Orbs with a side omen, and another weapon on a miss', () => {
+  // The start that many players describe for a physical weapon, as a rule for every item: buy a Magic two-hand mace
+  // that already has the high "increased Physical Damage" roll; a Greater Essence adds flat physical damage; fill
+  // the suffixes one at a time with Exalted Orbs and the suffix omen, hoping for Attack Speed; with the suffixes
+  // full and no Attack Speed, or anything else gone wrong, buy another such mace. Other modifiers may stay.
+  // (What players do after that, desecrating the last slot, is not in the search yet.)
+  for (const price of [5, 30, 200]) {
+    const E = engineFor('LIVE_LIKE'), mace = baseNamed(E, 'Two Hand Mace'), t = (name, tier) => E.flatten(mace.mods.find(m => m.name === name && !m.des), tier);
+    const phys = t(MACE[0], 1), flat = t(MACE[1], 2), speed = t(MACE[3], 3);
+    const C = Object.assign(E.planContext(mace, [phys], [], [flat, speed], 79, 'magic', 'finish', {startPrice: price, leftovers: true}), {league: 'challenge'});
+    const plan = E.solvePlan(C); assert.equal(plan.ok, true);
+    const method = (item, steps) => {
+      const take = wanted => steps.find(x => wanted(x.step)), again = () => take(a => a.kind === 'rebuy');
+      if (item.dead || !item.on.includes(phys.name)) return again();
+      if (item.rarity === 'magic') return take(a => a.kind === 'essence_upgrade' && /Abrasion/.test(a.essence)) || again();
+      if (!item.on.includes(flat.name)) return again();
+      const suffixes = item.on.filter(n => n === speed.name).length + item.blockers.filter(b => b.side === 'suffix').reduce((n, b) => n + b.count, 0) + Object.values(item.others.suffix).reduce((n, x) => n + x, 0);
+      return suffixes < 3 ? take(a => a.kind === 'exalt' && a.orb === 'exalt' && a.side === 'suffix' && !a.two) : again();
+    };
+    const followed = E.solverFollow(plan.solution, method);
+    assert.equal(followed.ok, true, `the method can be written with the steps the search knows: ${followed.reason} ${followed.item}`);
+    assert.deepEqual([...followed.tools], ['Exalted Orb', 'Greater Essence of Abrasion', 'Omen of Dextral Exaltation', AGAIN]);
+    assert.ok(plan.expected <= followed.expected * (1 + 1e-9), `another mace at ${price} ex: plan ${plan.expected.toFixed(1)}, method ${followed.expected.toFixed(1)}`);
+    assert.ok(plan.expected < followed.expected * 0.7, 'and the plan is a good deal cheaper: it is pickier about when to buy again');
+    assert.ok(plan.tools.includes(AGAIN) && plan.tools.includes('Greater Essence of Abrasion'), 'the plan uses the same start');
+  }
+});

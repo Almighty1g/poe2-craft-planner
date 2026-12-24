@@ -300,7 +300,7 @@ function craftLeagueKind(name){
 }
 // Essences and bones: the 1.0 client flags no essence or abyssal bone as Standard-only, so the whole kind is
 // available in both. A test checks every modelled essence and bone name against STANDARD_ONLY_NAMES.
-const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both"};   // "base:new" = a fresh base item, when starting over
+const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
 // Every modelled tool has an explicit disposition: ORBS/OMENS entries carry av, essences and bones use their kind.
 // Anything unclassified returns undefined and is treated as unavailable in every league (fail closed).
 function toolAvailability(ledgerKey){
@@ -411,6 +411,7 @@ function mulberry(seed){ let a=seed>>>0; return ()=>{ a=a+0x6D2B79F5|0; let t=Ma
 // The augment runes the planner knows as options of a craft. The names are the in-game ones, as in the price feed.
 const AUGMENT_RUNES={serles:"Serle's Triumph",astrids:"Astrid's Creativity"};
 const NEW_BASE="base:new";   // ledger key of one fresh base item (starting over)
+const SAME_ITEM="base:start"; // ledger key of one more item like the one the craft starts from (bought again)
 const NO_AUGMENT_SOCKET=new Set(["Ring","Amulet","Belt","Quiver"]);
 function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.has(base.name); }
 function simCtx(base,itemLvl,start,targets,des,mode,opts){
@@ -438,10 +439,14 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // PRICES. Without a price the planner never starts over.
   const typed=opts&&opts.basePrice!=null?opts.basePrice:(typeof PRICES!=="undefined"?PRICES.basePrice:null);
   const basePrice=typeof typed==="number"&&Number.isFinite(typed)&&typed>=0?typed:null;
-  // (The base price is read from the context when it is asked for, so a caller that sets C.basePrice afterwards
-  // pays what it set.)
+  // Buying the starting item again (a Magic base with a chosen modifier, a base with a fractured modifier) needs
+  // its price in Exalted Orbs: opts.startPrice, or the one in PRICES. Without a price the planner never does it.
+  const typedStart=opts&&opts.startPrice!=null?opts.startPrice:(typeof PRICES!=="undefined"?PRICES.startPrice:null);
+  const startPrice=typeof typedStart==="number"&&Number.isFinite(typedStart)&&typedStart>=0?typedStart:null;
+  // (The two typed prices are read from the context when they are asked for, so a caller that sets C.basePrice or
+  // C.startPrice afterwards pays what it set.)
   const typedPrice=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:0;
-  const p=k=>{ if(k===NEW_BASE) return typedPrice(C.basePrice); if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
+  const p=k=>{ if(k===NEW_BASE) return typedPrice(C.basePrice); if(k===SAME_ITEM) return typedPrice(C.startPrice); if(!(k in price)){ const {kind,name}=keyName(k); price[k]=unitPrice(name,kind); } return price[k]; };
   // League mode follows the selected price league unless a caller sets C.league explicitly.
   const league=craftLeagueKind(typeof PRICES!=="undefined"?PRICES.league:"");
   // Two settings of the goal, both followed by the order worked out per craft (craft-solver.js) and by nothing else:
@@ -449,7 +454,7 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   //   opts.leftovers  other modifiers may stay on the finished item. Off: every modifier that was not asked for goes.
   //   opts.atLeast    at least that many of the wanted modifiers are enough. Absent: all of them are needed.
   const leftovers=!!(opts&&opts.leftovers), atLeast=opts&&Number.isInteger(opts.atLeast)&&opts.atLeast>=1?opts.atLeast:null;
-  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,leftovers,atLeast,start,targets:targets||[],des:des||[],mode,league,table,p};
+  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,start,targets:targets||[],des:des||[],mode,league,table,p};
   return C;
 }
 function sMod(mod,ti,extra){
@@ -527,8 +532,9 @@ function rollFrom(tab,st,cap,R){
 // steps that cost nothing and must follow at once (item.pending counts them).  exalt with two: true (Omen of Greater
 // Exaltation): two modifiers, the second as one such "roll" step, drawn on the side and from the minimum level that
 // item.owed notes.  essence_upgrade, essence_replace, fracture: as named.  restart: put the item aside and take a
-// fresh Normal base (needs a base price).
-const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart"];
+// fresh Normal base (needs a base price).  rebuy: put the item aside and take another item like the one the craft
+// started from (needs that item's price).
+const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy"];
 // Is this modifier, or one of its group, among these modifiers?
 function sharesGroup(mods,mod){ const g=mod.groups||[]; return mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg))); }
 // The level of a modifier at its tier, from the base's data (Infinity when the base does not have it).
@@ -546,6 +552,7 @@ const pickUniform=(pool,R)=>pool[Math.min(pool.length-1,Math.floor(R()*pool.leng
 //   fracture  {pool} one of these is fractured, equal chances
 //   pending   how many "roll" steps must follow at once;  owed: {side, minLvl} for those steps (absent: anywhere, any level)
 //   reset     true: the item is replaced by a fresh Normal base
+//   again     the item is replaced by this one: the starting item, as it was (rebuy)
 // keep (optional) says which modifiers the caller will not give up to a removal that is certain.
 function craftSpec(C,st,a,keep){
   switch(a.kind){
@@ -572,6 +579,8 @@ function craftSpec(C,st,a,keep){
     }
     case "restart":
       return {rarity:"normal",reset:true};
+    case "rebuy":     // the planner's own step, like starting over: nothing of the old item carries over
+      return {rarity:C.start.rarity,again:C.againItem||(C.againItem=craftStart(C))};
     case "annul": {   // side "any": no omen, any modifier that is not fractured
       const pool=st.mods.filter(m=>(a.side==="any"||m.type===a.side) && !m.fractured);
       return pool.length?{rarity:st.rarity,remove:{pool}}:{refusal:"no_removable_modifier"};
@@ -632,12 +641,13 @@ function craftDraw(C,st,a,R,keep){
     }
   }
   const result={rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
-  return spec.clear||spec.reset||spec.pending!=null?craftExtras(result,spec):result;
+  return spec.clear||spec.reset||spec.again||spec.pending!=null?craftExtras(result,spec):result;
 }
 // The parts of a result that only the newer actions have.
 function craftExtras(result,spec){
   if(spec.clear) result.cleared=true;
   if(spec.reset) result.reset=true;
+  if(spec.again) result.again=spec.again;
   if(spec.pending!=null){ result.pending=spec.pending; if(spec.owed) result.owed=spec.owed; }
   return result;
 }
@@ -651,8 +661,14 @@ function craftPrecheck(C,st,a){
   // The three modifiers still owed by an Orb of Alchemy come before anything else, and only then: the orb gives
   // all four at once, so nothing can happen in between.
   if(st.pending>0 ? a.kind!=="roll" : a.kind==="roll") return st.pending>0?"roll_pending":"unknown_policy_action";
-  // A fresh base can replace any item, whatever state it is in; it only needs a price.
+  // A fresh base can replace any item, whatever state it is in; it only needs a price. So can another item like the
+  // one the craft started from.
   if(a.kind==="restart") return C.basePrice==null?"no_base_price":null;
+  if(a.kind==="rebuy"){
+    if(C.startPrice==null) return "no_start_price";
+    if(C.startLegal==null) C.startLegal=!simStateError(craftStart(C),C.cap);      // an item that cannot exist cannot be bought
+    return C.startLegal?null:"illegal_start_item";
+  }
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
   const needs=ORB_RARITY[a.kind];
   if(needs){
@@ -700,13 +716,15 @@ const CRAFT_REFUSAL_TEXT={
   ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured one; desecrated modifiers do not count.",
   roll_pending:"The modifiers the last orb still owes come first.",
   needs_two_open_slots:"With Omen of Greater Exaltation an Exalted Orb needs two open modifier slots, on the side omen's side when one is used.",
-  no_base_price:"Starting over needs the price of a fresh base."};
+  no_base_price:"Starting over needs the price of a fresh base.",
+  no_start_price:"Buying the starting item again needs its price.",
+  illegal_start_item:"The starting item is not one that can exist, so there is no other one like it to buy."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
 // Throws when the rules refuse the action, so a wrong plan cannot run silently; ask craftRefusal first.
 function craftOutcomes(C,st,a,keep){
   const refusal=craftRefusal(C,st,a,keep);
   if(refusal) throw Object.assign(new Error(`${a.kind}: ${CRAFT_REFUSAL_TEXT[refusal]||refusal}`),{code:refusal});
-  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.pending!=null;
+  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.again||spec.pending!=null;
   const make=(p,removed,added,fractured)=>{ const r={p,rarity:spec.rarity,removed,added,fractured}; return extra?craftExtras(r,spec):r; };
   if(spec.fracture) return spec.fracture.pool.map(m=>make(1/spec.fracture.pool.length,null,null,m));
   const removals=craftRemovals(spec), out=[];
@@ -720,6 +738,7 @@ function craftOutcomes(C,st,a,keep){
 // The item's modifiers after a result, as a new list.
 function craftResultMods(st,result){
   if(result.reset) return [];
+  if(result.again) return result.again.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}));
   let mods=result.cleared?[]:result.removed?st.mods.filter(m=>m!==result.removed):st.mods.slice();
   if(result.fractured) mods=mods.map(m=>m===result.fractured?Object.assign({},m,{fractured:true}):m);
   if(result.added) mods.push(result.added);
@@ -729,6 +748,7 @@ function craftResultMods(st,result){
 function craftResultState(st,result){
   const next=Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
   if(result.reset) next.corrupted=next.sanctified=next.mirrored=false;
+  if(result.again){ next.corrupted=!!result.again.corrupted; next.sanctified=!!result.again.sanctified; next.mirrored=!!result.again.mirrored; }
   if(result.pending>0){ next.pending=result.pending; if(result.owed) next.owed=result.owed; else delete next.owed; }
   else { delete next.pending; delete next.owed; }
   return next;
@@ -768,6 +788,7 @@ function craftMenu(C){
   }));
   menu.push({kind:"fracture",ledger:{"orb:fracture":1}});
   if(C.basePrice!=null) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});
+  if(C.startPrice!=null) menu.push({kind:"rebuy",ledger:{[SAME_ITEM]:1}});
   return C.menu=menu;
 }
 // The actions the rules allow on this item now. Tools the craft's league cannot obtain are left out.
@@ -1043,12 +1064,13 @@ function* simTrialSteps(C,S,R,opts){
     st.rarity=result.rarity; st.mods=mods;
     if(result.pending!=null){ st.pending=result.pending; st.owed=result.pending>0?result.owed||null:null; }
     if(result.reset){ st.corrupted=st.sanctified=st.mirrored=false; st.pending=0; st.owed=null; rt.replUsed=false; }
+    if(result.again){ st.corrupted=!!result.again.corrupted; st.sanctified=!!result.again.sanctified; st.mirrored=!!result.again.mirrored; st.pending=0; st.owed=null; rt.replUsed=false; }
     if(a.kind==="essence_replace") rt.replUsed=true;
     actions+=used; operations++;
     const {removed,added,fractured}=result;
     if(opts.trace) trace.push({stageId:a.stageId,kind:a.kind,targetId:a.targetId||null,side:a.side||null,ledger:Object.assign({},a.ledger),
       removed:removed?sMod(removed,removed.ti):null,added:added?sMod(added,added.ti):null,
-      fractured:fractured?fractured.id:null,...(result.cleared?{cleared:true}:{}),...(result.reset?{reset:true}:{}),state:simSnapshot(st)});
+      fractured:fractured?fractured.id:null,...(result.cleared?{cleared:true}:{}),...(result.reset?{reset:true}:{}),...(result.again?{again:true}:{}),state:simSnapshot(st)});
     if(operations%24===0) yield {type:"actions",actions,operations,cost};
   }
 }

@@ -54,6 +54,14 @@ Prices for one call: `prices: {'Orb of Annulment': 124, ...}` (Exalted Orbs, by 
 caller's own prices and are gone after the call) and `basePrice: 5`, what a fresh base of the same kind costs.
 Without a base price the planner never starts over. The page sets the same through `PRICES.basePrice`.
 
+A craft can also start from a bought item: a Magic base that already has the modifier that is hard to roll, or a base
+with a fractured modifier. Give it as `start` and say what another one like it costs with `startPrice: 40`
+(`opts.startPrice` of `simCtx`, or `PRICES.startPrice`). The solver can then give an item up for another such item,
+as players do, and takes whichever way of starting over is cheaper for each item when both prices are known. The
+first item is not part of the cost. The plan says how often it buys again (`solver.startOver.boughtAgain`) and that
+it assumes such an item is for sale at that price whenever one is needed. In the played-out counts these items are
+under `base:start`, next to `base:new` for fresh bases.
+
 ### The order of steps, worked out per craft
 `planItem` also answers under `solver`. Where the tested strategies above follow a fixed order of stages, the
 solver finds, for every item that can come up during the craft, the step that makes the expected total cost
