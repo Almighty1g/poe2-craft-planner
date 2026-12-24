@@ -454,7 +454,11 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   //   opts.leftovers  other modifiers may stay on the finished item. Off: every modifier that was not asked for goes.
   //   opts.atLeast    at least that many of the wanted modifiers are enough. Absent: all of them are needed.
   const leftovers=!!(opts&&opts.leftovers), atLeast=opts&&Number.isInteger(opts.atLeast)&&opts.atLeast>=1?opts.atLeast:null;
-  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,start,targets:targets||[],des:des||[],mode,league,table,p};
+  // Desecration. What the Well of Souls offers is not published, so the planner has no chance of its own for a
+  // reveal. opts.desChance is the user's: the chance that one reveal (three modifiers to choose from) offers the
+  // desecrated modifier asked for, a number above 0 and up to 1. Without it no reveal is planned.
+  const typedChance=opts&&opts.desChance, desChance=typeof typedChance==="number"&&typedChance>0&&typedChance<=1?typedChance:null;
+  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,start,targets:targets||[],des:des||[],mode,league,table,p};
   return C;
 }
 function sMod(mod,ti,extra){
@@ -533,8 +537,28 @@ function rollFrom(tab,st,cap,R){
 // Exaltation): two modifiers, the second as one such "roll" step, drawn on the side and from the minimum level that
 // item.owed notes.  essence_upgrade, essence_replace, fracture: as named.  restart: put the item aside and take a
 // fresh Normal base (needs a base price).  rebuy: put the item aside and take another item like the one the craft
-// started from (needs that item's price).
-const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy"];
+// started from (needs that item's price).  desecrate: a bone adds an Unrevealed Desecrated modifier.  reveal: the
+// Well of Souls turns it into the desecrated modifier asked for, or into another one (see craftSpec).
+const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal"];
+// Two modifiers that stand for what cannot be known in advance: the Unrevealed Desecrated modifier a bone adds, and
+// a revealed one that is not the modifier asked for. Both hold a slot on their side and count as the item's one
+// desecrated modifier; neither belongs to a modifier group as far as the planner can tell.
+const DES_UNREVEALED="desecrated:unrevealed", DES_OTHER="desecrated:other";
+const desStandIn=(id,side,extra)=>Object.assign({id,type:side,ti:0,tierIdx:0,groups:[],tags:[],des:true,crafted:false,fractured:false,faction:null,source:null},extra);
+function desUnrevealed(side,lord,minLvl){ return desStandIn(DES_UNREVEALED,side,{unrevealed:true,lord:lord||null,minLvl:minLvl||0,name:"Unrevealed Desecrated modifier"}); }
+function desOther(side){ return desStandIn(DES_OTHER,side,{unknown:true,name:"a desecrated modifier that was not asked for"}); }
+// The one desecrated modifier this craft wants on the finished item: one kept from the starting item, or one to add.
+// (An item holds one desecrated modifier, so with more than one asked for there is no such modifier.)
+function craftDesWanted(C){
+  if(C.desWanted!==undefined) return C.desWanted;
+  const kept=(C.des||[]).filter(d=>d.keeper).map(d=>d.state||d);
+  const list=kept.concat(C.desTargets||[],(C.targets||[]).filter(t=>t.des)).filter((t,i,arr)=>arr.findIndex(x=>x.id===t.id)===i);
+  return C.desWanted=list.length===1?list[0]:null;
+}
+// The same, when it is still to be added (not on the starting item as a keeper); else null.
+function craftDesToAdd(C){ const w=craftDesWanted(C); return w && !(C.des||[]).some(d=>d.keeper && (d.state||d).id===w.id)?w:null; }
+// The level of the wanted desecrated modifier at its tier (Infinity when the data has none).
+function desWantedLevel(C,t){ const raw=C.base.mods.find(x=>x.id===t.id && x.des), tier=raw&&raw.tiers[simTier(t)]; return tier&&Number.isFinite(tier.ilvl)?tier.ilvl:Infinity; }
 // Is this modifier, or one of its group, among these modifiers?
 function sharesGroup(mods,mod){ const g=mod.groups||[]; return mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg))); }
 // The level of a modifier at its tier, from the base's data (Infinity when the base does not have it).
@@ -581,13 +605,51 @@ function craftSpec(C,st,a,keep){
       return {rarity:"normal",reset:true};
     case "rebuy":     // the planner's own step, like starting over: nothing of the old item carries over
       return {rarity:C.start.rarity,again:C.againItem||(C.againItem=craftStart(C))};
-    case "annul": {   // side "any": no omen, any modifier that is not fractured
-      const pool=st.mods.filter(m=>(a.side==="any"||m.type===a.side) && !m.fractured);
+    case "annul": {   // side "any": no omen, any modifier that is not fractured. side "des": Omen of Light, "removes only Desecrated modifiers"
+      const pool=st.mods.filter(m=>(a.side==="des"?m.des:a.side==="any"||m.type===a.side) && !m.fractured);
       return pool.length?{rarity:st.rarity,remove:{pool}}:{refusal:"no_removable_modifier"};
+    }
+    case "desecrate": {
+      // Glossary, Desecrated Modifiers: "Desecrating an item adds an Unrevealed Desecrated modifier. If modifiers are
+      // full then a random modifier is also removed." and "Items with Desecrated Modifiers cannot be Desecrated
+      // again." The bone has to be the one for the item's class; a Gnawed bone has a maximum item level and an
+      // Ancient bone a minimum modifier level (client table of the bones).
+      const bone=CLIENT_FACTS.bones[a.bone];
+      if(!bone || a.bone!==a.grade+" "+(BONES[desOmenFor(C.base,null).sk]||{}).bone) return {refusal:"wrong_bone_for_item"};
+      if(bone.maxItemLevel!=null && C.itemLvl>bone.maxItemLevel) return {refusal:"item_level_above_bone"};
+      if(bone.minModLevel>C.itemLvl) return {refusal:"ineligible_currency"};
+      if(st.mods.some(m=>m.des)) return {refusal:"already_desecrated"};
+      // The planner always names the side with a Necromancy omen, and only desecrates with a slot open on that
+      // side: which modifier a bone removes from a full item, and what the omen does when its side is full, is
+      // not documented.
+      if(st.mods.filter(m=>m.type===a.side).length>=craftLimits(C.cap,st.rarity)[a.side]) return {refusal:"bone_needs_open_slot"};
+      // "your next Weapon or Jewellery Desecration attempt will guarantee a random … modifier" (the three lich omens).
+      if(a.lord && !(desOmenFor(C.base,{faction:a.lord}).omen && a.grade!=="Gnawed")) return {refusal:"omen_not_for_this_bone"};
+      return {rarity:st.rarity,add:{fixed:desUnrevealed(a.side,a.lord,bone.minModLevel)}};
+    }
+    case "reveal": {
+      // "Place an item with an Unrevealed Desecrated Modifier into the slot to reveal its options, then select one
+      // to be placed on the item." Three options; with Omen of Abyssal Echoes they can be rerolled once. What is
+      // offered is not published. The planner reveals only for a craft that names the desecrated modifier it wants
+      // and gives the chance that one reveal offers it (C.desChance, the user's own estimate). The result is that
+      // modifier, or "a desecrated modifier that was not asked for": one of the three has to be taken.
+      const hidden=st.mods.find(m=>m.unrevealed), wanted=craftDesWanted(C);
+      if(!hidden) return {refusal:"nothing_to_reveal"};
+      if(!wanted || C.desChance==null) return {refusal:"reveal_needs_a_chance"};
+      const asked=sMod(wanted,simTier(wanted),{des:true}), others=st.mods.filter(m=>m!==hidden);
+      // Can the wanted modifier be among the options at all? Its side, the lord named by a lich omen, the minimum
+      // modifier level of an Ancient bone, the item's level, and no modifier of its group on the item.
+      const possible=asked.type===hidden.type && (!hidden.lord || asked.faction===hidden.lord) && desWantedLevel(C,wanted)>=hidden.minLvl
+        && desWantedLevel(C,wanted)<=C.itemLvl && legalAdd({rarity:st.rarity,mods:others},asked,C.cap);
+      // With the omen a second set of three is taken to be as likely to hold the modifier as the first.
+      const hit=!possible?0:a.echoes?1-(1-C.desChance)*(1-C.desChance):C.desChance;
+      return {rarity:st.rarity,remove:{fixed:hidden},add:{options:[[hit,asked],[1-hit,desOther(hidden.type)]].filter(o=>o[0]>0)}};
     }
     case "chaos": {   // removes one modifier, then adds one where there is room, on either side
       let pool=st.mods.filter(m=>!m.fractured && (a.removal!=="prefix"&&a.removal!=="suffix" || m.type===a.removal));
       // Omen of Whittling: the modifier with the lowest modifier level goes; a tie is broken at random.
+      // (The level of an unrevealed desecrated modifier, or of one that was not asked for, is not known.)
+      if(a.removal==="whittle" && pool.some(m=>m.unrevealed||m.unknown)) return {refusal:"unknown_modifier_level"};
       if(a.removal==="whittle" && pool.length){ const low=Math.min(...pool.map(m=>modLevel(C,m))); pool=pool.filter(m=>modLevel(C,m)===low); }
       return pool.length?{rarity:st.rarity,remove:{pool},add:{table:C.table("any",a.minLvl)}}:{refusal:"no_removable_modifier"};
     }
@@ -633,6 +695,7 @@ function craftDraw(C,st,a,R,keep){
   let added=null;
   if(spec.add){
     if(spec.add.fixed) added=spec.add.fixed;
+    else if(spec.add.options){ let r=R(); added=spec.add.options[spec.add.options.length-1][1]; for(const [p,m] of spec.add.options){ r-=p; if(r<0){ added=m; break; } } }
     else {
       // The new modifier is rolled onto the item as it is after the removal (or empty, for an Orb of Alchemy).
       const rolled=rollFrom(spec.add.table,{rarity:spec.rarity,mods:spec.clear?[]:removed?st.mods.filter(m=>m!==removed):st.mods},C.cap,R);
@@ -654,7 +717,7 @@ function craftExtras(result,spec){
 // What holds for every action before its own rule is looked at: the action is one the engine knows, the item
 // can still be changed, an orb is used on the rarity it works on, and a Greater or Perfect orb on an item of
 // at least its minimum modifier level. (An Annulment on a Normal item is refused further down: nothing to remove.)
-const ORB_RARITY={transmute:["normal"],augment:["magic"],regal:["magic"],exalt:["rare"],chaos:["rare"],alch:["normal","magic"],roll:["rare"]};
+const ORB_RARITY={transmute:["normal"],augment:["magic"],regal:["magic"],exalt:["rare"],chaos:["rare"],alch:["normal","magic"],roll:["rare"],desecrate:["rare"]};
 const ADD_SIDES=["any","prefix","suffix"], CHAOS_REMOVALS=["any","prefix","suffix","whittle"];
 function craftPrecheck(C,st,a){
   if(!CRAFT_KINDS.includes(a.kind)) return "unknown_policy_action";
@@ -674,6 +737,7 @@ function craftPrecheck(C,st,a){
   if(needs){
     if(!needs.includes(st.rarity)) return "wrong_rarity_for_orb";
     if(a.kind==="alch"||a.kind==="roll") return null;
+    if(a.kind==="desecrate") return a.side==="prefix"||a.side==="suffix"?null:"unknown_policy_action";
     if(!ADD_SIDES.includes(a.side) || !(a.minLvl>=0)) return "unknown_policy_action";
     if(a.kind==="chaos" && (a.side!=="any" || !CHAOS_REMOVALS.includes(a.removal))) return "unknown_policy_action";
     if(C.itemLvl<a.minLvl) return "ineligible_currency";
@@ -717,6 +781,14 @@ const CRAFT_REFUSAL_TEXT={
   roll_pending:"The modifiers the last orb still owes come first.",
   needs_two_open_slots:"With Omen of Greater Exaltation an Exalted Orb needs two open modifier slots, on the side omen's side when one is used.",
   no_base_price:"Starting over needs the price of a fresh base.",
+  wrong_bone_for_item:"This bone is for another kind of item.",
+  item_level_above_bone:"A Gnawed bone cannot be used on an item above item level 64.",
+  already_desecrated:"The item already has a desecrated modifier; it cannot be desecrated again until that one is removed.",
+  bone_needs_open_slot:"The planner only desecrates with a slot open on the side its omen names: what a bone removes from a full item is not documented.",
+  omen_not_for_this_bone:"The lich omens are for the desecration of weapons and jewellery, and are not planned with a Gnawed bone.",
+  nothing_to_reveal:"There is no Unrevealed Desecrated modifier on the item.",
+  reveal_needs_a_chance:"The planner reveals only when the craft names the desecrated modifier it wants and the chance that a reveal offers it.",
+  unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of this desecrated modifier is not known.",
   no_start_price:"Buying the starting item again needs its price.",
   illegal_start_item:"The starting item is not one that can exist, so there is no other one like it to buy."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
@@ -730,6 +802,7 @@ function craftOutcomes(C,st,a,keep){
   const removals=craftRemovals(spec), out=[];
   for(const m of removals){
     if(!spec.add || spec.add.fixed){ out.push(make(1/removals.length,m,spec.add?spec.add.fixed:null,null)); continue; }
+    if(spec.add.options){ spec.add.options.forEach(([p,x])=>out.push(make(p/removals.length,m,x,null))); continue; }
     const pool=craftRollPool(C,craftRollBase(st,spec,m),spec);
     pool.items.forEach(c=>out.push(make(c.mod.tiers[c.ti].weight/pool.tot/removals.length,m,sMod(c.mod,c.ti),null)));
   }
@@ -787,6 +860,23 @@ function craftMenu(C){
       ledger:{["ess:"+e.n]:1,["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1}}));
   }));
   menu.push({kind:"fracture",ledger:{"orb:fracture":1}});
+  // Desecration, on a base that has desecrated modifiers: the bone of the item's class in each grade with the
+  // Necromancy omen of either side, and with the lich omen as well when the wanted desecrated modifier belongs to a
+  // lord and the item takes that omen; the reveal with and without Omen of Abyssal Echoes; an Orb of Annulment with
+  // Omen of Light.
+  const boneOf=BONES[desOmenFor(C.base,null).sk], wanted=craftDesWanted(C), lich=wanted&&wanted.faction?desOmenFor(C.base,wanted).omen:null;
+  if(boneOf && C.base.mods.some(m=>m.des)){
+    Object.keys(BONE_TIERS).forEach(grade=>{
+      const bone=grade+" "+boneOf.bone; if(!CLIENT_FACTS.bones[bone]) return;
+      sides.forEach(side=>{
+        const necro=side==="prefix"?"sin_necro":"dex_necro";
+        menu.push({kind:"desecrate",bone,grade,side,lord:null,ledger:{["bone:"+bone]:1,["omen:"+necro]:1}});
+        if(lich && wanted.type===side && grade!=="Gnawed") menu.push({kind:"desecrate",bone,grade,side,lord:wanted.faction,ledger:{["bone:"+bone]:1,["omen:"+necro]:1,["omen:"+lich]:1}});
+      });
+    });
+    menu.push({kind:"reveal",echoes:false,ledger:{}},{kind:"reveal",echoes:true,ledger:{"omen:ab_echoes":1}});
+    menu.push({kind:"annul",side:"des",ledger:{"orb:annul":1,"omen:ab_light":1}});
+  }
   if(C.basePrice!=null) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});
   if(C.startPrice!=null) menu.push({kind:"rebuy",ledger:{[SAME_ITEM]:1}});
   return C.menu=menu;
@@ -817,16 +907,22 @@ function weightsKnown(base){ const seen=new Set(); base.mods.forEach(m=>{ if(!m.
 // starting item is a must unless it is released (must: false); a desecrated modifier to keep always is.
 function craftGoal(C){
   const ordinary=(C.targets||[]).filter(t=>!t.des), kept=(C.des||[]).filter(d=>d.keeper).map(d=>d.state||d);
-  const must=ordinary.filter(t=>t.must!=null?!!t.must:!!t.isKeeper).map(t=>t.name).concat(kept.map(m=>m.name));
-  const wanted=ordinary.length+kept.length, atLeast=C.atLeast==null?wanted:Math.max(must.length,Math.min(wanted,C.atLeast));
+  // A desecrated modifier still to be added is part of the goal when the user gave a chance for the reveal (the
+  // order worked out per craft then desecrates); it is a must unless it says must: false. Without a chance it is
+  // not part of any plan's goal: the plan stops before the bone.
+  const added=C.desChance!=null?craftDesToAdd(C):null;
+  const must=ordinary.filter(t=>t.must!=null?!!t.must:!!t.isKeeper).map(t=>t.name).concat(kept.map(m=>m.name),added&&added.must!==false?[added.name]:[]);
+  const wanted=ordinary.length+kept.length+(added?1:0), atLeast=C.atLeast==null?wanted:Math.max(must.length,Math.min(wanted,C.atLeast));
   return {wanted,atLeast,must,leftovers:!!C.leftovers};
 }
 // The goal in a sentence. Every plan says which settings it was made with: plan is "solver" for the order worked
 // out per craft, which follows them, and "staged" for the tested strategies, which do not.
 function craftGoalNote(C,plan){
   const g=craftGoal(C), all=g.atLeast>=g.wanted, mods=n=>n===1?"the wanted modifier":`all ${n} wanted modifiers`;
-  if(plan==="staged") return all && !g.leftovers?"The tested strategy has the same goal."
-    :`The tested strategy does not follow ${all||!g.leftovers?"this setting":"these settings"}: it aims for ${mods(g.wanted)} and removes every other modifier.`;
+  // (With a chance for the reveal the desecrated modifier is part of the goal; the tested strategies stop before the bone.)
+  const bone=C.desChance!=null&&craftDesToAdd(C)?" It does not plan the desecration: it prices one attempt and stops before the bone.":"";
+  if(plan==="staged") return (all && !g.leftovers?(bone?"The tested strategy aims for the same ordinary modifiers.":"The tested strategy has the same goal.")
+    :`The tested strategy does not follow ${all||!g.leftovers?"this setting":"these settings"}: it aims for ${mods(g.wanted)} and removes every other modifier.`)+bone;
   const some=g.must.length?` (always among them: ${g.must.join(", ")})`:"";
   return `The finished item has ${all?mods(g.wanted):`at least ${g.atLeast} of the ${g.wanted} wanted modifiers${some}`}`
     +(g.leftovers?"; other modifiers may stay on it, except any that was marked for removal.":" and nothing else.");
