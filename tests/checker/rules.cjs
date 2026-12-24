@@ -246,6 +246,7 @@ const blank = rarity => ({rarity, removed: null, added: null, fractured: null});
 // What kind of step these tools make on this item: one of transmute, augment, regal, exalt, chaos, alchemy,
 // owed-next, annul, fracture, upgrade (an essence on a Magic item), swap (an essence on a Rare item), restart.
 function actOf(item, tools) {
+  if (tools.some(t => RUNES[t])) return 'socket';
   if (tools.length === 1 && tools[0] === NEW_BASE) return 'restart';
   if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
   if (tools.includes(REVEAL)) return 'reveal';
@@ -314,6 +315,32 @@ function forgemark(item, tools, chosen) {
   // [maintainer] a prefix can be chosen: very likely, not confirmed in game. (One wiki says suffixes only.)
   const assumed = sideOf(item, chosen) === 'prefix' ? ['a Forgemark can replace a prefix'] : [];
   return {assumed, results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: mark.grade, side: sideOf(item, chosen)}})]};
+}
+
+// ---------- runes that raise a limit ----------
+// [item] Serle's Triumph: "+1 Suffix Modifier allowed"; Astrid's Creativity: "Can have 1 additional Crafted Modifier";
+// both "Place into an empty Augment Socket in any Equipment". [glossary: Socket-bound Augments] "Once Socketed, they
+// cannot be removed, replaced or extracted by any means." [notes 1.0.0] Astrid's Creativity is Socket-bound too.
+// [client table] Limited to 1. [notes 0.5.4] Neither can be socketed into a Corrupted or Sanctified item.
+const RUNES = {"Serle's Triumph": 'plusSuffix', "Astrid's Creativity": 'plusCrafted'};
+// [item] Artificer's Orb: "Adds an Augment Socket to a Martial Weapon, wand, staff or Armour".
+const ARTIFICER = "Artificer's Orb";
+// [guides, four that agree] At most two sockets on body armour and two-handed weapons, one on other weapons and armour.
+// [glossary: Martial Weapons] axes, bows, claws, crossbows, daggers, flails, maces, quarterstaves, spears, swords, talismans, traps.
+function socketRoom(base) {
+  const n = base.name.toLowerCase(), kind = boneKind(base);
+  if (base.jewel || kind === 'jewellery' || /quiver/.test(n) || !kind) return 0;
+  return /body armour|grasping mail|two hand|\bbow\b|crossbow|staff|talisman/.test(n) ? 2 : 1;
+}
+// An Artificer's Orb and one of the runes, as one step: the socket and what fills it.
+function socketRune(item, tools) {
+  const runes = tools.filter(t => RUNES[t]);
+  if (runes.length !== 1 || tools.length !== 2 || !tools.includes(ARTIFICER)) return refuse('one-tool', 'The step is one Artificer\'s Orb and one rune.');
+  const field = RUNES[runes[0]], filled = (item.plusSuffix || 0) + (item.plusCrafted || 0);
+  if (!socketRoom(item.base)) return refuse('no-augment-socket', `A ${item.base.name} cannot have an Augment Socket.`);
+  if (item[field]) return refuse('rune-limited-to-one', `${runes[0]} is in the item already.`);
+  if (filled >= socketRoom(item.base)) return refuse('no-room-for-a-socket', 'The item has as many Augment Sockets as Artificer\'s Orbs can give it.');
+  return {assumed: filled ? ['both runes can be in one item'] : [], results: [Object.assign(blank(item.rarity), {p: 1, socketed: field})]};
 }
 
 // ---------- the Mark of the Abyssal Lord ----------
@@ -444,6 +471,7 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
     return {assumed: [item.owed ? 'the two modifiers of a Greater Exaltation are drawn one after the other' : 'the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
       results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, pending: item.pending - 1, owed: item.pending > 1 ? item.owed || null : null}))};
   }
+  if (tools.some(t => RUNES[t]) || tools.includes(ARTIFICER)) return item.mods.some(m => m.mark) ? unsettled('step-on-marked-item', 'What an item with a Forgemark takes is not documented.') : socketRune(item, tools);
   if (tools.includes(REFORGE) || tools.some(t => MARKS[t])) return forgemark(item, tools, chosen);
   // Whether a Forgemark can be removed, and what else an item with one takes before the Reforge, is not documented.
   if (item.mods.some(m => m.mark)) return unsettled('step-on-marked-item', 'What an item with a Forgemark takes, apart from more marks and the Reforge, is not documented.');
@@ -592,13 +620,16 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
 
 // The item after one result. The item passed in is not changed.
 function after(item, result) {
-  if (result.reset) return Object.assign({}, item, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0, owed: null});
-  if (result.again) return Object.assign({}, item, {rarity: result.again.rarity, mods: result.again.mods.map(m => Object.assign({}, m)),
+  // (A fresh base has no rune in it; the item bought again has what the starting one had.) runesAreSteps: false for a craft
+  // that counts its runes as part of every item.
+  const bare = item.runesAreSteps ? {plusSuffix: item.fixedSuffix || 0, plusCrafted: item.fixedCrafted || 0} : {};
+  if (result.reset) return Object.assign({}, item, bare, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0, owed: null});
+  if (result.again) return Object.assign({}, item, item.runesAreSteps ? {plusSuffix: result.again.plusSuffix, plusCrafted: result.again.plusCrafted} : {}, {rarity: result.again.rarity, mods: result.again.mods.map(m => Object.assign({}, m)),
     corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null});
   const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
   const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
   if (result.added) mods.push(unnamed(result.added) ? Object.assign({crafted: false, fractured: false}, result.added) : {id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: !!result.added.fractured});
-  return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
+  return Object.assign({}, item, result.socketed ? {[result.socketed]: 1} : {}, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, ORBS, OMENS, BONES, MARKS, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};
+module.exports = {RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, ORBS, OMENS, BONES, MARKS, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};

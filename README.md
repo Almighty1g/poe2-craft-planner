@@ -45,7 +45,8 @@ To plan from a half-finished item instead of a Normal base (what the Finish My I
 mark such modifiers. An item the planner cannot work on comes back as `{ok: false, reason: 'invalid-item', message}`.
 
 Other inputs and answers of `planItem`: `serlesTriumph: true` (one more suffix) and `astridsCreativity: true` (a second
-crafted modifier) for the two augment runes; `{ok: false, reason: 'target-cannot-roll', message}` when a wanted
+crafted modifier) for the two augment runes, `runeSteps` and `start.runes` for what the solver does with them (see
+below); `{ok: false, reason: 'target-cannot-roll', message}` when a wanted
 modifier can never come onto the item (a tier above the item's level, or no spawn weight on that base);
 `oddsBasis` (`'community'` weights, or `'placeholder'` on the bases for which no weights are known) and `caveats`,
 the assumptions the plan makes, as plain sentences.
@@ -194,6 +195,17 @@ one that is good enough, to lock it: after the Reforge no Chaos Orb or Orb of An
 comes first. Players report that the better tier can be one the item's level would not let roll; no text of the game
 says so, and a step that relies on it carries the code `upgrade_level`. No saved price list has these currencies: type
 a price to have them in the plan.
+
+Serle's Triumph (one more suffix) and Astrid's Creativity (a second crafted modifier) are steps of the search in a craft
+that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give). A rune
+is there for good, and an item that is given up takes its rune along, so the plan sockets it as late as it can. It
+pays for every rune, and for an Artificer's Orb with each: whether an item has a free socket it cannot see. A fresh
+base has no rune. `start.runes: ["Serle's Triumph"]` says that the starting item holds one. `runeSteps: true` lets the
+plan socket either rune wherever that is cheaper; it is not the default, because the socket is worth something the
+planner does not know. `runeSteps: false` keeps to the old reading, a rune that is on every item from the start and
+costs nothing; so does a rune without a price, and the plan says so. Rings, amulets, belts, quivers and jewels take no
+rune. Body armour and two-handed weapons have room for two sockets, other weapons and armour for one (four guides; no
+text of the game says). Both runes in one item are **not confirmed in game** (code `two_runes`).
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,

@@ -8,7 +8,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
 | 3 | Forgemark upgrades (Upgrading Forgemarks) | #33 | `72108ae` | built, planned when the currency has a price; one part labelled "not confirmed" | can the better tier be above the item's level; what does the mark do on crafted and desecrated modifiers |
 | 4 | Essence of the Abyss | #34 | `8b09481` | built, planned in crafts with a desecrated modifier and a typed chance; labelled "not confirmed" in part | does the desecrated modifier come on the Mark's side; does a lich omen work on that bone; what does "of a higher tier" do to the reveal |
-| 5 | Adding a rune socket as a plan step | | | to do | |
+| 5 | Adding a rune socket as a plan step | #35 | `34af5d3` | built; used where the goal needs it or the craft asks for it | can both runes be in one item; should the plan use a rune unasked when that is cheaper |
 | 6 | Omen of Whittling in the search | | | to do | |
 
 A pull request cannot contain its own last commit hash. The table and the sections name the last commit that changes code or tests; the commit after it only touches this file.
@@ -398,3 +398,98 @@ Not covered: the essence on an item with a desecrated modifier; a bone on a frac
 - **The Mark's side decides the plan.** If the desecrated modifier could come on the other side, filling a side first would be worth nothing. One bone on a marked item with a slot open on the other side settles it.
 - **The typed chance is used unchanged after the Mark.** If "of a higher tier" thins out the choice at the Well of Souls, the real chance is better or, for a wanted modifier of low level, zero.
 - **Try to break:** Astrid's Creativity with an essence modifier and the Mark on one item; a wanted desecrated modifier whose group blocks a wanted ordinary one; an item that starts with the Mark on the wrong side and has nothing else that can go.
+
+---
+
+## 5. Rune sockets as steps: Serle's Triumph and Astrid's Creativity
+
+Pull request #35, branch `feat/rune-sockets`, on `feat/essence-of-the-abyss` (#34). Last code commit `34af5d3`.
+
+### 5.1 The rule
+
+| Claim | Mark | Where to check |
+|---|---|---|
+| Serle's Triumph: "+1 Suffix Modifier allowed". On a Rare item 3 prefixes and 4 suffixes, on a Magic one 1 and 2. | [game text] | Item text; glossary, *Changes to Allowed Modifier Count* (its own example). |
+| Astrid's Creativity: "Can have 1 additional Crafted Modifier". | [game text] | Item text. |
+| Both go "into an empty Augment Socket in any Equipment". | [game text] | Item texts. |
+| Both are Socket-bound: they "permanently fill any Augment Socket they are placed into" and "cannot be removed, replaced or extracted by any means". | [game text] | Glossary, *Socket-bound Augments*; patch notes 1.0.0 for Astrid's Creativity (its description still says "can be replaced"; the notes and the client's flag win). |
+| An item takes one of each. | [game text] | The client's limit for these runes. Players report that the limit counts for the whole character: only one worn item can hold Serle's Triumph (forum threads 3986354 and 3977492). |
+| Neither goes into a Corrupted or Sanctified item. | [game text] | Patch notes 0.5.4. |
+| An Artificer's Orb "adds an Augment Socket to a Martial Weapon, wand, staff or Armour". | [game text] | Item text. It does not name sceptres; a wiki does. |
+| At most two sockets on body armour and two-handed weapons, one on other weapons and armour. | [players], four guides that agree | No text of the game has the number. |
+| The rarity of the item does not matter. | [assumed] | No text names one; the glossary's example has a Magic and a Rare item. |
+| Both runes in one item. | [assumed] | Two sockets and two separate limits. Nobody reports it. Code `two_runes`. |
+
+### 5.2 What changed
+
+- `craft-engine.js`
+  - `limitsWith(base, extraSuffix, extraCrafted)`: the limits, taken out of `simCtx`. `augmentSockets(base)`: 0, 1 or 2.
+  - `runeContext(C, usable)`: the craft with the runes as steps, or the craft itself when none is one. In such a craft `C.runeSteps` lists the runes and every item carries `runes`, what is in its sockets.
+  - `itemCap(C, item)`: the limits of that item. It replaces `C.cap` wherever the rules look at an item.
+  - Action kind `socket` with `rune: "serles"` or `"astrids"`; refusals `rune_already_socketed` and `no_room_for_a_socket`. `craftResultRunes`: a fresh base has none, the item bought again has what the starting one had.
+  - `craftGoalError` accepts a goal that is an item with some set of runes the sockets can hold.
+  - `simCtx` options `runeSteps` and `startRunes`.
+- `craft-solver.js`: `solverContext` (which runes are usable: price and league); position field `rn`, two bits; `solverCap`, the limits by position; the step; a second search without a rune that the goal can do without, when the first grows too large; `plan.runes`, `plan.runesDropped`; `runeNote`; code `two_runes`; goal answer `needs_a_rune_without_a_price`. The plan is played out on the craft as the search took it (`R.C`).
+- `engine.cjs`: `planItem({runeSteps, start: {runes}})`.
+- `tests/checker/*`: the runes, the number of sockets and the step, written from the texts; order entries AU2a to AU2c and AU5a to AU5d. The order test walks through 500 more crafts, with rune steps.
+
+Price and tool keys: `orb:artificer` (new: "Artificer's Orb"), `rune:Serle's Triumph`, `rune:Astrid's Creativity`. For the page: action kind `socket`; `steps[].position.runes` names what is in the sockets.
+
+**One behaviour of older plans changes.** With the box for Serle's Triumph ticked the solver used to take the rune as part of every item, a fresh base too, and left its price out. Now it is a step and is paid for, once per item. The tested strategies are as before.
+
+### 5.3 Design choices
+
+- **Limits in the item, not two crafts side by side.** The alternative was to solve the craft once without and once with the rune and join them at the socketing step. The joined search is the same thing with more code, because a restart leads from one half back to the other.
+- **When is a rune a step?** Three answers were possible: always, on request, when needed. Always is right by the numbers the planner has, but a socket used up is worth something it cannot see, and it makes the search three to four times larger for every weapon and armour. So: when the goal is no item without it, or when the craft asks for it. `runeSteps: true` is there for "always". This is a question for the owner.
+- **An Artificer's Orb with every rune.** The importer does not read sockets, so the plan cannot know about a free one. The orb costs 0.89 ex against 174 and 450 for the runes; the note says when to leave it out.
+- **A rune without a price** stays free and on every item, as before, if the craft asks for it, because a plan with a gap in its price is more use than none. A goal that needs it gets an answer that names the missing price.
+- **Dropped:** counting other augments in the item. A socket that holds one is not free, and the note about the orb covers it.
+
+### 5.4 Order of operations
+
+- The rune comes before the fourth suffix, or before the second crafted modifier (AU2a, AU2c).
+- **It comes as late as that allows.** Starting over leaves the rune in the old item, so every random step that can still end the item belongs before it.
+- With a slot more an add without a side omen can land on a side that was full (AU2b), so on some items the rune has to wait for that reason too.
+- It cannot be undone. In the state: `rn` stays through every step but starting over.
+
+### 5.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs rune-last`
+
+Rare gloves with Fire and Cold Resistance to keep; Lightning Resistance and Strength wanted, any tier; others may stay. An Exalted Orb with its suffix omen 1.01 ex, the rune with its orb 174.89 ex, the same gloves again 20 ex.
+
+1. Exalted Orb into the third suffix slot: Lightning and Strength weigh 8,000 each of 68,500, so a = 0.233577 for one of them. A miss buys new gloves.
+2. Serle's Triumph in a new socket.
+3. Exalted Orb into the fourth slot: the missing one weighs 8,000 of 60,500. A miss buys new gloves, without a rune.
+
+Both hit with d = 0.233577 x 8,000 / 60,500 = 0.030886.
+V = (1.01 + 0.233577 x 175.90 + 0.969114 x 20) / 0.030886 = **1,990.48 ex**. Solver: 1,990.48. Played out 5,000 times: 1,979.3, standard error 26.6. A finished pair of gloves has used 7.56 runes. With the rune first it would be 32.4 runes and 6,330 ex.
+
+### 5.6 Tests
+
+`tests/rune-sockets.test.cjs`, ten tests; all fail on #34:
+
+- *which items take a rune*: the number of sockets of every base against the checker's own list; the limits on Normal, Magic and Rare items; every refusal; what stays and what goes on starting over; the crafted slot; a Forgemark on the item.
+- *on random walks*: engine and checker agree on more than 4,000 steps, on items with up to four suffixes and two crafted modifiers.
+- *the runes are steps where the craft asks for one or cannot do without it*: every other craft is the very same object; missing prices; both runes on body armour, not on gloves.
+- *the search's summary*: every step, exact, on every item six named modifiers can make, with every set of runes; and the double add of Omen of Greater Exaltation on every item with a rune that the search comes to.
+- *when to socket*: the worked example to 1e-9; the rune first costs more than 1.5 times as much; the number of runes; note, page data; 1,500 crafts played out.
+- *similar gloves where the goal can do without the rune*: at 1 ex the plan buys a second try with it, at 174 ex it does not; the second search without it.
+- *a desecrated modifier as the fourth suffix*: the rune before the bone; without a typed chance the plan ends with the slot open.
+- *an item that holds a rune already*: seen by its four suffixes, or named; `planItem`; also when no other rune can be bought.
+- *both runes in one item*: planned, marked and noted.
+- *on random crafts*: 14 plans or more agree with the plan played out, seven of them with a rune.
+
+Changed: the test of two essence-only modifiers in `essences.test.cjs` (the plan now sockets Astrid's Creativity and pays for it); the order test; three older tests that step through a plan by hand do so on `solution.C`; and one random test took a tool that none of 300 crafts happened to use for a fault (seed 502).
+
+Verification: whole suite with seeds 501 to 504. The first showed the three tests above, the second the fault in the random test, 503 and 504 are clean (401 tests, 400 pass, the other is the known defect of the bases without weights); 504 is the last commit but one, after which one line without effect was taken out. Against #34 the staged engine is identical on 200 random crafts and 6,000 scripts. With `runeSteps: false` the solver gives the same answer on 199 of 200 random crafts; the other starts from a staff with four suffixes, which #34 calls no legal item and this one an item with the rune in it. 36 planted mistakes: 33 caught at once, two after a test was added, and one sat in that line without effect.
+
+Solve times are unchanged on nine crafts without a rune (230 to 21,126 items). With the runes competing, gloves with three wanted modifiers go from 1,615 to 5,586 items and from 0.23 to 0.9 seconds.
+
+Not covered: bases with other limits or built-in sockets (29 base types, among them three jewellery bases with a socket); the data has none of them as a base of its own.
+
+### 5.7 Weak points
+
+- **The number of sockets** decides whether both runes fit. It comes from guides.
+- **`C` and `R.C` are two contexts now** when runes are steps. Code that takes a solution and the craft it was asked for must use the solution's. `solverSimulate` and the trial loop do that themselves; a new caller has to know.
+- **Try to break:** `atLeast` over more wanted modifiers than fit, with a rune as a step; a rune together with Forgemarks and Essence of the Abyss on one item (three things that each multiply the items); a starting item with a rune that the caller does not name and the item does not show.

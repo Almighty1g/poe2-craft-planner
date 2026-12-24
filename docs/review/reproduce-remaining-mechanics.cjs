@@ -102,6 +102,21 @@ const EXAMPLES = {
     const at = plan.solution.start, atOnce = E.solverFollow(plan.solution, (item, steps, id) => id === at ? steps.find(x => x.step.abyss && x.step.side === 'suffix') : steps.find(x => x.act === plan.solution.choice[id]));
     say(`   With the essence at once on every such ring, and then the same plan: ${ex(atOnce.expected)}.`);
   },
+  'rune-last'() {
+    // Rare gloves with Fire and Cold Resistance to keep, Lightning Resistance and Strength wanted at any tier: four suffixes.
+    const omen = 0.01, orb = 1 + omen, rune = 174 + 0.89, again = 20, E = engine({'Omen of Dextral Exaltation': omen, "Serle's Triumph": 174, "Artificer's Orb": 0.89, 'Greater Exalted Orb': 5000, 'Perfect Exalted Orb': 5000, 'Chaos Orb': 5000, 'Orb of Annulment': 5000, 'Fracturing Orb': 5000}), gloves = baseNamed(E, 'Gloves (STR)');
+    const [fire, cold, storm, might] = ['+#% to Fire Resistance', '+#% to Cold Resistance', '+#% to Lightning Resistance', '+# to Strength'].map(n => modNamed(gloves, n)), low = m => E.flatten(m, m.tiers.length - 1);
+    const C = context(E, gloves, {keep: [fire, cold].map(low), want: [storm, might].map(low), rarity: 'rare', leftovers: true, startPrice: again});
+    const of = m => m.tiers.filter(t => t.ilvl <= 82).reduce((n, t) => n + t.weight, 0), beside = on => { const taken = new Set(on.flatMap(m => m.groups)); return gloves.mods.filter(m => !m.des && !m.essOnly && m.type === 'suffix' && !m.groups.some(g => taken.has(g))).reduce((n, m) => n + of(m), 0); };
+    const W = beside([fire, cold]), a = (of(storm) + of(might)) / W, done = of(storm) / W * of(might) / beside([fire, cold, storm]) + of(might) / W * of(storm) / beside([fire, cold, might]);
+    say('A rune as a step: Rare gloves with Fire and Cold Resistance to keep, Lightning Resistance and Strength wanted at any tier. That is a fourth suffix, so the gloves need Serle\'s Triumph.',
+      `   An Exalted Orb with its suffix omen (${orb} ex) fills the third suffix slot: Lightning weighs ${of(storm)}, Strength ${of(might)}, of ${W}: one of the two with a = ${a.toFixed(6)}.`,
+      `   Only then the rune and its socket (${rune} ex), and a second orb for the one that is missing: Strength beside Lightning ${of(might)} of ${beside([fire, cold, storm])}, Lightning beside Strength ${of(storm)} of ${beside([fire, cold, might])}.`,
+      `   Both hit with d = ${done.toFixed(6)}. Any miss buys the gloves again for ${again} ex, and a rune that is in the old ones stays there.`,
+      `   V = orb + a x (rune + orb) + (1 - d) x (${again} + V), so V = (${orb} + ${a.toFixed(6)} x ${(rune + orb).toFixed(2)} + ${(1 - done).toFixed(6)} x ${again}) / ${done.toFixed(6)}`);
+    const plan = E.solvePlan(C); show(E, C, plan, (orb + a * (rune + orb) + (1 - done) * again) / done, 5000);
+    say(`   Runes used per finished pair of gloves: ${plan.expectedCounts["Serle's Triumph"].toFixed(3)} (a / d). With the rune before the first orb, and the gloves given up on every miss as here, it would be 1 / d = ${(1 / done).toFixed(3)}, and the cost ${ex((rune + orb + a * orb + (1 - done) * again) / done)}.`);
+  },
 };
 
 const asked = process.argv.slice(2), unknown = asked.filter(n => !EXAMPLES[n]);

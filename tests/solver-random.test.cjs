@@ -64,19 +64,20 @@ test('on random crafts with awkward starting items (120 or more, until 90 of the
     assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
     // One trial step by step: the results the plan lists for the item are the results the rules give
     // (exactly, when the item carries no modifier that the plan only counts).
-    const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S); let st = E.craftStart(C);
+    // (On the craft as the search took it, S.C: with a rune as a step where the craft asks for one.)
+    const S = plan.solution, M = S.M, X = S.C, policy = E.solverPolicy(X, S); let st = E.craftStart(X);
     for (let step = 0; step < 25; step++) {
-      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
-      assert.equal(E.craftRefusal(C, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
+      const a = E.nextCraftAction(X, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
+      assert.equal(E.craftRefusal(X, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
       const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s)), listed = new Map(), real = new Map();
       for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
-      for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+      for (const o of E.craftOutcomes(X, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
       for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
       if (s === 'dead' || onlyCounted(s) === 0) {     // (an item that cannot be finished is started over)
         exact++;
         for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`);
       }
-      st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+      st = E.craftResultState(st, E.craftDraw(X, st, a, R));
     }
   }
   t.diagnostic(`${drawn} crafts drawn, ${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
@@ -106,8 +107,11 @@ test('on random crafts the list of steps tells how to finish: every tool that ha
         const seen = played.passed(s.id), margin = 5 * Math.sqrt(Math.max(s.chance * (1 - s.chance), 1e-3) / played.finished) + 0.01;
         assert.ok(Math.abs(seen - s.chance) <= margin, `${what}: ${s.item}: ${(100 * s.chance).toFixed(1)} % by the plan, ${(100 * seen).toFixed(1)} % played out`);
       }
+      // (A tool that hardly any of the 300 crafts used says little about its own spread, none at all if none did: there the
+      // spread is that of uses that come ten at a time.)
+      const spread = (tool, count) => (played.share[tool] || 0) * played.finished < 10 ? Math.max(played.error[tool] || 0, Math.sqrt(10 * count / played.finished)) : played.error[tool];
       for (const [tool, count] of Object.entries(plan.expectedCounts))
-        assert.ok(Math.abs((played.mean[tool] || 0) - count) <= 5 * (played.error[tool] || 0) + 0.03 * count + 0.02, `${what}: ${tool}: ${count.toFixed(2)} by the plan, ${(played.mean[tool] || 0).toFixed(2)} ± ${(played.error[tool] || 0).toFixed(2)} played out`);
+        assert.ok(Math.abs((played.mean[tool] || 0) - count) <= 5 * spread(tool, count) + 0.03 * count + 0.02, `${what}: ${tool}: ${count.toFixed(2)} by the plan, ${(played.mean[tool] || 0).toFixed(2)} ± ${(played.error[tool] || 0).toFixed(2)} played out`);
       tally.played++;
     }
     tally.checked++;

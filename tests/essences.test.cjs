@@ -291,7 +291,7 @@ test('on random crafts that are after a modifier only an essence or alloy gives,
   assert.equal(tally.plans, 14, JSON.stringify(tally));
 });
 
-test('two modifiers that only essences give: not on one item, unless Astrid\'s Creativity allows a second crafted modifier; then the plan uses both essences', () => {
+test('two modifiers that only essences give: not on one item, unless Astrid\'s Creativity allows a second crafted modifier; then the plan sockets it and uses both essences', () => {
   const HASTE = 'Perfect Essence of Haste';
   const craft = (opts, extra = {}) => {
     const E = createEngine(); setPrices(E, {...MARKETS.CHEAP_OMENS, [BATTLE]: 300, [HASTE]: 120, [DEXTRAL]: 40, [SINISTRAL]: 40});
@@ -300,7 +300,7 @@ test('two modifiers that only essences give: not on one item, unless Astrid\'s C
     const targets = [skills, onslaught].map(m => Object.assign(E.flatten(m, 0), {must: true, ...extra}));
     return {E, skills, onslaught, C: Object.assign(E.planContext(mace, [], [E.flatten(prefixes[0], prefixes[0].tiers.length - 1)], targets, 82, 'magic', 'finish', {basePrice: 5, ...opts}), {league: 'challenge'})};
   };
-  const one = craft({}), refused = one.E.solvePlan(one.C);
+  const one = craft({runeSteps: false}), refused = one.E.solvePlan(one.C);
   assert.deepEqual([refused.ok, refused.reason, refused.detail], [false, 'impossible-goal', 'more_crafted_only_modifiers_than_one_item_holds']);
   // Either of the two is fine: "at least one of them".
   const either = craft({atLeast: 1}, {must: false}), plan1 = either.E.solvePlan(either.C);
@@ -309,7 +309,9 @@ test('two modifiers that only essences give: not on one item, unless Astrid\'s C
   // With the rune both fit.
   const two = craft({extraCrafted: true}), plan = two.E.solvePlan(two.C);
   assert.equal(two.E.craftedCap(two.C.cap), 2); assert.equal(plan.ok, true, plan.reason);
-  assert.ok(plan.tools.includes(BATTLE) && plan.tools.includes(HASTE), plan.tools.join(', '));
+  assert.ok([BATTLE, HASTE, 'Astrid\'s Creativity', 'Artificer\'s Orb'].every(n => plan.tools.includes(n)), plan.tools.join(', '));
+  // The goal needs the rune, so the plan sockets it whether or not the craft asks for it.
+  const needed = craft({}), same = needed.E.solvePlan(needed.C); assert.ok(Math.abs(same.expected - plan.expected) < 1e-9 * plan.expected, `${same.expected} and ${plan.expected}`);
   const sim = two.E.solverSimulate(two.C, plan.solution, 1500, 4, GUARD);
   assert.equal(sim.completed, sim.trials, JSON.stringify(sim.reasons));
   assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
