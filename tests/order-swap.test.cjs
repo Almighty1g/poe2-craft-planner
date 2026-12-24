@@ -119,8 +119,10 @@ test('1,400 random crafts: every exchange of two neighbouring steps that matters
 });
 
 test('the engine says the same as the checker about every exchange, apart from the known differences', () => {
-  // Known: an essence swap the engine refuses because more than one modifier could be hit (the planner's own choice).
-  const known = d => d.engine.kind === 'illegal' && d.engine.reason === 'unsafe_essence_replacement';
+  // Known, both the planner's own choice: an essence swap of the tested strategies that the engine refuses because
+  // more than one modifier could be hit, and one it refuses because the side of the essence's modifier is full and
+  // the omen does not name that side (the checker lets the removal come from that side, as players report).
+  const known = d => d.engine.kind === 'illegal' && (d.engine.reason === 'unsafe_essence_replacement' || d.engine.reason === 'essence_needs_room_on_its_side');
   const unexpected = SWAPS.disagreements.filter(d => !known(d));
   assert.deepEqual(unexpected.slice(0, 5).map(d => `${d.what}: engine ${JSON.stringify(d.engine)}, checker ${JSON.stringify(d.checker)}`), [], `${unexpected.length} unexpected`);
 });

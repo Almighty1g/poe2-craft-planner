@@ -111,7 +111,7 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
   let compared = 0, exact = 0, withOthers = 0, sumDiff = 0;
   for (let n = 0; n < 160; n++) {
     const base = pick(R, bases), ilvl = pick(R, [35, 50, 64, 82, 82]), side = base.jewel ? 2 : 3;
-    const usable = base.mods.filter(m => !m.des && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
+    const usable = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
     for (let tries = 0, want = 1 + Math.floor(R() * 4); tries < 30 && targets.length < want; tries++) {
       const m = pick(R, usable);
       if (targets.some(t => t.id === m.id || (t.groups || []).some(g => (m.groups || []).includes(g))) || targets.filter(t => t.type === m.type).length >= side) continue;
@@ -188,7 +188,7 @@ test('the average the solver uses for uncounted modifiers matches real items on 
 
 function randomCraft(E, R) {
   const bases = Object.values(E.BASES).filter(b => E.weightsKnown(b)), base = pick(R, bases), ilvl = pick(R, [44, 64, 75, 82, 82]), side = base.jewel ? 2 : 3;
-  const usable = base.mods.filter(m => !m.des && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
+  const usable = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
   for (let tries = 0, want = 1 + Math.floor(R() * 3); tries < 30 && targets.length < want; tries++) {
     const m = pick(R, usable);
     if (targets.some(t => t.id === m.id || (t.groups || []).some(g => (m.groups || []).includes(g))) || targets.filter(t => t.type === m.type).length >= side) continue;
@@ -1362,7 +1362,7 @@ test('the solver offers a bone exactly when the rules allow it and it can give t
     const base = pick(R, bases), ilvl = pick(R, [35, 50, 64, 82, 82]), pool = base.mods.filter(m => m.des && m.tiers.some(t => t.ilvl <= ilvl));
     if (!pool.length) continue;
     const raw = pick(R, pool), wanted = E.flatten(raw, pick(R, raw.tiers.map((t, i) => i).filter(i => raw.tiers[i].ilvl <= ilvl)));
-    const ordinary = base.mods.filter(m => !m.des && m.tiers.some(t => t.ilvl <= ilvl) && !(m.groups || []).some(g => (raw.groups || []).includes(g)));
+    const ordinary = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(t => t.ilvl <= ilvl) && !(m.groups || []).some(g => (raw.groups || []).includes(g)));
     const target = E.flatten(pick(R, ordinary), 0), chance = pick(R, [0.1, 0.5, 1]);
     const C = Object.assign(E.planContext(base, [], [], [target, wanted], ilvl, 'normal', 'custom', {desChance: chance, basePrice: R() < 0.5 ? 5 : null}), {league: 'challenge'});
     const M = E.solverModel(C), menu = E.craftMenu(C), D = M.des, level = raw.tiers[wanted.tierIdx].ilvl;

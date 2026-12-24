@@ -10,13 +10,18 @@ const bridge = require('./checker/bridge.cjs');
 const E = createEngine();
 const baseNamed = name => Object.entries(E.BASES).find(([, b]) => b.name === name);
 
-test('every modifier tier the planner offers has a spawn weight above zero on its base', () => {
-  let tiers = 0;
+test('every modifier tier that can roll has a spawn weight above zero on its base; a modifier that only an essence or alloy gives has none', () => {
+  let tiers = 0, essenceOnly = 0;
   for (const base of Object.values(E.BASES)) for (const m of base.mods) {
     assert.ok(m.tiers.length > 0, `${base.name}: ${m.name} has no tier`);
+    if (m.essOnly) {
+      assert.ok(!m.des && (m.ess || []).length > 0, `${base.name}: ${m.name} names the essence or alloy that gives it`);
+      for (const t of m.tiers) assert.equal(t.weight, 0, `${base.name}: ${m.name} ${t.t} cannot roll`);
+      essenceOnly++; continue;
+    }
     for (const t of m.tiers) { assert.ok(Number.isFinite(t.weight) && t.weight > 0, `${base.name}: ${m.name} ${t.t} has weight ${t.weight}`); tiers++; }
   }
-  assert.ok(tiers > 10000, `${tiers} tiers checked`);
+  assert.ok(tiers > 10000, `${tiers} tiers checked`); assert.equal(essenceOnly, 600);
 });
 
 test('the two-hand mace offers "increased Critical Hit Chance" and no flat critical chance suffix', () => {
@@ -89,6 +94,6 @@ test('a plan says what its odds rest on, and on a base without weights that they
 
 test('known defect: 15 bases carry one placeholder weight for every tier, so their odds are not real',
   {todo: 'no source of real weights is known (the game client only says whether a modifier can roll); until one is, a plan on these bases says that its odds are not known'}, () => {
-    const flat = Object.values(E.BASES).filter(b => new Set(b.mods.filter(m => !m.des).flatMap(m => m.tiers.map(t => t.weight))).size === 1).map(b => b.name);
+    const flat = Object.values(E.BASES).filter(b => new Set(b.mods.filter(m => !m.des && !m.essOnly).flatMap(m => m.tiers.map(t => t.weight))).size === 1).map(b => b.name);
     assert.deepEqual(flat, [], 'bases whose ordinary tiers all share one weight');
   });

@@ -339,8 +339,9 @@ test('legal actions by stage: what can be used on a Normal, a Magic and a Rare i
   assert.deepEqual(kinds(item('magic', [mod(FIRE), mod(LIFE)])), ['alch', 'annul', 'essence_upgrade', 'regal'], 'a full Magic item takes no Augmentation');
   // (A bone is legal on a Rare item while a slot is open on the side its omen names.)
   assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(STR)])), ['annul', 'chaos', 'desecrate', 'essence_replace', 'exalt']);
-  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(MANA), mod(FIRE), mod(COLD)])), ['annul', 'chaos', 'desecrate', 'exalt', 'fracture']);
-  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(MANA), mod(SPIRIT), mod(FIRE), mod(COLD), mod(STR)])), ['annul', 'chaos', 'fracture'], 'a full item takes no more modifiers, but a Chaos Orb swaps one');
+  // (A replacing essence or alloy is legal on any Rare item it can take a modifier from: its removal is random.)
+  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(MANA), mod(FIRE), mod(COLD)])), ['annul', 'chaos', 'desecrate', 'essence_replace', 'exalt', 'fracture']);
+  assert.deepEqual(kinds(item('rare', [mod(LIFE), mod(MANA), mod(SPIRIT), mod(FIRE), mod(COLD), mod(STR)])), ['annul', 'chaos', 'essence_replace', 'fracture'], 'a full item takes no more modifiers, but a Chaos Orb or an essence swaps one');
   assert.deepEqual(kinds(item('rare', [])), ['desecrate', 'exalt'], 'nothing to remove or swap');
   assert.deepEqual(kinds(item('rare', [mod(LIFE)], {corrupted: true})), []);
   // Every listed action names what it uses up, and the grades follow the item level.

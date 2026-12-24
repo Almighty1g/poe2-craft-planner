@@ -36,8 +36,9 @@ const modKey = m => !m ? '-' : m.unrevealed || m.id === 'desecrated:unrevealed' 
 const itemModKey = m => (m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
 const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
-const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
-const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + (r.added.crafted ? 'c' : '') : '-', r.fractured ? r.fractured.id : '-'].join(' ');
+const marks = m => (m.crafted ? 'c' : '') + (m.fractured ? 'f' : '');
+const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
+const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? r.fractured.id : '-'].join(' ');
 
 // Replay one traced trial through the checker. Returns every step the checker would not have allowed,
 // every result it says cannot happen, and every item that differs from the one it works out itself.

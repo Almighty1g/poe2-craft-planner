@@ -18,7 +18,9 @@ function randomCraft(E, seed) {
   const extraSuffix = E.canSocketAugment(base) && R() < 0.2;
   const cap = {prefix: base.jewel ? 2 : 3, suffix: (base.jewel ? 2 : 3) + (extraSuffix ? 1 : 0)};
   const tiersOk = m => m.tiers.map((t, i) => i).filter(i => m.tiers[i].ilvl <= itemLvl);
-  const usable = base.mods.filter(m => tiersOk(m).length);
+  // (Drawn from the modifiers that roll or come from the Well of Souls, so a seed gives the same craft as before the
+  // data held the modifiers that only an essence or alloy gives.)
+  const usable = base.mods.filter(m => !m.essOnly && tiersOk(m).length);
   const ordinary = usable.filter(m => !m.des), des = usable.filter(m => m.des);
   const groupsOf = list => new Set(list.flatMap(x => x.raw.groups || []));
   const clash = (raw, list) => list.some(x => x.raw.id === raw.id) || (raw.groups || []).some(g => groupsOf(list).has(g));
@@ -79,7 +81,7 @@ function randomCraft(E, seed) {
 // one of them fractured or crafted. Returns {rarity, mods} with the engine's flattened modifiers, or null when the
 // base has nothing for this item level. opts are the context's options (extraSuffix, extraCrafted).
 function randomStart(E, R, base, itemLvl, opts) {
-  const usable = base.mods.filter(m => !m.des && m.tiers.some(t => t.ilvl <= itemLvl));
+  const usable = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(t => t.ilvl <= itemLvl));
   if (!usable.length) return null;
   const probe = E.planContext(base, [], [], [], itemLvl, 'normal', 'custom', opts || {});
   for (let attempt = 0; attempt < 8; attempt++) {

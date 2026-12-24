@@ -361,10 +361,19 @@ function solverOutcomes(M,s,a){
       const i=M.T.findIndex(t=>!t.des && t.id===a.targetId && (a.kind==="essence_upgrade"?t.essU:t.essR) && (a.kind==="essence_upgrade"?t.essU:t.essR).name===a.essence);
       if(i<0 || s.t[i] || solverBlocked(M,s,i) || solverCrafted(M,s)>=craftedCap(C.cap)) return null;
       const t=M.T[i], lim=craftLimits(C.cap,"rare");
-      const put=u=>{ if(solverCount(M,u,t.side)>=lim[t.side]) return null; const v=solverClone(u); v.r="rare"; v.t[i]=1; v.c[i]=1; return [[1,v,"adds "+t.name]]; };
+      const recipe=a.kind==="essence_upgrade"?t.essU:t.essR;
+      const put=u=>{ if(solverCount(M,u,t.side)>=lim[t.side]) return null; const v=solverClone(u); v.r="rare"; v.t[i]=1; v.c[i]=1; if(recipe.output.fractured) v.f[i]=1; return [[1,v,"adds "+t.name]]; };
       if(a.kind==="essence_upgrade") return s.r==="magic"?put(s):null;
       if(s.r!=="rare") return null;
-      // The engine swaps only when exactly one modifier on the omen's side can be hit.
+      if(a.random){
+        // One of the modifiers it can remove, at random: on the omen's side, or anywhere without an omen. The new
+        // modifier needs a slot on its own side afterwards; when that side is full the removal has to be named to
+        // come from it (the engine's rule).
+        if(solverCount(M,s,t.side)>=lim[t.side] && a.side!==t.side) return null;
+        const pool=sidesOf(a.side); if(!pool.some(x=>solverRemovable(M,s,x)>0)) return null;
+        return solverChain(solverRemove(M,s,pool),put);
+      }
+      // (The tested strategies' own step: only when exactly one modifier on the omen's side can be hit.)
       if(solverRemovable(M,s,a.side)!==1) return null;
       return solverChain(solverRemove(M,s,[a.side]),put);
     }
@@ -423,11 +432,17 @@ function solverGraphOf(C,opts){
     if(a.kind==="reveal" && !M.des) return false;
     if(a.kind==="desecrate" && !solverBoneFits(M,a)) return false;
     if(a.kind==="annul" && a.side==="des" && !M.des && !C.start.mods.some(m=>m.des)) return false;
-    const missing=Object.keys(a.ledger).filter(k=>!priced(k));
-    if(!missing.length || opts.guessed) return true;
-    // Essences are listed only when they could give a target: the others are of no use to this craft anyway.
-    if(a.kind!=="essence_upgrade"&&a.kind!=="essence_replace" || M.T.some(t=>t.id===a.targetId)) missing.forEach(k=>leftOut.add(keyName(k).name));
-    return false;
+    const essence=a.kind==="essence_upgrade"||a.kind==="essence_replace", missing=Object.keys(a.ledger).filter(k=>!priced(k));
+    if(missing.length && !opts.guessed){
+      // Essences are listed only when they could give a target: the others are of no use to this craft anyway.
+      if(!essence || M.T.some(t=>t.id===a.targetId)) missing.forEach(k=>leftOut.add(keyName(k).name));
+      return false;
+    }
+    // An essence or alloy is a step only where it gives a wanted modifier (any other has no result in any position).
+    // On a Rare item the step is the game's own, with its random removal; the tested strategies' "only when exactly
+    // one modifier can be hit" is the same step in the positions where it applies.
+    if(essence && !M.T.some(t=>!t.des && t.id===a.targetId && ((a.kind==="essence_upgrade"?t.essU:t.essR)||{}).name===a.essence)) return false;
+    return !(a.kind==="essence_replace" && !a.random);
   });
   const index=new Map(), states=[], acts=[];
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
@@ -927,6 +942,7 @@ function solverDesecration(C){
 }
 // What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
 // the solver's.
+const ESSENCE_REMOVAL_NOTE="A Perfect Essence, a Corrupted Essence or an Alloy removes one modifier before it adds its own: one on the side its Crystallisation omen names, or any one without an omen. Which one is assumed to be equally likely among those it can remove.";
 function solverCaveats(C,R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
@@ -934,6 +950,7 @@ function solverCaveats(C,R){
   if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
+  if(kinds.has("essence_replace")) out.push(ESSENCE_REMOVAL_NOTE);
   if(kinds.has("desecrate")){
     out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers the desecrated modifier you asked for`
       +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");

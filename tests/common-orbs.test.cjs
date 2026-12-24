@@ -23,13 +23,22 @@ const total = list => list.reduce((n, o) => n + o.p, 0);
 const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why}: ${a} vs ${b}`);
 const levelOf = m => raw(AMULET.mods.find(x => x.id === m.id).name).tiers[m.ti].ilvl;
 
-test('the menu: 83 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
+test('the menu: 106 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
   const C = context(82, {basePrice: 5}), menu = [...E.craftMenu(C)], count = kind => menu.filter(a => a.kind === kind).length;
   assert.equal(count('transmute'), 3); assert.equal(count('augment'), 3); assert.equal(count('regal'), 9);
   assert.equal(count('exalt'), 18); assert.equal(count('annul'), 4); assert.equal(count('chaos'), 12);
   assert.equal(count('desecrate'), 6); assert.equal(count('reveal'), 2);
   assert.equal(count('alch'), 1); assert.equal(count('roll'), 1); assert.equal(count('fracture'), 1); assert.equal(count('restart'), 1);
-  assert.equal(menu.length, 84); assert.equal(E.craftMenu(context()).length, 83);
+  // Five essences and alloys work on a Rare amulet. Each comes twice as the tested strategies use it (with either
+  // Crystallisation omen, only when exactly one modifier can be hit) and three times as the game has it (a random
+  // removal: with either omen, and with none).
+  const swaps = menu.filter(a => a.kind === 'essence_replace'), random = swaps.filter(a => a.random);
+  assert.deepEqual([...new Set(swaps.map(a => a.essence))].sort(), ['Essence of Hysteria', 'Essence of the Breach', 'Perfect Essence of Enhancement', 'Runic Alloy', 'Sovereign Alloy']);
+  assert.equal(swaps.length, 25); assert.equal(random.length, 15);
+  assert.deepEqual(random.map(a => `${a.side} ${Object.keys(a.ledger).length}`).sort(), Array(5).fill(['any 1', 'prefix 2', 'suffix 2']).flat().sort());
+  assert.ok(random.every(a => a.ledger['ess:' + a.essence] === 1 && (a.side === 'any' || a.ledger[a.side === 'prefix' ? 'omen:sin_cryst' : 'omen:dex_cryst'] === 1)));
+  assert.equal(count('essence_upgrade'), 21);
+  assert.equal(menu.length, 107); assert.equal(E.craftMenu(context()).length, 106);
   // Every Exalted Orb comes alone, with a side omen, with Omen of Greater Exaltation, and with both.
   const twice = menu.filter(a => a.kind === 'exalt' && a.two);
   assert.equal(twice.length, 9); assert.ok(twice.every(a => a.ledger['omen:greater_exalt'] === 1));
