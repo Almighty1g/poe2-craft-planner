@@ -165,6 +165,10 @@ function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,t:M.T.map((
 function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
   mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()}}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
+// How many Forgemarks a plan places on one item. The game sets no limit; each further mark multiplies the items the
+// search has to work out, and most of what marks save comes with the first. The search tries two; when that makes
+// it too large it tries one, and then none (solverPlanOf).
+const SOLVER_MAX_MARKS=2;
 const solverMarks=(s,side)=>s.mk[side][0]+s.mk[side][1]+s.mk[side][2];
 const solverMarked=s=>solverMarks(s,"prefix")+solverMarks(s,"suffix")>0;
 // The key is worked out once and kept on the position, so a position must not be changed after its key was asked for
@@ -331,6 +335,7 @@ function solverOutcomes(M,s,a){
   // ends the craft where none may. With a mark on the item nothing else is a step.
   if(s!==SOLVER_DEAD && a.kind==="mark"){
     if(!a.cls || s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
+    if(solverMarks(s,"prefix")+solverMarks(s,"suffix")>=M.maxMarks) return null;
     const g=SOLVER_GRADES.indexOf(a.grade), grade=MARK_GRADES[a.grade], u=solverClone(s);
     if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>grade.maxItemLvl || M.ilvl<grade.minLvl) return null;
     if(a.cls.j){ if(!s.j[a.cls.j]) return null; u.j[a.cls.j]--; u.mk[a.cls.j][g]++; return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of another "+a.cls.j]]; }
@@ -459,6 +464,7 @@ function solverApart(work){
 function solverGraph(C,opts){ return solverApart(()=>solverGraphOf(C,opts||{})); }
 function solverGraphOf(C,opts){
   const M=solverModel(C), league=C.league||"challenge", maxStates=opts.maxStates||SOLVER_MAX_POSITIONS;
+  M.maxMarks=opts.maxMarks==null?SOLVER_MAX_MARKS:opts.maxMarks;
   // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
   // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
   // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
@@ -488,8 +494,10 @@ function solverGraphOf(C,opts){
   });
   // A Forgemark is one step per class of modifier it can replace (the rule functions' menu holds the grades only),
   // and the Reforge is a step only where a mark is.
-  const marks=offered.some(a=>a.kind==="mark"), classes=marks?solverMarkClasses(M):[];
+  const marks=M.maxMarks>0 && offered.some(a=>a.kind==="mark"), classes=marks?solverMarkClasses(M):[];
   const menu=offered.filter(a=>a.kind!=="reforge"||marks).flatMap(a=>a.kind!=="mark"?[a]:classes.map(c=>Object.assign({},a,c)));
+  // (marks: how many Forgemarks per item this search allows, or null when no mark is a step of it.)
+  const marksPerItem=marks?M.maxMarks:offered.some(a=>a.kind==="mark")?0:null;
   const index=new Map(), states=[], acts=[];
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
   const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false, visited=0, ordinary=1;
@@ -562,7 +570,7 @@ function solverGraphOf(C,opts){
   }
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
-  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort()};
+  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort(),marksPerItem};
 }
 const SOLVER_MAX_POSITIONS=40000;
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
@@ -1179,7 +1187,8 @@ function solverCaveats(C,R){
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
   if(kinds.has("essence_replace")) out.push(ESSENCE_REMOVAL_NOTE);
-  if(kinds.has("mark")) out.push(FORGEMARK_NOTE);
+  if(kinds.has("mark")) out.push(FORGEMARK_NOTE+(R.marksPerItem===1?" For this craft it places one mark per item at most: with two the search grows past its limit.":" It places two marks per item at most."));
+  if(R.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
   if(kinds.has("desecrate")){
     out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers the desecrated modifier you asked for`
       +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");
@@ -1266,7 +1275,11 @@ function solverPlanOf(C,opts){
   // A desecrated modifier above the item's level cannot be revealed on it.
   const hoped=C.desChance!=null?craftDesToAdd(C):null;
   if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"},setting);
-  const clock=opts.now||Date.now, began=clock(), G=solverGraph(C,opts);
+  const clock=opts.now||Date.now, began=clock(); let G=solverGraph(C,opts);
+  // Forgemarks multiply the items to work out. A search that grows past the limit with two marks per item is made
+  // again with one, and then with none: a craft that can be worked out without marks always is, and the plan says
+  // how many marks per item it considered.
+  for(let fewer=(G.marksPerItem||0)-1; G.limited==="positions" && fewer>=0 && opts.maxMarks==null; fewer--) G=solverGraph(C,Object.assign({},opts,{maxMarks:fewer}));
   if(G.limited) return Object.assign({ok:false,reason:"search-limited",detail:G.limited,positions:G.positions},setting);
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
   const R=solverSolve(G,null,opts.maxMs>0?Object.assign({},opts,{maxMs:Math.max(1,opts.maxMs-(clock()-began))}):opts);
@@ -1278,6 +1291,9 @@ function solverPlanOf(C,opts){
   return {ok:true,expected:R.expected,positions:R.positions,converged:R.converged,
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
     leftOut:G.leftOut,builtinPrices:dated,
+    // Forgemarks: how many per item the search considered (two unless that made it too large; 0: left out for size;
+    // null: not a step of this craft, or without a price).
+    marksPerItem:G.marksPerItem,
     // Tools the solver has no model for (today: Omen of Whittling); the staged plans can use them, the solver cannot.
     notModelled:G.notModelled,
     // A desecrated modifier that has yet to be added is not part of the search: the plan covers the ordinary

@@ -316,6 +316,38 @@ test('a plan that uses a Forgemark: the unwanted modifier is marked and reforged
   assert.equal(tight.ok, true); assert.ok(!tight.tools.some(n => / Gold$/.test(n)), tight.tools.join(', '));
 });
 
+test('the search places two marks per item at most; where that makes it too large it tries one, then none, and says so', () => {
+  // A ring with two modifiers to remove and one to add, so that two marks have something to do.
+  const more = P => { const ring = Object.values(P.BASES).find(x => x.name === 'Ring'), flat = (name, tier) => P.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
+    return {keep: [flat(LIFE, 2)], junk: [flat(COLD, 6), flat('+# to Strength', 6)], targets: [flat(FIRE, 2)]}; };
+  const probe = createEngine(), {P, C} = markedRing({}, {}, more(probe));
+  const marksOn = s => s === 'dead' ? 0 : s.mk.prefix.concat(s.mk.suffix).reduce((n, x) => n + x, 0);
+  const size = n => P.solverGraph(C, {maxMarks: n}), [two, one, none] = [2, 1, 0].map(size);
+  assert.ok(two.positions > one.positions && one.positions > none.positions, `${two.positions}, ${one.positions}, ${none.positions} items to work out`);
+  assert.equal(Math.max(...[...two.states].map(marksOn)), 2); assert.equal(Math.max(...[...one.states].map(marksOn)), 1); assert.equal(Math.max(...[...none.states].map(marksOn)), 0);
+  assert.deepEqual([two.marksPerItem, one.marksPerItem, none.marksPerItem], [2, 1, 0]);
+  // With room for everything: two marks per item, and the plan says so.
+  const full = P.solvePlan(C);
+  assert.equal(full.ok, true, full.reason); assert.equal(full.marksPerItem, 2);
+  assert.ok(full.caveats.some(c => /It places two marks per item at most\./.test(c)));
+  // With room for the search with one mark only.
+  const tight = P.solvePlan(C, {maxStates: one.positions});
+  assert.equal(tight.ok, true, tight.reason); assert.equal(tight.marksPerItem, 1); assert.ok(tight.expected >= full.expected - 1e-9);
+  assert.ok(tight.caveats.some(c => /one mark per item at most: with two the search grows past its limit/.test(c)));
+  // With room for the search without marks only: the plan is the one without marks, and says that marks were not considered.
+  const without = P.solvePlan(C, {maxStates: none.positions});
+  assert.equal(without.ok, true, without.reason); assert.equal(without.marksPerItem, 0); assert.ok(without.expected >= tight.expected - 1e-9);
+  assert.ok(!without.tools.some(n => / Gold$/.test(n))); assert.ok(without.caveats.some(c => /Forgemarks were not considered for this craft/.test(c)));
+  // Too small even for that: no plan, as before.
+  const none2 = P.solvePlan(C, {maxStates: none.positions - 1});
+  assert.deepEqual([none2.ok, none2.reason], [false, 'search-limited']);
+  // A caller that names the number of marks gets that search and no other.
+  assert.equal(P.solvePlan(C, {maxMarks: 2, maxStates: one.positions}).reason, 'search-limited');
+  // A craft without a priced mark: not a step, and nothing is said about marks.
+  const bare = markedRing({'Auric Gold': undefined, 'Eternal Gold': undefined}, {}, more(probe)), plain = bare.P.solvePlan(bare.C);
+  assert.equal(plain.marksPerItem, null); assert.ok(!plain.caveats.some(c => /Forgemark/.test(c)));
+});
+
 test('on random crafts with the Forgemark currencies priced, the solver\'s number agrees with the plan played out; some plans use a mark', t => {
   const R = prng(5151 + SHIFT), tally = {plans: 0, withMark: 0, drawn: 0, reasons: {}};
   while ((tally.plans < 14 || tally.withMark < 3) && tally.drawn < 300) {
