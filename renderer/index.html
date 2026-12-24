@@ -188,6 +188,7 @@
     <label id="serlesrow" class="ilvlrow" title="Serle's Triumph is an augment rune: '+1 Suffix Modifier allowed'. Socket it before or during crafting (it can't be removed). Not available on rings, amulets, belts, quivers or jewels, which have no augment socket."><input id="serles" type="checkbox"> Serle's Triumph socketed (+1 suffix · 4 suffixes max)</label>
     <label id="astridsrow" class="ilvlrow" title="Astrid's Creativity is an augment rune: 'Can have 1 additional Crafted Modifier', so two essence modifiers can be on the item. It can't be removed, and only one item with it can be worn at a time."><input id="astrids" type="checkbox"> Astrid's Creativity socketed (2 crafted mods)</label>
     <label id="leftrow" class="ilvlrow" title="Off: the finished item has only the mods you pick. On: random extra mods may stay, which is usually much cheaper. A mod you marked 'remove' always goes."><input id="leftovers" type="checkbox"> Extra mods may stay on the item (usually much cheaper)</label>
+    <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess: how often the Well of Souls shows the desecrated mod you want among its three choices. With it, the plan includes the desecration. Leave it empty and the plan stops before the bone and prices one try.">Chance a reveal offers my 🦴 mod <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess" style="width:90px"> %</label>
     <label id="atleastrow" class="ilvlrow" title="Pick every mod you'd be happy with, then say how many you really need.">I need <select id="atleast"><option value="">all of my picks</option><option value="1">at least 1 of my picks</option><option value="2">at least 2 of my picks</option><option value="3">at least 3 of my picks</option><option value="4">at least 4 of my picks</option><option value="5">at least 5 of my picks</option></select> <span id="musthint" class="legend" style="display:none">Tick “must have” on any you can't do without.</span></label>
     <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
     <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
@@ -436,9 +437,19 @@ function readMust(id){
   return $("#atleast").value!==""&&el&&el.checked?{must:true}:{};
 }
 // The two goal settings. null picks a plain goal: every mod, and what was asked for about extras.
-function goalOptions(count){
-  const n=$("#atleast").value===""?null:+$("#atleast").value;
-  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<count?n:null};
+// The user's guess for a reveal, as a fraction; null when nothing is typed. NaN never passes for a chance.
+function readDesChance(){
+  const field=$("#deschance"), raw=field.value.trim(), bad=!!(field.validity&&field.validity.badInput);
+  if(raw===""&&!bad) return {chance:null};
+  const pct=bad?NaN:Number(raw);
+  return pct>0&&pct<=100?{chance:pct/100}:{why:"Enter a reveal chance above 0 and up to 100, or leave it empty."};
+}
+function showDesRow(){ $("#desrow").style.display=(BASES[baseSel.value]||{mods:[]}).mods.some(m=>m.des)?"":"none"; }
+function wantsDesecrated(list){ return list.some(m=>m.des); }
+// count: the ordinary picks. A desecrated mod to add counts as a pick once its chance is typed.
+function goalOptions(count,desToAdd){
+  const n=$("#atleast").value===""?null:+$("#atleast").value, desChance=desToAdd?readDesChance().chance:null, all=count+(desChance!=null?1:0);
+  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance};
 }
 function showGoal(){
   const some=$("#atleast").value!=="";
@@ -583,6 +594,7 @@ function setMode(m){
     : m==="finish" ? "Generate finishing plan →"
     : m==="jewel" ? "Generate jewel plan →" : "Generate crafting plan →";
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
+  showDesRow();
   $("#startrow").style.display = m==="finish" ? "" : "none"; clearStartPrice();   // another tab or item, another price
   populateBases();
   renderMods();
@@ -638,6 +650,8 @@ $("#go").addEventListener("click",()=>{
   out.style.display="none";
   if(importIssues.some(x=>!x.resolution)){warn.textContent="Resolve every imported line below before Generate; none has been guessed.";return;}
   if(unresolvedTierIds().length){warn.textContent="Choose an actual tier for every selected modifier before Generate.";return;}
+  const reveal=readDesChance();
+  if(reveal.why){warn.textContent=reveal.why;return;}
   const itemLvl=+$("#ilvl").value;
   if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100){warn.textContent="Enter an item level from 1 to 100; a found item needs its actual level.";return;}
   const tooHigh=list=>list.find(m=>m.ilvl>itemLvl);   // desecrated targets too (their tier's level, e.g. 65)
@@ -658,7 +672,7 @@ $("#go").addEventListener("click",()=>{
       mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length),startPrice:again.ex});
+    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length,wantsDesecrated(targets)),startPrice:again.ex});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     planWithSim(ctx); return;
   }
@@ -676,7 +690,7 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted,...goalOptions(sel.filter(m=>!m.des).length)});
+  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted,...goalOptions(sel.filter(m=>!m.des).length,wantsDesecrated(sel))});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   planWithSim(ctx);
 });
@@ -702,7 +716,7 @@ function captureCraft(){
   }
   return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, serles:$("#serles").checked, astrids:$("#astrids").checked,
-    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null,
+    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value),
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
 }
 
@@ -716,6 +730,7 @@ function applyCraft(c){
   $("#ilvl").value=c.ilvl==null?(c.version===2?"":String(DEFAULT_ILVL)):String(c.ilvl);
   $("#serles").checked=!!c.serles; $("#astrids").checked=c.astrids===true;
   $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
+  $("#deschance").value=typeof c.desChance==="number"&&c.desChance>0&&c.desChance<=100?String(c.desChance):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   if(nextMode==="finish"&&c.startPrice&&!baseProblem(c.startPrice.amount,c.startPrice.unit)){ $("#startprice").value=String(c.startPrice.amount); $("#startunit").value=c.startPrice.unit; }
@@ -877,9 +892,9 @@ function planAnswerHTML(recipe,desecration,shopping){
   const solved=SOLVED&&SOLVED.plan&&SOLVED.plan.ok, choice=AUTOSIM&&(AUTOSIM.best||AUTOSIM.bestConditional);
   if(!solved) return (SOLVED?SOLVED.html:"")+autoSimHTML(AUTOSIM)+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
-  const startPrice=SOLVED.startPrice;
-  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true})+desecration+planShoppingHTML(SOLVED.sim,PRICES.basePrice,startPrice)+
-    `<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${shopping}</details>`;
+  const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
+  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true})+(planned?"":desecration)+planShoppingHTML(SOLVED.sim,PRICES.basePrice,startPrice)+
+    `<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`;
 }
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,
 // the page does the same work itself: slower to respond, same answer.
@@ -935,7 +950,7 @@ async function planWithSim(ctx){
   }finally{if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
-  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, .importresolve") || modcols.contains(e.target)))return;
+  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, .importresolve") || modcols.contains(e.target)))return;
   cancelPendingSimulation();
 }));
 
@@ -975,7 +990,7 @@ function saveBasePrice(){
 }
 $("#baseprice").addEventListener("change",saveBasePrice);
 $("#baseunit").addEventListener("change",()=>{ if($("#baseprice").value.trim()!=="") saveBasePrice(); });
-baseSel.addEventListener("change",()=>{ clearStartPrice(); applyBasePrice(); });
+baseSel.addEventListener("change",()=>{ clearStartPrice(); $("#deschance").value=""; showDesRow(); applyBasePrice(); });
 let priceCall=0;
 async function getPrices(force){
   const lg=league(), call=++priceCall;
@@ -983,7 +998,7 @@ async function getPrices(force){
   $("#pricestatus").textContent="getting prices…";
   let d; try{ d=await window.poeapi.fetchPrices(lg,force===true); }catch(e){ d={error:"failed"}; }
   d=d||{error:"failed"};
-  if(d.ts){ const c=readLS(PRICE_LS); c[lg]={byName:d.byName, rates:d.rates, times:d.times, ts:d.ts}; writeLS(PRICE_LS,c); }
+  if(d.ts){ const c=readLS(PRICE_LS); c[lg]={byName:d.byName, rates:d.rates, times:d.times, traded:d.traded, ts:d.ts}; writeLS(PRICE_LS,c); }
   if(call!==priceCall) return;   // the league changed while this was loading; the newer request reports
   const at=d.retryAt?` after ${new Date(d.retryAt).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}`:" later";
   priceProblem=d.error==="refused"?`poe.ninja said no, trying again${at}`:d.error?`couldn't get new prices, try again${at}`

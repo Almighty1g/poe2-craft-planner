@@ -8,7 +8,7 @@ const read = f => fs.readFileSync(path.join(__dirname, '../renderer', f), 'utf8'
 const html = read('index.html');
 const cut = (a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)));
 const page = () => createEngine({extra: read('price-book.js') + read('plan-view.js') + cut("// The auto-simulator's verdict", '// UI runs the same search') +
-  '\nglobalThis.V={planCards,planText,planStop,planViewHTML,planShoppingHTML,planAnswerHTML,cleanBases,basePriceExalted,baseProblem,set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};let SOLVED=null,AUTOSIM=null;'
+  '\nglobalThis.V={mergePrices,planCards,planText,planStop,planViewHTML,planShoppingHTML,planAnswerHTML,cleanBases,basePriceExalted,baseProblem,set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};let SOLVED=null,AUTOSIM=null;'
     .replace('let SOLVED=null,AUTOSIM=null;', '')});
 const text = s => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -140,7 +140,52 @@ test('another item like the starting one: its own card, its own shopping row, an
 test('the page sends the price of another item to the engine, saves it with the craft, and forgets it for another item', () => {
   assert.match(html, /"finish",\{extraSuffix,extraCrafted,\.\.\.goalOptions\([^{}]*\),startPrice:again\.ex\}/);
   assert.match(html, /startPrice:mode==="finish"\?startEntry\(\):null/);
-  assert.match(html, /baseSel\.addEventListener\("change",\(\)=>\{ clearStartPrice\(\); applyBasePrice\(\); \}\)/);
+  assert.match(html, /baseSel\.addEventListener\("change",\(\)=>\{ clearStartPrice\(\); .*applyBasePrice\(\); \}\)/);
   assert.match(cut('function setMode', '\n}\n'), /clearStartPrice\(\)/);
   assert.match(cut('function resetImportedState', '\n}\n'), /clearStartPrice\(\)/);
+});
+
+test('desecration: with a chance the bone and the reveal are on the cards; without one the plan says what a try costs', () => {
+  const E = page(), V = E.context.V, b = E.BASES['1'], pick = (id, tier) => E.flatten(b.mods.find(m => m.id === id), tier);
+  setPrices(E, MARKETS.LIVE_LIKE); E.PRICES.basePrice = 5;
+  const des = E.flatten(b.mods.find(m => m.des && m.type === 'suffix' && m.faction), 0);
+  const solve = desChance => { const C = Object.assign(E.planContext(b, [], [], [pick('5042', 2)], 82, 'normal', 'custom', {leftovers: true, desChance, basePrice: 5}), {league: 'challenge'}); C.desTargets = [des]; return E.solverForPage(C); };
+  const view = solve(0.5), html1 = V.planViewHTML(view, {basePrice: 5}), shown = text(html1);
+  assert.match(shown, /Use \w+ Collarbone with Omen of Dextral Necromancy/);
+  assert.match(shown, /an unrevealed desecrated mod/);
+  assert.match(shown, /Reveal at the Well of Souls/); assert.doesNotMatch(shown, /Use reveal|isn't in this cost/);
+  assert.match(shown, /Desecration:.*at the chance you typed/);
+  assert.match(text(V.planShoppingHTML(view.sim, 5)), /\w+ Collarbone/);
+  assert.match(V.planText(view.plan, 'Ring'), /: reveal at the Well of Souls/);
+  // Once the bone is on the cards, the older one-try section moves under the older recipe.
+  V.set(Object.assign(view, {finish: false}), null);
+  const answer = V.planAnswerHTML('RECIPE', 'ONE-TRY-SECTION', 'LIST');
+  assert.ok(answer.indexOf('ONE-TRY-SECTION') > answer.indexOf('<details class="oldplan">'));
+  const none = solve(null); V.set(Object.assign(none, {finish: false}), null);
+  assert.match(text(V.planViewHTML(none, {basePrice: 5})), /isn't in this cost.*Each try costs/);
+  const open = V.planAnswerHTML('RECIPE', 'ONE-TRY-SECTION', 'LIST');
+  assert.ok(open.indexOf('ONE-TRY-SECTION') < open.indexOf('<details class="oldplan">'));
+});
+test('the reveal chance is a percentage the user types: checked, sent, saved, and forgotten for another base', () => {
+  const field = {value: '', validity: {badInput: false}}, code = cut('function readDesChance', 'function showDesRow');
+  const read = v => { field.value = v; return plain(new Function('$', code + '; return readDesChance();')(() => field)); };
+  assert.deepEqual(read(''), {chance: null}); assert.deepEqual(read('25'), {chance: 0.25}); assert.deepEqual(read('100'), {chance: 1});
+  for (const bad of ['0', '-5', '101', 'abc']) assert.match(read(bad).why, /above 0 and up to 100/, bad);
+  field.validity.badInput = true; assert.match(read('').why, /above 0/);
+  assert.match(html, /desChance:\$\("#deschance"\)\.value\.trim\(\)===""\?null/);
+  assert.match(html, /clearStartPrice\(\); \$\("#deschance"\)\.value=""; showDesRow\(\); applyBasePrice\(\);/);
+});
+
+test('a price that rests on few trades is named only when it matters to the cost and is not the user\'s own', () => {
+  const E = page(), V = E.context.V, view = E.solverForPage(ring(E, 5)), names = Object.keys(view.sim.counts).filter(k => !k.startsWith('base:'));
+  const cost = k => view.sim.counts[k] * E.PRICES.byName[E.keyName(k).name], top = names.filter(k => E.PRICES.byName[E.keyName(k).name] != null && !/exalt$/.test(k)).sort((x, y) => cost(y) - cost(x))[0], name = E.keyName(top).name;
+  const shown = meta => { E.PRICES.meta = {...E.PRICES.meta, [name]: meta}; return text(V.planViewHTML(view, {basePrice: 5})); };
+  assert.match(shown({source: 'live', ts: Date.now(), traded: 12.4}), new RegExp('Few trades: .*' + name + ' \\(about 12 sold\\)'));
+  assert.doesNotMatch(shown({source: 'live', ts: Date.now(), traded: 420}), /Few trades/);
+  assert.doesNotMatch(shown({source: 'live', ts: Date.now()}), /Few trades/);
+  assert.doesNotMatch(shown({source: 'manual', ts: Date.now(), traded: 3}), /Few trades/);
+});
+test('the price book keeps the number traded with live prices only', () => {
+  const E = page(), m = E.context.V.mergePrices({byName: {'Omen A': 5, 'Omen B': 6}, traded: {'Omen A': 9, 'Omen B': 8}, rates: {divine: 300, chaos: 12}, ts: 1}, {'Omen B': {amount: 7, unit: 'exalted', ts: 2}});
+  assert.equal(m.meta['Omen A'].traded, 9); assert.equal(m.meta['Omen B'].source, 'manual'); assert.equal(m.meta['Omen B'].traded, undefined);
 });

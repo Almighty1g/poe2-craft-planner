@@ -23,18 +23,21 @@ class Refused extends Error {}
 function parseOverview(json) {
   const core = json && json.core;
   if (!core || !Array.isArray(json.lines) || !Array.isArray(json.items)) throw Error('unknown price format');
-  if (!json.lines.length) return {prices: {}, rates: null};
+  if (!json.lines.length) return {prices: {}, traded: {}, rates: null};
   if (core.primary !== 'divine' || !core.rates || !goodNumber(core.rates.exalted) || !goodNumber(core.rates.chaos)) throw Error('unknown price format');
   const names = new Map();
   for (const it of json.items) if (it && typeof it.id === 'string' && goodName(it.name)) names.set(it.id, it.name);
-  const prices = {};
+  const prices = {}, traded = {};
   for (const line of json.lines) {
     if (!line || !names.has(line.id) || !goodNumber(line.primaryValue)) continue;
     const ex = line.primaryValue * core.rates.exalted;
-    if (goodNumber(ex) && ex <= MAX_PRICE_EX) prices[names.get(line.id)] = ex;
+    if (!goodNumber(ex) || ex > MAX_PRICE_EX) continue;
+    prices[names.get(line.id)] = ex;
+    // The feed gives the value traded, in Divine. Over the price that is roughly how many changed hands.
+    if (goodNumber(line.volumePrimaryValue)) traded[names.get(line.id)] = line.volumePrimaryValue / line.primaryValue;
   }
   if (!Object.keys(prices).length) throw Error('no usable prices');
-  return {prices, rates: {divine: core.rates.exalted, chaos: core.rates.exalted / core.rates.chaos}};
+  return {prices, traded, rates: {divine: core.rates.exalted, chaos: core.rates.exalted / core.rates.chaos}};
 }
 
 function parseLeagues(json) {
@@ -69,7 +72,7 @@ function createPriceSource({fetch, cacheFile, now = Date.now, sleep = ms => new 
   const refused = () => state.refusedUntil > now() && state.refusedUntil <= now() + REFUSED_MS;
   const reply = (league, extra = {}) => {
     const saved = state.prices[league];
-    return {league, byName: saved ? saved.byName : {}, times: saved ? saved.times : {}, rates: saved ? saved.rates : {}, ts: saved ? saved.ts : 0, ...extra};
+    return {league, byName: saved ? saved.byName : {}, times: saved ? saved.times : {}, traded: saved && saved.traded ? saved.traded : {}, rates: saved ? saved.rates : {}, ts: saved ? saved.ts : 0, ...extra};
   };
 
   function prices(league, {force = false} = {}) {
@@ -80,13 +83,13 @@ function createPriceSource({fetch, cacheFile, now = Date.now, sleep = ms => new 
       if (refused()) return reply(league, {error: 'refused', retryAt: state.refusedUntil});
       if (failedAt[league] && age(failedAt[league]) < RETRY_MS) return reply(league, {error: 'failed', retryAt: failedAt[league] + RETRY_MS});
       // Prices a failed category can't refresh keep their old value AND their old time.
-      const byName = {...(saved && saved.byName)}, times = {...(saved && saved.times)}, missed = [];
+      const byName = {...(saved && saved.byName)}, times = {...(saved && saved.times)}, traded = {...(saved && saved.traded)}, missed = [];
       let rates = null, stop = null;
       for (const [i, type] of CATEGORIES.entries()) {
         if (i) await sleep(GAP_MS);
         try {
           const got = parseOverview(await get(`${BASE}/economy/exchange/current/overview?league=${encodeURIComponent(league)}&type=${type}`));
-          for (const [name, ex] of Object.entries(got.prices)) { byName[name] = ex; times[name] = now(); }
+          for (const [name, ex] of Object.entries(got.prices)) { byName[name] = ex; times[name] = now(); if (got.traded[name]) traded[name] = got.traded[name]; else delete traded[name]; }
           if (type === 'Currency') rates = got.rates;
         } catch (e) {
           missed.push(type);
@@ -95,7 +98,7 @@ function createPriceSource({fetch, cacheFile, now = Date.now, sleep = ms => new 
         if (type === 'Currency' && !rates) { stop = 'failed'; break; }   // without the core list the rest means little
       }
       if (rates) {
-        state.prices[league] = {byName, times, rates, ts: now()}; save();
+        state.prices[league] = {byName, times, traded, rates, ts: now()}; save();
         return reply(league, {missed, ...(stop ? {error: stop, retryAt: state.refusedUntil} : {})});
       }
       failedAt[league] = now();
