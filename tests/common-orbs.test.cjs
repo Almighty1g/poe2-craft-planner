@@ -416,7 +416,7 @@ test('desecration: a bone adds an Unrevealed Desecrated modifier on the side its
   assert.equal(E.craftMenu(H).filter(a => a.kind === 'desecrate' && a.lord).length, 0, 'no lich omen on armour');
 });
 
-test('the trial loop carries out the new actions: a random policy, 300 trials, every step replayed through the checker', () => {
+test('the trial loop carries out the new actions: a random policy, 300 trials or more, every step replayed through the checker', () => {
   // The policy is replaced by "any legal action, at random"; the loop itself (pending modifiers, starting over,
   // the ledger and its cost) is the engine's.
   const extra = `globalThis.__pick=null;nextCraftAction=function(C,P,st,rt){
@@ -428,8 +428,13 @@ test('the trial loop carries out the new actions: a random policy, 300 trials, e
   const S = createEngine({extra}), bases = Object.values(S.BASES), R = prng(31337 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003);
   S.context.__pick = R;
   const policy = {version: 1, stages: {}, scope: 'full', S: {label: 'random'}, all: [], desTargets: []};
-  const kinds = {}; let steps = 0, restarts = 0, twice = 0, boughtAgain = 0;
-  for (let n = 0; n < 300; n++) {
+  const kinds = {}; let steps = 0, restarts = 0, twice = 0, boughtAgain = 0, trials = 0;
+  // 300 trials, and more (up to 1,500) until every kind of step has come up often enough: the more steps the rules
+  // allow on an item, the more rarely a random choice takes any one of them.
+  const KINDS = ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'essence_replace', 'restart', 'desecrate', 'reveal'];
+  const enough = () => KINDS.every(k => kinds[k] > 0) && kinds.desecrate > 40 && kinds.reveal > 3 && twice > 50 && boughtAgain > 5;
+  for (let n = 0; n < 1500 && (n < 300 || !enough()); n++) {
+    trials++;
     const base = bases[Math.floor(R() * bases.length)], itemLvl = [20, 44, 70, 82][Math.floor(R() * 4)];
     // A third of the crafts start from a bought item (Magic or Rare, sometimes with a fractured or crafted modifier)
     // that can be bought again; the others from a Normal base.
@@ -450,11 +455,11 @@ test('the trial loop carries out the new actions: a random policy, 300 trials, e
     assert.ok(!trial.terminalState.pending, 'no trial ends with modifiers still owed');
   }
   assert.ok(steps > 3000, `${steps} steps`);
-  for (const kind of ['transmute', 'augment', 'regal', 'exalt', 'annul', 'chaos', 'alch', 'roll', 'essence_upgrade', 'restart', 'desecrate', 'reveal']) assert.ok(kinds[kind] > 0, kind);
+  for (const kind of KINDS) assert.ok(kinds[kind] > 0, `${kind} in ${trials} trials`);
   assert.ok(kinds.desecrate > 40 && kinds.reveal > 3, `${kinds.desecrate} bones, ${kinds.reveal} reveals`);
   assert.ok(twice > 50, `${twice} Exalted Orbs with Omen of Greater Exaltation`);
   assert.equal(kinds.roll, 3 * kinds.alch + twice, 'three further modifiers for every Orb of Alchemy, one for every Greater Exaltation');
-  assert.equal(kinds.restart, restarts); assert.equal(kinds.rebuy, boughtAgain); assert.ok(boughtAgain > 5, `${boughtAgain} items bought again`);
+  assert.equal(kinds.restart, restarts); assert.equal(kinds.rebuy, boughtAgain); assert.ok(boughtAgain > 5, `${boughtAgain} items bought again in ${trials} trials`);
   void checker;
 });
 
