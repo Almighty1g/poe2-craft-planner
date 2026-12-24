@@ -31,11 +31,8 @@ const PLANNER_CHOICES = {
   // The game allows the swap with several modifiers that could be hit; the planner only swaps when the removal is certain.
   'engine-refuses-allowed/unsafe_essence_replacement': 'the planner swaps a modifier for an essence only when exactly one modifier can be hit',
 };
-// Known defects of the engine: each has a "todo" test below and is fixed in the state-rules branch.
-const KNOWN_DEFECTS = {
-  'engine-allows-unsettled/B6': 'an essence whose modifier is above the item\'s level is planned although open question B6 is not answered',
-  'engine-allows-refused/same-group': 'an essence swap is planned on an item that already has a modifier of the essence\'s group',
-};
+// Known defects of the engine would be listed here, each with a "todo" test below. There are none in these comparisons.
+const KNOWN_DEFECTS = {};
 
 // ---------- 1. the checker itself ----------
 
@@ -164,8 +161,8 @@ function replayCrafts(seeds, trials, maxActions) {
   }
   return {byRule, examples, steps, trials: count};
 }
-// Known defects the replay meets in real plans; each has a "todo" test below.
-const REPLAY_DEFECTS = {'unsettled:B6': 'an essence above the item\'s level', 'same-group': 'an essence swap onto its own modifier group'};
+// Known defects the replay meets in real plans would be listed here. There are none.
+const REPLAY_DEFECTS = {};
 const REPLAY = replayCrafts(GOLDEN.concat(Array.from({length: 500}, (_, i) => 50001 + SHIFT + i)), 4, 150);
 
 test('every step of 2,080 traced trials is one the checker allows, with a result it lists and the same item afterwards', () => {
@@ -332,12 +329,12 @@ test('the trial loop carries out no step the checker refuses, whatever policy as
   }
 });
 
-todo('question B6', 'no plan uses an essence whose modifier is above the item\'s level while question B6 is open', () => {
+test('no plan uses an essence whose modifier is above the item\'s level while that question is open', () => {
   assert.equal(REPLAY.byRule['unsettled:B6'] || 0, 0, REPLAY.examples['unsettled:B6']);
   assert.equal(COMPARE.kinds['engine-allows-unsettled/B6'] || 0, 0, COMPARE.examples['engine-allows-unsettled/B6']);
 });
 
-todo('essence swap, same group', 'an essence swap is refused when the item already has a modifier of the essence\'s group, even the one it would remove', () => {
+test('an essence swap is refused when the item already has a modifier of the essence\'s group, even the one it would remove', () => {
   assert.equal(REPLAY.byRule['same-group'] || 0, 0, REPLAY.examples['same-group']);
   assert.equal(COMPARE.kinds['engine-allows-refused/same-group'] || 0, 0, COMPARE.examples['engine-allows-refused/same-group']);
   const C = Object.assign(E.planContext(AMULET, [], [], [], 82, 'normal', 'custom'), {league: 'challenge'});

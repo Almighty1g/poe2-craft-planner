@@ -494,6 +494,14 @@ function rollFrom(tab,st,cap,R){
   return legal[legal.length-1];
 }
 const CRAFT_KINDS=["transmute","regal","exalt","annul","essence_upgrade","essence_replace","fracture"];
+// Is this modifier, or one of its group, among these modifiers?
+function sharesGroup(mods,mod){ const g=mod.groups||[]; return mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg))); }
+// The level of a modifier at its tier, from the base's data (Infinity when the base does not have it).
+function modLevel(C,m){
+  if(!C.rawById){ C.rawById=new Map(); C.base.mods.forEach(x=>C.rawById.set(x.id,x)); }
+  const raw=C.rawById.get(m.id), tier=raw&&raw.tiers[Number.isInteger(m.ti)?m.ti:simTier(m)];
+  return tier?tier.ilvl:Infinity;
+}
 const pickUniform=(pool,R)=>pool[Math.min(pool.length-1,Math.floor(R()*pool.length))];
 // One action on one item: either why it cannot be used ({refusal}), or how its result is chosen:
 //   rarity    the item's rarity afterwards
@@ -514,15 +522,19 @@ function craftSpec(C,st,a,keep){
       let rarity=st.rarity,removed=null;
       if(a.kind==="essence_upgrade"){
         if(st.rarity!=="magic") return {refusal:"wrong_essence_rarity"}; rarity="rare";
-      } else {
-        if(st.rarity!=="rare") return {refusal:"wrong_essence_rarity"};
+      } else if(st.rarity!=="rare") return {refusal:"wrong_essence_rarity"};
+      // Not confirmed that an essence works when its modifier's level is above the item's level, so it is not used.
+      if(modLevel(C,a.output)>C.itemLvl) return {refusal:"essence_above_item_level"};
+      if(a.kind==="essence_replace"){
         // The planner only swaps when exactly one modifier can be hit, so the removal is certain.
         const pool=st.mods.filter(m=>m.type===a.side && !m.fractured);
         if(pool.length!==1 || (keep && keep(pool[0]))) return {refusal:"unsafe_essence_replacement"};
         removed=pool[0];
       }
       const added=sMod(a.output,a.output.ti,{crafted:true});
-      if(!legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return {refusal:"illegal_essence_output"};
+      // The game refuses an essence when a modifier of its group is on the item, even the one it would replace
+      // ("This item already has a mod of this type"). Otherwise the new modifier must fit once the old one is gone.
+      if(sharesGroup(st.mods,added) || !legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return {refusal:"illegal_essence_output"};
       return {rarity,remove:removed?{fixed:removed}:null,add:{fixed:added}};
     }
     case "fracture": {
@@ -588,7 +600,8 @@ const CRAFT_REFUSAL_TEXT={
   crafted_slot_occupied:"The item already has a crafted modifier.",
   wrong_essence_rarity:"This essence cannot be used on an item of this rarity.",
   unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
-  illegal_essence_output:"The essence's modifier cannot go on this item.",
+  essence_above_item_level:"The essence's modifier is above the item's level; not confirmed that the game allows this.",
+  illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
   ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured or crafted one."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
 // Throws when the rules refuse the action, so a wrong plan cannot run silently; ask craftRefusal first.
@@ -650,8 +663,9 @@ function simEssenceRecipe(C,t,kind){
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
   if(!raw) return null;
   const name=kind==="u"?t.essence:t.replEssence;
+  // Only an essence whose modifier is within the item's level: whether one above it works is not confirmed.
   const recipes=(raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && e.ti<=simTier(t)
-    && raw.tiers[e.ti] && (!name || e.n===name));
+    && raw.tiers[e.ti] && raw.tiers[e.ti].ilvl<=C.itemLvl && (!name || e.n===name));
   if(!recipes.length) return null;
   const e=recipes.reduce((a,b)=>b.lvl<a.lvl?b:a);
   const output=sMod(raw,e.ti,{crafted:true,source:"essence:"+e.n});
@@ -697,7 +711,7 @@ function compileCraftPolicy(C,S){
       condition:"Reserve an all-junk side for the replacement. Clear every other-side junk modifier first, then trim the reserved side to one junk modifier. Never replace while a crafted modifier exists."});
     stages.push({id:"essence_swap",kind:"essence_replace",targetKind:"ordinary",targetId:swapTarget.id,target:swapTarget,
       essence:swap.name,outcomeTier:swap.ti,output:swap.output,
-      condition:"Once only one junk modifier remains on a side without keepers, use the corresponding Crystallisation omen and essence; validate the post-removal addition before spending. If unavailable, use ordinary acquisition."});
+      condition:"Once only one junk modifier remains on a side without keepers, use the corresponding Crystallisation omen and essence; validate the post-removal addition before spending. Not while a modifier of the essence's own type is on the item: the game refuses it, even if that modifier is the one that would be replaced. If unavailable, use ordinary acquisition."});
   }
   stages.push({id:"cleanup",kind:"cleanup",condition:"Remove unwanted modifiers before adding any target. Prefer sides without desecrated/crafted keepers, then the side with fewer ordinary keepers. Inspect every removal and recover losses."});
   if(S.fracture) stages.push({id:"fracture",kind:"fracture",ledger:{"orb:fracture":1},
@@ -730,6 +744,7 @@ function simCleanupAction(policy,st,stageId,forcedSide){
 }
 function simSwapSide(C,policy,st,stage,rt){
   if(rt.replUsed || st.rarity!=="rare" || st.mods.filter(m=>m.crafted).length>=craftedCap(C.cap) || st.mods.some(m=>simSatisfies(m,stage.target))) return null;
+  if(sharesGroup(st.mods,stage.output)) return null;   // the game refuses the essence until that modifier is gone
   const order=[stage.output.type,stage.output.type==="prefix"?"suffix":"prefix"];
   return order.find(side=>{
     const mods=st.mods.filter(m=>m.type===side);
