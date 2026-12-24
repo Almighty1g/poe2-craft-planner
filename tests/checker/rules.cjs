@@ -17,6 +17,10 @@
      [players]   first-hand player reports and community guides; not official
      [assumed]   the game does not say; this is the planner's reading, and a plan that rests on it says so
      [open]      an open question; the planner must not rely on either answer
+
+   The open questions met here, as numbered in the question list of issue #14:
+     B3  does a crafted (essence) modifier count as fracturable in patch 1.0? (it did in 0.5)
+     B6  does an essence give its modifier on an item whose level is below that modifier's level?
 */
 
 // ---------- how many modifiers fit ----------
