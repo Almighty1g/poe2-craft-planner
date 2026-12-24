@@ -534,3 +534,34 @@ test('the listed steps tell how to finish: on the owner\'s mace, which uses up s
   // A tool that half of the finished maces used or more is in a listed step.
   for (const [tool, share] of Object.entries(played.share)) if (share >= 0.5) assert.ok(named.has(tool), `${tool}: used by ${(100 * share).toFixed(0)} % of the finished maces`);
 });
+
+// ---------- 6. which grade of an essence ----------
+
+test('every grade of an essence that gives the wanted tier or better competes on its price, not only the one with the lowest modifier level', () => {
+  const GRADES = ['Lesser Essence of the Body', 'Essence of the Body', 'Greater Essence of the Body'], LIFE = '+# to maximum Life';
+  // An amulet that wants Life at the fifth tier: the plain essence gives the fourth tier, the Greater one the third,
+  // the Lesser one only the eighth. (Greater essences are often the cheapest: more of them drop late in a league.)
+  const solve = (prices, tier = 4) => {
+    const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, ...prices});
+    const amulet = baseNamed(E, 'Amulet'), life = amulet.mods.find(m => m.name === LIFE && !m.des);
+    const C = Object.assign(E.planContext(amulet, [], [], [E.flatten(life, tier)], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'});
+    return {E, C, life, plan: E.solvePlan(C)};
+  };
+  const used = p => [...p.tools].filter(n => /Essence of the Body/.test(n));
+  const {E, C, life, plan} = solve({[GRADES[0]]: 2, [GRADES[1]]: 9, [GRADES[2]]: 0.5});
+  assert.deepEqual([...life.ess].filter(e => e.kind === 'u').map(e => `${e.n} T${e.ti + 1}`).sort(), ['Essence of the Body T4', 'Greater Essence of the Body T3', 'Lesser Essence of the Body T8']);
+  assert.equal(plan.ok, true, plan.reason); assert.deepEqual(used(plan), [GRADES[2]], 'the Greater one at 0.5 ex, not the plain one at 9 ex');
+  assert.deepEqual([...E.essenceRecipes(C, C.targets[0], 'u')].map(r => r.name), [GRADES[1], GRADES[2]], 'the two that are good enough, the lowest modifier level first');
+  // The other way round the plain one is used; at equal prices the plan has one of them, not both.
+  const turned = solve({[GRADES[1]]: 0.5, [GRADES[2]]: 9}).plan; assert.deepEqual(used(turned), [GRADES[1]]);
+  assert.ok(Math.abs(turned.expected - plan.expected) < 1e-9, `${turned.expected} and ${plan.expected}: only the name of the essence differs`);
+  assert.deepEqual(used(solve({[GRADES[1]]: 3, [GRADES[2]]: 3}).plan), [GRADES[1]]);
+  // Without the Greater essence's price the plan is the dearer one it always was, and says what was left out.
+  const only = createEngine(); setPrices(only, {...MARKETS.LIVE_LIKE, [GRADES[1]]: 9, [GRADES[2]]: undefined});
+  const amulet = baseNamed(only, 'Amulet'), D = Object.assign(only.planContext(amulet, [], [], [only.flatten(amulet.mods.find(m => m.name === LIFE && !m.des), 4)], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'}), without = only.solvePlan(D);
+  assert.ok(without.leftOut.includes(GRADES[2])); assert.ok(without.expected > plan.expected * 2, `${without.expected.toFixed(2)} ex without the Greater essence, ${plan.expected.toFixed(2)} ex with it`);
+  // The eighth tier: all three are good enough, and the cheapest is taken.
+  assert.deepEqual(used(solve({[GRADES[0]]: 0.2, [GRADES[1]]: 9, [GRADES[2]]: 0.5}, 7).plan), [GRADES[0]]);
+  const sim = E.solverSimulate(C, plan.solution, 1500, 12, GUARD);
+  assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
+});

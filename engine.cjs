@@ -13,7 +13,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // item state and rules
   'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
-  'targetReachable','weightsKnown','oddsCaveats','ORB_FAMILY','ORB_MIN_LVL',
+  'targetReachable','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
   // the solver (renderer/craft-solver.js)
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',

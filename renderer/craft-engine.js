@@ -936,8 +936,9 @@ function craftMenu(C){
     menu.push({kind:"chaos",...orb(k),side:"any",removal:"whittle",ledger:{["orb:"+k]:1,"omen:whittle":1}});
     sides.forEach(side=>menu.push({kind:"chaos",...orb(k),side:"any",removal:side,ledger:{["orb:"+k]:1,["omen:"+ERASE_OMEN[side]]:1}}));
   });
-  // Essences with one fixed outcome on this base (the same ones simEssenceRecipe offers).
-  C.base.mods.forEach(raw=>(raw.ess||[]).forEach(e=>{
+  // Essences with one fixed outcome on this base (the same ones essenceRecipes offers).
+  // (Of several that give one modifier, the lowest modifier level first: at equal prices the search takes the first.)
+  C.base.mods.forEach(raw=>[...(raw.ess||[])].sort((a,b)=>a.lvl-b.lvl).forEach(e=>{
     if(raw.des || e.alt || !Number.isInteger(e.ti) || !raw.tiers[e.ti]) return;
     const output=essenceOutput(raw,e);
     if(e.kind==="u") menu.push({kind:"essence_upgrade",targetId:raw.id,essence:e.n,output,ledger:{["ess:"+e.n]:1}});
@@ -1071,18 +1072,21 @@ function oddsCaveats(C,policy){
 // "a new guaranteed Fractured Crafted modifier" (its own text): crafted and fractured at once.
 const ESSENCE_FRACTURES=new Set(["Essence of the Breach"]);
 function essenceOutput(raw,e){ return sMod(raw,e.ti,ESSENCE_FRACTURES.has(e.n)?{crafted:true,fractured:true,source:"essence:"+e.n}:{crafted:true,source:"essence:"+e.n}); }
-function simEssenceRecipe(C,t,kind){
-  if(!t || t.des) return null;
+// Every essence of one kind that gives this target at the wanted tier or a better one, the lowest modifier level first.
+// kind "u": used on a Magic item, "r": on a Rare one. Which of them a plan uses is a matter of their prices (a Greater
+// essence can cost less than the plain one), so the search is given all of them.
+function essenceRecipes(C,t,kind){
+  if(!t || t.des) return [];
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
-  if(!raw) return null;
-  const name=kind==="u"?t.essence:t.replEssence;
+  if(!raw) return [];
   // Only an essence whose modifier is within the item's level: whether one above it works is not confirmed.
-  const recipes=(raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && e.ti<=simTier(t)
-    && raw.tiers[e.ti] && raw.tiers[e.ti].ilvl<=C.itemLvl && (!name || e.n===name));
-  if(!recipes.length) return null;
-  const e=recipes.reduce((a,b)=>b.lvl<a.lvl?b:a);
-  const output=essenceOutput(raw,e);
-  return simSatisfies(output,t)?{name:e.n,kind,ti:e.ti,output}:null;
+  return (raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && e.ti<=simTier(t) && raw.tiers[e.ti] && raw.tiers[e.ti].ilvl<=C.itemLvl)
+    .sort((a,b)=>a.lvl-b.lvl).map(e=>({name:e.n,kind,ti:e.ti,output:essenceOutput(raw,e)})).filter(r=>simSatisfies(r.output,t));
+}
+// The one the tested strategies use: the essence named on the target (the lowest modifier level that is good enough).
+function simEssenceRecipe(C,t,kind){
+  const name=t && (kind==="u"?t.essence:t.replEssence);
+  return essenceRecipes(C,t,kind).find(r=>!name || r.name===name)||null;
 }
 
 // The renderer and the simulator share this priority policy. After EVERY action, resume at

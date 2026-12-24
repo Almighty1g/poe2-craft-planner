@@ -38,11 +38,12 @@ function solverModel(C){
   // "At least N of the wanted modifiers" (C.atLeast): the finished item needs every must and at least N wanted
   // modifiers in all. Without the setting it needs all of them.
   const need=craftGoal(C).atLeast;
-  // Essences the planner would use for a target (the same choice as the staged policy makes).
-  T.forEach(t=>{ t.essU=t.des?null:simEssenceRecipe(C,t.flat,"u"); t.essR=t.des?null:simEssenceRecipe(C,t.flat,"r"); });
+  // The essences that give a target at its tier or better: every grade of them, so that the prices decide which one is
+  // used (essU on a Magic item, essR on a Rare one).
+  T.forEach(t=>{ t.essU=t.des?[]:essenceRecipes(C,t.flat,"u"); t.essR=t.des?[]:essenceRecipes(C,t.flat,"r"); });
   // A must that cannot be put back once it is gone: a desecrated modifier when the search cannot desecrate, one that
   // had to be crafted and has no essence, one that has to be fractured. An item without it cannot be finished.
-  T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.i===i)) || ((t.needsCrafted||t.source) && !t.essU && !t.essR) || t.needsFractured)); });
+  T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.i===i)) || ((t.needsCrafted||t.source) && !t.essU.length && !t.essR.length) || t.needsFractured)); });
   // Every ordinary modifier of the base is a target, a blocker of one or more targets (same group), or "other".
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
   const hit=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];
@@ -307,6 +308,8 @@ function solverMerge(outs){
   for(const [p,u,why] of outs){ const k=solverKey(u), e=m.get(k); if(e){ e[0]+=p; if(e[2].indexOf(why)<0 && e[2].length<160) e[2]+=" / "+why; } else m.set(k,[p,u,why]); }
   return [...m.values()];
 }
+// What this essence step gives a target: its recipe, or undefined when it is not one that gives the wanted tier.
+const solverRecipe=(t,a)=>(a.kind==="essence_upgrade"?t.essU:t.essR).find(r=>r.name===a.essence);
 // Steps the solver has no model for. Whittling removes the modifier with the lowest level, and a position does not
 // record the level of the modifiers it only counts.
 const solverUnmodelled=a=>a.kind==="chaos" && a.removal==="whittle";
@@ -402,10 +405,9 @@ function solverOutcomes(M,s,a){
       return solverChain(solverRemove(M,s,sidesOf(a.removal)),u=>solverAdd(M,u,both,a.minLvl,"rare"));
     }
     case "essence_upgrade": case "essence_replace": {
-      const i=M.T.findIndex(t=>!t.des && t.id===a.targetId && (a.kind==="essence_upgrade"?t.essU:t.essR) && (a.kind==="essence_upgrade"?t.essU:t.essR).name===a.essence);
+      const i=M.T.findIndex(t=>t.id===a.targetId && solverRecipe(t,a));
       if(i<0 || s.t[i] || solverBlocked(M,s,i) || solverCrafted(M,s)>=craftedCap(C.cap)) return null;
-      const t=M.T[i], lim=craftLimits(C.cap,"rare");
-      const recipe=a.kind==="essence_upgrade"?t.essU:t.essR;
+      const t=M.T[i], lim=craftLimits(C.cap,"rare"), recipe=solverRecipe(t,a);
       const put=u=>{ if(solverCount(M,u,t.side)>=lim[t.side]) return null; const v=solverClone(u); v.r="rare"; v.t[i]=1; v.c[i]=1; if(recipe.output.fractured) v.f[i]=1; return [[1,v,"adds "+t.name]]; };
       if(a.kind==="essence_upgrade") return s.r==="magic"?put(s):null;
       if(s.r!=="rare") return null;
@@ -488,7 +490,7 @@ function solverGraphOf(C,opts){
     // An essence or alloy is a step only where it gives a wanted modifier (any other has no result in any position).
     // On a Rare item the step is the game's own, with its random removal; the tested strategies' "only when exactly
     // one modifier can be hit" is the same step in the positions where it applies.
-    if(essence && !M.T.some(t=>!t.des && t.id===a.targetId && ((a.kind==="essence_upgrade"?t.essU:t.essR)||{}).name===a.essence)) return false;
+    if(essence && !M.T.some(t=>t.id===a.targetId && solverRecipe(t,a))) return false;
     return !(a.kind==="essence_replace" && !a.random);
   });
   // A Forgemark is one step per class of modifier it can replace (the rule functions' menu holds the grades only),
