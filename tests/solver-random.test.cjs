@@ -4,7 +4,7 @@
 // 4. The solver's plan never costs more than the staged plan it replaces.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {prng, pick, awkwardCraft, contextOf, SHIFT, engineFor, GUARD, onlyCounted, agrees, randomCraft} = require('./support/solver-kit.cjs');
+const {prng, pick, awkwardCraft, contextOf, SHIFT, engineFor, GUARD, onlyCounted, agrees, randomCraft, playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
 
 // ---------- 3. and 4. random crafts ----------
 
@@ -82,4 +82,36 @@ test('on random crafts with awkward starting items (120 or more, until 90 of the
   t.diagnostic(`${drawn} crafts drawn, ${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
   assert.ok(played >= 90 && exact >= 200, `${drawn} crafts drawn, ${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
   assert.ok(tally['no-certain-plan'] > 0, JSON.stringify(tally));
+});
+
+test('on random crafts the list of steps tells how to finish: every tool that half of the finished crafts use is in a listed step, a listed way leads from every listed item to a finished one, and the chances are those of crafts played out', t => {
+  const R = prng(6161 + SHIFT), tally = {drawn: 0, checked: 0, played: 0, manyBases: 0, longLists: 0};
+  while (tally.checked < 40 && tally.drawn < 600) {
+    tally.drawn++;
+    const name = pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS']), E = engineFor(name), craft = randomCraft(E, R);
+    const opts = {basePrice: R() < 0.65 ? pick(R, [1, 5, 40]) : null, leftovers: R() < 0.4};
+    const C = Object.assign(E.planContext(craft.base, [], [], craft.targets, craft.ilvl, 'normal', 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
+    const plan = E.solvePlan(C, {maxStates: 6000});
+    if (!plan.ok) continue;
+    const what = `${craft.base.name}, item level ${craft.ilvl}, ${craft.targets.map(x => x.tierLabel + ' ' + x.name).join(' + ')}, ${name}, ${JSON.stringify(opts)}`;
+    const named = checkListedSteps(assert, plan, what);
+    if ((plan.expectedCounts['a fresh base'] || 0) > 5) tally.manyBases++;
+    if (plan.steps.length >= 30) tally.longLists++;
+    // One craft in three is played out as well (the dear ones would take long).
+    if (tally.checked % 3 === 0 && plan.expected < 3000) {
+      const played = playedThrough(E, C, plan.solution, 300, 700 + tally.drawn);
+      assert.equal(played.finished, 300, what);
+      for (const [tool, share] of Object.entries(played.share)) if (share >= 0.65) assert.ok(named.has(tool), `${what}: ${tool}, used by ${(100 * share).toFixed(0)} % of the finished crafts, is in a listed step`);
+      for (const s of plan.steps) {
+        const seen = played.passed(s.id), margin = 5 * Math.sqrt(Math.max(s.chance * (1 - s.chance), 1e-3) / played.finished) + 0.01;
+        assert.ok(Math.abs(seen - s.chance) <= margin, `${what}: ${s.item}: ${(100 * s.chance).toFixed(1)} % by the plan, ${(100 * seen).toFixed(1)} % played out`);
+      }
+      for (const [tool, count] of Object.entries(plan.expectedCounts))
+        assert.ok(Math.abs((played.mean[tool] || 0) - count) <= 5 * (played.error[tool] || 0) + 0.03 * count + 0.02, `${what}: ${tool}: ${count.toFixed(2)} by the plan, ${(played.mean[tool] || 0).toFixed(2)} ± ${(played.error[tool] || 0).toFixed(2)} played out`);
+      tally.played++;
+    }
+    tally.checked++;
+  }
+  t.diagnostic(`${tally.drawn} crafts drawn, ${tally.checked} lists checked, ${tally.played} of them against crafts played out; ${tally.manyBases} use more than five bases, ${tally.longLists} list 30 items or more`);
+  assert.ok(tally.checked === 40 && tally.played >= 8 && tally.manyBases >= 5, JSON.stringify(tally));
 });

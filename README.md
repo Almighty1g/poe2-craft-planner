@@ -81,7 +81,8 @@ r.solver.ok                      // false with a reason: 'impossible-goal', 'inv
 r.solver.expectedExalted         // the expected cost of the plan
 r.solver.simulated               // the same plan played out on full items: meanExalted, standardErrorExalted, agrees
 r.solver.steps                   // the items the craft most often passes through: item, position, step, tools, price,
-                                 // toGo, and for every result its chance and which item it leads to
+                                 // toGo, chance, and for every result its chance and which item it leads to
+r.solver.expectedCounts          // how many of each tool a finished craft uses on average, restarts included
 r.solver.tools, r.solver.priceSources
 r.solver.leftOut                 // tools that were not considered because they have no price at all
 r.solver.builtinPrices           // tools of the plan priced from the dated built-in table
@@ -106,6 +107,15 @@ aim for every wanted modifier and remove everything else), and the answer says s
   the number of wanted modifiers the list may hold more than fits on one item ("any three of these four suffixes"):
   some n of them that include every must have to fit together, and no two wanted modifiers may share a group. The
   tested strategies have no plan for a list that does not fit; the solver has.
+
+What `steps` lists. `chance` is the chance that a craft passes through the item before it is finished, counting
+every time it starts over: on a craft that uses up fifty bases, the item with the hard modifier on it is rare per
+base and yet on the way of every finished craft. Items that show the same wanted modifiers and take the same step
+are one kind; the list holds the likeliest item of every kind first, then the likeliest of the rest, 24 in all
+(`solver: {max: n, minChance: p}` changes that; an item is listed from a chance of 1 in 100). On top of those come
+what three guarantees need: every tool of which a finished craft uses half a piece or more is in a listed step; a
+finished item is listed with the whole line of items that leads to it from the start; and from every listed item
+a way leads to a finished item through listed items.
 
 `goal` gives the settings as used (`wanted`, `atLeast`, `must`, `leftovers`), `solver.goalNote` the goal of the
 solver's plan in a sentence. `solver.startOver` says on how many of the items the plan can reach it gives the item up

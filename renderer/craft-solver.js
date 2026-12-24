@@ -868,27 +868,181 @@ function solverResults(R,i,a){
   const before=R.menu[a.m].kind==="alch"?solverFresh(R.M):R.states[i];
   return [...cur].map(([j,p])=>[p,j,R.states[j]===SOLVER_DEAD||before===SOLVER_DEAD?"an item that can no longer be finished":solverAddedText(R.M,before,R.states[j])]);
 }
-// The positions the plan passes through, most likely first, each with its step and where every result leads.
-// A position is listed when the chance of reaching it along some line of results is at least minChance.
-// The results of a step are those after every modifier it adds (see solverResults).
-function solverBranches(R,opts){
-  opts=opts||{}; const minChance=opts.minChance==null?0.01:opts.minChance, max=opts.max||60;
-  const reach=new Map([[R.start,1]]), order=[R.start], out=[];
-  for(let n=0;n<order.length && out.length<max;n++){
-    const i=order[n], a=R.choice[i], pr=reach.get(i);
-    const position=solverPositionData(R.M,R.states[i]);
-    if(R.done[i]){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,done:true,toGo:0}); continue; }
-    if(!a){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,stuck:true,toGo:R.V[i]}); continue; }
-    const step=R.menu[a.m], results=[];
-    for(const [p,j,what] of solverResults(R,i,a)){
-      results.push({chance:p,what,to:j,done:!!R.done[j]});
-      if(j!==i && !reach.has(j) && pr*p>=minChance){ reach.set(j,pr*p); order.push(j); }
+// ---------- which items a craft passes through ----------
+// The plan as a chain over the items it can reach from the start: for each, where its step leads and how likely.
+// (Item 0 is the start. A finished item, and one the plan has no step for, lead nowhere.)
+function solverPlanChain(R){
+  const ids=[R.start], at=new Map([[R.start,0]]), succ=[], results=[];
+  for(let n=0;n<ids.length;n++){
+    const i=ids[n], a=R.choice[i];
+    if(R.done[i] || !a){ succ.push([]); results.push(null); continue; }
+    const list=solverResults(R,i,a), merged=new Map();
+    for(const [p,j] of list){ if(!at.has(j)){ at.set(j,ids.length); ids.push(j); } const v=at.get(j); merged.set(v,(merged.get(v)||0)+p); }
+    succ.push([...merged]); results.push(list);
+  }
+  return {ids,at,succ,results};
+}
+// A craft is a run of attempts: each begins at the start and ends when the item is finished or the plan is back at
+// the start (it started over, or bought the starting item again). Within one attempt the items fall into groups
+// that can come back to each other; the groups are given here so that each comes after every group it can lead to.
+function solverLoops(succ){
+  const n=succ.length, num=new Int32Array(n).fill(-1), low=new Int32Array(n), on=new Uint8Array(n), stack=[], out=[]; let counter=0;
+  for(let root=0;root<n;root++){
+    if(num[root]>=0) continue;
+    const work=[[root,0]]; num[root]=low[root]=counter++; stack.push(root); on[root]=1;
+    while(work.length){
+      const top=work[work.length-1], v=top[0], list=succ[v];
+      if(top[1]<list.length){
+        const w=list[top[1]++][0]; if(w===0 || w===v) continue;           // back at the start: the attempt is over
+        if(num[w]<0){ num[w]=low[w]=counter++; stack.push(w); on[w]=1; work.push([w,0]); }
+        else if(on[w] && num[w]<low[v]) low[v]=num[w];
+      } else {
+        work.pop(); if(work.length){ const u=work[work.length-1][0]; if(low[v]<low[u]) low[u]=low[v]; }
+        if(low[v]===num[v]){ const group=[]; let w; do{ w=stack.pop(); on[w]=0; group.push(w); }while(w!==v); out.push(group); }
+      }
     }
-    results.sort((x,y)=>y.chance-x.chance);
-    out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,step:solverStepText(step),kind:step.kind,tools:solverTools(step),
-      ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results});
   }
   return out;
+}
+// For a group of items that lead back to each other within an attempt: how often an attempt that is at item w is
+// at item v before it leaves the group, for every pair (the inverse of "one minus the chances of going from one to
+// the other", worked out by elimination). For a single item that is 1 / (1 - the chance of staying on it).
+// A group too large to work out that way (more than 400 items) is given as null and handled by repeated passes.
+function solverLoopVisits(chain,group,local){
+  const m=group.length;
+  // (A step on the start that leaves the item as it is: the attempt is over and the next one begins, like any other
+  // way back to the start. So the start never "stays".)
+  if(m===1){ let self=0; if(group[0]!==0) for(const [j,p] of chain.succ[group[0]]) if(j===group[0]) self+=p; return Float64Array.of(self>=1-1e-15?1:1/(1-self)); }
+  if(m>400) return null;
+  const A=new Float64Array(m*m), B=new Float64Array(m*m), inGroup=new Set(group);
+  for(let x=0;x<m;x++){ A[x*m+x]=1; B[x*m+x]=1; for(const [j,p] of chain.succ[group[x]]) if(inGroup.has(j)) A[x*m+local[j]]-=p; }
+  for(let c=0;c<m;c++){
+    let pivot=c; for(let r=c+1;r<m;r++) if(Math.abs(A[r*m+c])>Math.abs(A[pivot*m+c])) pivot=r;
+    if(pivot!==c) for(let k=0;k<m;k++){ let t=A[c*m+k]; A[c*m+k]=A[pivot*m+k]; A[pivot*m+k]=t; t=B[c*m+k]; B[c*m+k]=B[pivot*m+k]; B[pivot*m+k]=t; }
+    const d=A[c*m+c]; if(Math.abs(d)<1e-300) return null;
+    for(let k=0;k<m;k++){ A[c*m+k]/=d; B[c*m+k]/=d; }
+    for(let r=0;r<m;r++){ const f=A[r*m+c]; if(r===c || f===0) continue; for(let k=0;k<m;k++){ A[r*m+k]-=f*A[c*m+k]; B[r*m+k]-=f*B[c*m+k]; } }
+  }
+  return B;
+}
+// How a craft that follows the plan passes through the items, restarts included.
+//   chance[v]  the chance that the craft comes to item v at least once before it is finished
+//   visits[v]  how often a finished craft has been at item v, on average
+//   counts     for every tool of the plan, how many of it a finished craft has used, on average
+// A craft is a run of attempts, each from the start until the item is finished or the plan is back at the start.
+// With a the chance that one attempt comes to the item, g the chance that an attempt which is at the item finishes
+// before it is back at the start, and q the chance that an attempt finishes, the craft comes to the item with
+// chance a / (q + a (1 - g)). a is the number of times an attempt is at the item, divided by the number of times an
+// attempt that is at it is at it. All of it is exact (elimination within each group of items that lead back to
+// each other); only in a group of more than 400 such items, which no craft tried so far has, a is taken a little
+// too high.
+function solverPassing(R){
+  const chain=solverPlanChain(R), loops=solverLoops(chain.succ), n=chain.succ.length;
+  const groupOf=new Int32Array(n), local=new Int32Array(n); loops.forEach((group,k)=>group.forEach((v,x)=>{ groupOf[v]=k; local[v]=x; }));
+  const inside=loops.map(group=>solverLoopVisits(chain,group,local));
+  const selfOf=v=>{ let self=0; if(v!==0) for(const [j,p] of chain.succ[v]) if(j===v) self+=p; return self; };
+  const into=chain.succ.map(()=>[]); chain.succ.forEach((list,u)=>list.forEach(([v,p])=>{ if(v!==0 && v!==u) into[v].push([u,p]); }));
+  // How often one attempt is at each item: groups in the order an attempt meets them.
+  const perAttempt=new Float64Array(n);
+  for(let k=loops.length-1;k>=0;k--){
+    const group=loops[k], m=group.length, B=inside[k];
+    const entering=group.map(v=>{ let sum=v===0?1:0; for(const [u,p] of into[v]) if(groupOf[u]!==k) sum+=p*perAttempt[u]; return sum; });
+    if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=entering[w]*B[w*m+x]; perAttempt[group[x]]=sum; }
+    else for(let sweep=0;sweep<20000;sweep++){ let change=0;
+      for(let x=0;x<m;x++){ const v=group[x]; let sum=entering[x]; for(const [u,p] of into[v]) if(groupOf[u]===k) sum+=p*perAttempt[u]; const y=sum/(1-Math.min(selfOf(v),1-1e-15)), d=Math.abs(y-perAttempt[v]); if(d>change) change=d; perAttempt[v]=y; }
+      if(change<1e-13) break; }
+  }
+  // The chance that an attempt which is at an item finishes before it is back at the start: groups from the end.
+  const finishes=new Float64Array(n);
+  for(let k=0;k<loops.length;k++){
+    const group=loops[k], m=group.length, B=inside[k];
+    if(m===1 && !chain.results[group[0]]){ finishes[group[0]]=R.done[chain.ids[group[0]]]?1:0; continue; }
+    const leaving=group.map(v=>{ let sum=0; for(const [j,p] of chain.succ[v]) if(j!==0 && groupOf[j]!==k) sum+=p*finishes[j]; return sum; });
+    if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=B[x*m+w]*leaving[w]; finishes[group[x]]=sum; }
+    else for(let sweep=0;sweep<20000;sweep++){ let change=0;
+      for(let x=0;x<m;x++){ const v=group[x]; let sum=leaving[x]; for(const [j,p] of chain.succ[v]) if(j!==v && j!==0 && groupOf[j]===k) sum+=p*finishes[j]; const y=sum/(1-Math.min(selfOf(v),1-1e-15)), d=Math.abs(y-finishes[v]); if(d>change) change=d; finishes[v]=y; }
+      if(change<1e-15) break; }
+  }
+  const q=finishes[0], chance=new Float64Array(n), visits=new Float64Array(n);
+  for(let v=0;v<n;v++){
+    const k=groupOf[v], m=loops[k].length, B=inside[k], own=B?B[local[v]*m+local[v]]:1/(1-Math.min(selfOf(v),1-1e-15));
+    const a=Math.min(1,perAttempt[v]/own);
+    chance[v]=v===0?1:a>0?Math.min(1,a/(q+a*(1-finishes[v]))):0;
+    visits[v]=q>0?perAttempt[v]/q:0;
+  }
+  const counts={};
+  chain.ids.forEach((i,v)=>{ if(!chain.results[v]) return; const ledger=R.menu[R.choice[i].m].ledger; for(const key in ledger){ const name=solverToolName(key); counts[name]=(counts[name]||0)+ledger[key]*visits[v]; } });
+  return {chain,chance,visits,counts,finishes:q};
+}
+// The items the plan lists, each with its step and where every result leads (after every modifier the step adds,
+// see solverResults). chance is the chance that a craft passes through the item before it is finished, counting
+// every time it starts over: an item on the way to the goal scores high however many bases the craft uses up,
+// and rare side paths stay out.
+//   opts.minChance  an item is listed when that chance is at least this (default 1 in 100)
+//   opts.max        and at most this many of them (default 24), chosen as said below; what the three guarantees
+//                   need comes on top
+// Three things are then made sure of, whatever that leaves out: every tool that at least half of all finished crafts
+// use is in a listed step; the likeliest finished item is listed with the whole line of items that leads to it from
+// the start; and from every listed item there is a way to a finished item through listed items.
+function solverBranches(R,opts,passing){
+  opts=opts||{}; const minChance=opts.minChance==null?0.01:opts.minChance, max=opts.max||24;
+  const P=passing||solverPassing(R), chain=P.chain, n=chain.succ.length, listed=new Set([0]);
+  // Items that show the same wanted modifiers and take the same step read as one (a page shows them as one card):
+  // "the +4 is on, the essence's modifier is missing: use the essence", whatever else is on the item. Such a kind
+  // of item is ranked by the chance that a craft passes through any of them (taken as the sum of their chances, 1
+  // at most), so that a step every craft takes is listed even where each single item it is taken on is rare. First
+  // the likeliest item of every kind, kinds in that order; then the remaining items, likeliest first.
+  const isDone=v=>!!R.done[chain.ids[v]];
+  const kindOf=v=>{ const i=chain.ids[v], st=R.states[i], a=R.choice[i], step=isDone(v)?"done":a?solverStepText(R.menu[a.m]):"stuck";
+    return st===SOLVER_DEAD?"dead|"+step:st.r+"|"+st.t.join("")+"|"+st.f.join("")+"|"+R.M.T.map((t,k)=>solverBlocked(R.M,st,k)?1:0).join("")+"|"+step; };
+  const kinds=new Map(); for(let v=1;v<n;v++) if(P.chance[v]>=minChance){ const key=kindOf(v); if(!kinds.has(key)) kinds.set(key,[]); kinds.get(key).push(v); }
+  const byChance=(x,y)=>P.chance[y]-P.chance[x] || x-y;
+  const ranked=[...kinds.values()].map(members=>({members:members.sort(byChance),weight:Math.min(1,members.reduce((sum,v)=>sum+P.chance[v],0))}))
+    .sort((x,y)=>y.weight-x.weight || byChance(x.members[0],y.members[0]));
+  for(const kind of ranked){ if(listed.size>=max) break; listed.add(kind.members[0]); }
+  for(const v of ranked.flatMap(kind=>kind.members.slice(1)).sort(byChance)){ if(listed.size>=max) break; listed.add(v); }
+  let ending=-1; for(let v=0;v<n;v++) if(isDone(v) && (ending<0 || P.chance[v]>P.chance[ending])) ending=v;
+  if(ending>=0) listed.add(ending);
+  // Every tool of which a finished craft uses half a piece or more on average (so, every tool that at least half of
+  // all finished crafts use): the likeliest item whose step uses it.
+  const ledgerOf=v=>chain.results[v]?R.menu[R.choice[chain.ids[v]].m].ledger:{};
+  for(const key of new Set(chain.ids.flatMap((i,v)=>Object.keys(ledgerOf(v))))){
+    if(!(P.counts[solverToolName(key)]>=0.5) || [...listed].some(v=>key in ledgerOf(v))) continue;
+    let best=-1; for(let v=0;v<n;v++) if(key in ledgerOf(v) && (best<0 || P.chance[v]>P.chance[best])) best=v;
+    if(best>=0) listed.add(best);
+  }
+  // The likeliest line of results from the start to each item.
+  const reach=new Float64Array(n), from=new Int32Array(n).fill(-1); reach[0]=1;
+  for(let changed=true, pass=0; changed && pass<n; pass++){ changed=false;
+    for(let u=0;u<n;u++) if(reach[u]>0) for(const [v,p] of chain.succ[u]) if(v!==u && reach[u]*p>reach[v]*(1+1e-12)){ reach[v]=reach[u]*p; from[v]=u; changed=true; } }
+  // The whole line from the start to every listed finished item: how a craft that ends there goes.
+  for(const v of [...listed]) if(isDone(v)) for(let u=from[v]; u>0; u=from[u]) listed.add(u);
+  // From every listed item to a finished one through listed items. The items on those lines have such a way
+  // already. Every other listed item gets the shortest way to one of them (often: start over, and on from the
+  // start), or to a finished item of its own.
+  const settled=new Set(); for(const d of listed) if(isDone(d)) for(let u=d; u>=0 && !settled.has(u); u=from[u]) settled.add(u);
+  const far=new Int32Array(n).fill(-1), next=new Int32Array(n).fill(-1), queue=[];
+  for(let v=0;v<n;v++) if(settled.has(v) || isDone(v)){ far[v]=0; queue.push(v); }
+  const before=chain.succ.map(()=>[]); chain.succ.forEach((list,u)=>list.forEach(([v,p])=>{ if(v!==u) before[v].push([u,p]); }));
+  for(let k=0;k<queue.length;k++){ const v=queue[k]; for(const [u] of before[v]) if(far[u]<0){ far[u]=far[v]+1; queue.push(u); } }
+  for(let u=0;u<n;u++) if(far[u]>0){ let best=0; for(const [v,p] of chain.succ[u]) if(v!==u && far[v]===far[u]-1 && p>best){ best=p; next[u]=v; } }
+  for(const v of [...listed].sort((x,y)=>far[x]-far[y] || x-y)) for(let w=v; w>=0 && !settled.has(w); w=next[w]){ settled.add(w); listed.add(w); }
+  // (A finished item that came into the list that way gets its line from the start as well.)
+  for(const v of [...listed]) if(isDone(v)) for(let u=from[v]; u>0; u=from[u]) listed.add(u);
+  // In the order a craft comes to them: from the start, each step's likeliest result first.
+  const order=[0], seen=new Set([0]);
+  // (An item that this walk through the listed items does not come to follows after them, likeliest first, with
+  // whatever the walk comes to from it.)
+  const walk=()=>{ for(let k=0;k<order.length;k++) for(const [w] of [...chain.succ[order[k]]].sort((x,y)=>y[1]-x[1] || x[0]-y[0])) if(listed.has(w) && !seen.has(w)){ seen.add(w); order.push(w); } };
+  walk();
+  for(const v of [...listed].sort((x,y)=>P.chance[y]-P.chance[x] || x-y)) if(!seen.has(v)){ seen.add(v); order.push(v); walk(); }
+  return order.map(v=>{
+    const i=chain.ids[v], a=R.choice[i], entry={id:i,item:solverDescribe(R.M,R.states[i]),position:solverPositionData(R.M,R.states[i]),chance:P.chance[v]};
+    if(R.done[i]) return Object.assign(entry,{done:true,toGo:0});
+    if(!a) return Object.assign(entry,{stuck:true,toGo:R.V[i]});
+    const step=R.menu[a.m], results=chain.results[v].map(([p,j,what])=>({chance:p,what,to:j,done:!!R.done[j]})).sort((x,y)=>y.chance-x.chance);
+    return Object.assign(entry,{step:solverStepText(step),kind:step.kind,tools:solverTools(step),ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results});
+  });
 }
 // The steps (entries of the menu) the plan can take from the positions it can reach.
 function solverPlanMenu(R){
@@ -1048,6 +1202,7 @@ function solverPlanOf(C,opts){
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE||k===SAME_ITEM?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=sourceOf(k); });
   const guessed=Object.keys(sources).filter(n=>sources[n]==="guess"), dated=Object.keys(sources).filter(n=>sources[n]==="builtin");
+  const passing=solverPassing(R);
   return {ok:true,expected:R.expected,positions:R.positions,converged:R.converged,
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
     leftOut:G.leftOut,builtinPrices:dated,
@@ -1059,7 +1214,10 @@ function solverPlanOf(C,opts){
     conditional:C.desChance==null && !!craftDesToAdd(C),
     // What the plan says about the desecrated modifier: one try, clearing a miss, and whether the bone is in the plan.
     desecration:solverDesecration(C),
-    steps:solverBranches(R,opts),tools:Object.keys(sources),priceSources:sources,
+    steps:solverBranches(R,opts,passing),tools:Object.keys(sources),priceSources:sources,
+    // For every tool of the plan, how many of it a finished craft has used on average (restarts included); exact,
+    // from the plan itself. (solverSimulate counts the same by playing the plan out.)
+    expectedCounts:passing.counts,
     oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
     // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.

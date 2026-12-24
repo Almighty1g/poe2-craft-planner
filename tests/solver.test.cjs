@@ -708,3 +708,31 @@ test('a Fracturing Orb next to crafted modifiers: four modifiers, two of them cr
   const without = (() => { const y = solve({'Fracturing Orb': 1e6}); return y.X.solvePlan(y.craft); })();
   assert.ok(plan.expected <= without.expected + 1e-9, `${plan.expected.toFixed(0)} ex with the orb, ${without.expected.toFixed(0)} ex without`);
 });
+
+// ---------- 12. which items a craft passes through ----------
+
+test('the chance that a craft passes through an item, restarts included: a made-up plan worked out by hand', () => {
+  // Four items. From the start (0) one try in ten gets to A, the others start over. From A half finish and half go
+  // to B; from B three in ten are back at A, seven in ten start over. Each step uses up one tool of its own.
+  const step = (m, to, p) => ({m, to: Int32Array.from(to), p: Float64Array.from(p), why: to.map(() => '')});
+  const R = {start: 0, through: null, states: ['start', 'A', 'B', 'finished'], done: [false, false, false, true], V: [0, 0, 0, 0], cost: [1, 1, 1],
+    menu: [{kind: 'x', ledger: {'ess:first': 1}}, {kind: 'x', ledger: {'ess:second': 1}}, {kind: 'x', ledger: {'ess:third': 2}}],
+    choice: [step(0, [1, 0], [0.1, 0.9]), step(1, [3, 2], [0.5, 0.5]), step(2, [1, 0], [0.3, 0.7]), null]};
+  const E = createEngine(), P = E.context.solverPassing(R), near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} against ${b}`);
+  assert.deepEqual([...P.chain.ids], [0, 1, 3, 2], 'the items in the order the plan comes to them');
+  const at = id => P.chain.ids.indexOf(id);
+  // An attempt finishes with chance 0.1 x (0.5 / (1 - 0.5 x 0.3)) = 1/17.
+  near(P.finishes, 1 / 17, 'an attempt finishes');
+  // Every finished craft has been at A; half of them at B (from A the first time: finished, or B).
+  near(P.chance[at(0)], 1, 'the start'); near(P.chance[at(1)], 1, 'A'); near(P.chance[at(2)], 0.5, 'B'); near(P.chance[at(3)], 1, 'finished');
+  // How often a finished craft has been at each: 17 attempts; A 0.1 / 0.85 per attempt; B half of that.
+  near(P.visits[at(0)], 17, 'visits to the start'); near(P.visits[at(1)], 17 * 0.1 / 0.85, 'visits to A'); near(P.visits[at(2)], 17 * 0.05 / 0.85, 'visits to B'); near(P.visits[at(3)], 1, 'finished once');
+  // The tools: one of the first per visit to the start, one of the second per visit to A, two of the third per visit to B.
+  near(P.counts.first, 17, 'the first tool'); near(P.counts.second, 2, 'the second'); near(P.counts.third, 2, 'the third');
+  // The same with a step that can leave the item as it is (A stays A two times in ten): nothing changes but the
+  // number of times the craft is at A.
+  R.choice[1] = step(1, [3, 2, 1], [0.4, 0.4, 0.2]);
+  const Q = E.context.solverPassing(R);
+  near(Q.finishes, 1 / 17, 'an attempt finishes'); near(Q.chance[Q.chain.ids.indexOf(2)], 0.5, 'B'); near(Q.chance[Q.chain.ids.indexOf(1)], 1, 'A');
+  near(Q.visits[Q.chain.ids.indexOf(1)], 2 / 0.8, 'visits to A'); near(Q.counts.second, 2.5, 'the second tool');
+});
