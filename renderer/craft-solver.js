@@ -688,6 +688,22 @@ function solverSensitivity(R,opts){
   return out;
 }
 
+// The same craft under several price tables. tables: {name: {tool name: price in Exalted Orbs}}; "a fresh base" names
+// the base price; a tool a table does not name keeps the craft's own price. For every table: the best plan, its
+// cost, and what that plan would cost at each of the other tables' prices (so "today's plan at yesterday's prices"
+// can be read off). The positions and chances are those of G, so a tool that was left out of G stays out.
+function solverCompare(G,tables,opts){
+  const names=Object.keys(tables), own={}; solverApart(()=>G.menu.forEach(a=>Object.keys(a.ledger).forEach(k=>{ own[k]=G.C.p(k); })));
+  const label=k=>k===NEW_BASE?"a fresh base":keyName(k).name;
+  const priceOf=table=>k=>{ const v=table[label(k)]; return v!=null?v:own[k]; };
+  const solved={}; let from=null;
+  for(const n of names){ solved[n]=solverSolve(G,priceOf(tables[n]),Object.assign({},opts||{},from?{from}:{})); from=solved[n]; }
+  return names.map(n=>{
+    const at={}; for(const m of names) at[m]=m===n?solved[n].expected:solverEvaluate(solved[n],priceOf(tables[m]));
+    return {market:n,expected:solved[n].expected,converged:solved[n].converged,tools:solverPlanKeys(solved[n]).map(label),costOfThisPlanAt:at,solution:solved[n]};
+  });
+}
+
 // ---------- the smallest display ----------
 // Everything the page needs for one craft, in one call that never throws: the plan, the plan played out, and a
 // block of HTML. opts: maxMs for the search (default 6 s; a plan cut short is valid, only not proven cheapest),

@@ -453,3 +453,42 @@ test('the page works the order out after the tested strategies and shows its blo
   assert.match(shown[0].solved.html, /Order worked out for this craft/);
   assert.ok(shown[0].solved.plan.expected > 20 && shown[0].solved.plan.expected < 120, `${shown[0].solved.plan.expected}`);
 });
+
+test('the same craft under three price tables: each table\'s plan is the cheapest at its own prices', () => {
+  const E = engineFor('BUILTIN_LIKE'), C = ringCraft(E), G = E.solverGraph(C), rows = E.solverCompare(G, MARKETS);
+  assert.deepEqual([...rows].map(r => r.market), ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS']);
+  // The same numbers as when each market is loaded into an engine of its own.
+  for (const r of rows) {
+    const alone = engineFor(r.market), plan = alone.solvePlan(ringCraft(alone));
+    assert.ok(Math.abs(plan.expected - r.expected) < 1e-6 * plan.expected, `${r.market}: ${r.expected} against ${plan.expected}`);
+    assert.deepEqual([...r.tools].sort(), [...plan.tools].sort());
+  }
+  assert.equal(new Set(rows.map(r => r.tools.join('|'))).size, 3);
+  for (const r of rows) for (const other of rows) {
+    assert.ok(other.costOfThisPlanAt[r.market] >= r.expected - 1e-6 * r.expected,
+      `at ${r.market} prices the ${other.market} plan costs ${other.costOfThisPlanAt[r.market].toFixed(1)}, the ${r.market} plan ${r.expected.toFixed(1)}`);
+  }
+  // Keeping to yesterday's plan can be very dear: the built-in-like plan uses the omens that cost over a thousand at live-like prices.
+  assert.ok(rows[0].costOfThisPlanAt.LIVE_LIKE > 5 * rows[1].expected, `${rows[0].costOfThisPlanAt.LIVE_LIKE.toFixed(0)} against ${rows[1].expected.toFixed(0)}`);
+  // A base price can be one of the things compared.
+  const based = E.solverCompare(E.solverGraph(ringCraft(E, {basePrice: 5})), {cheapBase: {'a fresh base': 1}, dearBase: {'a fresh base': 500}});
+  assert.ok(based[0].tools.includes('a fresh base') && !based[1].tools.includes('a fresh base'));
+  assert.ok(based[0].expected < based[1].expected);
+  // Through planItem.
+  const ring = Object.entries(E.BASES).find(([, b]) => b.name === 'Ring'), id = n => ring[1].mods.find(m => m.name === n && !m.des).id;
+  const r = planItem(E, {baseId: ring[0], targets: [{id: id(LIFE), tier: 2}, {id: id(FIRE), tier: 2}], seed: 7, prices: {...market(createEngine(), 'BUILTIN_LIKE')},
+    search: {screenN: 8, finalN: 40, screenMs: 0, finalMs: 0, minTrials: 10}, solver: {trials: 0, compare: MARKETS}});
+  assert.deepEqual([...r.solver.compare].map(x => [x.market, Math.round(x.expected)]), [...rows].map(x => [x.market, Math.round(x.expected)]));
+  assert.equal(r.solver.compare[0].solution, undefined);
+});
+
+test('tools that cost nothing do not break the search: the plan still finishes and its cost is what is really paid', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs'), E = createEngine();
+  setPrices(E, {...MARKETS.BUILTIN_LIKE, 'Chaos Orb': 0, 'Greater Chaos Orb': 0, 'Perfect Chaos Orb': 0, 'Omen of Dextral Erasure': 0, 'Omen of Sinistral Erasure': 0, 'Orb of Annulment': 0});
+  const C = ringCraft(E), plan = E.solvePlan(C);
+  assert.equal(plan.ok, true); assert.equal(plan.converged, true);
+  assert.ok(plan.expected > 0 && plan.expected < 5, `${plan.expected} ex: only the first step is paid for`);
+  const sim = E.solverSimulate(C, plan.solution, 300, 3, {maxActions: 2000000});
+  assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons));
+  assert.ok(Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 0.02 * plan.expected + 1e-9);
+});
