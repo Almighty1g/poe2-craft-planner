@@ -444,6 +444,16 @@ function readDesChance(){
   const pct=bad?NaN:Number(raw);
   return pct>0&&pct<=100?{chance:pct/100}:{why:"Enter a reveal chance above 0 and up to 100, or leave it empty."};
 }
+// "At least N of my picks" with a longer list: can N of them be on one item at all? In the player's words, or null.
+function goalProblem(ctx){
+  if(ctx.atLeast==null) return null;
+  // (With every pick a must-have, "at least" asks for all of them.)
+  return {illegal_affix_state:"The mods you marked as must-haves can't all be on one item. Unmark one.",
+    at_least_more_than_fit_on_one_item:"That many of your picks can't be on one item together. Lower the number under “I need”, or pick a better mix of prefixes and suffixes.",
+    musts_do_not_fit_on_one_item:"The mods you marked as must-haves can't all be on one item. Unmark one.",
+    wanted_modifiers_share_a_group:"Two of your picks are the same kind of mod, so only one can be on the item. Drop one of them.",
+    too_many_wanted_modifiers:"Pick 16 mods or fewer."}[craftGoalError(ctx)]||null;
+}
 function showDesRow(){ $("#desrow").style.display=(BASES[baseSel.value]||{mods:[]}).mods.some(m=>m.des)?"":"none"; }
 function wantsDesecrated(list){ return list.some(m=>m.des); }
 // count: the ordinary picks. A desecrated mod to add counts as a pick once its chance is typed.
@@ -662,7 +672,7 @@ $("#go").addEventListener("click",()=>{
     if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
     const rarity=$("#rarity").value;
     const extraSuffix=$("#serles").checked&&canSocketAugment(b), extraCrafted=$("#astrids").checked&&canSocketAugment(b);
-    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{extraSuffix,extraCrafted,jewel:!!b.jewel}));
+    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{extraSuffix,extraCrafted,jewel:!!b.jewel,atLeast:goalOptions(keepers.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)).atLeast}));
     if(invalid){warn.textContent=invalid;return;}
     const again=readStartPrice();
     if(again.why){warn.textContent=again.why;return;}
@@ -674,6 +684,7 @@ $("#go").addEventListener("click",()=>{
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
     const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length,wantsDesecrated(targets)),startPrice:again.ex});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
+    const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
     planWithSim(ctx); return;
   }
 
@@ -681,8 +692,10 @@ $("#go").addEventListener("click",()=>{
   const pre=sel.filter(m=>m.type==="prefix"), suf=sel.filter(m=>m.type==="suffix");
   const cap = mode==="jewel" ? 2 : 3, extraSuffix=$("#serles").checked&&mode!=="jewel"&&canSocketAugment(b), extraCrafted=$("#astrids").checked&&mode!=="jewel"&&canSocketAugment(b), sufCap=cap+(extraSuffix?1:0);
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
-  if(pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes.`;return;}
-  if(suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${extraSuffix?" (with Serle's Triumph)":canSocketAugment(b)?" (socket Serle's Triumph for a 4th)":""}.`;return;}
+  const goal=goalOptions(sel.filter(m=>!m.des).length,wantsDesecrated(sel)), fewer=goal.atLeast!=null;   // fewer: some of the picks are enough, so the list may be longer than an item
+  const orFewer=" Or keep them all and pick how many you need under “I need”.";
+  if(!fewer&&pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes.${orFewer}`;return;}
+  if(!fewer&&suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${extraSuffix?" (with Serle's Triumph)":canSocketAugment(b)?" (socket Serle's Triumph for a 4th)":""}.${orFewer}`;return;}
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
@@ -690,8 +703,9 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted,...goalOptions(sel.filter(m=>!m.des).length,wantsDesecrated(sel))});
+  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted,...goal});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
+  const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
   planWithSim(ctx);
 });
 
@@ -836,12 +850,12 @@ function attachShareHandlers(){
 const RARE_PRE=["Dread","Brood","Storm","Gloom","Cinder","Hate","Doom","Soul","Blood","Rift","Wraith","Viper","Dragon","Pain","Grim","Carrion","Morbid","Vortex","Glyph","Ghoul","Behemoth","Maelstrom","Havoc","Phoenix","Onslaught","Eagle"];
 const RARE_SUF=["Veil","Edge","Bane","Husk","Whisper","Shroud","Talon","Mark","Knot","Coil","Grasp","Guard","Spire","Cry","Gnarl","Roar","Thirst","Song","Brand","Wing","Shackle","Crest","Pledge","Vow","Sworn","Bite","Glare"];
 function rareName(){ return RARE_PRE[Math.random()*RARE_PRE.length|0]+" "+RARE_SUF[Math.random()*RARE_SUF.length|0]; }
-function itemPreviewHTML(base, mods){
+function itemPreviewHTML(base, mods, any){
   if(!base || !mods || !mods.length) return "";
   const hl=s=>String(s).replace(/(\d+(?:\.\d+)?)/g,'<span class="ip-val">$1</span>');
   const line=m=>`<div class="ip-mod${m.des?" ip-des":""}"><span class="ip-text">${hl(m.name)}${m.des?` <span class="ip-tag">${m.faction||"desecrated"}</span>`:""}</span>${m.tierLabel?`<span class="ip-tier">${m.tierLabel}</span>`:""}</div>`;
   const pre=mods.filter(m=>m.type==="prefix"), suf=mods.filter(m=>m.type==="suffix");
-  const rows=[...pre,...suf].map(line).join("");
+  const rows=(any?`<div class="ip-corrupt">Any ${any} of these:</div>`:"")+[...pre,...suf].map(line).join("");
   const jewelNote = base.jewel ? `<div class="ip-corrupt">+1 more possible via Vaal corruption</div>` : "";
   return `<div class="itempreview">
     <div class="ip-head"><div class="ip-name">${rareName()}</div><div class="ip-base">${base.name}</div></div>
@@ -852,7 +866,7 @@ function renderPlan(html){
   out.innerHTML=`<div class="sharebar"><button class="btn sm" id="copysteps">📋 Copy steps</button>`+
     `<button class="btn sm ghost" id="copycode">🔗 Copy craft code</button>`+
     `<span class="copymsg" id="copymsg"></span></div>`+
-    itemPreviewHTML(lastBase,lastItemMods)+planAnswerHTML(html,desecrationSection(lastBase,lastDesTargets),shoppingListHTML());
+    itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)+planAnswerHTML(html,desecrationSection(lastBase,lastDesTargets),shoppingListHTML());
   out.style.display="block";
   out.scrollIntoView({behavior:"smooth",block:"start"});
   attachShareHandlers();
@@ -894,7 +908,7 @@ function planAnswerHTML(recipe,desecration,shopping){
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
   return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true})+(planned?"":desecration)+planShoppingHTML(SOLVED.sim,PRICES.basePrice,startPrice)+
-    `<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`;
+    (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`);
 }
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,
 // the page does the same work itself: slower to respond, same answer.
@@ -942,7 +956,7 @@ async function planWithSim(ctx){
     }
     const choice=result.best||result.bestConditional;
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
-    else {resetLedger(); out.innerHTML=planAnswerHTML("","","");}
+    else {resetLedger(); if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) renderPlan(""); else out.innerHTML=planAnswerHTML("","","");}
   }catch(e){
     if(request!==planRun||controller.signal.aborted)return;
     resetLedger(); out.innerHTML=`<div class="simbox"><h4>Could not complete the simulation</h4><p>${escapeHTML(e.message||e)}</p><p>No crafting recommendation was generated. Check the inputs and try again.</p></div>`;

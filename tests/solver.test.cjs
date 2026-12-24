@@ -547,7 +547,7 @@ test('the page works the order out after the tested strategies and shows its blo
   const html = fs.readFileSync(path.resolve(__dirname, '../renderer/index.html'), 'utf8');
   const a = html.indexOf("// The auto-simulator's verdict"), b = html.indexOf('/* ===================== LIVE PRICES', a);
   assert.ok(a >= 0 && b > a);
-  assert.match(html, /itemPreviewHTML\(lastBase,lastItemMods\)\+planAnswerHTML\(html,/, 'the page draws its answer in one place (tests/plan-view.test.cjs)');
+  assert.match(html, /itemPreviewHTML\(lastBase,lastItemMods,[^\n]*\)\+planAnswerHTML\(html,/, 'the page draws its answer in one place (tests/plan-view.test.cjs)');
   assert.ok(html.indexOf('<script src="craft-engine.js"></script>') < html.indexOf('<script src="craft-solver.js"></script>'), 'the solver is loaded after the engine');
   const E = createEngine({extra: html.slice(a, b) + '\nglobalThis.PAGE={planWithSim,state:()=>({AUTOSIM,SOLVED})};'});
   market(E, 'BUILTIN_LIKE');

@@ -62,8 +62,8 @@ test('base prices: zero is a price, nonsense is not, other currencies need a rat
   assert.deepEqual(plain(V.cleanBases(null)), {});
 });
 test('the page passes both runes to the engine, saves them, and has dropped the old jewel hint', () => {
-  assert.equal(html.match(/\{extraSuffix,extraCrafted,\.\.\.goalOptions\(/g).length, 2);
-  assert.match(html, /\{extraSuffix,extraCrafted,jewel:!!b\.jewel\}/);
+  assert.equal(html.match(/\{extraSuffix,extraCrafted,\.\.\.goal(Options\(|\})/g).length, 2);
+  assert.match(html, /\{extraSuffix,extraCrafted,jewel:!!b\.jewel,/);
   assert.match(html, /astrids:\$\("#astrids"\)\.checked/); assert.match(html, /checked=c\.astrids===true/);
   assert.doesNotMatch(html, /5th mod comes from/);
 });
@@ -188,4 +188,19 @@ test('a price that rests on few trades is named only when it matters to the cost
 test('the price book keeps the number traded with live prices only', () => {
   const E = page(), m = E.context.V.mergePrices({byName: {'Omen A': 5, 'Omen B': 6}, traded: {'Omen A': 9, 'Omen B': 8}, rates: {divine: 300, chaos: 12}, ts: 1}, {'Omen B': {amount: 7, unit: 'exalted', ts: 2}});
   assert.equal(m.meta['Omen A'].traded, 9); assert.equal(m.meta['Omen B'].source, 'manual'); assert.equal(m.meta['Omen B'].traded, undefined);
+});
+
+test('any three of these four: the page lets a longer list through when some are enough, and says in plain words when it cannot work', () => {
+  const E = page(), b = E.BASES['1'], ctx = (names, atLeast, must) => {
+    const T = names.map(n => Object.assign(E.flatten(b.mods.find(m => !m.des && m.name === n), 3), {must: !!must}));
+    return Object.assign(E.planContext(b, [], [], T, 82, 'normal', 'custom', {leftovers: true, atLeast}), {league: 'challenge'});
+  };
+  const four = ['Fire', 'Cold', 'Lightning', 'Chaos'].map(x => `+#% to ${x} Resistance`);
+  const goalProblem = new Function('craftGoalError', cut('function goalProblem', 'function showDesRow') + '; return goalProblem;')(E.craftGoalError);
+  assert.equal(goalProblem(ctx(four, 3)), null);
+  assert.match(goalProblem(ctx([...four, '+# to Dexterity'], 4)), /can't be on one item together/);
+  assert.match(goalProblem(ctx([...four, '+# to Dexterity'], 4, true)), /must-haves/);
+  assert.equal(goalProblem(ctx(four, null)), null, 'without a number the old checks speak');
+  assert.match(html, /!fewer&&pre\.length>cap/); assert.match(html, /!fewer&&suf\.length>sufCap/);
+  assert.match(html, /jewel:!!b\.jewel,atLeast:goalOptions\(/);
 });
