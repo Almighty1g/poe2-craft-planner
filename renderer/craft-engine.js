@@ -775,7 +775,7 @@ function craftGoalNote(C,plan){
   const g=craftGoal(C), all=g.atLeast>=g.wanted, mods=n=>n===1?"the wanted modifier":`all ${n} wanted modifiers`;
   if(plan==="staged") return all && !g.leftovers?"The tested strategy has the same goal."
     :`The tested strategy does not follow ${all||!g.leftovers?"this setting":"these settings"}: it aims for ${mods(g.wanted)} and removes every other modifier.`;
-  const some=g.must.length && g.must.length<g.atLeast?` (always among them: ${g.must.join(", ")})`:"";
+  const some=g.must.length?` (always among them: ${g.must.join(", ")})`:"";
   return `The finished item has ${all?mods(g.wanted):`at least ${g.atLeast} of the ${g.wanted} wanted modifiers${some}`}`
     +(g.leftovers?"; other modifiers may stay on it, except any that was marked for removal.":" and nothing else.");
 }

@@ -295,7 +295,7 @@ test('a must is on every finished item; a modifier kept from the starting item i
   // The number needed is never below the number of musts: one kept and one marked make two, whatever was asked.
   const twoMusts = E.planContext(ring, [flat(LIFE, 2)], [], [Object.assign(flat(FIRE, 2), {must: true}), flat(COLD, 2)], 82, 'rare', 'finish', {atLeast: 1});
   assert.equal(E.craftGoal(twoMusts).atLeast, 2);
-  assert.match(E.craftGoalNote(twoMusts, 'solver'), /^The finished item has at least 2 of the 3 wanted modifiers and nothing else\.$/);
+  assert.equal(E.craftGoalNote(twoMusts, 'solver'), 'The finished item has at least 2 of the 3 wanted modifiers (always among them: +31–35% to Fire Resistance, +80–99 to maximum Life) and nothing else.');
   // A kept modifier that could not be put back (it is crafted and no essence gives it): losing it ends the craft when
   // it is a must, and does not when it was released, because two of the other wanted modifiers can still be had.
   const rarity = ring.mods.find(m => m.name === '#% increased Rarity of Items found' && !m.des && m.type === 'prefix');
