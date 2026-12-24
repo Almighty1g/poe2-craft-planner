@@ -113,9 +113,10 @@
   .pricerow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07)}
   .pricerow .pn{flex:1 1 210px}
   .pricerow .pl{flex:0 1 170px;color:var(--muted);font-size:12.5px}
-  .pricerow input{width:110px;background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px;font:inherit}
+  .pricerow input,#baseprice{width:110px;background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px;font:inherit}
   .pricerow button:disabled{opacity:.35;cursor:default}
   .pricerow select{width:auto}
+  .planview .step h4{color:var(--gold2)} .planwarn{margin:6px 0} details.oldplan{margin-top:18px} details.oldplan summary{cursor:pointer;color:var(--muted)}
   .pricebar select{flex:0 1 auto;min-width:120px}
   #pricestatus{font-size:12.5px}
   .tabs{display:flex;gap:8px;margin-bottom:16px}
@@ -182,6 +183,7 @@
     <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
     <label id="serlesrow" class="ilvlrow" title="Serle's Triumph is an augment rune: '+1 Suffix Modifier allowed'. Socket it before or during crafting (it can't be removed). Not available on rings, amulets, belts, quivers or jewels, which have no augment socket."><input id="serles" type="checkbox"> Serle's Triumph socketed (+1 suffix · 4 suffixes max)</label>
+    <label id="astridsrow" class="ilvlrow" title="Astrid's Creativity is an augment rune: 'Can have 1 additional Crafted Modifier', so two essence modifiers can be on the item. It can't be removed, and only one item with it can be worn at a time."><input id="astrids" type="checkbox"> Astrid's Creativity socketed (2 crafted mods)</label>
     <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
     <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
     <div id="pastebox" style="display:none">
@@ -223,6 +225,12 @@
       <button class="btn sm ghost" id="myprices">✏️ My prices</button>
       <span id="pricestatus" style="color:var(--muted)"></span>
     </div>
+    <div class="savebar pricebar">
+      <label for="baseprice" style="font-size:13px" title="Used when starting over beats fixing a bad item. Leave it empty and the planner never starts over.">🧱 A new <span id="basepricename">base</span> costs</label>
+      <input id="baseprice" type="number" min="0" step="any" placeholder="not set" style="width:110px">
+      <select id="baseunit" aria-label="Currency for the base price"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select>
+      <span id="basewarn" style="color:var(--muted);font-size:12.5px" role="status">Lets the planner start over when that's cheaper.</span>
+    </div>
     <div id="pricebook" style="display:none;margin-top:12px">
       <p class="legend">Type what an item costs you in this league. Your price is used instead of the live one until you clear it.</p>
       <div class="savebar">
@@ -252,12 +260,14 @@
 <script src="client-facts.js"></script>
 <script src="craft-engine.js"></script>
 <script src="craft-solver.js"></script>
+<script src="plan-view.js"></script>
 <script src="price-book.js"></script>
 <script>
 /* MOD DATA lives in data.js (BASES) — generated from Craft of Exile's 1.0 dataset. */
 
 /* ===================== UI ===================== */
 const $=s=>document.querySelector(s);
+let pricesReady=false;   // true once the price code below has run
 const baseSel=$("#base"), modcols=$("#modcols"), warn=$("#warn"), out=$("#out");
 let mode="custom";   // "custom" | "perfect" | "finish" | "jewel" | "ref"
 let importFlags={};  // per-mod provenance; edited through the Finish rows and saved with the item
@@ -290,14 +300,14 @@ function renderMods(){
   resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
-  const craftEls=[$("#base"), $("#ilvlrow"), $("#serlesrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
+  const craftEls=[$("#base"), $("#ilvlrow"), $("#serlesrow"), $("#astridsrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
   if(refMode) $("#pastebox").style.display="none";
   if(refMode){ modcols.innerHTML=renderReference(); warn.textContent=""; out.style.display="none"; return; }
 
   const b=BASES[baseSel.value];
-  $("#serlesrow").style.display=canSocketAugment(b)?"":"none";   // only bases that can hold a rune
+  $("#serlesrow").style.display=$("#astridsrow").style.display=canSocketAugment(b)?"":"none";   // only bases that can hold a rune
   const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
   const row=m=>{
@@ -551,6 +561,7 @@ function setMode(m){
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
   populateBases();
   renderMods();
+  if(pricesReady) applyBasePrice();   // a tab change can pick another base without a change event
 }
 $("#tab-custom").addEventListener("click",()=>setMode("custom"));
 $("#tab-perfect").addEventListener("click",()=>setMode("perfect"));
@@ -598,8 +609,8 @@ $("#go").addEventListener("click",()=>{
     const keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"), targets=rows.filter(r=>r.role==="add");
     if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
     const rarity=$("#rarity").value;
-    const extraSuffix=$("#serles").checked&&canSocketAugment(b);
-    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{extraSuffix}));
+    const extraSuffix=$("#serles").checked&&canSocketAugment(b), extraCrafted=$("#astrids").checked&&canSocketAugment(b);
+    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{extraSuffix,extraCrafted,jewel:!!b.jewel}));
     if(invalid){warn.textContent=invalid;return;}
     lastDesTargets=targets.filter(m=>m.des);
     lastItemMods=[...keepers,...targets];   // the finished item = kept mods + added targets
@@ -607,17 +618,17 @@ $("#go").addEventListener("click",()=>{
       mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=simCtx(b,itemLvl,start,simTargets,simDes,"finish",{extraSuffix});
+    const ctx=simCtx(b,itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     planWithSim(ctx); return;
   }
 
   const sel=selected();
   const pre=sel.filter(m=>m.type==="prefix"), suf=sel.filter(m=>m.type==="suffix");
-  const cap = mode==="jewel" ? 2 : 3, extraSuffix=$("#serles").checked&&mode!=="jewel"&&canSocketAugment(b), sufCap=cap+(extraSuffix?1:0);
+  const cap = mode==="jewel" ? 2 : 3, extraSuffix=$("#serles").checked&&mode!=="jewel"&&canSocketAugment(b), extraCrafted=$("#astrids").checked&&mode!=="jewel"&&canSocketAugment(b), sufCap=cap+(extraSuffix?1:0);
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
-  if(pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":""}.`;return;}
-  if(suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${mode==="jewel"?" (5th mod comes from Vaal corruption)":extraSuffix?" (with Serle's Triumph)":canSocketAugment(b)?" (socket Serle's Triumph for a 4th)":""}.`;return;}
+  if(pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes.`;return;}
+  if(suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${extraSuffix?" (with Serle's Triumph)":canSocketAugment(b)?" (socket Serle's Triumph for a 4th)":""}.`;return;}
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
@@ -625,7 +636,7 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix});
+  const ctx=simCtx(b,itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   planWithSim(ctx);
 });
@@ -650,7 +661,7 @@ function captureCraft(){
     });
   }
   return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
-    ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, serles:$("#serles").checked,
+    ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, serles:$("#serles").checked, astrids:$("#astrids").checked,
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
 }
 
@@ -662,7 +673,7 @@ function applyCraft(c){
   }
   baseSel.value=c.base;
   $("#ilvl").value=c.ilvl==null?(c.version===2?"":String(DEFAULT_ILVL)):String(c.ilvl);
-  $("#serles").checked=!!c.serles;
+  $("#serles").checked=!!c.serles; $("#astrids").checked=c.astrids===true;
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   $("#modsearch").value=""; applyFilter();
@@ -781,8 +792,7 @@ function renderPlan(html){
   out.innerHTML=`<div class="sharebar"><button class="btn sm" id="copysteps">📋 Copy steps</button>`+
     `<button class="btn sm ghost" id="copycode">🔗 Copy craft code</button>`+
     `<span class="copymsg" id="copymsg"></span></div>`+
-    itemPreviewHTML(lastBase,lastItemMods)+autoSimHTML(AUTOSIM)+(SOLVED?SOLVED.html:"")+html+
-    desecrationSection(lastBase,lastDesTargets)+shoppingListHTML();
+    itemPreviewHTML(lastBase,lastItemMods)+planAnswerHTML(html,desecrationSection(lastBase,lastDesTargets),shoppingListHTML());
   out.style.display="block";
   out.scrollIntoView({behavior:"smooth",block:"start"});
   attachShareHandlers();
@@ -817,6 +827,14 @@ function autoSimHTML(res){
     <p class="legend" style="margin-top:8px">The mean, percentiles and shopping quantities all use completed trials. ${b.excludedTrials||b.failed||b.censored||b.unresolved?`<b>Unfinished trials are excluded from that estimate.</b> Their spent currency and the cost of replacing the starting item are not a forecast for eventual completion. `:""}No free restarts are assumed. ${conditional?"<b>Full craft success and total cost are unknown:</b> the new desecrated modifier is not simulated as a guaranteed reveal. ":""}${(typeof PRICES==="undefined"||!PRICES.loaded)?"Built-in estimates are in use; loading live prices may change the selected policy.":"The shopping list says where each price came from."}</p>
   </div>`;
 }
+// The worked-out plan leads. The older fixed recipe stays available, folded, or takes its place when there is no plan.
+function planAnswerHTML(recipe,desecration,shopping){
+  const solved=SOLVED&&SOLVED.plan&&SOLVED.plan.ok, choice=AUTOSIM&&(AUTOSIM.best||AUTOSIM.bestConditional);
+  if(!solved) return (SOLVED?SOLVED.html:"")+autoSimHTML(AUTOSIM)+recipe+desecration+shopping;
+  const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
+  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice})+desecration+planShoppingHTML(SOLVED.sim,PRICES.basePrice)+
+    `<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${shopping}</details>`;
+}
 // UI runs the same search in short async batches. A changed input cancels its stale result.
 async function planWithSim(ctx){
   if(activeSimulation) activeSimulation.abort();
@@ -833,8 +851,8 @@ async function planWithSim(ctx){
     }});
     if(request!==planRun||controller.signal.aborted)return;
     AUTOSIM=result;
-    // The order of steps worked out for this craft (craft-solver.js). It is shown between the tested strategy's box
-    // and its steps, and changes nothing in either. The page gets one moment to show the note before the search starts.
+    // The order of steps worked out for this craft (craft-solver.js) becomes the answer; the tested strategy is kept
+    // under it. The page gets one moment to show the note before the search starts.
     if(typeof solverForPage==="function"){
       const note=$("#simprogress"); if(note) note.textContent="Working out the order of steps for this craft…";
       await new Promise(resolve=>setTimeout(resolve,0));
@@ -843,7 +861,7 @@ async function planWithSim(ctx){
     }
     const choice=result.best||result.bestConditional;
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
-    else {resetLedger(); out.innerHTML=autoSimHTML(result)+(SOLVED?SOLVED.html:"");}
+    else {resetLedger(); out.innerHTML=planAnswerHTML("","","");}
   }catch(e){
     if(request!==planRun||controller.signal.aborted)return;
     resetLedger(); out.innerHTML=`<div class="simbox"><h4>Could not complete the simulation</h4><p>${escapeHTML(e.message||e)}</p><p>No crafting recommendation was generated. Check the inputs and try again.</p></div>`;
@@ -857,10 +875,10 @@ if(typeof document!=="undefined") ["input","change"].forEach(event=>document.add
 
 /* ===================== LIVE PRICES (poe.ninja via main process) + the user's own ===================== */
 /* Main fetches and caches (price-source.js); price-book.js merges in manual prices. Everything is in Exalted. */
-const PRICE_LS="poe2_prices_cache", MANUAL_LS="poe2_manual_prices", LEAGUE_LS="poe2_league";
+const PRICE_LS="poe2_prices_cache", MANUAL_LS="poe2_manual_prices", LEAGUE_LS="poe2_league", BASE_LS="poe2_base_prices";
 const readLS=k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}")||{}; }catch(e){ return {}; } };
 const writeLS=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } };
-let manualAll=cleanManual(readLS(MANUAL_LS)), priceProblem="";
+let manualAll=cleanManual(readLS(MANUAL_LS)), basesAll=cleanBases(readLS(BASE_LS)), priceProblem="";
 const league=()=>$("#leaguesel").value;
 const replan=()=>{ if(out.style.display!=="none") $("#go").click(); };
 // Entries without per-item times were saved by versions that used an older price site: too old to trust.
@@ -868,10 +886,30 @@ const liveSaved=()=>{ const e=readLS(PRICE_LS)[league()]; return e&&e.times?e:nu
 function applyPrices(){
   const lg=league(), m=mergePrices(liveSaved(), manualAll[lg]);
   Object.assign(PRICES,{byName:m.byName, meta:m.meta, rates:m.rates, loaded:m.loaded, ts:m.ts, league:lg, display:$("#curdisplay").value});
+  applyBasePrice();
   const mine=Object.keys(manualAll[lg]||{}).length;
   $("#pricestatus").textContent=[m.ts?`live prices ${ageText(Date.now()-m.ts)}`:"no live prices yet", mine?`${mine} of your own`:"", priceProblem].filter(Boolean).join(" · ");
   $("#pricewarn").textContent=m.unusable.length?`Can't use yet, no exchange rate: ${m.unusable.join(", ")}. Price Divine or Chaos in Exalted first.`:"";
 }
+// The typed price of a fresh base, kept per league and base type.
+function applyBasePrice(){
+  const id=baseSel.value, e=(basesAll[league()]||{})[id], ex=basePriceExalted(e,PRICES.rates);
+  PRICES.basePrice=ex;
+  $("#basepricename").textContent=(BASES[id]||{}).name||"base";
+  if(document.activeElement!==$("#baseprice")) $("#baseprice").value=e?e.amount:"";
+  $("#baseunit").value=e?e.unit:"exalted";
+  $("#basewarn").textContent=e&&ex==null?"No exchange rate for that currency yet.":"Lets the planner start over when that's cheaper.";
+}
+function saveBasePrice(){
+  const raw=$("#baseprice").value.trim(), unit=$("#baseunit").value, lg=league(), id=baseSel.value, items={...(basesAll[lg]||{})};
+  const bad=$("#baseprice").validity&&$("#baseprice").validity.badInput;
+  if(raw===""&&!bad){ if(!items[id]) return; delete items[id]; }
+  else { const why=baseProblem(bad?NaN:Number(raw),unit); if(why){ $("#basewarn").textContent=why; return; } items[id]={amount:Number(raw),unit}; }
+  basesAll={...basesAll,[lg]:items}; writeLS(BASE_LS,basesAll); applyBasePrice(); replan();
+}
+$("#baseprice").addEventListener("change",saveBasePrice);
+$("#baseunit").addEventListener("change",()=>{ if($("#baseprice").value.trim()!=="") saveBasePrice(); });
+baseSel.addEventListener("change",applyBasePrice);
 let priceCall=0;
 async function getPrices(force){
   const lg=league(), call=++priceCall;
@@ -948,7 +986,7 @@ $("#myprices").addEventListener("click",()=>{ const p=$("#pricebook"); p.style.d
 $("#getprices").addEventListener("click",()=>getPrices(true));
 $("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; replan(); });
 $("#leaguesel").addEventListener("change",()=>{ try{ localStorage.setItem(LEAGUE_LS,league()); }catch(e){} priceProblem=""; applyPrices(); renderPriceRows(); replan(); if(window.poeapi) getPrices(); });
-applyPrices();
+pricesReady=true; applyPrices();
 populateLeagues().then(()=>{ applyPrices(); if(window.poeapi) return getPrices(); });
 setInterval(applyPrices,60000);   // keeps the age shown honest while the app stays open
 
