@@ -173,8 +173,16 @@ new modifier comes on the side of the modifier that was marked, and the usual we
 Every plan that uses a mark says so (code `forgemark` on the steps). The plan marks ordinary modifiers on Rare items
 only, does nothing but mark and reforge while a mark is on the item, and takes several marks to be turned one after
 another (prefixes first, plain before Greater before Perfect). A new modifier that has to go ends that item, since it is there for good; so
-marks are mostly of use where other modifiers may stay. Desecrating again after a mark, Upgrading Forgemarks and
-Bloodmarks are not part of the planner.
+marks are mostly of use where other modifiers may stay. Desecrating again after a mark and Bloodmarks are not part of
+the planner.
+
+Upgrading Forgemarks (Sanguar Resin on weapons and quivers, Sanguar Thread on armour and belts, Sanguar Oil on amulets
+and rings; from Acts 1 and 2, up to item level 35) are steps of the search as well. The Reforge gives the modifier they
+are on one tier better and fractured, for certain. The plan puts one on a wanted modifier that is one tier too low, or on
+one that is good enough, to lock it: after the Reforge no Chaos Orb or Orb of Annulment can take it, so the mark often
+comes first. Players report that the better tier can be one the item's level would not let roll; no text of the game
+says so, and a step that relies on it carries the code `upgrade_level`. No saved price list has these currencies: type
+a price to have them in the plan.
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
@@ -239,4 +247,4 @@ in a window. Rebuild with the `--dir` command above to produce a fresh `.exe`.
 - **Size:** Electron apps bundle a browser engine, so the app is ~350 MB unpacked (~145 MB zipped). That's the
   cost of the easy cross-platform path. If size ever matters, the tiny alternative is Tauri (~10 MB), which
   needs a Windows or cloud build.
-- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Upgrading Forgemarks and Bloodmarks not modelled yet).
+- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Bloodmarks not modelled yet).

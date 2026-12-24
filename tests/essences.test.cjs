@@ -592,8 +592,8 @@ test('a wanted tier above the item\'s level is within reach when an essence give
   // The Node API: planned, refused for a tier no essence gives, refused when set so, with the reason in the message.
   const ask = (tier, more = {}) => planItem(E, {baseId, itemLevel: 30, targets: [{id: life.id, tier}], leftovers: true, basePrice: 5, solver: {trials: 0}, search: {screenN: 4, finalN: 8, screenMs: 0, finalMs: 0, minTrials: 2}, ...more});
   assert.equal(ask(2).solver.ok, true);
-  assert.equal(ask(0).reason, 'target-cannot-roll'); assert.match(ask(0).message, /needs item level 54; this item is level 30, and no essence gives it/);
-  assert.equal(ask(2, {essencesBelowLevel: false}).reason, 'target-cannot-roll'); assert.match(ask(2, {essencesBelowLevel: false}).message, /no essence within its level gives it/);
+  assert.equal(ask(0).reason, 'target-cannot-roll'); assert.match(ask(0).message, /needs item level 54; this item is level 30, and no essence or Upgrading Forgemark gives it/);
+  assert.equal(ask(2, {essencesBelowLevel: false}).reason, 'target-cannot-roll'); assert.match(ask(2, {essencesBelowLevel: false}).message, /no essence within its level or Upgrading Forgemark gives it/);
   assert.throws(() => ask(2, {essencesBelowLevel: 'no'}), /essencesBelowLevel must be a boolean/);
   // An item in hand: a crafted modifier above the item's level is one an essence put there; an ordinary one is a wrong entry.
   const check = (keep, meta) => E.finishInputError([keep], [], [], 'rare', 30, meta || {});

@@ -227,8 +227,10 @@ function findConflict(mods){
 }
 // Is this modifier, at the tier it is asked for, out of reach on an item of this level? A roll never gives a tier above
 // the item's level. An essence gives its modifier whatever the item's level is (essenceLevelNote says what that rests
-// on), unless the craft is set to keep essences within it (essencesBelowLevel: false). m is a flattened modifier.
-function aboveItemLevel(m,itemLvl,essencesBelowLevel){ return m.ilvl>itemLvl && (essencesBelowLevel===false || !(m.essence||m.replEssence)); }
+// on), unless the craft is set to keep essences within it (essencesBelowLevel: false). An Upgrading Forgemark lifts a
+// modifier by one tier on items up to item level 35 (upgradeLifts). m is a flattened modifier.
+function aboveItemLevel(m,itemLvl,essencesBelowLevel){ return m.ilvl>itemLvl && (essencesBelowLevel===false || !(m.essence||m.replEssence)) && !upgradeLifts(m,itemLvl); }
+function upgradeLifts(m,itemLvl){ const below=(m.tiers||[])[m.tierIdx+1]; return itemLvl<=MARK_GRADES.upgrading.maxItemLvl && !!below && below.ilvl<=itemLvl && below.weight>0; }
 function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100) return "Enter the item's actual item level (1–100).";
   if(!["magic","rare"].includes(rarity)) return "Choose the item's actual rarity: Magic or Rare.";
@@ -256,8 +258,10 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
     const conflict=findConflict(mods);
     if(conflict) return `“${conflict[0].name}” and “${conflict[1].name}” conflict on the ${label}.`;
   }
-  // (A crafted modifier above the item's level can be on the item: an essence that gives that tier put it there.)
-  const highStart=start.find(m=>m.ilvl>itemLvl && (!m.crafted || aboveItemLevel(m,itemLvl,meta.essencesBelowLevel)));
+  // (A crafted modifier above the item's level can be on the item: an essence that gives that tier put it there. So can
+  // a fractured one that an Upgrading Forgemark lifted by a tier.)
+  const byEssence=m=>m.crafted && meta.essencesBelowLevel!==false && !!(m.essence||m.replEssence);
+  const highStart=start.find(m=>m.ilvl>itemLvl && !byEssence(m) && !(m.fractured && upgradeLifts(m,itemLvl)));
   if(highStart) return `The existing “${highStart.name}” (${highStart.tierLabel}) needs item level ${highStart.ilvl}; check the imported tier or item level ${itemLvl}.`;
   const highTarget=targets.find(m=>aboveItemLevel(m,itemLvl,meta.essencesBelowLevel));
   if(highTarget) return `“${highTarget.name}” (${highTarget.tierLabel}) needs item level ${highTarget.ilvl}, but your item is ${itemLvl}. Lower that target's tier.`;
@@ -561,23 +565,37 @@ const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch",
 //
 // Not confirmed, and how the planner takes it (decided by the maintainers): the new modifier comes on the side of
 // the modifier that was marked, with the usual weights. Every plan that uses a mark says so. The planner marks
-// ordinary modifiers on Rare items only (guides name Rare items; a mark on a crafted or desecrated modifier is not
-// planned), and with a mark on the item it does nothing but mark and reforge: whether a mark can be removed, or
-// what else an item with marks takes, is not documented. Upgrading Forgemarks and Bloodmarks are not modelled.
-const MARK_TOOLS={weapon:{plain:"Crimson Iron",greater:"Sanguine Iron",perfect:"Sovereign Iron"},
-  armour:{plain:"Scarlet Hide",greater:"Incurable Hide",perfect:"Undying Hide"},
-  jewellery:{plain:"Vermilion Gold",greater:"Auric Gold",perfect:"Eternal Gold"},
+// ordinary modifiers on Rare items only (the controller texts of these currencies name "a rare weapon", "a rare armour
+// or belt", "a rare amulet or ring"; a mark on a crafted or desecrated modifier is not planned), and with a mark on
+// the item it does nothing but mark and reforge: whether a mark can be removed, or what else an item with marks
+// takes, is not documented. Bloodmarks are not modelled.
+//
+// Upgrading Forgemarks (grade "upgrading"). Glossary: they "are type of Forgemark that do not roll a new modifier when
+// Reforging the item, but instead upgrades the tier of the Forgemarked modifiers by 1 level. They are only available
+// in Acts 1 and 2, and cannot be used on items higher than item level 35." The bench's text: "Reforge it to Fracture
+// its Forgemarks", so the better modifier is a Fractured one (players say the same). It is refused on a modifier of the
+// highest tier ("Selected modifier is already at the highest possible tier"). Players report that the better tier can
+// be one that the item's level would not let roll; no text says so, and a plan that relies on it says that.
+const MARK_TOOLS={weapon:{plain:"Crimson Iron",greater:"Sanguine Iron",perfect:"Sovereign Iron",upgrading:"Sanguar Resin"},
+  armour:{plain:"Scarlet Hide",greater:"Incurable Hide",perfect:"Undying Hide",upgrading:"Sanguar Thread"},
+  jewellery:{plain:"Vermilion Gold",greater:"Auric Gold",perfect:"Eternal Gold",upgrading:"Sanguar Oil"},
   jewel:{plain:"Raw Bloodstone"}};
-const MARK_GRADES={plain:{minLvl:0,maxItemLvl:64},greater:{minLvl:35},perfect:{minLvl:50}};
+const MARK_GRADES={plain:{minLvl:0,maxItemLvl:64},greater:{minLvl:35},perfect:{minLvl:50},upgrading:{minLvl:0,maxItemLvl:35}};
 // The currency of each grade for this base. A belt takes the armour's, by the currencies' own texts. (The client's
 // table lists belts with amulets and rings as well; the planner keeps to the text.)
 function markToolsFor(base){ return MARK_TOOLS[/\bbelt\b/i.test(base.name)?"armour":desOmenFor(base,null).sk]||{}; }
-// A Forgemark on the item: it holds the slot of the modifier it replaced and belongs to no modifier group. (Its id
-// names the modifier it replaced, which tells the marks of one item apart: an item can hold several of one grade.)
-function forgeMark(side,grade,replaced){
-  return {id:"forgemark:"+grade+":"+replaced,type:side,ti:0,tierIdx:0,groups:[],tags:[],des:false,crafted:false,fractured:false,faction:null,source:null,
-    mark:grade,name:(grade==="plain"?"":grade[0].toUpperCase()+grade.slice(1)+" ")+"Forgemark"};
+// A Forgemark on the item, in place of the modifier it was put on: it holds that modifier's slot and belongs to no
+// modifier group. (Its id names the modifier, which tells the marks of one item apart: an item can hold several of one
+// grade.) An Upgrading one keeps the modifier (keeps: its id and tier), and so its group stays taken.
+function forgeMark(chosen,grade){
+  const keeps=grade==="upgrading";
+  return Object.assign({id:"forgemark:"+grade+":"+chosen.id,type:chosen.type,ti:0,tierIdx:0,groups:keeps?[...(chosen.groups||[])]:[],tags:[],des:false,crafted:false,fractured:false,faction:null,source:null,
+    mark:grade,name:(grade==="plain"?"":grade[0].toUpperCase()+grade.slice(1)+" ")+"Forgemark"},keeps?{keeps:{id:chosen.id,ti:chosen.ti}}:{});
 }
+// The order in which the planner takes the marks of one Reforge. Upgrading ones first: their results are certain. Then
+// prefixes before suffixes, and on a side plain before Greater before Perfect.
+const markRank=m=>(m.mark==="upgrading"?-10:0)+(m.type==="prefix"?0:4)+["plain","greater","perfect","upgrading"].indexOf(m.mark);
+const markBefore=(a,b)=>markRank(a)<markRank(b) || (a.mark==="upgrading" && markRank(a)===markRank(b) && a.id<b.id);
 // A mark step for every modifier on this item, one per grade the base has a currency for. Whether each can be used
 // is for craftRefusal to say. (The menu holds the grades only: which modifier is marked depends on the item.)
 function craftMarkActions(C,st){
@@ -699,15 +717,16 @@ function craftSpec(C,st,a,keep){
       if(!chosen) return {refusal:"mark_needs_a_modifier"};
       if(chosen.mark) return {refusal:"already_marked"};                        // "Cannot be applied to Forgemark modifiers."
       if(chosen.crafted||chosen.des) return {refusal:"mark_not_planned_on_this_modifier"};
-      return {rarity:st.rarity,remove:{fixed:chosen},add:{fixed:forgeMark(chosen.type,a.grade,chosen.id)}};
+      if(a.grade==="upgrading" && chosen.ti===0) return {refusal:"mark_at_highest_tier"};
+      return {rarity:st.rarity,remove:{fixed:chosen},add:{fixed:forgeMark(chosen,a.grade)}};
     }
     case "reforge": {
-      // One Reforge turns every mark into a Fractured modifier. The planner takes them one after another (prefixes
-      // first, and on a side plain before Greater before Perfect), each from the pool as the item then stands: one
-      // step each.
-      const rank=m=>(m.type==="prefix"?0:3)+Object.keys(MARK_GRADES).indexOf(m.mark);
-      const marks=st.mods.filter(m=>m.mark), next=marks.reduce((a,b)=>!a||rank(b)<rank(a)?b:a,null);
+      // One Reforge turns every mark into a Fractured modifier. The planner takes them one after another (markRank),
+      // each from the pool as the item then stands: one step each.
+      const next=st.mods.filter(m=>m.mark).reduce((a,b)=>!a||markBefore(b,a)?b:a,null);
       if(!next) return {refusal:"nothing_to_reforge"};
+      // An Upgrading Forgemark gives the modifier it is on, one tier better. Nothing is rolled but its numbers.
+      if(next.keeps) return {rarity:st.rarity,remove:{fixed:next},add:{fixed:sMod(C.base.mods.find(x=>x.id===next.keeps.id),next.keeps.ti-1,{fractured:true})}};
       return {rarity:st.rarity,remove:{fixed:next},add:{table:C.table(next.type,MARK_GRADES[next.mark].minLvl)},locked:true};
     }
     case "chaos": {   // removes one modifier, then adds one where there is room, on either side
@@ -863,7 +882,8 @@ const CRAFT_REFUSAL_TEXT={
   unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
   wrong_mark_for_item:"This Forgemark currency is not the one for this kind of item.",
   mark_needs_rare_item:"The planner places Forgemarks on Rare items only.",
-  item_level_above_mark:"A plain Forgemark cannot be used on an item above item level 64.",
+  item_level_above_mark:"The item's level is too high for this Forgemark: a plain one goes up to item level 64, an Upgrading one up to 35.",
+  mark_at_highest_tier:"The chosen modifier is already at the highest tier, so an Upgrading Forgemark cannot be put on it.",
   item_has_fractured_modifier:"An item that already has a Fractured modifier cannot be Forgemarked.",
   mark_needs_a_modifier:"A Forgemark replaces a modifier that is on the item: none was chosen, or the chosen one is not there.",
   already_marked:"A Forgemark cannot be applied to a Forgemark.",
@@ -1007,11 +1027,22 @@ function targetRollable(C,t){
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
   return !!raw && raw.tiers.some((x,i)=>i<=simTier(t) && x.ilvl<=C.itemLvl && x.weight>0);
 }
-// Can this target come onto the item at all: by a roll, or by an essence, alloy or Liquid Emotion? Desecrated targets
-// come from bones.
+// Can an Upgrading Forgemark lift a rolled modifier to the wanted tier: the tier just below it has to roll on this item.
+function targetUpgradable(C,t){
+  const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des), below=raw&&raw.tiers[simTier(t)+1];
+  return !!below && !!markToolsFor(C.base).upgrading && C.itemLvl<=MARK_GRADES.upgrading.maxItemLvl && below.ilvl<=C.itemLvl && below.weight>0;
+}
+// Can an Upgrading Forgemark be put on any modifier of this kind that has rolled on this item: it is refused on one of
+// the highest tier, so that tier must not be able to roll here.
+function targetLockable(C,t){
+  const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des), best=raw?raw.tiers.findIndex(x=>x.ilvl<=C.itemLvl && x.weight>0):-1;
+  return best>0 && best<=simTier(t) && !!markToolsFor(C.base).upgrading && C.itemLvl<=MARK_GRADES.upgrading.maxItemLvl;
+}
+// Can this target come onto the item at all: by a roll, by an essence, alloy or Liquid Emotion, or by an Upgrading
+// Forgemark? Desecrated targets come from bones.
 function targetReachable(C,t){
   if(!t || t.des) return true;
-  return targetRollable(C,t) || essenceRecipes(C,t,"u").length>0 || essenceRecipes(C,t,"r").length>0;
+  return targetRollable(C,t) || essenceRecipes(C,t,"u").length>0 || essenceRecipes(C,t,"r").length>0 || targetUpgradable(C,t);
 }
 // (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
 // a base); the numbers are Craft of Exile's. For some bases there are none: every tier carries one placeholder weight.

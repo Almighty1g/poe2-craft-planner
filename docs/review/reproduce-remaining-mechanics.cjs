@@ -69,6 +69,20 @@ const EXAMPLES = {
       `   cost = orb + (1 - h) x emotion = ${orb} + ${(1 - h).toFixed(6)} x ${price}`);
     const plan = E.solvePlan(C); show(E, C, plan, orb + (1 - h) * price);
   },
+  'upgrade-mark'() {
+    // A Rare ring of item level 30 with Life of the fifth tier (level 24) and a Mana to remove; it wants Life of the
+    // fourth tier (level 33) and any Cold Resistance, and nothing else on the finished ring.
+    const oil = 5, chaos = 1, again = 20, E = engine({'Sanguar Oil': oil, 'Chaos Orb': chaos}), ring = baseNamed(E, 'Ring'), life = modNamed(ring, '+# to maximum Life'), mana = modNamed(ring, '+# to maximum Mana'), cold = modNamed(ring, '+#% to Cold Resistance');
+    const C = context(E, ring, {remove: [E.flatten(life, 4), E.flatten(mana, 8)], want: [E.flatten(life, 3), E.flatten(cold, 7)], level: 30, rarity: 'rare', leftovers: false, startPrice: again});
+    const weight = m => m.tiers.filter(t => t.ilvl <= 30).reduce((n, t) => n + t.weight, 0), all = ring.mods.filter(m => !m.des && m !== life).reduce((n, m) => n + weight(m), 0), p = weight(cold) / all;
+    say('An Upgrading Forgemark: a Rare ring of item level 30 with Life T5 (modifier level 24) and a Mana modifier. Wanted: Life T4 (level 33, which cannot roll here), any Cold Resistance, nothing else.',
+      '   Sanguar Oil on Life and the Reforge: Life T4, fractured. From then on a Chaos Orb can only take the other modifier.',
+      `   After it took that one the ring has only Life on it, whatever the other one was, so each orb draws from the same pool: Cold Resistance weighs ${weight(cold)} of ${all}, p = ${p.toFixed(6)}.`,
+      `   cost = oil + chaos / p = ${oil} + ${chaos} x ${1 / p}`);
+    const plan = E.solvePlan(C); show(E, C, plan, oil + chaos / p);
+    const at = plan.solution.start, other = E.solverFollow(plan.solution, (item, steps, id) => id === at ? steps.find(x => x.step.kind === 'chaos') : steps.find(x => x.act === plan.solution.choice[id]));
+    say(`   With one Chaos Orb before the mark, and then the same plan: ${ex(other.expected)} (the orb takes Life one time in two, and the ring is bought again for ${again} ex).`);
+  },
 };
 
 const asked = process.argv.slice(2), unknown = asked.filter(n => !EXAMPLES[n]);

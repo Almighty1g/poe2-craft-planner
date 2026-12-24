@@ -136,4 +136,20 @@ function checkListedSteps(assert, plan, what) {
   return named;
 }
 
-module.exports = {playedThrough, checkListedSteps, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
+// The search's results for one of its steps on a real item against the rule functions'. A mark step of the search
+// names a class of modifier; on the item it is the first modifier of that class. (False: no step there, by both.)
+function stepAgainstRules(assert, P, C, G, st, a) {
+  const M = G.M, s = P.solverPosition(M, st), mine = P.solverOutcomes(M, s, a), why = `${st.mods.map(m => m.name).join(' | ')}; ${P.solverStepText(a)}`;
+  let real = a;
+  if (a.kind === 'mark') { const m = P.context.solverMarkTarget(M, st, a.cls); if (!m) { assert.equal(mine, null, `no modifier of that class, so no step: ${why}`); return false; } real = Object.assign({}, a, {modId: m.id}); }
+  if (P.craftRefusal(C, st, real)) { assert.equal(mine, null, `refused by the rules, so no step: ${why}`); return false; }
+  assert.ok(mine, `allowed by the rules: ${why}`);
+  const want = new Map(), got = new Map();
+  for (const o of P.craftOutcomes(C, st, real)) { const k = P.solverKey(P.solverPosition(M, P.craftResultState(st, o))); want.set(k, (want.get(k) || 0) + o.p); }
+  for (const [p, u] of mine) { const k = P.solverKey(u); got.set(k, (got.get(k) || 0) + p); }
+  assert.deepEqual([...got.keys()].sort(), [...want.keys()].sort(), why);
+  for (const [k, p] of want) assert.ok(Math.abs(p - got.get(k)) < 1e-9, `${why}: ${got.get(k)} listed, ${p} by the rules`);
+  return true;
+}
+
+module.exports = {playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
