@@ -17,6 +17,7 @@ const ORBS = {
   divine:{av:"both",n:"Divine Orb",e:"💠",d:"Re-rolls the numeric values of existing affixes"},
   essence:{av:"both",n:"Essence",e:"🟢",d:"Magic → Rare, guaranteeing one specific modifier"},
   fracture:{av:"both",n:"Fracturing Orb",e:"🔒",d:"Permanently locks one random fracturable affix (Rare with ≥4 fracturable affixes; desecrated affixes can't be fractured)"},
+  artificer:{av:"both",n:"Artificer's Orb",e:"🔩",d:"Adds an Augment Socket to a Martial Weapon, wand, staff or Armour"},
   vaal:{av:"both",n:"Vaal Orb",e:"🔴",d:"Corrupts the item (random, irreversible outcome)"},
   // Greater / Perfect variants — same action, but enforce a MINIMUM modifier level (= higher tiers)
   gexalt:{av:"both",n:"Greater Exalted Orb",e:"🌟",d:"Adds 1 random affix with modifier level 35+ (cuts low tiers; no tier guarantee). Needs item level 35+"},
@@ -242,6 +243,8 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(junk.some(m=>m.fractured)) return "A fractured modifier cannot be removed. Keep it or use a different item.";
   if(targets.some(m=>m.fractured)) return "Fractured marks an existing locked modifier; it cannot be promised for a new target.";
   // meta.jewel: the base is a jewel (two and two when Rare). meta.extraSuffix / meta.extraCrafted: the runes.
+  // meta.canSocket: the plan may socket a rune itself, and an item that holds more than the usual has one in it already.
+  if(meta.canSocket) meta=Object.assign({},meta,{extraSuffix:true,extraCrafted:true});
   const rareSide=meta.jewel?2:3, craftedMax=meta.extraCrafted?2:1;
   for(const side of ["prefix","suffix"]){
     const extra=side==="suffix"&&meta.extraSuffix?1:0, cap=rarity==="magic"?1+extra:rareSide+extra, goalCap=rareSide+extra;
@@ -426,18 +429,31 @@ const NEW_BASE="base:new";   // ledger key of one fresh base item (starting over
 const SAME_ITEM="base:start"; // ledger key of one more item like the one the craft starts from (bought again)
 const NO_AUGMENT_SOCKET=new Set(["Ring","Amulet","Belt","Quiver"]);
 function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.has(base.name); }
+// How many Augment Sockets Artificer's Orbs can give an item: two on body armour and two-handed weapons, one on every
+// other weapon or armour (four guides agree; the game's texts give no number).
+const TWO_SOCKETS=/^(Body Armour|Grasping Mail|Two Hand|Bow|Crossbow|Warstaff|Talisman)\b|\bStaff\b/;
+function augmentSockets(base){ return !canSocketAugment(base)?0:TWO_SOCKETS.test(base.name)?2:1; }
+// What an item of this base can hold. A number: that many prefixes and suffixes on a Rare item, one and one on a Magic
+// item, one crafted modifier. Or, with a rune, the limits written out. "+1 Suffix Modifier allowed" applies to the limit
+// of the item's rarity: 1 prefix and 2 suffixes when Magic, 3 and 4 when Rare (the glossary's own example).
+function limitsWith(base,extraSuffix,extraCrafted){
+  const side=base.jewel?2:3;
+  return !(extraSuffix||extraCrafted)?side:Object.assign({prefix:side,suffix:side+(extraSuffix?1:0),
+    magic:{prefix:MAGIC_SIDE,suffix:MAGIC_SIDE+(extraSuffix?1:0)}},extraCrafted?{crafted:2}:{});
+}
 function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // Serle's Triumph (augment rune, any equipment): "+1 Suffix Modifier allowed". Socketed before or
   // during crafting, it is permanent. Bases without an augment socket never get the extra slot.
   const extraSuffix=!!(opts&&opts.extraSuffix)&&canSocketAugment(base);
   // Astrid's Creativity (augment rune): "Can have 1 additional Crafted Modifier". Same socket rule.
   const extraCrafted=!!(opts&&opts.extraCrafted)&&canSocketAugment(base);
-  // cap: a number (that many prefixes and suffixes on a Rare item, one and one on a Magic item, one crafted
-  // modifier), or with a rune the limits written out. "+1 Suffix Modifier allowed" applies to the limit of the
-  // item's rarity: 1 prefix and 2 suffixes when Magic, 3 and 4 when Rare (the glossary's own example).
-  const side=base.jewel?2:3, tabs={}, price={};
-  const cap=!(extraSuffix||extraCrafted)?side:Object.assign({prefix:side,suffix:side+(extraSuffix?1:0),
-    magic:{prefix:MAGIC_SIDE,suffix:MAGIC_SIDE+(extraSuffix?1:0)}},extraCrafted?{crafted:2}:{});
+  // (With either option every item of the craft counts as having that rune from the start, a fresh base too. The tested
+  // strategies work that way. The order worked out per craft sockets the rune as a step of its own: runeContext.)
+  const tabs={}, price={}, cap=limitsWith(base,extraSuffix,extraCrafted);
+  // opts.runeSteps: true: the order worked out per craft may socket either rune wherever that is cheaper. false: it never
+  // does. Absent: it does for a rune the craft asks for (extraSuffix, extraCrafted), or cannot do without.
+  // opts.startRunes: the runes that are in the starting item already (keys of AUGMENT_RUNES).
+  const runes=opts&&typeof opts.runeSteps==="boolean"?opts.runeSteps:null, startRunes=(opts&&opts.startRunes||[]).filter(r=>r in AUGMENT_RUNES);
   const table=(side,minLvl)=>{
     const k=side+"|"+minLvl; if(tabs[k]) return tabs[k];
     const items=[],cum=[]; let tot=0;
@@ -472,8 +488,44 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const typedChance=opts&&opts.desChance, desChance=typeof typedChance==="number"&&typedChance>0&&typedChance<=1?typedChance:null;
   // Essences on an item whose level is below that of their modifier (essenceLevelNote): used unless this is set to false.
   const essencesBelowLevel=!(opts&&opts.essencesBelowLevel===false);
-  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p};
+  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
   return C;
+}
+// ---------- the runes as steps ----------
+// Serle's Triumph: "+1 Suffix Modifier allowed". Astrid's Creativity: "Can have 1 additional Crafted Modifier". Both go
+// "into an empty Augment Socket in any Equipment" and are Socket-bound: they "permanently fill any Augment Socket they
+// are placed into" and "cannot be removed, replaced or extracted by any means" (glossary). Not into a Corrupted or
+// Sanctified item (patch notes 0.5.4). An Artificer's Orb adds the socket.
+//
+// A craft whose runes are steps (C.runeSteps: which of them it may socket) keeps on each item what is in its sockets
+// (st.runes), and the item's limits follow from that. A fresh base has neither rune. The planner counts one Artificer's
+// Orb with each rune: whether an item has a free socket already it cannot see.
+const runeKeysOf=list=>["serles","astrids"].filter(r=>(list||[]).includes(r));
+function runeLimits(C,runes){
+  const key=runeKeysOf(runes).join("+"), all=C.runeCaps||(C.runeCaps={});
+  return key in all?all[key]:all[key]=limitsWith(C.base,(C.runesFixed||[]).includes("serles")||key.includes("serles"),(C.runesFixed||[]).includes("astrids")||key.includes("astrids"));
+}
+// The limits of this item: those of the craft, or, when runes are steps, those its own sockets give.
+function itemCap(C,st){ return C.runeSteps?runeLimits(C,st&&st.runes):C.cap; }
+// Every set of runes an item of this craft can end up with, smallest first.
+function runeSets(C){
+  const own=startRunesOf(C), every=runeKeysOf(C.runeSteps.concat(own)), room=Math.max(own.length,augmentSockets(C.base));
+  return [[],...every.map(r=>[r]),every].filter((x,i,list)=>x.length<=room && list.findIndex(y=>y.join()===x.join())===i);
+}
+// The same craft with the runes as steps, or the craft itself when no rune is one. Which runes: those the craft asks for
+// (its options), those it cannot do without, or both (C.runes: true). usable(rune): has a price and is in the league. A
+// rune the craft asks for that is not usable stays what it was: on every item from the start, and not paid for.
+function runeContext(C,usable){
+  if(C.runeSteps || !canSocketAugment(C.base)) return C;
+  const asked=[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean), can=C.runes===false?[]:runeKeysOf(Object.keys(AUGMENT_RUNES).filter(usable));
+  const view=steps=>{ const fixed=asked.filter(r=>!steps.includes(r));
+    return Object.assign({},C,{runeSteps:runeKeysOf(steps),runesFixed:fixed,runeCaps:null,menu:null,startLegal:null,againItem:null,cap:limitsWith(C.base,fixed.includes("serles"),fixed.includes("astrids"))}); };
+  let steps=C.runes===true?can:asked.filter(r=>can.includes(r));
+  // The goal cannot be an item: is it one with a rune that was not asked for? The fewest that make it one. (Whether they
+  // fit into the item's sockets is part of that check: runeSets.)
+  if(C.runes==null && craftGoalError(steps.length?Object.assign(view(steps),{startRunes:[]}):C))
+    steps=[["serles"],["astrids"],["serles","astrids"]].map(x=>runeKeysOf(x.concat(steps))).find(x=>x.length>steps.length && x.every(r=>can.includes(r)) && !craftGoalError(view(x)))||steps;
+  return steps.length || startRunesOf(C).length?view(steps):C;
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -493,9 +545,9 @@ function simSatisfies(x,t){
    callers outside the engine all ask these functions, so a rule is written once. (Two older checks still carry
    their own copy of the limits: finishInputError for a pasted item and desAttempt for a desecration.)
 
-   Item state   {rarity:"normal"|"magic"|"rare", mods:[sMod(...)], corrupted, sanctified, mirrored}
-   Limits       how many prefixes and suffixes fit. They come from the craft context (C.cap) because nothing
-                the engine can do today changes them during a craft.
+   Item state   {rarity:"normal"|"magic"|"rare", mods:[sMod(...)], corrupted, sanctified, mirrored, runes}
+   Limits       how many prefixes and suffixes fit: itemCap(C, st). They come from the craft (C.cap), or, in a craft
+                whose runes are steps (runeContext), from the runes in the item's own sockets (runes).
    Action       {kind, side, minLvl, output, ledger} as the policy produces it. kind is one of CRAFT_KINDS.
    Result       {rarity, removed, added, fractured}: the item's rarity afterwards and the modifiers involved. */
 // cap is a number (same prefix/suffix limit) or {prefix,suffix}; Serle's Triumph adds one suffix slot.
@@ -553,7 +605,7 @@ function rollFrom(tab,st,cap,R){
 // fresh Normal base (needs a base price).  rebuy: put the item aside and take another item like the one the craft
 // started from (needs that item's price).  desecrate: a bone adds an Unrevealed Desecrated modifier.  reveal: the
 // Well of Souls turns it into the desecrated modifier asked for, or into another one (see craftSpec).
-const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge"];
+const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge","socket"];
 // ---------- Forgemarks ----------
 // Glossary, Forgemarks: "Forgemarks are unfinished Modifiers ... Reforging the item ... will transform each Forgemark
 // into a new Fractured Modifier from the pool of Modifiers that could normally appear on the item", "Greater
@@ -666,7 +718,7 @@ function craftSpec(C,st,a,keep){
         // on the side omen's side when one is used; with fewer the orb is refused and nothing is used up (players'
         // reports). The second modifier follows at once as a step of its own, like the modifiers an Orb of Alchemy
         // owes: on the same side and with the same minimum modifier level as the first.
-        const lim=craftLimits(C.cap,st.rarity), open=x=>lim[x]-st.mods.filter(m=>m.type===x).length;
+        const lim=craftLimits(itemCap(C,st),st.rarity), open=x=>lim[x]-st.mods.filter(m=>m.type===x).length;
         if((a.side==="any"?open("prefix")+open("suffix"):open(a.side))<2) return {refusal:"needs_two_open_slots"};
         spec.pending=1; spec.owed={side:a.side,minLvl:a.minLvl};
       }
@@ -705,7 +757,7 @@ function craftSpec(C,st,a,keep){
       // The planner always names the side with a Necromancy omen, and only desecrates with a slot open on that
       // side: which modifier a bone removes from a full item, and what the omen does when its side is full, is
       // not documented.
-      if(st.mods.filter(m=>m.type===a.side).length>=craftLimits(C.cap,st.rarity)[a.side]) return {refusal:"bone_needs_open_slot"};
+      if(st.mods.filter(m=>m.type===a.side).length>=craftLimits(itemCap(C,st),st.rarity)[a.side]) return {refusal:"bone_needs_open_slot"};
       // "your next Weapon or Jewellery Desecration attempt will guarantee a random … modifier" (the three lich omens).
       if(!lichFits()) return {refusal:"omen_not_for_this_bone"};
       return {rarity:st.rarity,add:{fixed:desUnrevealed(a.side,a.lord,bone.minModLevel)}};
@@ -723,7 +775,7 @@ function craftSpec(C,st,a,keep){
       // Can the wanted modifier be among the options at all? Its side, the lord named by a lich omen, the minimum
       // modifier level of an Ancient bone, the item's level, and no modifier of its group on the item.
       const possible=asked.type===hidden.type && (!hidden.lord || asked.faction===hidden.lord) && desWantedLevel(C,wanted)>=hidden.minLvl
-        && desWantedLevel(C,wanted)<=C.itemLvl && legalAdd({rarity:st.rarity,mods:others},asked,C.cap);
+        && desWantedLevel(C,wanted)<=C.itemLvl && legalAdd({rarity:st.rarity,mods:others},asked,itemCap(C,st));
       // With the omen a second set of three is taken to be as likely to hold the modifier as the first.
       const hit=!possible?0:a.echoes?1-(1-C.desChance)*(1-C.desChance):C.desChance;
       return {rarity:st.rarity,remove:{fixed:hidden},add:{options:[[hit,asked],[1-hit,desOther(hidden.type)]].filter(o=>o[0]>0)}};
@@ -760,7 +812,8 @@ function craftSpec(C,st,a,keep){
       return pool.length?{rarity:st.rarity,remove:{pool},add:{table:C.table("any",a.minLvl)}}:{refusal:"no_removable_modifier"};
     }
     case "essence_upgrade": case "essence_replace": {
-      if(st.mods.filter(m=>m.crafted).length>=craftedCap(C.cap)) return {refusal:"crafted_slot_occupied"};
+      const cap=itemCap(C,st);
+      if(st.mods.filter(m=>m.crafted).length>=craftedCap(cap)) return {refusal:"crafted_slot_occupied"};
       let rarity=st.rarity,removed=null;
       if(a.kind==="essence_upgrade"){
         if(st.rarity!=="magic") return {refusal:"wrong_essence_rarity"}; rarity="rare";
@@ -770,7 +823,7 @@ function craftSpec(C,st,a,keep){
         // wiki says the game refuses, a player reports being stuck with both). One modifier goes at random, as for the
         // other essences; the Mark then takes either side, or the only one with room. Without an omen and with a side
         // full it is not known where the removal would come from: the planner names the side with the omen.
-        const marks=abyssMarks(C), lim=craftLimits(C.cap,"rare"), full=x=>st.mods.filter(m=>m.type===x).length>=lim[x];
+        const marks=abyssMarks(C), lim=craftLimits(cap,"rare"), full=x=>st.mods.filter(m=>m.type===x).length>=lim[x];
         if(!marks) return {refusal:"unknown_policy_action"};
         if(st.mods.some(m=>m.des)) return {refusal:"abyssal_mark_on_desecrated_item"};
         if(st.mods.some(isAbyssMark)) return {refusal:"illegal_essence_output"};
@@ -794,11 +847,11 @@ function craftSpec(C,st,a,keep){
         // side. The planner does not rely on that: it names the side with the omen. A Liquid Emotion has no omen to
         // name it with, and a full jewel is where emotions are used most: there the report is followed, and the plan
         // says so (EMOTION_NOTE).
-        const full=st.mods.filter(m=>m.type===added.type).length>=craftLimits(C.cap,"rare")[added.type];
+        const full=st.mods.filter(m=>m.type===added.type).length>=craftLimits(cap,"rare")[added.type];
         if(full && a.side!==added.type && !a.emotion) return {refusal:"essence_needs_room_on_its_side"};
         const from=full && a.emotion?added.type:a.side, pool=st.mods.filter(m=>(from==="any"||m.type===from) && !m.fractured);
         if(!pool.length) return {refusal:"no_removable_modifier"};
-        if(!pool.every(m=>legalAdd({rarity,mods:st.mods.filter(x=>x!==m)},added,C.cap))) return {refusal:"illegal_essence_output"};
+        if(!pool.every(m=>legalAdd({rarity,mods:st.mods.filter(x=>x!==m)},added,cap))) return {refusal:"illegal_essence_output"};
         return {rarity,remove:{pool},add:{fixed:added}};
       }
       if(a.kind==="essence_replace"){
@@ -809,8 +862,16 @@ function craftSpec(C,st,a,keep){
       }
       // The game refuses an essence when a modifier of its group is on the item, even the one it would replace
       // ("This item already has a mod of this type"). Otherwise the new modifier must fit once the old one is gone.
-      if(sharesGroup(st.mods,added) || !legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,C.cap)) return {refusal:"illegal_essence_output"};
+      if(sharesGroup(st.mods,added) || !legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,cap)) return {refusal:"illegal_essence_output"};
       return {rarity,remove:removed?{fixed:removed}:null,add:{fixed:added}};
+    }
+    case "socket": {
+      // An Artificer's Orb and a rune: the rune's limit is the item's from now on, and the socket is taken for good. No
+      // text names a rarity; the glossary's example for the suffix has a Magic and a Rare item.
+      if(!C.runeSteps || !C.runeSteps.includes(a.rune)) return {refusal:"unknown_policy_action"};
+      if(st.runes.includes(a.rune)) return {refusal:"rune_already_socketed"};            // "Limited to 1"
+      if(st.runes.length>=augmentSockets(C.base)) return {refusal:"no_room_for_a_socket"};
+      return {rarity:st.rarity,socket:a.rune};
     }
     case "fracture": {
       // Patch 1.0: a Rare item with at least four fracturable modifiers and no fractured one. A desecrated modifier
@@ -837,19 +898,20 @@ function craftDraw(C,st,a,R,keep){
     else if(spec.add.options){ let r=R(); added=spec.add.options[spec.add.options.length-1][1]; for(const [p,m] of spec.add.options){ r-=p; if(r<0){ added=m; break; } } }
     else {
       // The new modifier is rolled onto the item as it is after the removal (or empty, for an Orb of Alchemy).
-      const rolled=rollFrom(spec.add.table,{rarity:spec.rarity,mods:spec.clear?[]:removed?st.mods.filter(m=>m!==removed):st.mods},C.cap,R);
+      const rolled=rollFrom(spec.add.table,{rarity:spec.rarity,mods:spec.clear?[]:removed?st.mods.filter(m=>m!==removed):st.mods},itemCap(C,st),R);
       if(!rolled) return {refusal:"empty_eligible_pool"};
       added=sMod(rolled.mod,rolled.ti,spec.locked?{fractured:true}:undefined);
     }
   }
   const result={rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
-  return spec.clear||spec.reset||spec.again||spec.pending!=null?craftExtras(result,spec):result;
+  return spec.clear||spec.reset||spec.again||spec.socket||spec.pending!=null?craftExtras(result,spec):result;
 }
 // The parts of a result that only the newer actions have.
 function craftExtras(result,spec){
   if(spec.clear) result.cleared=true;
   if(spec.reset) result.reset=true;
   if(spec.again) result.again=spec.again;
+  if(spec.socket) result.socketed=spec.socket;
   if(spec.pending!=null){ result.pending=spec.pending; if(spec.owed) result.owed=spec.owed; }
   return result;
 }
@@ -868,7 +930,7 @@ function craftPrecheck(C,st,a){
   if(a.kind==="restart") return C.basePrice==null?"no_base_price":null;
   if(a.kind==="rebuy"){
     if(C.startPrice==null) return "no_start_price";
-    if(C.startLegal==null) C.startLegal=!simStateError(craftStart(C),C.cap);      // an item that cannot exist cannot be bought
+    if(C.startLegal==null) C.startLegal=!simStateError(craftStart(C),itemCap(C,craftStart(C)));      // an item that cannot exist cannot be bought
     return C.startLegal?null:"illegal_start_item";
   }
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
@@ -887,8 +949,9 @@ function craftPrecheck(C,st,a){
   return null;
 }
 // The modifiers a weighted roll can give on this item, with the total of their weights.
-function craftRollPool(C,mods,spec){
-  const probe={rarity:spec.rarity,mods},items=spec.add.table.items.filter(c=>legalAdd(probe,c.mod,C.cap));
+// (cap: the limits of the item that is rolled on.)
+function craftRollPool(C,mods,spec,cap){
+  const probe={rarity:spec.rarity,mods},items=spec.add.table.items.filter(c=>legalAdd(probe,c.mod,cap));
   return {items,tot:items.reduce((n,c)=>n+c.mod.tiers[c.ti].weight,0)};
 }
 // The modifier that a result's removal takes away, one entry per possibility (null: nothing is removed).
@@ -900,7 +963,7 @@ function craftRefusal(C,st,a,keep){
   const early=craftPrecheck(C,st,a); if(early) return early;
   const spec=craftSpec(C,st,a,keep); if(spec.refusal) return spec.refusal;
   // A roll must be able to give something, whichever modifier was removed before it.
-  if(spec.add&&spec.add.table&&craftRemovals(spec).some(m=>!(craftRollPool(C,craftRollBase(st,spec,m),spec).tot>0))) return "empty_eligible_pool";
+  if(spec.add&&spec.add.table&&craftRemovals(spec).some(m=>!(craftRollPool(C,craftRollBase(st,spec,m),spec,itemCap(C,st)).tot>0))) return "empty_eligible_pool";
   return null;
 }
 // What the planner assumes about Omen of Greater Exaltation, said wherever a plan uses it. The item's own text is
@@ -945,6 +1008,8 @@ const CRAFT_REFUSAL_TEXT={
   nothing_to_reveal:"There is no Unrevealed Desecrated modifier on the item.",
   reveal_needs_a_chance:"The planner reveals only when the craft names the desecrated modifier it wants and the chance that a reveal offers it.",
   unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of this desecrated modifier is not known.",
+  rune_already_socketed:"This rune is in the item already, and an item takes one of it.",
+  no_room_for_a_socket:"Artificer's Orbs give body armour and two-handed weapons two Augment Sockets and every other weapon or armour one.",
   no_start_price:"Buying the starting item again needs its price.",
   illegal_start_item:"The starting item is not one that can exist, so there is no other one like it to buy."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
@@ -952,14 +1017,14 @@ const CRAFT_REFUSAL_TEXT={
 function craftOutcomes(C,st,a,keep){
   const refusal=craftRefusal(C,st,a,keep);
   if(refusal) throw Object.assign(new Error(`${a.kind}: ${CRAFT_REFUSAL_TEXT[refusal]||refusal}`),{code:refusal});
-  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.again||spec.pending!=null;
+  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.again||spec.socket||spec.pending!=null;
   const make=(p,removed,added,fractured)=>{ const r={p,rarity:spec.rarity,removed,added,fractured}; return extra?craftExtras(r,spec):r; };
   if(spec.fracture) return spec.fracture.pool.map(m=>make(1/spec.fracture.pool.length,null,null,m));
   const removals=craftRemovals(spec), out=[];
   for(const m of removals){
     if(!spec.add || spec.add.fixed){ out.push(make(1/removals.length,m,spec.add?spec.add.fixed:null,null)); continue; }
     if(spec.add.options){ spec.add.options.forEach(([p,x])=>out.push(make(p/removals.length,m,x,null))); continue; }
-    const pool=craftRollPool(C,craftRollBase(st,spec,m),spec);
+    const pool=craftRollPool(C,craftRollBase(st,spec,m),spec,itemCap(C,st));
     pool.items.forEach(c=>out.push(make(c.mod.tiers[c.ti].weight/pool.tot/removals.length,m,sMod(c.mod,c.ti,spec.locked?{fractured:true}:undefined),null)));
   }
   return out;
@@ -973,9 +1038,16 @@ function craftResultMods(st,result){
   if(result.added) mods.push(result.added);
   return mods;
 }
+// The runes in the item's sockets after a result, as a new list; null in a craft whose runes are no steps. A fresh base
+// has none, another item like the starting one has what that one had, and a step that sockets one adds it.
+function craftResultRunes(st,result){
+  if(!st.runes) return null;
+  return result.reset?[]:result.again?[...(result.again.runes||[])]:result.socketed?st.runes.concat([result.socketed]):st.runes.slice();
+}
 // The item after a result. The item passed in is not changed.
 function craftResultState(st,result){
   const next=Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
+  if(st.runes) next.runes=craftResultRunes(st,result);
   if(result.reset) next.corrupted=next.sanctified=next.mirrored=false;
   if(result.again){ next.corrupted=!!result.again.corrupted; next.sanctified=!!result.again.sanctified; next.mirrored=!!result.again.mirrored; }
   if(result.pending>0){ next.pending=result.pending; if(result.owed) next.owed=result.owed; else delete next.owed; }
@@ -1056,6 +1128,8 @@ function craftMenu(C){
   const marks=markToolsFor(C.base);
   Object.keys(MARK_GRADES).forEach(grade=>{ if(marks[grade]) menu.push({kind:"mark",grade,tool:marks[grade],ledger:{["mark:"+marks[grade]]:1}}); });
   if(Object.keys(marks).length) menu.push({kind:"reforge",ledger:{}});
+  // A rune in a new socket, in a craft whose runes are steps.
+  (C.runeSteps||[]).forEach(rune=>menu.push({kind:"socket",rune,ledger:{"orb:artificer":1,["rune:"+AUGMENT_RUNES[rune]]:1}}));
   if(C.basePrice!=null) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});
   if(C.startPrice!=null) menu.push({kind:"rebuy",ledger:{[SAME_ITEM]:1}});
   return C.menu=menu;
@@ -1066,9 +1140,15 @@ function legalCraftActions(C,st,keep){
   return craftMenu(C).filter(a=>!(a.kind==="mark"&&a.modId==null)).concat(craftMarkActions(C,st))
     .filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league)) && !craftRefusal(C,st,a,keep));
 }
+// The runes in the starting item: those the caller names, and any it must have to hold what it holds (four suffixes, or
+// two crafted modifiers).
+function startRunesOf(C){
+  const plain=limitsWith(C.base,false,false), room=craftLimits(plain,C.start.rarity), has=C.start.mods;
+  return runeKeysOf([...(C.startRunes||[]),has.filter(m=>m.type==="suffix").length>room.suffix?"serles":"",has.filter(m=>m.crafted).length>1?"astrids":""]);
+}
 // The item a craft starts from, as its own copy.
 function craftStart(C){
-  return simSnapshot({rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
+  return simSnapshot({...(C.runeSteps?{runes:startRunesOf(C)}:{}),rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
 }
 // Can this target be rolled: a tier at least as good as the wanted one, within the item's level, with a spawn weight?
 function targetRollable(C,t){
@@ -1115,6 +1195,8 @@ function craftGoal(C){
 // every must have to make one legal item, and no two wanted modifiers may share a group (the search does not
 // follow wanted modifiers that stand in each other's way). Returns null, or a code.
 function craftGoalError(C){
+  // In a craft whose runes are steps the goal has to be an item with some set of runes that its sockets can hold.
+  if(C.runeSteps){ let first=null; for(const set of runeSets(C)){ const e=craftGoalError(Object.assign({},C,{runeSteps:null,cap:runeLimits(C,set)})); if(!e) return null; first=first||e; } return first; }
   const policy=compileCraftPolicy(C,{}), g=craftGoal(C);
   // A wanted modifier that only an essence or alloy gives comes as the crafted modifier, and an item holds one (two
   // with Astrid's Creativity). The check of the tested strategies does not know that; this one does.
@@ -1299,7 +1381,7 @@ function policyAction(C,policy,st,rt){
     const action=(kind,extra)=>Object.assign({stageId:stage.id,kind},extra||{});
     switch(stage.kind){
       case "validate": {
-        const err=(!Number.isInteger(C.itemLvl)||C.itemLvl<1||C.itemLvl>100)?"invalid_item_level":simStateError(st,C.cap)||policy.goalError;
+        const err=(!Number.isInteger(C.itemLvl)||C.itemLvl<1||C.itemLvl>100)?"invalid_item_level":simStateError(st,itemCap(C,st))||policy.goalError;
         if(err) return action("terminal",{status:"failed",reason:err});
         if(st.mods.some(m=>m.fractured && !simKeeper(policy,m))) return action("terminal",{status:"failed",reason:"unwanted_fractured_modifier"});
         if(policy.desKeepers.some(t=>!st.mods.some(m=>simSatisfies(m,t)))) return action("terminal",{status:"unresolved",reason:"lost_desecrated_keeper"});
@@ -1375,14 +1457,16 @@ function policyAction(C,policy,st,rt){
   return {stageId:"validate",kind:"terminal",status:"failed",reason:"incomplete_policy"};
 }
 
-function simSnapshot(st){ return Object.assign({rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{}); }
+function simSnapshot(st){ return Object.assign(st.runes?{runes:st.runes.slice()}:{},{rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{}); }
 function simStopReason(opts){
   if(opts.signal && opts.signal.aborted) return "cancelled";
   if(opts.deadline && (opts.now||Date.now)()>=opts.deadline) return "deadline";
   return null;
 }
 // Yields between small action batches so the browser can remain responsive inside a long trial.
+// (A plan of the solver is played out on the craft as its search took it: with the runes as steps where they are.)
 function* simTrialSteps(C,S,R,opts){
+  if(S && S.solver) C=S.solver.C;
   opts=opts||{}; const policy=S&&S.version===1&&S.stages?S:compileCraftPolicy(C,S);
   const st=craftStart(C),keep=m=>simKeeper(policy,m);
   const counts={},rt={replUsed:false},trace=[]; let cost=0,actions=0,operations=0;
@@ -1405,9 +1489,10 @@ function* simTrialSteps(C,S,R,opts){
     // Check cancellation/deadline again before committing a sampled transition or its currency.
     const interrupted=simStopReason(opts); if(interrupted) return finish("censored",interrupted);
     const mods=craftResultMods(st,result);
-    if(simStateError({rarity:result.rarity,mods},C.cap)) return finish("failed","illegal_result_state");
+    const runes=craftResultRunes(st,result);
+    if(simStateError({rarity:result.rarity,mods},runes?runeLimits(C,runes):C.cap)) return finish("failed","illegal_result_state");
     for(const [k,q] of Object.entries(a.ledger||{})){ counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); }
-    st.rarity=result.rarity; st.mods=mods;
+    st.rarity=result.rarity; st.mods=mods; if(runes) st.runes=runes;
     if(result.pending!=null){ st.pending=result.pending; st.owed=result.pending>0?result.owed||null:null; }
     if(result.reset){ st.corrupted=st.sanctified=st.mirrored=false; st.pending=0; st.owed=null; rt.replUsed=false; }
     if(result.again){ st.corrupted=!!result.again.corrupted; st.sanctified=!!result.again.sanctified; st.mirrored=!!result.again.mirrored; st.pending=0; st.owed=null; rt.replUsed=false; }
@@ -1416,7 +1501,7 @@ function* simTrialSteps(C,S,R,opts){
     const {removed,added,fractured}=result;
     if(opts.trace) trace.push({stageId:a.stageId,kind:a.kind,targetId:a.targetId||null,side:a.side||null,ledger:Object.assign({},a.ledger),
       removed:removed?sMod(removed,removed.ti):null,added:added?sMod(added,added.ti):null,
-      fractured:fractured?fractured.id:null,...(result.cleared?{cleared:true}:{}),...(result.reset?{reset:true}:{}),...(result.again?{again:true}:{}),state:simSnapshot(st)});
+      fractured:fractured?fractured.id:null,...(result.socketed?{socketed:result.socketed}:{}),...(result.cleared?{cleared:true}:{}),...(result.reset?{reset:true}:{}),...(result.again?{again:true}:{}),state:simSnapshot(st)});
     if(operations%24===0) yield {type:"actions",actions,operations,cost};
   }
 }

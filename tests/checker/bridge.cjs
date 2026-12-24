@@ -4,8 +4,10 @@
 const checker = require('./rules.cjs');
 
 // The engine's item, as the checker's. base is the raw record from renderer/data.js.
+// (In a craft whose runes are steps each item says what is in its sockets; otherwise the craft's options say it for all.)
 function itemOf(E, C, st) {
-  return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: C.extraSuffix ? 1 : 0, plusCrafted: C.extraCrafted ? 1 : 0, pending: st.pending || 0,
+  const steps = !!C.runeSteps, fixed = steps ? C.runesFixed : [C.extraSuffix ? 'serles' : '', C.extraCrafted ? 'astrids' : ''], has = r => fixed.includes(r) || (steps && (st.runes || []).includes(r)) ? 1 : 0;
+  return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: has('serles'), plusCrafted: has('astrids'), ...(steps ? {runesAreSteps: true, fixedSuffix: fixed.includes('serles') ? 1 : 0, fixedCrafted: fixed.includes('astrids') ? 1 : 0} : {}), pending: st.pending || 0,
     owed: st.pending > 0 && st.owed ? {side: st.owed.side === 'any' ? null : st.owed.side, minLevel: st.owed.minLvl} : null,
     corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
     mods: st.mods.map(modOf)};
@@ -37,11 +39,12 @@ const optionsOf = (E, C, item, modId) => { const wanted = E.craftDesWanted(C), t
 // A modifier as one word, the same for the engine's and the checker's: its id and tier, or which stand-in it is.
 const modKey = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.unknown || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier == null ? m.ti : m.tier}`;
 const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ') + (item.runesAreSteps ? ` runes ${item.plusSuffix}${item.plusCrafted}` : '');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
 const marks = m => (m.crafted ? 'c' : '') + (m.fractured ? 'f' : '');
-const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
-const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? r.fractured.id : '-'].join(' ');
+const SOCKETED = {serles: 'plusSuffix', astrids: 'plusCrafted'}, rune = r => r.socketed ? ' ' + (SOCKETED[r.socketed] || r.socketed) : '';
+const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ') + rune(r);
+const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? r.fractured.id : '-'].join(' ') + rune(r);
 
 // Replay one traced trial through the checker. Returns every step the checker would not have allowed,
 // every result it says cannot happen, and every item that differs from the one it works out itself.
@@ -57,7 +60,7 @@ function replayTrial(E, C, trial) {
     if (verdict.refused) found.push({...where, rule: verdict.rule, text: verdict.refused});
     else if (verdict.unsettled) found.push({...where, rule: 'unsettled:' + verdict.rule, text: verdict.unsettled});
     else {
-      const did = engineResultKey({rarity: step.state.rarity, removed: step.removed, added: step.added, fractured: step.fractured});
+      const did = engineResultKey({rarity: step.state.rarity, removed: step.removed, added: step.added, fractured: step.fractured, socketed: step.socketed});
       const match = verdict.results.find(r => checkerResultKey(r) === did);
       if (!match) found.push({...where, rule: 'impossible-result', text: `the engine's result (${did}) is not one of the ${verdict.results.length} results the rules allow`});
       else if (itemKey(checker.after(item, match)) !== itemKey(itemOf(E, C, step.state)))

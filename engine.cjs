@@ -18,7 +18,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck',
-  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor'];
+  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -97,7 +97,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, solver = {}}) {
+function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -121,14 +121,20 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if ((serlesTriumph || astridsCreativity) && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
   if (typeof leftovers !== 'boolean') throw Error('leftovers must be a boolean');
   if (typeof essencesBelowLevel !== 'boolean') throw Error('essencesBelowLevel must be a boolean');
+  // The two augment runes as steps of the solver's plan: true (either, wherever that is cheaper), false (never), or by
+  // default for the ones asked for and the ones the goal cannot do without.
+  if (runeSteps != null && typeof runeSteps !== 'boolean') throw Error('runeSteps must be a boolean');
+  const startRunes = start && start.runes ? start.runes.map(name => Object.keys(E.AUGMENT_RUNES).find(k => E.AUGMENT_RUNES[k] === name)) : [];
+  if (startRunes.includes(undefined)) throw Error('start.runes holds names of augment runes: ' + Object.values(E.AUGMENT_RUNES).join(', '));
+  if (startRunes.length && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
   if (desChance != null && !(typeof desChance === 'number' && desChance > 0 && desChance <= 1)) throw Error('desChance must be a number above 0 and up to 1');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
-    const invalid = E.finishInputError(keepers, junk, mods, rarity, itemLevel, {...flags, ...runes, jewel: !!base.jewel});
+    const invalid = E.finishInputError(keepers, junk, mods, rarity, itemLevel, {...flags, ...runes, jewel: !!base.jewel, canSocket: runeSteps !== false && E.canSocketAugment(base)});
     if (invalid) return {ok: false, reason: 'invalid-item', message: invalid};
   }
   const C = E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, runes);
