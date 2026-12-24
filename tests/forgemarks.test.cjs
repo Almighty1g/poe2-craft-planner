@@ -16,6 +16,7 @@ const checker = require('./checker/rules.cjs');
 const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const {MARKETS} = require('./support/markets.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
+const {checkListedSteps} = require('./support/solver-kit.cjs');
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
@@ -308,6 +309,10 @@ test('a plan that uses a Forgemark: the unwanted modifier is marked and reforged
   const html = P.solverPlanHTML(plan);
   assert.match(html, /use <b>Auric Gold on \+#% to Cold Resistance/); assert.match(html, /<br><b>reforge at the Reforging Bench/); assert.doesNotMatch(html, /use <b>reforge/);
   // The steps as data, for a page: the mark, then the Reforge on an item whose position says where the mark is.
+  // The list tells how to finish, as for every plan: the currency of the mark is in a listed step, and a listed way
+  // leads from every listed item to a finished one.
+  assert.ok(checkListedSteps(assert, plan, 'the ring with a mark').has('Auric Gold'));
+  assert.ok(Math.abs(plan.expectedCounts['Auric Gold'] - 1) < 0.2, `${plan.expectedCounts['Auric Gold'].toFixed(2)} Auric Gold per finished ring`);
   const kinds = plan.steps.map(x => x.kind);
   assert.ok(kinds.includes('mark') && kinds.includes('reforge'), kinds.join(', '));
   const reforging = plan.steps.find(x => x.kind === 'reforge');
@@ -409,6 +414,7 @@ test('on random crafts with the Forgemark currencies priced, the solver\'s numbe
     const sim = P.solverSimulate(C, plan.solution, plan.expected > 3000 ? 250 : 600, 500 + tally.drawn, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
     assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    checkListedSteps(assert, plan, what);
     tally.plans++; if (plan.tools.some(n => tools.includes(n))) { tally.withMark++; assert.ok(plan.caveats.some(c => /Forgemarks, not confirmed in game/.test(c)), what); }
   }
   t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans checked, ${tally.withMark} of them use a mark; without a plan: ${JSON.stringify(tally.reasons)}`);
