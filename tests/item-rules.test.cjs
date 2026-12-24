@@ -180,10 +180,13 @@ test('an essence that replaces a modifier: only when exactly one modifier on the
   assert.equal(refusal(C, item('rare', [mod(LIFE), mod(STR, 0, {fractured: true})]), swap), 'unsafe_essence_replacement', 'a fractured modifier cannot be replaced');
   assert.equal(refusal(C, item('magic', [mod(STR)]), swap), 'wrong_essence_rarity');
   assert.equal(refusal(C, item('rare', [mod(LIFE, 0, {crafted: true}), mod(STR)]), swap), 'crafted_slot_occupied');
-  // The new modifier is checked against the item without the replaced one: a low tier can be swapped for a better tier of itself.
   const full = item('rare', [mod(LIFE), mod(FIRE), mod(COLD), mod(STR)]);
   assert.equal(refusal(C, full, essence('essence_replace', MANA, 1, 'prefix')), null, 'a prefix swap on a full suffix side');
-  assert.equal(refusal(C, item('rare', [mod(LIFE, 6), mod(FIRE)]), essence('essence_replace', LIFE, 1, 'prefix')), null, 'the replaced modifier does not block its own better tier');
+  // KNOWN DEFECT, pinned as the engine behaves today and not as the game does: the engine checks the new modifier
+  // against the item without the replaced one, so it lets a low tier be swapped for a better tier of the same
+  // modifier. Two first-hand player reports (patches 0.4 and 0.5) say the game refuses with "This item already has
+  // a mod of this type", even when that modifier is the one the omen would remove. Fixed in the state-rules branch.
+  assert.equal(refusal(C, item('rare', [mod(LIFE, 6), mod(FIRE)]), essence('essence_replace', LIFE, 1, 'prefix')), null, 'today: the replaced modifier does not block its own better tier');
   assert.equal(refusal(C, item('rare', [mod(LIFE), mod(MELEE)]), essence('essence_replace', SPELL, 0, 'prefix')), 'illegal_essence_output', 'its group is still on the item');
 });
 
