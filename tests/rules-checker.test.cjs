@@ -15,6 +15,8 @@ const {randomCraft, contextOf, strategyOf, prng, pick} = require('./support/rand
 const checker = require('./checker/rules.cjs');
 const bridge = require('./checker/bridge.cjs');
 
+// POE2_CHECK_SEED=n runs the random parts on other items than the default ones (used for the verification rounds).
+const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 const E = createEngine();
 const AMULET = E.BASES['2'], RUBY = E.BASES['26'], HELMET = Object.values(E.BASES).find(b => b.name === 'Helmet (STR)');
 const idOf = (name, base = AMULET) => base.mods.find(m => m.name === name && !m.des).id;
@@ -41,6 +43,7 @@ test('the checker and its bridge load no engine code', () => {
   const read = f => fs.readFileSync(path.join(__dirname, 'checker', f), 'utf8');
   assert.deepEqual(read('rules.cjs').match(/require\([^)]*\)/g), null, 'rules.cjs requires nothing');
   assert.deepEqual(read('bridge.cjs').match(/require\([^)]*\)/g), ["require('./rules.cjs')"]);
+  assert.deepEqual(read('order.cjs').match(/require\([^)]*\)/g), ["require('./rules.cjs')"]);
 });
 
 test('checker: limits follow the glossary, including its own examples for "+1 Suffix Modifier allowed"', () => {
@@ -163,7 +166,7 @@ function replayCrafts(seeds, trials, maxActions) {
 }
 // Known defects the replay meets in real plans; each has a "todo" test below.
 const REPLAY_DEFECTS = {'unsettled:B6': 'an essence above the item\'s level', 'same-group': 'an essence swap onto its own modifier group'};
-const REPLAY = replayCrafts(GOLDEN.concat(Array.from({length: 500}, (_, i) => 50001 + i)), 4, 150);
+const REPLAY = replayCrafts(GOLDEN.concat(Array.from({length: 500}, (_, i) => 50001 + SHIFT + i)), 4, 150);
 
 test('every step of 2,080 traced trials is one the checker allows, with a result it lists and the same item afterwards', () => {
   assert.ok(REPLAY.steps > 100000, `${REPLAY.steps} steps replayed`);
@@ -228,7 +231,7 @@ function compareOnWalks(seed, walks) {
   }
   return {kinds, examples, compared, agreedAllowed, agreedRefused};
 }
-const COMPARE = compareOnWalks(8801, 1500);
+const COMPARE = compareOnWalks(8801 + SHIFT, 1500);
 
 test('on 1,500 random walks the engine and the checker agree on every action: allowed or refused, and every result\'s chance', () => {
   assert.ok(COMPARE.compared > 250000, `${COMPARE.compared} comparisons`);
@@ -261,7 +264,7 @@ function compareItems(seed, count) {
   }
   return {kinds, examples, agree, legal};
 }
-const ITEMS = compareItems(4407, 6000);
+const ITEMS = compareItems(4407 + SHIFT, 6000);
 // The two known defects that make the engine refuse an item the game allows.
 const ITEM_DEFECTS = k => /^engine-refuses-item\/illegal_affix_state\/(rare|magic)(\+suffix)?\/several-fractured$/.test(k) || /^engine-refuses-item\/illegal_affix_state\/magic\+suffix\/other$/.test(k);
 
