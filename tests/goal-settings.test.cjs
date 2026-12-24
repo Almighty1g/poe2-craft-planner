@@ -275,17 +275,16 @@ test('at least two of three wanted modifiers on a ring: much cheaper than all th
 
 test('a must is on every finished item; a modifier kept from the starting item is a must unless it is released', () => {
   const E = engineFor('LIVE_LIKE'), ring = baseNamed(E, 'Ring'), flat = flatOf(E, ring), id = n => ring.mods.find(m => m.name === n && !m.des).id;
-  // From a Normal base: at least two of three. First without a must: which of the three do finished items most
-  // often lack? Then that one is made a must, and every finished item has it.
-  const names = [LIFE, FIRE, COLD], want = pinned => Object.assign(E.planContext(ring, [], [], names.map(n => Object.assign(flat(n, 2), n === pinned ? {must: true} : {})), 82, 'normal', 'custom', {basePrice: 5, atLeast: 2}), {league: 'challenge'});
-  const free = E.solvePlan(want(null)), freeItems = finishedItems(E, want(null), free, 300, 13);
-  const lacking = names.map(n => freeItems.filter(mods => !mods.some(m => m.id === id(n))).length), skipped = names[lacking.indexOf(Math.max(...lacking))];
-  assert.ok(Math.max(...lacking) > 30, `without a must, ${Math.max(...lacking)} of 300 finished items lack ${skipped}`);
-  const C = want(skipped), pinned = E.solvePlan(C);
-  assert.deepEqual([...pinned.goal.must], [flat(skipped, 2).name]);
-  assert.equal(pinned.goalNote, `The finished item has at least 2 of the 3 wanted modifiers (always among them: ${flat(skipped, 2).name}) and nothing else.`);
-  assert.ok(pinned.expected > free.expected, `a must on the modifier the plan would rather skip makes the craft dearer: ${pinned.expected.toFixed(1)} against ${free.expected.toFixed(1)}`);
-  for (const mods of finishedItems(E, C, pinned, 300, 13)) assert.ok(mods.some(m => m.id === id(skipped)), `${skipped} is on every finished item`);
+  // From a Normal base: at least two of three, where the third (Cold Resistance at its best tier) is much the hardest.
+  // Without a must almost no finished item has it; made a must, it is on every finished item, at a higher cost.
+  const want = pinned => Object.assign(E.planContext(ring, [], [], [flat(LIFE, 2), flat(FIRE, 2), Object.assign(flat(COLD, 0), pinned ? {must: true} : {})], 82, 'normal', 'custom', {basePrice: 5, atLeast: 2}), {league: 'challenge'});
+  const free = E.solvePlan(want(false)), lacking = finishedItems(E, want(false), free, 300, 13).filter(mods => !mods.some(m => m.id === id(COLD))).length;
+  assert.ok(lacking > 200, `without a must, ${lacking} of 300 finished items lack the hard modifier`);
+  const C = want(true), pinned = E.solvePlan(C);
+  assert.deepEqual([...pinned.goal.must], [flat(COLD, 0).name]);
+  assert.equal(pinned.goalNote, `The finished item has at least 2 of the 3 wanted modifiers (always among them: ${flat(COLD, 0).name}) and nothing else.`);
+  assert.ok(pinned.expected > 2 * free.expected, `a must on the hard modifier makes the craft dearer: ${pinned.expected.toFixed(1)} against ${free.expected.toFixed(1)}`);
+  for (const mods of finishedItems(E, C, pinned, 300, 13)) assert.ok(mods.some(m => m.id === id(COLD) && m.ti === 0), 'the hard modifier is on every finished item');
   // From a Rare item with Life on it and kept: Life is a must by default, so no step may lose it for good.
   const kept = must => Object.assign(E.planContext(ring, [Object.assign(flat(LIFE, 2), must === false ? {must: false} : {})], [flat(MANA, 5)], [flat(FIRE, 2), flat(COLD, 2)], 82, 'rare', 'finish', {atLeast: 2}), {league: 'challenge'});
   const held = E.solvePlan(kept()), released = E.solvePlan(kept(false));

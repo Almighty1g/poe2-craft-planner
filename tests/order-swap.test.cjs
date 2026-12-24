@@ -120,13 +120,13 @@ test('the engine says the same as the checker about every exchange, apart from t
 
 test('every entry of the precedence table is seen at work', () => {
   // Entries about two steps that cannot both be in one legal craft are checked directly, below.
-  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'FR22', 'RS1', 'RS2', 'RS3']);
+  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3']);
   const idle = order.PRECEDENCE.filter(e => !direct.has(e.id) && !SWAPS.used[e.id]).map(e => e.id);
   assert.deepEqual(idle, []);
 });
 
 test('steps that close a later step off: after the first, the second is refused on every item reached', () => {
-  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'FR22', 'RS1', 'RS2', 'RS3'];
+  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3'];
   const closes = order.PRECEDENCE.filter(e => e.relation === 'closes' && ids.includes(e.id)), seen = {};
   for (const w of WALKS.slice(0, 400)) {
     const item0 = bridge.itemOf(E, w.C, w.start), steps = w.units.flat(), replayed = order.replay(item0, steps, {league: w.C.league});

@@ -291,13 +291,14 @@ function solverOutcomes(M,s,a){
       return solverChain(solverRemove(M,s,[a.side]),put);
     }
     case "fracture": {
-      if(s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0 || solverCrafted(M,s)>0) return null;
+      if(s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
       const out=[]; let pool=0;
       M.T.forEach((t,i)=>{ if(s.t[i] && !t.des){ const u=solverClone(s); u.f[i]=1; out.push([1,u,"locks "+t.name]); pool++; } });
       // A locked modifier can never be removed. On one that has to go (a blocker, a modifier marked for removal, or
       // any other modifier when none may stay) that ends the craft. Where other modifiers may stay, a locked one
-      // stays for good and keeps its slot. (Desecrated modifiers cannot be fractured and are not in the draw.)
-      let fatal=M.btypes.reduce((a,b,k)=>a+(b.flag==="d"?0:s.b[k]),0);
+      // stays for good and keeps its slot. A crafted modifier is in the draw like any other; a crafted one that was
+      // not asked for always has to go, so locking it ends the craft. (Desecrated modifiers are not in the draw.)
+      let fatal=M.btypes.reduce((a,b,k)=>a+(b.flag==="d"?0:s.b[k]),0)+s.jc.prefix+s.jc.suffix;
       for(const x of M.sides){
         if(!s.j[x]) continue;
         if(!M.leftovers){ fatal+=s.j[x]; continue; }
@@ -709,7 +710,7 @@ function solverCaveats(C,R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
   else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
-  if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.");
+  if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
   if(menu.some(a=>a.minLvl>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");

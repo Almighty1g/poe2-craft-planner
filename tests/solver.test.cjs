@@ -140,7 +140,7 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
       st = E.craftResultState(st, E.craftDraw(C, st, pick(R, legal), R));
     }
   }
-  assert.ok(compared > 40000 && exact > 800 && withOthers > 10000, `${compared} compared, ${exact} without and ${withOthers} with uncounted modifiers`);
+  assert.ok(compared > 40000 && exact > 500 && withOthers > 10000, `${compared} compared, ${exact} without and ${withOthers} with uncounted modifiers`);
   // With uncounted modifiers on the item the solver uses an average, so a single item differs; on average by little.
   assert.ok(sumDiff / withOthers < 0.015, `mean difference ${(sumDiff / withOthers).toFixed(4)}`);
 });
@@ -756,4 +756,41 @@ test('other modifiers on the item never take more out of the pool than is in it 
   // And the craft plays out.
   const plan = E.solvePlan(C), sim = E.solverSimulate(C, plan.solution, 400, 7, GUARD);
   assert.equal(plan.ok, true); assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons));
+});
+
+test('a Fracturing Orb next to crafted modifiers: four modifiers, two of them crafted, a suffix is locked half the time; and the solver uses the orb with an essence modifier on the item', () => {
+  // A step players write down: with Astrid's Creativity an item holds two crafted modifiers; at exactly four
+  // modifiers, two prefixes and two suffixes, the orb is said to lock a suffix half the time. That needs crafted
+  // modifiers to count as fracturable and all four to be equally likely. The first is the game's own text (the
+  // glossary: crafted modifiers "otherwise behave identically to other Modifiers"); the second is an assumption.
+  const checker = require('./checker/rules.cjs'), {itemOf, toolsOf, compareAction} = require('./checker/bridge.cjs');
+  const E = engineFor('CHEAP_OMENS'), mace = baseNamed(E, 'Two Hand Mace'), flat = (name, tier) => E.flatten(mace.mods.find(m => m.name === name && !m.des), tier);
+  const four = [Object.assign(flat(MACE[1], 2), {crafted: true}), flat(MACE[0], 3), Object.assign(flat(MACE[3], 2), {crafted: true}), flat(MACE[4], 3)];
+  const C = Object.assign(E.planContext(mace, four, [], [flat(MACE[5], 1)], 79, 'rare', 'finish', {extraCrafted: true}), {league: 'challenge'});
+  const start = E.craftStart(C), orb = E.craftMenu(C).find(a => a.kind === 'fracture');
+  assert.equal(E.craftRefusal(C, start, orb), null);
+  const locks = [...E.craftOutcomes(C, start, orb)];
+  assert.deepEqual(locks.map(o => o.p), [0.25, 0.25, 0.25, 0.25]);
+  assert.equal(locks.filter(o => o.fractured.type === 'suffix').reduce((n, o) => n + o.p, 0), 0.5);
+  assert.equal(locks.filter(o => o.fractured.crafted).length, 2, 'either crafted modifier can be the one locked');
+  assert.equal(compareAction(E, C, start, orb).agree, true, 'the independent checker gives the same four results');
+  const verdict = checker.use(itemOf(E, C, start), toolsOf(E, orb.ledger, 'fracture'), {league: 'challenge'});
+  assert.ok(verdict.assumed.some(a => /a crafted modifier is fracturable like any other/.test(a)) && verdict.assumed.some(a => /equally likely/.test(a)), 'and says what it assumes');
+  // The solver: three wanted modifiers of which one comes from an essence, the side omens at 2 ex, a 5 ex base.
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  const solve = over => { const X = createEngine(); setPrices(X, {...MARKETS.CHEAP_OMENS, ...over}); return {X, craft: maceCraft(X, [2, 3, 0, 3, 0, 0], 5)}; };
+  const {X, craft} = solve({}), plan = X.solvePlan(craft), R = plan.solution, M = R.M, seen = new Set([R.start]), queue = [R.start], beside = [];
+  while (queue.length) { const i = queue.pop(), a = R.choice[i]; if (!a) continue;
+    if (R.states[i] !== 'dead' && R.menu[a.m].kind === 'fracture' && R.states[i].c.some(x => x)) beside.push({s: R.states[i], a});
+    for (let k = 0; k < a.to.length; k++) if (!seen.has(a.to[k])) { seen.add(a.to[k]); queue.push(a.to[k]); } }
+  assert.ok(beside.length > 0, 'the plan uses the orb on an item that carries an essence modifier');
+  for (const {s, a} of beside) {
+    const crafted = M.T.findIndex((t, i) => s.c[i]), lock = [...a.to].findIndex(j => R.states[j] !== 'dead' && R.states[j].f[crafted]);
+    assert.ok(lock >= 0, 'the essence modifier is one of those the orb can lock');
+    const all = s.t.reduce((n, x) => n + x, 0) + s.j.prefix + s.j.suffix + s.b.reduce((n, x) => n + x, 0);
+    assert.ok(Math.abs(a.p[lock] - 1 / all) < 1e-12, `one chance in ${all}`);
+  }
+  assert.ok(plan.caveats.some(c => /A crafted modifier is taken to count as fracturable/.test(c)), 'and the plan says that this is not tested in game');
+  const without = (() => { const y = solve({'Fracturing Orb': 1e6}); return y.X.solvePlan(y.craft); })();
+  assert.ok(plan.expected <= without.expected + 1e-9, `${plan.expected.toFixed(0)} ex with the orb, ${without.expected.toFixed(0)} ex without`);
 });

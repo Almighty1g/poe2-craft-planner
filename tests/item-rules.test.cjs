@@ -211,8 +211,14 @@ test('Fracturing Orb: a Rare item with four fracturable modifiers; equal chances
   assert.equal(refusal(C, item('rare', four.slice(0, 3).concat([des])), FRACTURE), 'ineligible_fracture', 'three fracturable and one desecrated is not four');
   assert.equal(refusal(C, item('rare', [mod(LIFE, 0, {fractured: true}), mod(MANA), mod(SPIRIT), mod(FIRE), mod(COLD)]), FRACTURE), 'ineligible_fracture', 'already fractured');
   assert.equal(refusal(C, item('magic', four.slice(0, 2)), FRACTURE), 'ineligible_fracture');
-  // Not confirmed for patch 1.0 whether a crafted modifier is fracturable, so the planner does not fracture next to one.
-  assert.equal(refusal(C, item('rare', [mod(LIFE, 0, {crafted: true}), mod(MANA), mod(SPIRIT), mod(FIRE), mod(COLD)]), FRACTURE), 'ineligible_fracture');
+  // A crafted modifier counts as fracturable and can be the one locked (the glossary: crafted modifiers "otherwise
+  // behave identically to other Modifiers"; Essence of the Breach adds a "Fractured Crafted modifier").
+  const withCrafted = item('rare', [mod(LIFE, 0, {crafted: true}), mod(MANA), mod(SPIRIT), mod(FIRE)]);
+  assert.equal(refusal(C, withCrafted, FRACTURE), null, 'three ordinary modifiers and a crafted one are four');
+  const locks = [...E.craftOutcomes(C, withCrafted, FRACTURE)];
+  assert.deepEqual(locks.map(o => o.p), [0.25, 0.25, 0.25, 0.25]);
+  assert.ok(locks.some(o => o.fractured.crafted), 'the crafted modifier can be the one locked');
+  assert.equal(refusal(C, item('rare', [mod(LIFE, 0, {crafted: true}), mod(MANA), mod(SPIRIT)]), FRACTURE), 'ineligible_fracture', 'two ordinary and a crafted one are three');
 });
 
 test('nothing can be used on a corrupted, sanctified or mirrored item, and an unknown action is refused', () => {
