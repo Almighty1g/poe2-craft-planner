@@ -8,7 +8,7 @@ const read = f => fs.readFileSync(path.join(__dirname, '../renderer', f), 'utf8'
 const html = read('index.html');
 const cut = (a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)));
 const page = () => createEngine({extra: read('price-book.js') + read('plan-view.js') + cut("// The auto-simulator's verdict", '// UI runs the same search') +
-  '\nglobalThis.V={planCards,planViewHTML,planShoppingHTML,planAnswerHTML,cleanBases,basePriceExalted,baseProblem,set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};let SOLVED=null,AUTOSIM=null;'
+  '\nglobalThis.V={planCards,planText,planViewHTML,planShoppingHTML,planAnswerHTML,cleanBases,basePriceExalted,baseProblem,set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};let SOLVED=null,AUTOSIM=null;'
     .replace('let SOLVED=null,AUTOSIM=null;', '')});
 const text = s => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -66,4 +66,11 @@ test('the page passes both runes to the engine, saves them, and has dropped the 
   assert.match(html, /\{extraSuffix,extraCrafted,jewel:!!b\.jewel\}/);
   assert.match(html, /astrids:\$\("#astrids"\)\.checked/); assert.match(html, /checked=c\.astrids===true/);
   assert.doesNotMatch(html, /5th mod comes from/);
+});
+test('copied steps are the plan's own cards, as plain text', () => {
+  const E = page(), V = E.context.V, {plan} = E.solverForPage(ring(E, 5)), copied = V.planText(plan, 'Craft: Ring');
+  assert.equal(copied.split('\n').filter(l => /^\d+\. /.test(l)).length, V.planCards(plan).length);
+  assert.match(copied, /1\. A fresh Normal base: use Greater Orb of Transmutation/); assert.match(copied, /start over on a fresh base/);
+  assert.doesNotMatch(copied, /<|&[a-z]+;/);
+  assert.match(html, /function planToText\(\)\{\n  if\(SOLVED&&SOLVED\.plan&&SOLVED\.plan\.ok\) return planText\(/);
 });

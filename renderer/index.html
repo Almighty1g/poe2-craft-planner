@@ -745,6 +745,7 @@ function copyText(t){
   ta.remove();
 }
 function planToText(){
+  if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) return planText(SOLVED.plan,`Craft: ${lastBase.name} with ${lastItemMods.map(m=>m.name).join(", ")}`);
   const lines=[];
   const h=out.querySelector("h3"); if(h)lines.push(h.textContent.trim());
   const banner=out.querySelector(".banner"); if(banner)lines.push("\n"+banner.textContent.replace(/\s+/g," ").trim());

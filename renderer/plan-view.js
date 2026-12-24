@@ -78,6 +78,15 @@ function planViewHTML(view,options){
     <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${plan.steps.some(s=>s.done)?" Stop when every mod you want is on and nothing else is.":""}</p>
     ${left}<p class="legend">${plan.caveats.map(escapeHTML).join(" ")}</p></div>`;
 }
+// The same cards as plain text, for the Copy steps button.
+function planText(plan,title){
+  const bare=h=>h.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
+  const lines=[title,`Average cost: about ${costDisp(plan.expected)}. After every step, find the line that matches your item.`,""];
+  planCards(plan).forEach((c,i)=>lines.push(`${i+1}. ${bare(pvItem(c))}${c.position.rarity==="normal"||c.position.pending>0?"":` (also on it: ${c.extras.length>3?"anything else":c.extras.join(", or ")})`}: `+
+    `${c.kind==="restart"?"start over on a fresh base":"use "+c.step} (${costDisp(c.price)})`));
+  lines.push("","Stop when every mod you want is on and nothing else is.");
+  return lines.join("\n");
+}
 // Base prices the user typed: {league:{baseId:{amount,unit}}}. Zero is allowed: a base can be free to its owner.
 function baseProblem(amount,unit){
   if(!MANUAL_UNITS.includes(unit)) return "Pick Exalted, Chaos or Divine.";
