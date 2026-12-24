@@ -325,6 +325,20 @@ test('desecration: a bone adds an Unrevealed Desecrated modifier on the side its
   assert.equal(E.craftRefusal(C, fullSuffix, bone('Preserved', 'suffix')), 'bone_needs_open_slot', 'not on a full side: what a bone removes there is not documented');
   assert.equal(E.craftRefusal(C, fullSuffix, bone('Preserved', 'prefix')), null);
   assert.equal(E.craftRefusal(C, item('rare', [mod(LIFE)], {corrupted: true}), bone('Preserved', 'suffix')), 'item_cannot_be_modified');
+  // A bone for another kind of item is refused, whoever asks for it (the menu never does); the checker says the same.
+  for (const other of ['Preserved Jawbone', 'Preserved Rib', 'Preserved Cranium']) {
+    const wrong = {kind: 'desecrate', bone: other, grade: 'Preserved', side: 'suffix', lord: null, ledger: {['bone:' + other]: 1, 'omen:dex_necro': 1}};
+    assert.equal(E.craftRefusal(C, two, wrong), 'wrong_bone_for_item', other); assert.equal(bridge.compareAction(E, C, two, wrong).agree, true, other);
+  }
+  assert.equal(E.craftRefusal(C, two, {kind: 'desecrate', bone: 'Polished Collarbone', grade: 'Polished', side: 'suffix', lord: null, ledger: {}}), 'wrong_bone_for_item', 'a bone the client does not know');
+  // A lich omen with a Gnawed bone is not planned (nothing says that it works): refused when asked for, and the
+  // checker calls it not settled. The menu never asks.
+  const lowC = Object.assign(E.planContext(AMULET, [], [], [E.flatten(raw(STR), 8), wanted], 60, 'normal', 'custom', {desChance: 0.2}), {league: 'challenge'});
+  const gnawedLich = {kind: 'desecrate', bone: 'Gnawed Collarbone', grade: 'Gnawed', side: 'suffix', lord: 'Kurgal', ledger: {'bone:Gnawed Collarbone': 1, 'omen:dex_necro': 1, 'omen:om_blackblood': 1}};
+  assert.equal(E.craftRefusal(lowC, item('rare', [mod(STR, 8)]), gnawedLich), 'omen_not_for_this_bone');
+  assert.equal(E.craftRefusal(lowC, item('rare', [mod(STR, 8)]), Object.assign({}, gnawedLich, {lord: null, ledger: {'bone:Gnawed Collarbone': 1, 'omen:dex_necro': 1}})), null);
+  const gnawedVerdict = bridge.compareAction(E, lowC, item('rare', [mod(STR, 8)]), gnawedLich);
+  assert.equal(gnawedVerdict.agree, true); assert.equal(gnawedVerdict.rule, 'lich-omen-with-gnawed-bone');
   const made = E.craftOutcomes(C, two, bone('Preserved', 'suffix', 'Kurgal'));
   assert.equal(made.length, 1); assert.equal(made[0].p, 1);
   const hidden = E.craftResultState(two, made[0]), standIn = hidden.mods[2];
@@ -356,6 +370,18 @@ test('desecration: a bone adds an Unrevealed Desecrated modifier on the side its
   assert.deepEqual([...E.craftOutcomes(C, onPrefix, reveal)].map(o => [o.p, o.added.id]), [[1, E.DES_OTHER]]);
   const otherLord = E.craftResultState(two, {rarity: 'rare', removed: null, added: E.context.desUnrevealed('suffix', 'Ulaman', 0), fractured: null});
   assert.deepEqual([...E.craftOutcomes(C, otherLord, reveal)].map(o => [o.p, o.added.id]), [[1, E.DES_OTHER]]);
+  // An Ancient bone only offers modifiers of level 40 and above. No desecrated modifier in today's data is below
+  // that, so this amulet is made up: the same one with the wanted modifier at level 30. After an Ancient bone the
+  // reveal cannot give it; after a Preserved bone it can. The checker says the same from the made-up data.
+  const young = Object.assign({}, AMULET, {mods: AMULET.mods.map(m => m === des ? Object.assign({}, m, {tiers: [Object.assign({}, m.tiers[0], {ilvl: 30})]}) : m)});
+  const Y = Object.assign(E.planContext(young, [], [], [E.flatten(young.mods.find(m => m.id === des.id), 0)], 82, 'normal', 'custom', {desChance: 0.2}), {league: 'challenge'});
+  const youngBone = grade => E.craftMenu(Y).find(a => a.kind === 'desecrate' && a.grade === grade && a.side === 'suffix' && a.lord === null), youngReveal = E.craftMenu(Y).find(a => a.kind === 'reveal' && !a.echoes);
+  const afterAncient = E.craftResultState(two, E.craftOutcomes(Y, two, youngBone('Ancient'))[0]), afterPreserved = E.craftResultState(two, E.craftOutcomes(Y, two, youngBone('Preserved'))[0]);
+  assert.equal(afterAncient.mods[2].minLvl, 40); assert.equal(afterPreserved.mods[2].minLvl, 0);
+  assert.deepEqual([...E.craftOutcomes(Y, afterAncient, youngReveal)].map(o => [o.p, o.added.id]), [[1, E.DES_OTHER]]);
+  assert.deepEqual([...E.craftOutcomes(Y, afterPreserved, youngReveal)].map(o => [o.p, o.added.id]), [[0.2, des.id], [0.8, E.DES_OTHER]]);
+  for (const st of [afterAncient, afterPreserved]) assert.equal(bridge.compareAction(E, Y, st, youngReveal).agree, true);
+  assert.deepEqual(checker.use(bridge.itemOf(E, Y, afterAncient), [checker.REVEAL], bridge.optionsOf(E, Y)).results.map(r => r.added.id || 'not asked for'), ['not asked for']);
   // Omen of Light: the Annulment takes the desecrated modifier and nothing else, revealed or not; then a bone can be used again.
   for (const st of [hidden, miss, hit]) {
     const gone = E.craftOutcomes(C, st, light);

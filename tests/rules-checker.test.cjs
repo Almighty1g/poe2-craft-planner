@@ -176,6 +176,12 @@ test('checker: each tool on the game\'s own terms', () => {
   assert.deepEqual(use(hidden, [REVEAL], {wanted: {id: prefixWanted.id, tier: 0}}).results.map(r => r.added.id || 'not asked for'), ['not asked for'], 'a prefix cannot come from a suffix');
   assert.ok(use(hidden, [REVEAL, 'Omen of Abyssal Echoes'], {wanted: {id: liege.id, tier: 0}}).assumed.some(a => /second set of three/.test(a)));
   assert.equal(rule(three, [REVEAL]), 'nothing-to-reveal'); assert.equal(rule(hidden, [REVEAL, NECRO]), 'omen-does-not-apply');
+  // A modifier of the wanted one's group on the item keeps it out of the reveal ("This item already has a mod of this type").
+  const dexInt = AMULET.mods.find(m => m.des && (m.groups || []).includes('Dexterity') && (m.groups || []).includes('Intelligence'));
+  const plainHidden = checker.after(item('rare', [[LIFE]]), use(item('rare', [[LIFE]]), ['Preserved Collarbone', NECRO]).results[0]);
+  const withDex = checker.after(item('rare', [[LIFE], [DEX]]), use(item('rare', [[LIFE], [DEX]]), ['Preserved Collarbone', NECRO]).results[0]);
+  assert.deepEqual(use(plainHidden, [REVEAL], {wanted: {id: dexInt.id, tier: 0}}).results.map(r => r.added.id || 'not asked for'), [dexInt.id, 'not asked for']);
+  assert.deepEqual(use(withDex, [REVEAL], {wanted: {id: dexInt.id, tier: 0}}).results.map(r => r.added.id || 'not asked for'), ['not asked for']);
   const revealed = checker.after(hidden, seen.results[0]), unasked = checker.after(hidden, seen.results[1]);
   assert.equal(revealed.mods[3].id, liege.id); assert.deepEqual(unasked.mods[3], {crafted: false, fractured: false, unknownDesecrated: true, side: 'suffix'});
   assert.deepEqual(checker.problems(unasked), []); assert.equal(rule(unasked, ['Preserved Collarbone', NECRO]), 'already-desecrated');

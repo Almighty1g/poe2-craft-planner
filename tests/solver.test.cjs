@@ -1297,6 +1297,7 @@ test('desecration with a typed chance: the bone, the reveal and Omen of Light ar
       assert.equal(reveal.position.unrevealed, true); assert.match(reveal.item, /an Unrevealed Desecrated modifier/); assert.match(reveal.step, /^reveal at the Well of Souls/);
       assert.deepEqual([...reveal.results].map(r => r.what).sort(), ['reveals ' + wanted.name, 'reveals a desecrated modifier that was not asked for'].sort());
       assert.match(E.solverPlanHTML(plan), /<b>Desecration:<\/b> The desecrated modifier is part of this plan/);
+      assert.match(E.solverPlanHTML(plan), /<br><b>reveal at the Well of Souls/); assert.doesNotMatch(E.solverPlanHTML(plan), /use <b>reveal/);
     }
   }
 });
@@ -1474,6 +1475,72 @@ test('a method given as a rule: a resistance ring with an essence, a desecrated 
     assert.ok(plan.tools.includes(BONE), 'the plan desecrates too');
     void life;
   }
+});
+
+test('bones and their omens are named as left out for lack of a price only for a craft that is after a desecrated modifier, and only those that could give it', () => {
+  const E = createEngine();                                        // no price table: no bone and no omen has a price
+  const desecrationTools = /Jawbone|Rib$|Collarbone|Cranium|Necromancy|Abyssal Echoes|Omen of Light|Omen of the (Liege|Sovereign|Blackblooded)/;
+  const plain = E.solvePlan(ringCraft(E));
+  assert.equal(plain.ok, true); assert.deepEqual([...plain.leftOut].filter(n => desecrationTools.test(n)), [], 'a craft without a desecrated modifier is not told about bones');
+  const {C} = desRing(E, {desChance: 0.5}), after = E.solvePlan(C);
+  assert.equal(after.ok, false); assert.equal(after.reason, 'no-certain-plan', 'without a priced bone the desecrated modifier cannot be had');
+  const named = [...after.leftOut].filter(n => desecrationTools.test(n)).sort();
+  assert.deepEqual(named, ['Ancient Collarbone', 'Omen of Abyssal Echoes', 'Omen of Dextral Necromancy', 'Omen of Light', 'Omen of the Blackblooded', 'Preserved Collarbone'],
+    'the bones that fit an item of level 82 and a suffix of the lord Kurgal, with their omens; not the Gnawed bone, not the prefix omen');
+});
+
+test('two kinds of blocker of one group cannot be on the item together: a group that sits on both sides of a jewel', () => {
+  // On an Emerald one group has a prefix and a suffix. The prefix is wanted; with the suffix on the item (in the
+  // wanted one's way) neither the wanted prefix nor anything else of that group can be rolled, on either side.
+  const E = engineFor('BUILTIN_LIKE'), emerald = baseNamed(E, 'Emerald');
+  const group = (() => { const sides = {}; for (const m of emerald.mods) if (!m.des) for (const g of m.groups || []) (sides[g] = sides[g] || new Set()).add(m.type); return Object.keys(sides).find(g => sides[g].size > 1); })();
+  assert.ok(group, 'a group with a prefix and a suffix');
+  const prefix = emerald.mods.find(m => !m.des && m.type === 'prefix' && m.groups.includes(group)), suffix = emerald.mods.find(m => !m.des && m.type === 'suffix' && m.groups.includes(group));
+  const C = Object.assign(E.planContext(emerald, [], [], [E.flatten(prefix, 0)], 82, 'normal', 'custom', {leftovers: true}), {league: 'challenge'}), M = E.solverModel(C), menu = E.craftMenu(C);
+  const kinds = [...M.btypes.keys()].filter(k => M.btypes[k].groups.includes(group));
+  assert.ok(kinds.length >= 2, 'a kind on each side'); for (const k of kinds) for (const q of kinds) assert.ok(M.clash[k].includes(q), 'each excludes the other');
+  const blocked = {rarity: 'rare', mods: [E.sMod(suffix, 0)]}, s = E.solverPosition(M, blocked);
+  for (const a of menu.filter(x => x.kind === 'exalt' && x.orb === 'exalt' && !x.two)) {
+    const real = new Map(), mine = new Map();
+    for (const o of E.craftOutcomes(C, blocked, a)) { assert.ok(!(o.added.groups || []).includes(group)); const k = E.solverKey(E.solverPosition(M, E.craftResultState(blocked, o))); real.set(k, (real.get(k) || 0) + o.p); }
+    for (const [p, u] of E.solverOutcomes(M, s, a)) { const k = E.solverKey(u); mine.set(k, (mine.get(k) || 0) + p); }
+    assert.deepEqual([...mine.keys()].sort(), [...real.keys()].sort(), E.solverStepText(a));
+    for (const [k, p] of real) assert.ok(Math.abs(p - mine.get(k)) < 1e-12, `${E.solverStepText(a)}: ${p} against ${mine.get(k)}`);
+  }
+});
+
+test('an item with an Unrevealed Desecrated modifier is never the finished item, and the modifier holds its slot', () => {
+  // A ring that needs Life and may or may not get the desecrated suffix ("at least one of the two", Life a must).
+  const E = engineFor('LIVE_LIKE'), ring = baseNamed(E, 'Ring'), life = E.flatten(ring.mods.find(m => m.name === LIFE && !m.des), 2);
+  const optional = Object.assign(E.flatten(ring.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Kurgal'), 0), {must: false});
+  const C = Object.assign(E.planContext(ring, [life], [], [optional], 82, 'rare', 'finish', {desChance: 0.5, atLeast: 1}), {league: 'challenge'}), M = E.solverModel(C);
+  const start = E.craftStart(C), bone = E.craftMenu(C).find(a => a.kind === 'desecrate' && a.grade === 'Preserved' && a.side === 'suffix' && a.lord === 'Kurgal');
+  assert.equal(E.solverDone(M, E.solverPosition(M, start)), true, 'the ring as it stands meets the goal');
+  const hidden = E.craftResultState(start, E.craftOutcomes(C, start, bone)[0]), s = E.solverPosition(M, hidden);
+  assert.equal(s.u, 1); assert.equal(E.solverDone(M, s), false, 'not with a modifier still to be revealed');
+  assert.equal(E.context.solverCount(M, s, 'suffix'), 1); assert.equal(E.context.solverCount(M, s, 'prefix'), 1);
+  // Revealed either way it is finished or not by what is on it: the wanted modifier may stay, the other has to go.
+  const reveal = E.craftMenu(C).find(a => a.kind === 'reveal' && !a.echoes), [hit, miss] = E.craftOutcomes(C, hidden, reveal).map(o => E.solverPosition(M, E.craftResultState(hidden, o)));
+  assert.equal(E.solverDone(M, hit), true); assert.equal(E.solverDone(M, miss), false);
+  assert.equal(E.context.solverCount(M, miss, 'suffix'), 1);
+});
+
+test('the search uses only bones that can give the wanted modifier: not an Ancient bone for a modifier below level 40, however cheap', () => {
+  const {setPrices} = require('./support/fixed-prices.cjs');
+  // No desecrated modifier in today's data is below level 40, so the ring is made up: the same ring with the wanted
+  // desecrated suffix at level 30. Ancient bones at a tenth of an Exalted Orb, Preserved ones at 3.
+  const E = createEngine(); setPrices(E, {...MARKETS.CHEAP_OMENS, 'Ancient Collarbone': 0.1, 'Preserved Collarbone': 3, 'Gnawed Collarbone': 3});
+  const ring = baseNamed(E, 'Ring'), des = ring.mods.find(m => m.des && m.type === 'suffix' && m.faction === 'Kurgal');
+  const plan = base => { const flat = E.flatten(base.mods.find(m => m.id === des.id), 0), life = E.flatten(base.mods.find(m => m.name === LIFE && !m.des), 2);
+    const C = Object.assign(E.planContext(base, [life], [], [flat], 82, 'rare', 'finish', {desChance: 0.5}), {league: 'challenge'}); return E.solvePlan(C); };
+  const real = plan(ring), young = plan(Object.assign({}, ring, {mods: ring.mods.map(m => m === des ? Object.assign({}, m, {tiers: [Object.assign({}, m.tiers[0], {ilvl: 30})]}) : m)}));
+  assert.ok(real.tools.includes('Ancient Collarbone') && !real.tools.includes('Preserved Collarbone'), 'at level 65 the cheap Ancient bone is the one to use');
+  assert.equal(real.desecration.tryWith, 'Ancient Collarbone with Omen of Dextral Necromancy and Omen of the Blackblooded', 'and the try that is priced is the cheapest bone that fits');
+  assert.ok(Math.abs(real.desecration.perTry - 4.1) < 1e-9, `${real.desecration.perTry}`);
+  assert.ok(young.tools.includes('Preserved Collarbone') && !young.tools.includes('Ancient Collarbone'), 'at level 30 it cannot give the modifier');
+  assert.ok(young.solution.menu.filter(a => a.kind === 'desecrate').every(a => a.grade !== 'Ancient'));
+  assert.equal(young.desecration.tryWith, 'Preserved Collarbone with Omen of Dextral Necromancy and Omen of the Blackblooded');
+  assert.ok(young.expected > real.expected);
 });
 
 test('a desecrated modifier on the starting item that has to go: the plan can take it off with Omen of Light, and nothing else is at risk', () => {
