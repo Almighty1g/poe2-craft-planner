@@ -14,7 +14,8 @@
 // ---------- the craft, as the solver sees it ----------
 // Levels a roll can be asked for (0 = no minimum). Only those of orbs the item's level allows are used.
 function solverLevels(C){ return [...new Set(Object.values(ORB_MIN_LVL))].filter(L=>L<=C.itemLvl).sort((a,b)=>a-b); }
-function solverModel(C){
+// opts.lifts: false for a search in which no Upgrading Forgemark is a step (it has no price, or marks are left out).
+function solverModel(C,opts){
   const base=C.base, ilvl=C.itemLvl, levels=solverLevels(C), sides=["prefix","suffix"];
   // The wanted modifiers: the ordinary targets and keepers, and desecrated keepers (which can only stay).
   // "must": it has to be on the finished item. By default that is every modifier kept from the starting item; a
@@ -69,7 +70,8 @@ function solverModel(C){
   // A wanted modifier that is already good enough can be marked as well (lockable): it comes back better still, and
   // fractured, so nothing can remove it any more. The game refuses that on a modifier of the highest tier, and a
   // position does not record the tier: it is a step only where the highest tier cannot roll on this item.
-  const markable=t=>!t.des && !t.needsCrafted && !t.needsFractured && !t.source;
+  // (Only where the mark is a step of the search: telling the low tiers apart costs positions and is of no other use.)
+  const lifts=!opts || opts.lifts!==false, markable=t=>lifts && !t.des && !t.needsCrafted && !t.needsFractured && !t.source;
   T.forEach((t,i)=>{ t.nextType=markable(t) && targetUpgradable(C,t.flat)?blockerType(t.side,[i],"n","",groupKey(t)):null; t.lockable=markable(t) && targetLockable(C,t.flat); });
   // (One of them on the starting item that is to be removed: like any modifier marked for removal it has to go again in
   // whatever tier it comes back, so both kinds have to go.)
@@ -499,12 +501,13 @@ function solverApart(work){
 // part here, so one graph serves every price table.
 function solverGraph(C,opts){ return solverApart(()=>solverGraphOf(C,opts||{})); }
 function solverGraphOf(C,opts){
-  const M=solverModel(C), league=C.league||"challenge", maxStates=opts.maxStates||SOLVER_MAX_POSITIONS;
-  M.maxMarks=opts.maxMarks==null?SOLVER_MAX_MARKS:opts.maxMarks;
+  const league=C.league||"challenge", maxStates=opts.maxStates||SOLVER_MAX_POSITIONS, maxMarks=opts.maxMarks==null?SOLVER_MAX_MARKS:opts.maxMarks;
   // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
   // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
   // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
   const priced=k=>k===NEW_BASE || k===SAME_ITEM || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), notModelled=new Set();
+  const lifter=craftMenu(C).find(a=>a.kind==="mark" && a.grade==="upgrading");
+  const M=solverModel(C,{lifts:maxMarks>0 && !!lifter && Object.keys(lifter.ledger).every(k=>opts.guessed || priced(k))}); M.maxMarks=maxMarks;
   const offered=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
     // A step the solver has no model for is never offered (see solverOutcomes); it is named so the result can say so.
     if(solverUnmodelled(a)){ Object.keys(a.ledger).filter(k=>/^omen:/.test(k)).forEach(k=>notModelled.add(keyName(k).name)); return false; }
@@ -516,7 +519,7 @@ function solverGraphOf(C,opts){
     if(a.kind==="annul" && a.side==="des" && !M.des && !C.start.mods.some(m=>m.des)) return false;
     // A Forgemark of a grade this item's level does not take is no step, and is not named as left out.
     if(a.kind==="mark"){ const g=MARK_GRADES[a.grade]; if(g.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>g.maxItemLvl || M.ilvl<g.minLvl) return false;
-      if(a.grade==="upgrading" && !M.T.some(t=>t.nextType!=null || t.lockable)) return false; }      // no wanted modifier it could be put on
+      if(a.grade==="upgrading" && !M.T.some(t=>!t.des && (targetUpgradable(C,t.flat) || targetLockable(C,t.flat)))) return false; }      // no wanted modifier it could be put on
     const essence=a.kind==="essence_upgrade"||a.kind==="essence_replace", missing=Object.keys(a.ledger).filter(k=>!priced(k));
     if(missing.length && !opts.guessed){
       // Essences are listed only when they could give a target: the others are of no use to this craft anyway.

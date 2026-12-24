@@ -172,18 +172,20 @@ test('the same ring where the mark is not used: when it costs too much, when the
   assert.deepEqual([names(1), names(2)], [true, false]);
 });
 
-test('without a price for the mark, telling the tier just below from the other low tiers changes no plan; a low tier that is to be removed has to go in every tier', () => {
-  // The same crafts in an engine whose mark goes on no item: there every tier that is too low is one kind, as before.
-  const R = prng(8484), off = createEngine(); off.MARK_GRADES.upgrading.maxItemLvl = 0; let compared = 0, split = 0;
+test('telling the tier just below from the other low tiers changes no plan that does without the mark, and is not done where the mark has no price; a low tier that is to be removed has to go in every tier', () => {
+  // The same crafts in an engine whose mark goes on no item: there every tier that is too low is one kind, as before. In
+  // the other one the mark costs so much that no plan takes it, or has no price.
+  const R = prng(8484), off = createEngine(); off.MARK_GRADES.upgrading.maxItemLvl = 0; let compared = 0;
   for (let i = 0; i < 40; i++) {
-    const on = createEngine(), base = pick(R, Object.values(on.BASES).filter(b => !b.jewel && on.weightsKnown(b))), ilvl = pick(R, [20, 28, 35]), market = MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE'])];
+    const dear = createEngine(), none = createEngine(), base = pick(R, Object.values(dear.BASES).filter(b => !b.jewel && dear.weightsKnown(b))), ilvl = pick(R, [20, 28, 35]), market = MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE'])];
     const usable = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0)), a = pick(R, usable), b = pick(R, usable.filter(m => m.type !== a.type)), best = m => m.tiers.findIndex(x => x.ilvl <= ilvl && x.weight > 0);
     if (a.groups.some(g => b.groups.includes(g)) || best(a) + 1 >= a.tiers.length) continue;
-    const opts = {basePrice: 2, leftovers: R() < 0.7, atLeast: 1}, bought = R() < 0.5, answers = [on, off].map(E => { setPrices(E, market); const x = Object.values(E.BASES).find(y => y.name === base.name), f = (m, t) => E.flatten(x.mods.find(y => y.id === m.id), t);
+    const opts = {basePrice: 2, leftovers: R() < 0.7, atLeast: 1}, bought = R() < 0.5, answers = [dear, none, off].map(E => { setPrices(E, {...market, ...(E === dear ? {[E.markToolsFor(base).upgrading]: 1e9} : {})}); const x = Object.values(E.BASES).find(y => y.name === base.name), f = (m, t) => E.flatten(x.mods.find(y => y.id === m.id), t);
       const C = Object.assign(bought ? E.planContext(x, [], [f(a, best(a) + 1)], [f(a, best(a)), f(b, best(b))], ilvl, 'rare', 'finish', opts) : E.planContext(x, [], [], [f(a, best(a)), f(b, best(b))], ilvl, 'normal', 'custom', opts), {league: 'challenge'}); return E.solvePlan(C); });
-    assert.equal(answers[0].ok, true, answers[0].reason); near(answers[0].expected, answers[1].expected, `${base.name}, item level ${ilvl}, ${a.name} + ${b.name}, ${JSON.stringify(opts)}, ${bought ? 'bought' : 'fresh'}`); compared++; if (answers[0].solution.M.btypes.some(k => k.flag === 'n')) split++;
+    const kinds = p => p.solution.M.btypes.filter(k => k.flag === 'n').length; assert.ok(answers.every(p => p.ok), answers[0].reason); assert.deepEqual([kinds(answers[0]) > 0, kinds(answers[1]), answers[1].positions], [true, 0, answers[2].positions]);
+    near(answers[0].expected, answers[2].expected, `${base.name}, item level ${ilvl}, ${a.name} + ${b.name}, ${JSON.stringify(opts)}, ${bought ? 'bought' : 'fresh'}`); near(answers[1].expected, answers[2].expected); compared++;
   }
-  assert.ok(compared >= 25 && split === compared, `${compared} crafts compared, ${split} with the tier just below apart`);
+  assert.ok(compared >= 25, `${compared} crafts compared`);
 });
 
 test('two wanted modifiers marked before the one Reforge; a tier that nothing else gives; two tiers above the item\'s level stay out of reach', () => {
