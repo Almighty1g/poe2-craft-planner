@@ -303,7 +303,7 @@ function craftLeagueKind(name){
 }
 // Essences and bones: the 1.0 client flags no essence or abyssal bone as Standard-only, so the whole kind is
 // available in both. A test checks every modelled essence and bone name against STANDARD_ONLY_NAMES.
-const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
+const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both",mark:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
 // Every modelled tool has an explicit disposition: ORBS/OMENS entries carry av, essences and bones use their kind.
 // Anything unclassified returns undefined and is treated as unavailable in every league (fail closed).
 function toolAvailability(ledgerKey){
@@ -542,7 +542,40 @@ function rollFrom(tab,st,cap,R){
 // fresh Normal base (needs a base price).  rebuy: put the item aside and take another item like the one the craft
 // started from (needs that item's price).  desecrate: a bone adds an Unrevealed Desecrated modifier.  reveal: the
 // Well of Souls turns it into the desecrated modifier asked for, or into another one (see craftSpec).
-const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal"];
+const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge"];
+// ---------- Forgemarks ----------
+// Glossary, Forgemarks: "Forgemarks are unfinished Modifiers ... Reforging the item ... will transform each Forgemark
+// into a new Fractured Modifier from the pool of Modifiers that could normally appear on the item", "Greater
+// Forgemarks transform into Fractured Modifiers with a Minimum Modifier Level of 35" (Perfect: 50), "There is no
+// limit to the number of Forgemarks an item can have, but you cannot Forgemark an item that already has a Fractured
+// Modifier." The currencies: "Applies a Forgemark in place of a modifier of your choice on a Weapon or Quiver"
+// (the three Irons), "on an Armour or Belt" (the Hides), "on an Amulet or Ring" (the Golds), "on a Jewel" (Raw
+// Bloodstone). The plain ones show "Maximum Item Level: 64"; Raw Bloodstone shows no such line.
+//
+// Not confirmed, and how the planner takes it (decided by the maintainers): the new modifier comes on the side of
+// the modifier that was marked, with the usual weights. Every plan that uses a mark says so. The planner marks
+// ordinary modifiers on Rare items only (guides name Rare items; a mark on a crafted or desecrated modifier is not
+// planned), and with a mark on the item it does nothing but mark and reforge: whether a mark can be removed, or
+// what else an item with marks takes, is not documented. Upgrading Forgemarks and Bloodmarks are not modelled.
+const MARK_TOOLS={weapon:{plain:"Crimson Iron",greater:"Sanguine Iron",perfect:"Sovereign Iron"},
+  armour:{plain:"Scarlet Hide",greater:"Incurable Hide",perfect:"Undying Hide"},
+  jewellery:{plain:"Vermilion Gold",greater:"Auric Gold",perfect:"Eternal Gold"},
+  jewel:{plain:"Raw Bloodstone"}};
+const MARK_GRADES={plain:{minLvl:0,maxItemLvl:64},greater:{minLvl:35},perfect:{minLvl:50}};
+// The currency of each grade for this base. A belt takes the armour's, by the currencies' own texts. (The client's
+// table lists belts with amulets and rings as well; the planner keeps to the text.)
+function markToolsFor(base){ return MARK_TOOLS[/\bbelt\b/i.test(base.name)?"armour":desOmenFor(base,null).sk]||{}; }
+// A Forgemark on the item: it holds the slot of the modifier it replaced and belongs to no modifier group. (Its id
+// names the modifier it replaced, which tells the marks of one item apart: an item can hold several of one grade.)
+function forgeMark(side,grade,replaced){
+  return {id:"forgemark:"+grade+":"+replaced,type:side,ti:0,tierIdx:0,groups:[],tags:[],des:false,crafted:false,fractured:false,faction:null,source:null,
+    mark:grade,name:(grade==="plain"?"":grade[0].toUpperCase()+grade.slice(1)+" ")+"Forgemark"};
+}
+// A mark step for every modifier on this item, one per grade the base has a currency for. Whether each can be used
+// is for craftRefusal to say. (The menu holds the grades only: which modifier is marked depends on the item.)
+function craftMarkActions(C,st){
+  return craftMenu(C).filter(a=>a.kind==="mark"&&a.modId==null).flatMap(a=>st.mods.map(m=>Object.assign({},a,{modId:m.id})));
+}
 // Two modifiers that stand for what cannot be known in advance: the Unrevealed Desecrated modifier a bone adds, and
 // a revealed one that is not the modifier asked for. Both hold a slot on their side and count as the item's one
 // desecrated modifier; neither belongs to a modifier group as far as the planner can tell.
@@ -648,6 +681,28 @@ function craftSpec(C,st,a,keep){
       const hit=!possible?0:a.echoes?1-(1-C.desChance)*(1-C.desChance):C.desChance;
       return {rarity:st.rarity,remove:{fixed:hidden},add:{options:[[hit,asked],[1-hit,desOther(hidden.type)]].filter(o=>o[0]>0)}};
     }
+    case "mark": {
+      const tools=markToolsFor(C.base), grade=MARK_GRADES[a.grade];
+      if(!grade || !tools[a.grade] || a.tool!==tools[a.grade]) return {refusal:"wrong_mark_for_item"};
+      if(st.rarity!=="rare") return {refusal:"mark_needs_rare_item"};
+      if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && C.itemLvl>grade.maxItemLvl) return {refusal:"item_level_above_mark"};
+      if(C.itemLvl<grade.minLvl) return {refusal:"ineligible_currency"};
+      if(st.mods.some(m=>m.fractured)) return {refusal:"item_has_fractured_modifier"};
+      const chosen=st.mods.find(m=>m.id===a.modId);
+      if(!chosen) return {refusal:"mark_needs_a_modifier"};
+      if(chosen.mark) return {refusal:"already_marked"};                        // "Cannot be applied to Forgemark modifiers."
+      if(chosen.crafted||chosen.des) return {refusal:"mark_not_planned_on_this_modifier"};
+      return {rarity:st.rarity,remove:{fixed:chosen},add:{fixed:forgeMark(chosen.type,a.grade,chosen.id)}};
+    }
+    case "reforge": {
+      // One Reforge turns every mark into a Fractured modifier. The planner takes them one after another (prefixes
+      // first, and on a side plain before Greater before Perfect), each from the pool as the item then stands: one
+      // step each.
+      const rank=m=>(m.type==="prefix"?0:3)+Object.keys(MARK_GRADES).indexOf(m.mark);
+      const marks=st.mods.filter(m=>m.mark), next=marks.reduce((a,b)=>!a||rank(b)<rank(a)?b:a,null);
+      if(!next) return {refusal:"nothing_to_reforge"};
+      return {rarity:st.rarity,remove:{fixed:next},add:{table:C.table(next.type,MARK_GRADES[next.mark].minLvl)},locked:true};
+    }
     case "chaos": {   // removes one modifier, then adds one where there is room, on either side
       let pool=st.mods.filter(m=>!m.fractured && (a.removal!=="prefix"&&a.removal!=="suffix" || m.type===a.removal));
       // Omen of Whittling: the modifier with the lowest modifier level goes; a tie is broken at random.
@@ -718,7 +773,7 @@ function craftDraw(C,st,a,R,keep){
       // The new modifier is rolled onto the item as it is after the removal (or empty, for an Orb of Alchemy).
       const rolled=rollFrom(spec.add.table,{rarity:spec.rarity,mods:spec.clear?[]:removed?st.mods.filter(m=>m!==removed):st.mods},C.cap,R);
       if(!rolled) return {refusal:"empty_eligible_pool"};
-      added=sMod(rolled.mod,rolled.ti);
+      added=sMod(rolled.mod,rolled.ti,spec.locked?{fractured:true}:undefined);
     }
   }
   const result={rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
@@ -751,6 +806,7 @@ function craftPrecheck(C,st,a){
     return C.startLegal?null:"illegal_start_item";
   }
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
+  if(a.kind!=="mark" && a.kind!=="reforge" && st.mods.some(m=>m.mark)) return "forgemarks_first";
   const needs=ORB_RARITY[a.kind];
   if(needs){
     if(!needs.includes(st.rarity)) return "wrong_rarity_for_orb";
@@ -794,6 +850,15 @@ const CRAFT_REFUSAL_TEXT={
   crafted_slot_occupied:"The item already has a crafted modifier.",
   wrong_essence_rarity:"This essence cannot be used on an item of this rarity.",
   unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
+  wrong_mark_for_item:"This Forgemark currency is not the one for this kind of item.",
+  mark_needs_rare_item:"The planner places Forgemarks on Rare items only.",
+  item_level_above_mark:"A plain Forgemark cannot be used on an item above item level 64.",
+  item_has_fractured_modifier:"An item that already has a Fractured modifier cannot be Forgemarked.",
+  mark_needs_a_modifier:"A Forgemark replaces a modifier that is on the item: none was chosen, or the chosen one is not there.",
+  already_marked:"A Forgemark cannot be applied to a Forgemark.",
+  mark_not_planned_on_this_modifier:"The planner does not place a Forgemark on a crafted or desecrated modifier.",
+  nothing_to_reforge:"There is no Forgemark on the item to reforge.",
+  forgemarks_first:"With a Forgemark on the item the planner only marks and reforges: what else such an item takes is not documented.",
   essence_needs_room_on_its_side:"The essence's modifier needs a slot on its own side: that side is full, and the removal is not named to come from it.",
   essence_above_item_level:"The essence's modifier is above the item's level; not confirmed that the game allows this.",
   illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
@@ -824,7 +889,7 @@ function craftOutcomes(C,st,a,keep){
     if(!spec.add || spec.add.fixed){ out.push(make(1/removals.length,m,spec.add?spec.add.fixed:null,null)); continue; }
     if(spec.add.options){ spec.add.options.forEach(([p,x])=>out.push(make(p/removals.length,m,x,null))); continue; }
     const pool=craftRollPool(C,craftRollBase(st,spec,m),spec);
-    pool.items.forEach(c=>out.push(make(c.mod.tiers[c.ti].weight/pool.tot/removals.length,m,sMod(c.mod,c.ti),null)));
+    pool.items.forEach(c=>out.push(make(c.mod.tiers[c.ti].weight/pool.tot/removals.length,m,sMod(c.mod,c.ti,spec.locked?{fractured:true}:undefined),null)));
   }
   return out;
 }
@@ -903,6 +968,11 @@ function craftMenu(C){
     menu.push({kind:"reveal",echoes:false,ledger:{}},{kind:"reveal",echoes:true,ledger:{"omen:ab_echoes":1}});
     menu.push({kind:"annul",side:"des",ledger:{"orb:annul":1,"omen:ab_light":1}});
   }
+  // Forgemarks: one mark step per grade this base has a currency for (the modifier to mark is chosen per item, see
+  // craftMarkActions), and the Reforge, which costs nothing.
+  const marks=markToolsFor(C.base);
+  Object.keys(MARK_GRADES).forEach(grade=>{ if(marks[grade]) menu.push({kind:"mark",grade,tool:marks[grade],ledger:{["mark:"+marks[grade]]:1}}); });
+  if(Object.keys(marks).length) menu.push({kind:"reforge",ledger:{}});
   if(C.basePrice!=null) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});
   if(C.startPrice!=null) menu.push({kind:"rebuy",ledger:{[SAME_ITEM]:1}});
   return C.menu=menu;
@@ -910,7 +980,8 @@ function craftMenu(C){
 // The actions the rules allow on this item now. Tools the craft's league cannot obtain are left out.
 function legalCraftActions(C,st,keep){
   const league=C.league||"challenge";
-  return craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league)) && !craftRefusal(C,st,a,keep));
+  return craftMenu(C).filter(a=>!(a.kind==="mark"&&a.modId==null)).concat(craftMarkActions(C,st))
+    .filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league)) && !craftRefusal(C,st,a,keep));
 }
 // The item a craft starts from, as its own copy.
 function craftStart(C){

@@ -157,11 +157,20 @@ function solverMask(M,m){
 //  b: per blocker type how many are on the item, j: {prefix, suffix} other modifiers that are plain,
 //  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated,
 //  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay),
-//  u: 1 while an Unrevealed Desecrated modifier is on the item that can still become the wanted one (on its side)}
+//  u: 1 while an Unrevealed Desecrated modifier is on the item that can still become the wanted one (on its side),
+//  mk: {prefix, suffix} the Forgemarks on each side, by grade [plain, Greater, Perfect]}
 const SOLVER_DEAD="dead";
 function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
-  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0}}; }
-function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf}}; }
+  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]}}; }
+function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
+  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()}}; }
+const SOLVER_GRADES=["plain","greater","perfect"];
+// How many Forgemarks a plan places on one item. The game sets no limit; each further mark multiplies the items the
+// search has to work out, and most of what marks save comes with the first. The search tries two; when that makes
+// it too large it tries one, and then none (solverPlanOf).
+const SOLVER_MAX_MARKS=2;
+const solverMarks=(s,side)=>s.mk[side][0]+s.mk[side][1]+s.mk[side][2];
+const solverMarked=s=>solverMarks(s,"prefix")+solverMarks(s,"suffix")>0;
 // The key is worked out once and kept on the position, so a position must not be changed after its key was asked for
 // (every step makes a copy first; solverClone does not copy the key).
 function solverKey(s){
@@ -170,7 +179,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"");
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join(""):"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -180,6 +189,7 @@ function solverPosition(M,st){
   for(const m of st.mods){
     // An Unrevealed Desecrated modifier that can still become the wanted one (its side, the lord a lich omen named,
     // the minimum level of an Ancient bone); any other is a desecrated modifier that was not asked for.
+    if(m.mark){ s.mk[m.type][SOLVER_GRADES.indexOf(m.mark)]++; continue; }
     if(m.unrevealed){ const D=M.des; if(D && m.type===D.side && (!m.lord || m.lord===T_LORD(M,D)) && D.level>=(m.minLvl||0)) s.u=1; else s.jd[m.type]++; continue; }
     const i=M.T.findIndex((t,k)=>!s.t[k] && simSatisfies(m,t.flat));
     if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted?1:0; continue; }
@@ -207,7 +217,7 @@ function solverPosition(M,st){
 // The lord of the wanted desecrated modifier, whether or not the item takes that lord's omen.
 const T_LORD=(M,D)=>M.T[D.i].flat.faction||null;
 function solverCount(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && M.des && M.des.side===side?1:0);
+  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && M.des && M.des.side===side?1:0)+solverMarks(s,side);
   M.T.forEach((t,i)=>{ if(s.t[i] && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
@@ -218,7 +228,7 @@ const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i)
 // (a modifier marked for removal, a crafted or desecrated modifier that was not asked for); and no other modifier
 // at all, unless other modifiers may stay.
 function solverDone(M,s){
-  if(s===SOLVER_DEAD || s.pend!==0 || s.u) return false;
+  if(s===SOLVER_DEAD || s.pend!==0 || s.u || solverMarked(s)) return false;
   // A desecrated modifier that is still to come needs a Rare item with a slot open on its side.
   if(M.reserve && (s.r!=="rare" || solverCount(M,s,M.reserve)>=craftLimits(M.C.cap,"rare")[M.reserve])) return false;
   let on=0; for(let i=0;i<M.n;i++){ if(s.t[i]) on++; else if(M.T[i].must) return false; }
@@ -308,7 +318,7 @@ function solverOutcomes(M,s,a){
     :solverAdd(M,Object.assign(solverClone(s),s.pend>1?{pend:s.pend-1}:{pend:0,os:"any",ol:0}),sidesOf(s.os),s.ol,"rare");
   // With an Unrevealed Desecrated modifier on the item the plan reveals it at once. Nothing is gained by waiting: a
   // removal can take it revealed or not, and no other step tells the two apart.
-  if(s!==SOLVER_DEAD && s.u){
+  if(s!==SOLVER_DEAD && s.u && !solverMarked(s)){
     if(a.kind!=="reveal") return null;
     const D=M.des, hit=solverBlocked(M,s,D.i)?0:a.echoes?1-(1-D.chance)*(1-D.chance):D.chance, out=[];
     if(hit>0){ const v=solverClone(s); v.u=0; v.t[D.i]=1; out.push([hit,v,"reveals "+M.T[D.i].name]); }
@@ -316,6 +326,37 @@ function solverOutcomes(M,s,a){
     return out;
   }
   if(a.kind==="reveal") return null;
+  // Forgemarks. A mark replaces one modifier of a class the position knows: one that is in a wanted modifier's way
+  // or marked for removal (a.cls.b: its kind), or another ordinary one (a.cls.j: its side). The Reforge then turns
+  // the marks into Fractured modifiers one after another, prefixes first and plain before Greater before Perfect:
+  // each is drawn like an add on its side at its grade's level, and stays for good. A new modifier that is wanted is
+  // a locked wanted modifier; one that has to go ends the craft; any other stays where other modifiers may stay and
+  // ends the craft where none may. With a mark on the item nothing else is a step.
+  if(s!==SOLVER_DEAD && a.kind==="mark"){
+    if(!a.cls || s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
+    if(solverMarks(s,"prefix")+solverMarks(s,"suffix")>=M.maxMarks) return null;
+    const g=SOLVER_GRADES.indexOf(a.grade), grade=MARK_GRADES[a.grade], u=solverClone(s);
+    if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>grade.maxItemLvl || M.ilvl<grade.minLvl) return null;
+    if(a.cls.j){ if(!s.j[a.cls.j]) return null; u.j[a.cls.j]--; u.mk[a.cls.j][g]++; return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of another "+a.cls.j]]; }
+    const k=a.cls.b, b=M.btypes[k]; if(!b || !s.b[k] || b.flag==="c" || b.flag==="d") return null;
+    u.b[k]--; u.mk[b.side][g]++;
+    return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of "+(b.name||"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "))]];
+  }
+  if(s!==SOLVER_DEAD && a.kind==="reforge"){
+    if(!solverMarked(s)) return null;
+    const x=solverMarks(s,"prefix")?"prefix":"suffix", g=s.mk[x].findIndex(n=>n>0), u=solverClone(s); u.mk[x][g]--;
+    const drawn=solverAdd(M,u,[x],MARK_GRADES[SOLVER_GRADES[g]].minLvl,"rare"); if(!drawn||!drawn.length) return null;
+    const out=[]; let dead=0;
+    for(const [p,v,why] of drawn){
+      const i=M.T.findIndex((t,k)=>v.t[k] && !u.t[k]);
+      if(i>=0){ v.f[i]=1; out.push([p,v,why+", fractured"]); continue; }
+      if(v.j[x]>u.j[x] && M.leftovers){ v.j[x]--; v.jf[x]++; out.push([p,v,"another "+x+", fractured: it stays for good"]); continue; }
+      dead+=p;
+    }
+    if(dead>0) out.push([dead,SOLVER_DEAD,"a fractured modifier that has to go"]);
+    return out;
+  }
+  if(s!==SOLVER_DEAD && solverMarked(s) && a.kind!=="restart" && a.kind!=="rebuy") return null;
   if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base"]];
   // Another item like the starting one: from any item but that one itself (and pointless when it cannot be finished).
   if(a.kind==="rebuy") return C.startPrice==null||solverKey(s)===M.startKey||M.startPosition===SOLVER_DEAD?null:[[1,solverClone(M.startPosition),"the starting item again"]];
@@ -422,11 +463,12 @@ function solverApart(work){
 function solverGraph(C,opts){ return solverApart(()=>solverGraphOf(C,opts||{})); }
 function solverGraphOf(C,opts){
   const M=solverModel(C), league=C.league||"challenge", maxStates=opts.maxStates||SOLVER_MAX_POSITIONS;
+  M.maxMarks=opts.maxMarks==null?SOLVER_MAX_MARKS:opts.maxMarks;
   // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
   // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
   // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
   const priced=k=>k===NEW_BASE || k===SAME_ITEM || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), notModelled=new Set();
-  const menu=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
+  const offered=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
     // A step the solver has no model for is never offered (see solverOutcomes); it is named so the result can say so.
     if(solverUnmodelled(a)){ Object.keys(a.ledger).filter(k=>/^omen:/.test(k)).forEach(k=>notModelled.add(keyName(k).name)); return false; }
     // Desecration is for a craft that is after a desecrated modifier and has a chance for the reveal: the bones that
@@ -435,6 +477,8 @@ function solverGraphOf(C,opts){
     if(a.kind==="reveal" && !M.des) return false;
     if(a.kind==="desecrate" && !solverBoneFits(M,a)) return false;
     if(a.kind==="annul" && a.side==="des" && !M.des && !C.start.mods.some(m=>m.des)) return false;
+    // A Forgemark of a grade this item's level does not take is no step, and is not named as left out.
+    if(a.kind==="mark"){ const g=MARK_GRADES[a.grade]; if(g.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>g.maxItemLvl || M.ilvl<g.minLvl) return false; }
     const essence=a.kind==="essence_upgrade"||a.kind==="essence_replace", missing=Object.keys(a.ledger).filter(k=>!priced(k));
     if(missing.length && !opts.guessed){
       // Essences are listed only when they could give a target: the others are of no use to this craft anyway.
@@ -447,6 +491,12 @@ function solverGraphOf(C,opts){
     if(essence && !M.T.some(t=>!t.des && t.id===a.targetId && ((a.kind==="essence_upgrade"?t.essU:t.essR)||{}).name===a.essence)) return false;
     return !(a.kind==="essence_replace" && !a.random);
   });
+  // A Forgemark is one step per class of modifier it can replace (the rule functions' menu holds the grades only),
+  // and the Reforge is a step only where a mark is.
+  const marks=M.maxMarks>0 && offered.some(a=>a.kind==="mark"), classes=marks?solverMarkClasses(M):[];
+  const menu=offered.filter(a=>a.kind!=="reforge"||marks).flatMap(a=>a.kind!=="mark"?[a]:classes.map(c=>Object.assign({},a,c)));
+  // (marks: how many Forgemarks per item this search allows, or null when no mark is a step of it.)
+  const marksPerItem=marks?M.maxMarks:offered.some(a=>a.kind==="mark")?0:null;
   const index=new Map(), states=[], acts=[];
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
   const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false, visited=0, ordinary=1;
@@ -480,7 +530,7 @@ function solverGraphOf(C,opts){
             const u=states[act.to[k]]; if(u===SOLVER_DEAD){ to[k]=act.to[k]; continue; }
             // The item in between shares its modifiers with the item underneath (a position is never changed once
             // it is made), and remembers which item that is.
-            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf};
+            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk};
             to[k]=fresh(z); underOf.set(to[k],act.to[k]);
           }
           list.push({m:m2,to,p:act.p,why:act.why});
@@ -519,7 +569,7 @@ function solverGraphOf(C,opts){
   }
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
-  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort()};
+  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort(),marksPerItem};
 }
 const SOLVER_MAX_POSITIONS=40000;
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
@@ -792,7 +842,32 @@ function solverNextAction(C,policy,st){
   const R=policy.solver, s=solverPosition(R.M,st), i=R.index.get(solverKey(s));
   if(s!==SOLVER_DEAD && solverDone(R.M,s)) return {stageId:"solver",kind:"terminal",status:"completed",reason:"targets_satisfied"};
   if(i==null || !R.choice[i]) return {stageId:"solver",kind:"terminal",status:"failed",reason:i==null?"position_not_in_plan":"no_certain_plan_from_here"};
-  return Object.assign({stageId:"solver"},R.menu[R.choice[i].m]);
+  const a=R.menu[R.choice[i].m];
+  if(a.kind==="mark"){ const m=solverMarkTarget(R.M,st,a.cls); return m?Object.assign({stageId:"solver"},a,{modId:m.id}):{stageId:"solver",kind:"terminal",status:"failed",reason:"position_not_in_plan"}; }
+  return Object.assign({stageId:"solver"},a);
+}
+// The classes of modifier a Forgemark can replace in this craft, each with its name in a step: another ordinary
+// modifier on either side, and each kind of modifier that is in a wanted one's way or marked for removal (not a
+// crafted or desecrated one: the planner does not mark those).
+function solverMarkClasses(M){
+  const out=M.sides.map(x=>({cls:{j:x},what:"another "+x}));
+  M.btypes.forEach((b,k)=>{
+    if(b.flag==="c" || b.flag==="d") return;
+    const low=M.T.findIndex(t=>t.lowType===k);
+    out.push({cls:{b:k},what:b.name||(low>=0?"a tier of "+M.T[low].name+" that is too low, or another modifier in its way":"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "))});
+  });
+  return out;
+}
+// The modifier of a real item that a mark of this class replaces: the first ordinary one of that class.
+function solverMarkTarget(M,st,cls){
+  return st.mods.find(m=>{
+    if(m.mark||m.unrevealed||m.unknown||m.fractured||m.crafted||m.des||M.T.some(t=>simSatisfies(m,t.flat))) return false;
+    const named=M.mustGo.get(m.id), mask=solverMask(M,m);
+    if(named!=null) return cls.b===named;
+    if(!mask) return cls.j===m.type;
+    const group=[...(m.groups||[])].sort().join("+");
+    return cls.b===M.btypes.findIndex(b=>b.side===m.type && b.flag==="" && b.group===group && b.mask.join(",")===mask.join(","));
+  })||null;
 }
 function solverPolicy(C,R,label){
   return {version:1,solver:R,stages:[],scope:"full",S:{label:label||"solver"},targets:[],all:[],desKeepers:[],desTargets:[],tools:[],unavailableTools:[],goalError:null,warnings:[]};
@@ -808,6 +883,7 @@ function solverDescribe(M,s){
   for(const x of M.sides){ const n=s.j[x]+s.jc[x]+s.jd[x]; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(s.jd[x]?" (one desecrated)":""));
     if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
   if(s.u) parts.push("an Unrevealed Desecrated modifier");
+  for(const x of M.sides){ const n=solverMarks(s,x); if(n) parts.push(`${n} Forgemark${n>1?"s":""} in place of ${x}es`); }
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the last orb to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
@@ -821,7 +897,9 @@ function solverPositionData(M,s){
     fractured:names(i=>s.f[i]===1),crafted:names(i=>s.c[i]===1),
     blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k],hasToGo:!!b.go})).filter(b=>b.count>0 && b.blocks.length>0),
     toRemove:M.btypes.filter((b,k)=>b.name && s.b[k]>0).map(b=>b.name),
-    others,pending:s.pend,unrevealed:!!s.u};
+    others,pending:s.pend,unrevealed:!!s.u,
+    // Forgemarks on the item, by side and grade (present only when there is one).
+    ...(solverMarked(s)?{marks:{prefix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.prefix[i]])),suffix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.suffix[i]]))}}:{})};
 }
 // What a ledger key stands for, by in-game name; the two items the planner buys to start over are named in words.
 function solverToolName(k){ return k===NEW_BASE?"a fresh base":k===SAME_ITEM?"another item like the starting one":keyName(k).name; }
@@ -833,6 +911,8 @@ function solverStepText(a){
   if(a.kind==="reveal") return "reveal at the Well of Souls"+(a.echoes?" with Omen of Abyssal Echoes":"");
   if(a.kind==="restart") return "start over on a fresh base";
   if(a.kind==="rebuy") return "start over on another item like the starting one";
+  if(a.kind==="reforge") return "reforge at the Reforging Bench";
+  if(a.kind==="mark") return solverTools(a).join(" + ")+" on "+(a.what||"a modifier of your choice");
   const names=solverTools(a), omens=names.filter(n=>/^Omen /.test(n)), rest=names.filter(n=>!/^Omen /.test(n));
   return rest.join(" + ")+(omens.length?" with "+omens.join(" and "):"");
 }
@@ -868,27 +948,180 @@ function solverResults(R,i,a){
   const before=R.menu[a.m].kind==="alch"?solverFresh(R.M):R.states[i];
   return [...cur].map(([j,p])=>[p,j,R.states[j]===SOLVER_DEAD||before===SOLVER_DEAD?"an item that can no longer be finished":solverAddedText(R.M,before,R.states[j])]);
 }
-// The positions the plan passes through, most likely first, each with its step and where every result leads.
-// A position is listed when the chance of reaching it along some line of results is at least minChance.
-// The results of a step are those after every modifier it adds (see solverResults).
-function solverBranches(R,opts){
-  opts=opts||{}; const minChance=opts.minChance==null?0.01:opts.minChance, max=opts.max||60;
-  const reach=new Map([[R.start,1]]), order=[R.start], out=[];
-  for(let n=0;n<order.length && out.length<max;n++){
-    const i=order[n], a=R.choice[i], pr=reach.get(i);
-    const position=solverPositionData(R.M,R.states[i]);
-    if(R.done[i]){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,done:true,toGo:0}); continue; }
-    if(!a){ out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,stuck:true,toGo:R.V[i]}); continue; }
-    const step=R.menu[a.m], results=[];
-    for(const [p,j,what] of solverResults(R,i,a)){
-      results.push({chance:p,what,to:j,done:!!R.done[j]});
-      if(j!==i && !reach.has(j) && pr*p>=minChance){ reach.set(j,pr*p); order.push(j); }
+// ---------- which items a craft passes through ----------
+// The plan as a chain over the items it can reach from the start: for each, where its step leads and how likely.
+// (Item 0 is the start. A finished item, and one the plan has no step for, lead nowhere.)
+function solverPlanChain(R){
+  const ids=[R.start], at=new Map([[R.start,0]]), succ=[], results=[];
+  for(let n=0;n<ids.length;n++){
+    const i=ids[n], a=R.choice[i];
+    if(R.done[i] || !a){ succ.push([]); results.push(null); continue; }
+    const list=solverResults(R,i,a), merged=new Map();
+    for(const [p,j] of list){ if(!at.has(j)){ at.set(j,ids.length); ids.push(j); } const v=at.get(j); merged.set(v,(merged.get(v)||0)+p); }
+    succ.push([...merged]); results.push(list);
+  }
+  return {ids,at,succ,results};
+}
+// A craft is a run of attempts: each begins at the start and ends when the item is finished or the plan is back at
+// the start (it started over, or bought the starting item again). Within one attempt the items fall into groups
+// that can come back to each other; the groups are given here so that each comes after every group it can lead to.
+function solverLoops(succ){
+  const n=succ.length, num=new Int32Array(n).fill(-1), low=new Int32Array(n), on=new Uint8Array(n), stack=[], out=[]; let counter=0;
+  for(let root=0;root<n;root++){
+    if(num[root]>=0) continue;
+    const work=[[root,0]]; num[root]=low[root]=counter++; stack.push(root); on[root]=1;
+    while(work.length){
+      const top=work[work.length-1], v=top[0], list=succ[v];
+      if(top[1]<list.length){
+        const w=list[top[1]++][0]; if(w===0 || w===v) continue;           // back at the start: the attempt is over
+        if(num[w]<0){ num[w]=low[w]=counter++; stack.push(w); on[w]=1; work.push([w,0]); }
+        else if(on[w] && num[w]<low[v]) low[v]=num[w];
+      } else {
+        work.pop(); if(work.length){ const u=work[work.length-1][0]; if(low[v]<low[u]) low[u]=low[v]; }
+        if(low[v]===num[v]){ const group=[]; let w; do{ w=stack.pop(); on[w]=0; group.push(w); }while(w!==v); out.push(group); }
+      }
     }
-    results.sort((x,y)=>y.chance-x.chance);
-    out.push({id:i,item:solverDescribe(R.M,R.states[i]),position,chance:pr,step:solverStepText(step),kind:step.kind,tools:solverTools(step),
-      ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results});
   }
   return out;
+}
+// For a group of items that lead back to each other within an attempt: how often an attempt that is at item w is
+// at item v before it leaves the group, for every pair (the inverse of "one minus the chances of going from one to
+// the other", worked out by elimination). For a single item that is 1 / (1 - the chance of staying on it).
+// A group too large to work out that way (more than 400 items) is given as null and handled by repeated passes.
+function solverLoopVisits(chain,group,local){
+  const m=group.length;
+  // (A step on the start that leaves the item as it is: the attempt is over and the next one begins, like any other
+  // way back to the start. So the start never "stays".)
+  if(m===1){ let self=0; if(group[0]!==0) for(const [j,p] of chain.succ[group[0]]) if(j===group[0]) self+=p; return Float64Array.of(self>=1-1e-15?1:1/(1-self)); }
+  if(m>400) return null;
+  const A=new Float64Array(m*m), B=new Float64Array(m*m), inGroup=new Set(group);
+  for(let x=0;x<m;x++){ A[x*m+x]=1; B[x*m+x]=1; for(const [j,p] of chain.succ[group[x]]) if(inGroup.has(j)) A[x*m+local[j]]-=p; }
+  for(let c=0;c<m;c++){
+    let pivot=c; for(let r=c+1;r<m;r++) if(Math.abs(A[r*m+c])>Math.abs(A[pivot*m+c])) pivot=r;
+    if(pivot!==c) for(let k=0;k<m;k++){ let t=A[c*m+k]; A[c*m+k]=A[pivot*m+k]; A[pivot*m+k]=t; t=B[c*m+k]; B[c*m+k]=B[pivot*m+k]; B[pivot*m+k]=t; }
+    const d=A[c*m+c]; if(Math.abs(d)<1e-300) return null;
+    for(let k=0;k<m;k++){ A[c*m+k]/=d; B[c*m+k]/=d; }
+    for(let r=0;r<m;r++){ const f=A[r*m+c]; if(r===c || f===0) continue; for(let k=0;k<m;k++){ A[r*m+k]-=f*A[c*m+k]; B[r*m+k]-=f*B[c*m+k]; } }
+  }
+  return B;
+}
+// How a craft that follows the plan passes through the items, restarts included.
+//   chance[v]  the chance that the craft comes to item v at least once before it is finished
+//   visits[v]  how often a finished craft has been at item v, on average
+//   counts     for every tool of the plan, how many of it a finished craft has used, on average
+// A craft is a run of attempts, each from the start until the item is finished or the plan is back at the start.
+// With a the chance that one attempt comes to the item, g the chance that an attempt which is at the item finishes
+// before it is back at the start, and q the chance that an attempt finishes, the craft comes to the item with
+// chance a / (q + a (1 - g)). a is the number of times an attempt is at the item, divided by the number of times an
+// attempt that is at it is at it. All of it is exact (elimination within each group of items that lead back to
+// each other); only in a group of more than 400 such items, which no craft tried so far has, a is taken a little
+// too high.
+function solverPassing(R){
+  const chain=solverPlanChain(R), loops=solverLoops(chain.succ), n=chain.succ.length;
+  const groupOf=new Int32Array(n), local=new Int32Array(n); loops.forEach((group,k)=>group.forEach((v,x)=>{ groupOf[v]=k; local[v]=x; }));
+  const inside=loops.map(group=>solverLoopVisits(chain,group,local));
+  const selfOf=v=>{ let self=0; if(v!==0) for(const [j,p] of chain.succ[v]) if(j===v) self+=p; return self; };
+  const into=chain.succ.map(()=>[]); chain.succ.forEach((list,u)=>list.forEach(([v,p])=>{ if(v!==0 && v!==u) into[v].push([u,p]); }));
+  // How often one attempt is at each item: groups in the order an attempt meets them.
+  const perAttempt=new Float64Array(n);
+  for(let k=loops.length-1;k>=0;k--){
+    const group=loops[k], m=group.length, B=inside[k];
+    const entering=group.map(v=>{ let sum=v===0?1:0; for(const [u,p] of into[v]) if(groupOf[u]!==k) sum+=p*perAttempt[u]; return sum; });
+    if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=entering[w]*B[w*m+x]; perAttempt[group[x]]=sum; }
+    else for(let sweep=0;sweep<20000;sweep++){ let change=0;
+      for(let x=0;x<m;x++){ const v=group[x]; let sum=entering[x]; for(const [u,p] of into[v]) if(groupOf[u]===k) sum+=p*perAttempt[u]; const y=sum/(1-Math.min(selfOf(v),1-1e-15)), d=Math.abs(y-perAttempt[v]); if(d>change) change=d; perAttempt[v]=y; }
+      if(change<1e-13) break; }
+  }
+  // The chance that an attempt which is at an item finishes before it is back at the start: groups from the end.
+  const finishes=new Float64Array(n);
+  for(let k=0;k<loops.length;k++){
+    const group=loops[k], m=group.length, B=inside[k];
+    if(m===1 && !chain.results[group[0]]){ finishes[group[0]]=R.done[chain.ids[group[0]]]?1:0; continue; }
+    const leaving=group.map(v=>{ let sum=0; for(const [j,p] of chain.succ[v]) if(j!==0 && groupOf[j]!==k) sum+=p*finishes[j]; return sum; });
+    if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=B[x*m+w]*leaving[w]; finishes[group[x]]=sum; }
+    else for(let sweep=0;sweep<20000;sweep++){ let change=0;
+      for(let x=0;x<m;x++){ const v=group[x]; let sum=leaving[x]; for(const [j,p] of chain.succ[v]) if(j!==v && j!==0 && groupOf[j]===k) sum+=p*finishes[j]; const y=sum/(1-Math.min(selfOf(v),1-1e-15)), d=Math.abs(y-finishes[v]); if(d>change) change=d; finishes[v]=y; }
+      if(change<1e-15) break; }
+  }
+  const q=finishes[0], chance=new Float64Array(n), visits=new Float64Array(n);
+  for(let v=0;v<n;v++){
+    const k=groupOf[v], m=loops[k].length, B=inside[k], own=B?B[local[v]*m+local[v]]:1/(1-Math.min(selfOf(v),1-1e-15));
+    const a=Math.min(1,perAttempt[v]/own);
+    chance[v]=v===0?1:a>0?Math.min(1,a/(q+a*(1-finishes[v]))):0;
+    visits[v]=q>0?perAttempt[v]/q:0;
+  }
+  const counts={};
+  chain.ids.forEach((i,v)=>{ if(!chain.results[v]) return; const ledger=R.menu[R.choice[i].m].ledger; for(const key in ledger){ const name=solverToolName(key); counts[name]=(counts[name]||0)+ledger[key]*visits[v]; } });
+  return {chain,chance,visits,counts,finishes:q};
+}
+// The items the plan lists, each with its step and where every result leads (after every modifier the step adds,
+// see solverResults). chance is the chance that a craft passes through the item before it is finished, counting
+// every time it starts over: an item on the way to the goal scores high however many bases the craft uses up,
+// and rare side paths stay out.
+//   opts.minChance  an item is listed when that chance is at least this (default 1 in 100)
+//   opts.max        and at most this many of them (default 24), chosen as said below; what the three guarantees
+//                   need comes on top
+// Three things are then made sure of, whatever that leaves out: every tool that at least half of all finished crafts
+// use is in a listed step; the likeliest finished item is listed with the whole line of items that leads to it from
+// the start; and from every listed item there is a way to a finished item through listed items.
+function solverBranches(R,opts,passing){
+  opts=opts||{}; const minChance=opts.minChance==null?0.01:opts.minChance, max=opts.max||24;
+  const P=passing||solverPassing(R), chain=P.chain, n=chain.succ.length, listed=new Set([0]);
+  // Items that show the same wanted modifiers and take the same step read as one (a page shows them as one card):
+  // "the +4 is on, the essence's modifier is missing: use the essence", whatever else is on the item. Such a kind
+  // of item is ranked by the chance that a craft passes through any of them (taken as the sum of their chances, 1
+  // at most), so that a step every craft takes is listed even where each single item it is taken on is rare. First
+  // the likeliest item of every kind, kinds in that order; then the remaining items, likeliest first.
+  const isDone=v=>!!R.done[chain.ids[v]];
+  const kindOf=v=>{ const i=chain.ids[v], st=R.states[i], a=R.choice[i], step=isDone(v)?"done":a?solverStepText(R.menu[a.m]):"stuck";
+    return st===SOLVER_DEAD?"dead|"+step:st.r+"|"+st.t.join("")+"|"+st.f.join("")+"|"+R.M.T.map((t,k)=>solverBlocked(R.M,st,k)?1:0).join("")+"|"+step; };
+  const kinds=new Map(); for(let v=1;v<n;v++) if(P.chance[v]>=minChance){ const key=kindOf(v); if(!kinds.has(key)) kinds.set(key,[]); kinds.get(key).push(v); }
+  const byChance=(x,y)=>P.chance[y]-P.chance[x] || x-y;
+  const ranked=[...kinds.values()].map(members=>({members:members.sort(byChance),weight:Math.min(1,members.reduce((sum,v)=>sum+P.chance[v],0))}))
+    .sort((x,y)=>y.weight-x.weight || byChance(x.members[0],y.members[0]));
+  for(const kind of ranked){ if(listed.size>=max) break; listed.add(kind.members[0]); }
+  for(const v of ranked.flatMap(kind=>kind.members.slice(1)).sort(byChance)){ if(listed.size>=max) break; listed.add(v); }
+  let ending=-1; for(let v=0;v<n;v++) if(isDone(v) && (ending<0 || P.chance[v]>P.chance[ending])) ending=v;
+  if(ending>=0) listed.add(ending);
+  // Every tool of which a finished craft uses half a piece or more on average (so, every tool that at least half of
+  // all finished crafts use): the likeliest item whose step uses it.
+  const ledgerOf=v=>chain.results[v]?R.menu[R.choice[chain.ids[v]].m].ledger:{};
+  for(const key of new Set(chain.ids.flatMap((i,v)=>Object.keys(ledgerOf(v))))){
+    if(!(P.counts[solverToolName(key)]>=0.5) || [...listed].some(v=>key in ledgerOf(v))) continue;
+    let best=-1; for(let v=0;v<n;v++) if(key in ledgerOf(v) && (best<0 || P.chance[v]>P.chance[best])) best=v;
+    if(best>=0) listed.add(best);
+  }
+  // The likeliest line of results from the start to each item.
+  const reach=new Float64Array(n), from=new Int32Array(n).fill(-1); reach[0]=1;
+  for(let changed=true, pass=0; changed && pass<n; pass++){ changed=false;
+    for(let u=0;u<n;u++) if(reach[u]>0) for(const [v,p] of chain.succ[u]) if(v!==u && reach[u]*p>reach[v]*(1+1e-12)){ reach[v]=reach[u]*p; from[v]=u; changed=true; } }
+  // From every listed item to a finished one through listed items. A listed finished item comes with the whole line
+  // from the start (how a craft that ends there goes; listed below), and the items on such a line have their way.
+  // Every other listed item gets the shortest way to one of them (often: start over, and on from the start), or to
+  // a finished item of its own.
+  const settled=new Set(); for(const d of listed) if(isDone(d)) for(let u=d; u>=0 && !settled.has(u); u=from[u]) settled.add(u);
+  const far=new Int32Array(n).fill(-1), next=new Int32Array(n).fill(-1), queue=[];
+  for(let v=0;v<n;v++) if(settled.has(v) || isDone(v)){ far[v]=0; queue.push(v); }
+  const before=chain.succ.map(()=>[]); chain.succ.forEach((list,u)=>list.forEach(([v,p])=>{ if(v!==u) before[v].push([u,p]); }));
+  for(let k=0;k<queue.length;k++){ const v=queue[k]; for(const [u] of before[v]) if(far[u]<0){ far[u]=far[v]+1; queue.push(u); } }
+  for(let u=0;u<n;u++) if(far[u]>0){ let best=0; for(const [v,p] of chain.succ[u]) if(v!==u && far[v]===far[u]-1 && p>best){ best=p; next[u]=v; } }
+  for(const v of [...listed].sort((x,y)=>far[x]-far[y] || x-y)) for(let w=v; w>=0 && !settled.has(w); w=next[w]){ settled.add(w); listed.add(w); }
+  // The whole line from the start to every listed finished item.
+  for(const v of [...listed]) if(isDone(v)) for(let u=from[v]; u>0; u=from[u]) listed.add(u);
+  // In the order a craft comes to them: from the start, each step's likeliest result first.
+  const order=[0], seen=new Set([0]);
+  // (An item that this walk through the listed items does not come to follows after them, likeliest first, with
+  // whatever the walk comes to from it.)
+  const walk=()=>{ for(let k=0;k<order.length;k++) for(const [w] of [...chain.succ[order[k]]].sort((x,y)=>y[1]-x[1] || x[0]-y[0])) if(listed.has(w) && !seen.has(w)){ seen.add(w); order.push(w); } };
+  walk();
+  for(const v of [...listed].sort((x,y)=>P.chance[y]-P.chance[x] || x-y)) if(!seen.has(v)){ seen.add(v); order.push(v); walk(); }
+  return order.map(v=>{
+    const i=chain.ids[v], a=R.choice[i], entry={id:i,item:solverDescribe(R.M,R.states[i]),position:solverPositionData(R.M,R.states[i]),chance:P.chance[v]};
+    if(R.done[i]) return Object.assign(entry,{done:true,toGo:0});
+    if(!a) return Object.assign(entry,{stuck:true,toGo:R.V[i]});
+    const step=R.menu[a.m], results=chain.results[v].map(([p,j,what])=>({chance:p,what,to:j,done:!!R.done[j]})).sort((x,y)=>y.chance-x.chance);
+    return Object.assign(entry,{step:solverStepText(step),kind:step.kind,tools:solverTools(step),ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results});
+  });
 }
 // The steps (entries of the menu) the plan can take from the positions it can reach.
 function solverPlanMenu(R){
@@ -945,6 +1178,7 @@ function solverDesecration(C){
 }
 // What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
 // the solver's.
+const FORGEMARK_NOTE="Forgemarks, not confirmed in game: that the new modifier comes on the side of the modifier that was marked, and that the usual weights decide which modifier it is. The plan takes both as given; treat its numbers for these steps as a best reading. It marks ordinary modifiers on Rare items only, does nothing but mark and reforge while a mark is on the item, and takes several marks to be turned one after another.";
 const ESSENCE_REMOVAL_NOTE="A Perfect Essence, a Corrupted Essence or an Alloy removes one modifier before it adds its own: one on the side its Crystallisation omen names, or any one without an omen. Which one is assumed to be equally likely among those it can remove.";
 function solverCaveats(C,R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
@@ -954,6 +1188,8 @@ function solverCaveats(C,R){
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
   if(kinds.has("essence_replace")) out.push(ESSENCE_REMOVAL_NOTE);
+  if(kinds.has("mark")) out.push(FORGEMARK_NOTE+(R.marksPerItem===1?" For this craft it places one mark per item at most: with two the search grows past its limit.":" It places two marks per item at most."));
+  if(R.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
   if(kinds.has("desecrate")){
     out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers the desecrated modifier you asked for`
       +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");
@@ -1040,7 +1276,11 @@ function solverPlanOf(C,opts){
   // A desecrated modifier above the item's level cannot be revealed on it.
   const hoped=C.desChance!=null?craftDesToAdd(C):null;
   if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"},setting);
-  const clock=opts.now||Date.now, began=clock(), G=solverGraph(C,opts);
+  const clock=opts.now||Date.now, began=clock(); let G=solverGraph(C,opts);
+  // Forgemarks multiply the items to work out. A search that grows past the limit with two marks per item is made
+  // again with one, and then with none: a craft that can be worked out without marks always is, and the plan says
+  // how many marks per item it considered.
+  for(let fewer=(G.marksPerItem||0)-1; G.limited==="positions" && fewer>=0 && opts.maxMarks==null; fewer--) G=solverGraph(C,Object.assign({},opts,{maxMarks:fewer}));
   if(G.limited) return Object.assign({ok:false,reason:"search-limited",detail:G.limited,positions:G.positions},setting);
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
   const R=solverSolve(G,null,opts.maxMs>0?Object.assign({},opts,{maxMs:Math.max(1,opts.maxMs-(clock()-began))}):opts);
@@ -1048,9 +1288,13 @@ function solverPlanOf(C,opts){
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE||k===SAME_ITEM?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=sourceOf(k); });
   const guessed=Object.keys(sources).filter(n=>sources[n]==="guess"), dated=Object.keys(sources).filter(n=>sources[n]==="builtin");
+  const passing=solverPassing(R);
   return {ok:true,expected:R.expected,positions:R.positions,converged:R.converged,
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
     leftOut:G.leftOut,builtinPrices:dated,
+    // Forgemarks: how many per item the search considered (two unless that made it too large; 0: left out for size;
+    // null: not a step of this craft, or without a price).
+    marksPerItem:G.marksPerItem,
     // Tools the solver has no model for (today: Omen of Whittling); the staged plans can use them, the solver cannot.
     notModelled:G.notModelled,
     // A desecrated modifier that has yet to be added is not part of the search: the plan covers the ordinary
@@ -1059,7 +1303,10 @@ function solverPlanOf(C,opts){
     conditional:C.desChance==null && !!craftDesToAdd(C),
     // What the plan says about the desecrated modifier: one try, clearing a miss, and whether the bone is in the plan.
     desecration:solverDesecration(C),
-    steps:solverBranches(R,opts),tools:Object.keys(sources),priceSources:sources,
+    steps:solverBranches(R,opts,passing),tools:Object.keys(sources),priceSources:sources,
+    // For every tool of the plan, how many of it a finished craft has used on average (restarts included); exact,
+    // from the plan itself. (solverSimulate counts the same by playing the plan out.)
+    expectedCounts:passing.counts,
     oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
     // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
@@ -1182,7 +1429,7 @@ function solverPlanHTML(plan,simulated){
     return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p>${plan&&plan.goalNotes?`<p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>`:""}</div>`;
   }
   const pct=x=>x>=0.995?"100%":x<0.005?"<1%":Math.round(x*100)+"%";
-  const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>${s.kind==="restart"||s.kind==="rebuy"||s.kind==="reveal"?"":"use "}<b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
+  const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>${s.kind==="restart"||s.kind==="rebuy"||s.kind==="reveal"||s.kind==="reforge"?"":"use "}<b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
     `<br><span class="legend">${(s.results||[]).slice(0,4).map(r=>pct(r.chance)+" "+escapeHTML(r.what)).join(" · ")}</span></li>`).join("");
   // The played-out average with its margin, and what the two numbers say about each other.
   const check=simulated?solverCheck(plan.expected,simulated):null;

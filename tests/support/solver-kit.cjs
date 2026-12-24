@@ -90,4 +90,50 @@ function desRing(E, opts, more) {
   return {C, wanted};
 }
 
-module.exports = {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
+// A plan played out on full items, trial by trial: for every item of the plan the share of finished crafts that
+// passed through it, for every tool the share that used it and how many they used on average (with its standard
+// error). Independent of the solver's own figures for the same things.
+function playedThrough(E, C, S, trials, seed) {
+  const policy = E.solverPolicy(C, S), rng = E.mulberry(seed), passed = new Map(), tools = new Map(); let finished = 0;
+  for (let t = 0; t < trials; t++) {
+    const trial = E.simTrial(C, policy, rng, {trace: true, maxActions: 400000});
+    if (trial.status !== 'completed') continue;
+    finished++;
+    const ids = new Set([S.start]);
+    for (const step of trial.trace) { const i = S.index.get(E.solverKey(E.solverPosition(S.M, step.state))); if (i != null) ids.add(i); }
+    for (const i of ids) passed.set(i, (passed.get(i) || 0) + 1);
+    for (const [key, count] of Object.entries(trial.counts)) {
+      const name = E.context.solverToolName(key), x = tools.get(name) || {crafts: 0, sum: 0, squares: 0};
+      if (count > 0) x.crafts++; x.sum += count; x.squares += count * count; tools.set(name, x);
+    }
+  }
+  const share = {}, mean = {}, error = {};
+  for (const [name, x] of tools) { share[name] = x.crafts / finished; mean[name] = x.sum / finished; error[name] = Math.sqrt(Math.max(0, x.squares / finished - mean[name] * mean[name]) / finished); }
+  return {finished, passed: i => (passed.get(i) || 0) / finished, share, mean, error};
+}
+// What the list of a plan's steps has to be, whatever the craft (returns the tools named in listed steps):
+// the start comes first; a finished item is listed, and every listed finished item can be come to from the start
+// through listed items; from every listed item a listed way leads to a finished one; a tool of which a finished
+// craft uses half a piece or more on average is in a listed step.
+function checkListedSteps(assert, plan, what) {
+  const steps = [...plan.steps], byId = new Map(steps.map(s => [s.id, s]));
+  assert.equal(steps[0].id, plan.solution.start, `${what}: the start comes first`);
+  assert.equal(byId.size, steps.length, `${what}: no item is listed twice`);
+  for (const s of steps) assert.ok(s.chance > 0 && s.chance <= 1 + 1e-12, `${what}: ${s.item}: chance ${s.chance}`);
+  assert.ok(Math.abs(steps[0].chance - 1) < 1e-12);
+  // From the start through listed items.
+  const fromStart = new Set([steps[0].id]), queue = [steps[0]];
+  while (queue.length) for (const r of queue.pop().results || []) if (byId.has(r.to) && !fromStart.has(r.to)) { fromStart.add(r.to); queue.push(byId.get(r.to)); }
+  assert.deepEqual(steps.filter(s => s.done && !fromStart.has(s.id)).map(s => s.item), [], `${what}: every listed finished item can be come to from the start through listed items`);
+  // To a finished item through listed items.
+  const finishes = new Set(steps.filter(s => s.done).map(s => s.id));
+  assert.ok(finishes.size > 0, `${what}: a finished item is listed`);
+  for (let grew = true; grew;) { grew = false; for (const s of steps) if (!finishes.has(s.id) && (s.results || []).some(r => finishes.has(r.to))) { finishes.add(s.id); grew = true; } }
+  assert.deepEqual(steps.filter(s => !finishes.has(s.id)).map(s => s.item), [], `${what}: from every listed item a listed way leads to a finished one`);
+  // The tools.
+  const named = new Set(steps.flatMap(s => s.tools || []));
+  for (const [tool, count] of Object.entries(plan.expectedCounts)) if (count >= 0.5) assert.ok(named.has(tool), `${what}: ${tool} (${count.toFixed(2)} per finished craft) is in a listed step`);
+  return named;
+}
+
+module.exports = {playedThrough, checkListedSteps, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};

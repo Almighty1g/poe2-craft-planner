@@ -11,6 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
 const {prng, pick, randomStart, contextOf} = require('./support/random-crafts.cjs');
+const {playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
 const {MARKETS} = require('./support/markets.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const checker = require('./checker/rules.cjs');
@@ -479,4 +480,57 @@ test('the same mace with 30% reduced Attribute Requirements as well: dearer, and
       assert.ok(requirement && requirement.ti <= 1, '30% or 35%');
     }
   }
+});
+
+test('the listed steps tell how to finish: on the owner\'s mace, which uses up some fifty bases, the essence step is listed, and the list\'s chances are those of crafts played out', () => {
+  // At the prices of the review: the essence at 3.14 ex, the omen at 67.5 ex, a mace of item level 81. One base in
+  // fifty or so gets the +4, so counted from one fresh base every item with the +4 is rarer than one in a hundred;
+  // yet every finished craft passes through one of them.
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [ABRASION]: 3.14, [SINISTRAL]: 67.5, [DEXTRAL]: 67.5});
+  const mace = baseNamed(E, 'One Hand Mace'), raw = name => mace.mods.find(m => m.name === name && !m.des);
+  const C = Object.assign(E.planContext(mace, [], [], [E.flatten(raw(MELEE), 0), E.flatten(raw(EXTRA), 0)], 81, 'normal', 'custom', {basePrice: 4, leftovers: true}), {league: 'challenge'});
+  const plan = E.solvePlan(C), S = plan.solution;
+  assert.equal(plan.ok, true, plan.reason);
+  assert.ok(plan.expectedCounts['a fresh base'] > 30, `${plan.expectedCounts['a fresh base'].toFixed(1)} bases per finished mace`);
+  // The essence and its omen: one of each per finished mace, and in the list.
+  assert.ok(Math.abs(plan.expectedCounts[ABRASION] - 1) < 1e-9 && Math.abs(plan.expectedCounts[SINISTRAL] - 1) < 1e-9);
+  const named = checkListedSteps(assert, plan, 'the owner\'s mace');
+  assert.ok(named.has(ABRASION) && named.has(SINISTRAL), [...named].join(', '));
+  const essence = plan.steps.filter(s => !s.done && s.tools.includes(ABRASION)), finished = plan.steps.filter(s => s.done);
+  assert.ok(essence.length >= 1 && essence.every(s => s.kind === 'essence_replace' && /Perfect Essence of Abrasion with Omen of Sinistral Crystallisation/.test(s.step)));
+  assert.ok(finished.length >= 1 && plan.steps.length <= 30, `${plan.steps.length} items listed`);
+  // Asked for every item that one craft in a hundred passes through: every finished mace passes through exactly
+  // one of the essence steps and ends on exactly one finished item, so their chances add up to 1.
+  const all = E.solvePlan(C, {max: 500}), sum = list => list.reduce((n, s) => n + s.chance, 0);
+  const allEssence = all.steps.filter(s => !s.done && s.tools.includes(ABRASION)), allFinished = all.steps.filter(s => s.done);
+  assert.ok(allEssence.length >= 6 && sum(allEssence) > 0.97 && sum(allEssence) <= 1 + 1e-9, `${allEssence.length} essence steps: ${sum(allEssence).toFixed(3)} of all finished maces`);
+  assert.ok(sum(allFinished) > 0.97 && sum(allFinished) <= 1 + 1e-9, `the finished items: ${sum(allFinished).toFixed(3)}`);
+  // The list as it comes is shorter and leaves out no kind of step: items that show the same wanted modifiers and
+  // take the same step read as one, and every such kind of the long list is in the short one.
+  const kinds = list => new Set(list.map(s => [...s.position.on].join('+') + '|' + [...s.position.blocked].join('+') + '|' + s.position.rarity + '|' + (s.done ? 'done' : s.step)));
+  assert.ok(all.steps.length > plan.steps.length); assert.deepEqual([...kinds(plan.steps)].sort(), [...kinds(all.steps)].sort());
+  // With still less room the way to a finished mace is there all the same, and it is the likeliest finished mace.
+  const short = E.solvePlan(C, {max: 6}), likeliest = allFinished.slice().sort((x, y) => y.chance - x.chance)[0];
+  assert.ok(short.steps.length < plan.steps.length, `${short.steps.length} items`);
+  assert.ok(checkListedSteps(assert, short, 'the short list').has(ABRASION));
+  assert.ok(plan.steps.some(s => s.id === likeliest.id) && short.steps.some(s => s.id === likeliest.id), 'the likeliest finished item is listed');
+  assert.deepEqual([...short.steps].filter(s => s.done).map(s => s.id), [likeliest.id], 'and with so little room no other');
+  // The threshold: asked for the items that one craft in five passes through, the list holds every such item and
+  // fewer items than the list from one in a hundred.
+  const common = E.solvePlan(C, {max: 500, minChance: 0.2}), ids = new Set(common.steps.map(s => s.id));
+  assert.ok(common.steps.length < all.steps.length, `${common.steps.length} items from one in five, ${all.steps.length} from one in a hundred`);
+  for (const s of all.steps) if (s.chance >= 0.2) assert.ok(ids.has(s.id), s.item);
+  checkListedSteps(assert, common, 'the list from one in five');
+  // Played out 2,500 times: for every listed item the share of finished maces that passed through it, and for every
+  // tool the number a finished mace used, are what the plan says.
+  const played = playedThrough(E, C, S, 2500, 41);
+  assert.equal(played.finished, 2500);
+  for (const s of plan.steps) {
+    const seen = played.passed(s.id), margin = 4 * Math.sqrt(Math.max(s.chance * (1 - s.chance), 1e-4) / played.finished) + 0.003;
+    assert.ok(Math.abs(seen - s.chance) <= margin, `${s.item}: ${(100 * s.chance).toFixed(1)} % by the plan, ${(100 * seen).toFixed(1)} % played out`);
+  }
+  for (const [tool, count] of Object.entries(plan.expectedCounts))
+    assert.ok(Math.abs((played.mean[tool] || 0) - count) <= 4 * (played.error[tool] || 0) + 0.02 * count + 0.01, `${tool}: ${count.toFixed(2)} by the plan, ${(played.mean[tool] || 0).toFixed(2)} ± ${(played.error[tool] || 0).toFixed(2)} played out`);
+  // A tool that half of the finished maces used or more is in a listed step.
+  for (const [tool, share] of Object.entries(played.share)) if (share >= 0.5) assert.ok(named.has(tool), `${tool}: used by ${(100 * share).toFixed(0)} % of the finished maces`);
 });
