@@ -15,7 +15,7 @@ const rules = require('./rules.cjs');
 // an Exalted Orb with Omen of Greater Exaltation and its second modifier).
 // A modifier as one word: its id and tier, or which of the two unnamed desecrated modifiers it is (rules.cjs).
 const key = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier}`;
-const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
+const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
 const resultKey = r => [r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
 const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ');
 // Everything a step could do at that point, with the chances, as one comparable line.

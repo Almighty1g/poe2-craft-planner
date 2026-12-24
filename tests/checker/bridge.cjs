@@ -12,7 +12,7 @@ function itemOf(E, C, st) {
 }
 // One modifier. The engine's stand-ins (an Unrevealed Desecrated modifier, a revealed one that was not asked for, a
 // Forgemark) become the checker's.
-const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: false} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
+const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: false, ...(m.keeps ? {keeps: {id: m.keeps.id, tier: m.keeps.ti}} : {})} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
   : m.unknown ? {unknownDesecrated: true, side: m.type, crafted: !!m.crafted, fractured: !!m.fractured} : {id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured};
 // The in-game names of what a step uses up, from the engine's ledger of that step. Four steps use up no currency:
 // a further modifier that the last orb owes (kind "roll", empty ledger), a fresh base (ledger "base:new"), another
@@ -36,7 +36,7 @@ const optionsOf = (E, C, item, modId) => { const wanted = E.craftDesWanted(C), t
   return {league: C.league || 'challenge', start: itemOf(E, C, E.craftStart(C)), wanted: wanted ? {id: wanted.id, tier} : null, chosen: item ? chosenOn(item, modId) : null}; };
 // A modifier as one word, the same for the engine's and the checker's: its id and tier, or which stand-in it is.
 const modKey = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.unknown || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier == null ? m.ti : m.tier}`;
-const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
+const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
 const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
 const marks = m => (m.crafted ? 'c' : '') + (m.fractured ? 'f' : '');

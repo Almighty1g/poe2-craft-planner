@@ -148,6 +148,10 @@ const MARKS = {
   'Scarlet Hide': {kind: 'armour', grade: 'plain', maxItemLevel: 64}, 'Incurable Hide': {kind: 'armour', grade: 'greater', minLevel: 35}, 'Undying Hide': {kind: 'armour', grade: 'perfect', minLevel: 50},
   'Vermilion Gold': {kind: 'jewellery', grade: 'plain', maxItemLevel: 64}, 'Auric Gold': {kind: 'jewellery', grade: 'greater', minLevel: 35}, 'Eternal Gold': {kind: 'jewellery', grade: 'perfect', minLevel: 50},
   'Raw Bloodstone': {kind: 'jewel', grade: 'plain'},
+  // [item] "Apply an Upgrading Forgemark to a modifier of your choice on a Weapon or Quiver, allowing you to upgrade the
+  // tier of the modifier at the Reforging Bench"; "... on an Armour or Belt"; "... on an Amulet or Ring". [glossary:
+  // Upgrading Forgemarks] "cannot be used on items higher than item level 35".
+  'Sanguar Resin': {kind: 'weapon', grade: 'upgrading', maxItemLevel: 35}, 'Sanguar Thread': {kind: 'armour', grade: 'upgrading', maxItemLevel: 35}, 'Sanguar Oil': {kind: 'jewellery', grade: 'upgrading', maxItemLevel: 35},
 };
 // The Reforge is done at a bench and uses nothing up.
 const REFORGE = 'the Reforging Bench';
@@ -166,12 +170,14 @@ const rawOf = (item, m) => {
 // one the craft wants ({unknownDesecrated: true, side}). Both hold a slot on their side and count as desecrated;
 // their group and level are not known.
 // A third one is a Forgemark ({mark: grade, side}): an unfinished modifier that holds the slot of the one it replaced.
+// An Upgrading Forgemark is on a modifier that stays what it is ({mark: 'upgrading', side, keeps: {id, tier}}): its group
+// is still on the item.
 const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark);
 const sideOf = (item, m) => unnamed(m) ? m.side : rawOf(item, m).type;
 const levelOf = (item, m) => unnamed(m) ? null : rawOf(item, m).tiers[m.tier].ilvl;
 const isDesecrated = (item, m) => m.mark ? false : unnamed(m) || !!rawOf(item, m).des;
 const onSide = (item, side) => item.mods.filter(m => sideOf(item, m) === side);
-const groupsOn = item => item.mods.flatMap(m => unnamed(m) ? [] : rawOf(item, m).groups || []);
+const groupsOn = item => item.mods.flatMap(m => m.keeps ? rawOf(item, m.keeps).groups || [] : unnamed(m) ? [] : rawOf(item, m).groups || []);
 // What an essence does on this base: the raw data lists, per modifier, the essences that give it and at which tier.
 // kind "u": used on a Magic item, which becomes Rare. kind "r": used on a Rare item, where it replaces a modifier.
 function essenceOutcomes(base, name) {
@@ -203,7 +209,10 @@ function problems(item) {
   if (item.mods.some(m => m.fractured && isDesecrated(item, m))) out.push({rule: 'fractured-desecrated', text: 'a desecrated modifier is marked fractured'});
   // No limit on the number of fractured modifiers: a Reforged item has one for every Forgemark [glossary: Forgemarks].
   // A modifier cannot roll above the item's level. An essence's modifier is an exception [players: question B6].
-  for (const m of item.mods) if (!m.crafted && !unnamed(m) && levelOf(item, m) > item.itemLevel)
+  // [players: three sources] So is one that an Upgrading Forgemark lifted: fractured, on an item of level 35 at most, and
+  // of a tier just above one that the item's level allows.
+  const lifted = m => { const below = m.fractured && item.itemLevel <= 35 && rawOf(item, m).tiers[m.tier + 1]; return !!below && below.ilvl <= item.itemLevel; };
+  for (const m of item.mods) if (!m.crafted && !unnamed(m) && levelOf(item, m) > item.itemLevel && !lifted(m))
     out.push({rule: 'above-item-level', text: `${rawOf(item, m).name} needs item level ${levelOf(item, m)}, the item is ${item.itemLevel}`});
   return out;
 }
@@ -259,9 +268,14 @@ function forgemark(item, tools, chosen) {
   if (reforge) {
     // [glossary: Forgemarks] "Reforging the item ... will transform each Forgemark into a new Fractured Modifier from
     // the pool of Modifiers that could normally appear on the item." Greater: "with a Minimum Modifier Level of 35",
-    // Perfect: 50. All marks go in one Reforge; here they are taken one at a time: prefixes first, and on a side
-    // plain before Greater before Perfect.
+    // Perfect: 50. All marks go in one Reforge; here they are taken one at a time: the Upgrading ones first (by side,
+    // then by modifier), then prefixes before suffixes, and on a side plain before Greater before Perfect.
     const rank = m => (m.side === 'prefix' ? 0 : 3) + ['plain', 'greater', 'perfect'].indexOf(m.mark);
+    const raising = marks.filter(m => m.keeps).sort((a, b) => (a.side === b.side ? (a.keeps.id < b.keeps.id ? -1 : 1) : a.side === 'prefix' ? -1 : 1))[0];
+    // [glossary: Upgrading Forgemarks] they "do not roll a new modifier when Reforging the item, but instead upgrades the
+    // tier of the Forgemarked modifiers by 1 level"; [bench] "Reforge it to Fracture its Forgemarks".
+    if (raising) { const {id, tier} = raising.keeps, above = rawOf(item, raising.keeps).tiers[tier - 1].ilvl > item.itemLevel;
+      return {assumed: above ? ['an Upgrading Forgemark can lift a modifier to a tier above the item\'s level'] : [], results: [Object.assign(blank(item.rarity), {p: 1, removed: raising, added: {id, tier: tier - 1, crafted: false, fractured: true}})]}; }
     const next = marks.slice().sort((a, b) => rank(a) - rank(b))[0];
     if (!next) return refuse('nothing-to-reforge', 'The item has no Forgemark.');
     const rest = Object.assign({}, item, {mods: item.mods.filter(m => m !== next)});
@@ -272,8 +286,9 @@ function forgemark(item, tools, chosen) {
       results: pool.map(c => Object.assign(blank(item.rarity), {p: c.weight / total, removed: next, added: {id: c.id, tier: c.tier, crafted: false, fractured: true}}))};
   }
   const mark = MARKS[tools[0]];
-  // [guides, and Raw Bloodstone's own text] Rare items. Nobody tried a Magic one.
-  if (item.rarity !== 'rare') return unsettled('mark-on-other-rarity', `Guides name Rare items for ${tools[0]}; whether a ${item.rarity} item takes it was not tried.`);
+  // [item, the controller's directions] "on a rare weapon", "on a rare armour or belt", "on a rare amulet or ring", "on a
+  // rare jewel" to apply it: every Forgemark currency says so there.
+  if (item.rarity !== 'rare') return refuse('mark-on-other-rarity', `${tools[0]} is applied to a rare item.`);
   const kind = boneKind(item.base), belt = /\bbelt\b/i.test(item.base.name);
   if (!kind) return unsettled('item-kind', `Which Forgemark currency a ${item.base.name} takes is not known here.`);
   // [item] a belt takes the armour's currency. [client table] belts are listed with amulets and rings as well.
@@ -290,6 +305,12 @@ function forgemark(item, tools, chosen) {
   // Not found for the replacing marks: a crafted modifier. Reported by players, in no game text: a desecrated one.
   if (chosen.crafted) return unsettled('mark-on-crafted', 'Whether a Forgemark can replace a crafted modifier is not known.');
   if (isDesecrated(item, chosen)) return unsettled('mark-on-desecrated', 'A Forgemark on a desecrated modifier is reported by players and is in no game text.');
+  if (mark.grade === 'upgrading') {
+    // [client string] "Selected modifier is already at the highest possible tier." [guide, tried in game] The window lists
+    // prefixes and suffixes.
+    if (chosen.tier === 0) return refuse('highest-tier', 'Selected modifier is already at the highest possible tier.');
+    return {assumed: [], results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: 'upgrading', side: sideOf(item, chosen), keeps: {id: chosen.id, tier: chosen.tier}}})]};
+  }
   // [maintainer] a prefix can be chosen: very likely, not confirmed in game. (One wiki says suffixes only.)
   const assumed = sideOf(item, chosen) === 'prefix' ? ['a Forgemark can replace a prefix'] : [];
   return {assumed, results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: mark.grade, side: sideOf(item, chosen)}})]};

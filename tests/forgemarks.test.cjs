@@ -16,7 +16,8 @@ const checker = require('./checker/rules.cjs');
 const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const {MARKETS} = require('./support/markets.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
-const {checkListedSteps} = require('./support/solver-kit.cjs');
+const {checkListedSteps, stepAgainstRules} = require('./support/solver-kit.cjs');
+const searchAgainstRules = (...given) => stepAgainstRules(assert, ...given);
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
@@ -42,17 +43,17 @@ const sum = list => list.reduce((n, o) => n + o.p, 0);
 
 test('each kind of item has its own Forgemark currency, one per grade; a jewel has one', () => {
   const tools = name => [...E.craftMenu(context(baseNamed(name)))].filter(a => a.kind === 'mark').map(a => `${a.grade}: ${a.tool}`);
-  assert.deepEqual(tools('Ring'), ['plain: Vermilion Gold', 'greater: Auric Gold', 'perfect: Eternal Gold']);
+  assert.deepEqual(tools('Ring'), ['plain: Vermilion Gold', 'greater: Auric Gold', 'perfect: Eternal Gold', 'upgrading: Sanguar Oil']);
   assert.deepEqual(tools('Amulet'), tools('Ring'));
   // "on an Armour or Belt": a belt takes the Hides, like body armour and shields.
-  assert.deepEqual(tools('Belt'), ['plain: Scarlet Hide', 'greater: Incurable Hide', 'perfect: Undying Hide']);
+  assert.deepEqual(tools('Belt'), ['plain: Scarlet Hide', 'greater: Incurable Hide', 'perfect: Undying Hide', 'upgrading: Sanguar Thread']);
   for (const name of ['Body Armour (STR)', 'Gloves (INT)', 'Shield (STR)', 'Focus']) assert.deepEqual(tools(name), tools('Belt'), name);
   // "on a Weapon or Quiver".
-  for (const name of ['One Hand Mace', 'Quiver', 'Staff', 'Wand']) assert.deepEqual(tools(name), ['plain: Crimson Iron', 'greater: Sanguine Iron', 'perfect: Sovereign Iron'], name);
+  for (const name of ['One Hand Mace', 'Quiver', 'Staff', 'Wand']) assert.deepEqual(tools(name), ['plain: Crimson Iron', 'greater: Sanguine Iron', 'perfect: Sovereign Iron', 'upgrading: Sanguar Resin'], name);
   assert.deepEqual(tools('Ruby'), ['plain: Raw Bloodstone']);
   for (const base of Object.values(E.BASES)) {
     const menu = [...E.craftMenu(context(base))], marks = menu.filter(a => a.kind === 'mark');
-    assert.ok(marks.length === (base.jewel ? 1 : 3) && menu.filter(a => a.kind === 'reforge').length === 1, base.name);
+    assert.ok(marks.length === (base.jewel ? 1 : 4) && menu.filter(a => a.kind === 'reforge').length === 1, base.name);
     for (const a of marks) assert.deepEqual(Object.keys(a.ledger), ['mark:' + a.tool], 'a mark uses up its currency');
     assert.deepEqual(Object.keys(REFORGE(context(base)).ledger), [], 'the Reforge uses up nothing');
   }
@@ -222,22 +223,6 @@ function markedRing(prices = {}, opts = {}, more = {}) {
   const C = Object.assign(P.planContext(ring, keep, junk, more.targets || [], 82, 'rare', 'finish', {leftovers: true, basePrice: 5, ...opts}), {league: 'challenge'});
   return {P, C, ring, flat};
 }
-// The search's results for one of its steps on a real item against the rule functions'. A mark step of the search
-// names a class of modifier; on the item it is the first modifier of that class.
-function searchAgainstRules(P, C, G, st, a) {
-  const M = G.M, s = P.solverPosition(M, st), mine = P.solverOutcomes(M, s, a), why = `${st.mods.map(m => m.name).join(' | ')}; ${P.solverStepText(a)}`;
-  let real = a;
-  if (a.kind === 'mark') { const m = P.context.solverMarkTarget(M, st, a.cls); if (!m) { assert.equal(mine, null, `no modifier of that class, so no step: ${why}`); return false; } real = Object.assign({}, a, {modId: m.id}); }
-  if (P.craftRefusal(C, st, real)) { assert.equal(mine, null, `refused by the rules, so no step: ${why}`); return false; }
-  assert.ok(mine, `allowed by the rules: ${why}`);
-  const want = new Map(), got = new Map();
-  for (const o of P.craftOutcomes(C, st, real)) { const k = P.solverKey(P.solverPosition(M, P.craftResultState(st, o))); want.set(k, (want.get(k) || 0) + o.p); }
-  for (const [p, u] of mine) { const k = P.solverKey(u); got.set(k, (got.get(k) || 0) + p); }
-  assert.deepEqual([...got.keys()].sort(), [...want.keys()].sort(), why);
-  for (const [k, p] of want) assert.ok(Math.abs(p - got.get(k)) < 1e-9, `${why}: ${got.get(k)} listed, ${p} by the rules`);
-  return true;
-}
-
 test('the search\'s summary of a mark and of the Reforge agrees with the rule functions, step by step, on hand-made rings', () => {
   const {P, C, ring, flat} = markedRing(), G = P.solverGraph(C), M = G.M;
   const marks = [...G.menu].filter(a => a.kind === 'mark'), reforge = [...G.menu].find(a => a.kind === 'reforge');

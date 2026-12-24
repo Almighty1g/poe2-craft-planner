@@ -18,7 +18,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck',
-  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES'];
+  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -138,7 +138,7 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (stuck.length) return {ok: false, reason: 'target-cannot-roll',
     targets: stuck.map(t => ({id: t.id, name: t.name, tier: t.tierLabel, needsItemLevel: t.ilvl})),
     message: stuck.map(t => t.ilvl > itemLevel
-      ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence${essencesBelowLevel ? '' : ' within its level'} gives it.`
+      ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence${essencesBelowLevel ? '' : ' within its level'}${E.markToolsFor(base).upgrading && itemLevel <= E.MARK_GRADES.upgrading.maxItemLvl ? ' or Upgrading Forgemark' : ''} gives it.`
       : `${t.name} (${t.tierLabel}) cannot roll on a ${base.name}, and no modelled tool adds it.`).join(' ')};
   // A last check of the starting item against the rule functions themselves.
   if (start && E.simStateError(C.start, C.cap))
