@@ -10,7 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
-const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
+const {prng, pick, randomStart, contextOf} = require('./support/random-crafts.cjs');
 const {MARKETS} = require('./support/markets.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const checker = require('./checker/rules.cjs');
@@ -336,4 +336,31 @@ test('the search follows Essence of the Breach: its modifier is locked in the po
   const sim = E.solverSimulate(C, plan.solution, 2000, 6, GUARD);
   assert.equal(sim.completed, sim.trials, JSON.stringify(sim.reasons));
   assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+});
+
+test('a modifier that never rolls does not tie the groups of other modifiers together in the search (found by a verification round)', () => {
+  // The alloy modifier "+# to all Attributes, #% increased Physical Damage" is of the Strength, Dexterity and
+  // Intelligence groups. Counted among the modifiers a roll can give, it made the search hold that Strength,
+  // Dexterity and Intelligence modifiers cannot be on one item together, and that a Dexterity modifier on the item
+  // keeps the other two out. The craft is the one the round drew: a spear with a Dexterity suffix to remove.
+  const E = createEngine(); setPrices(E, MARKETS.BUILTIN_LIKE);
+  const spear = baseNamed(E, 'Spear'), alloy = spear.mods.find(m => m.essOnly && m.groups.includes('Dexterity') && m.groups.includes('Strength'));
+  assert.ok(alloy && alloy.tiers.every(t => t.weight === 0), 'the spear has such a modifier');
+  const craft = {baseId: Object.keys(E.BASES).find(k => E.BASES[k] === spear), itemLvl: 82, rarity: 'rare', extraSuffix: false, league: 'standard', mode: 'finish',
+    keepers: [{id: '5127', tier: 1, fractured: true}], junk: [{id: '5119', tier: 4}, {id: '5117', tier: 4}, {id: '5034', tier: 4}], targets: [{id: '5119', tier: 5}, {id: '5839', tier: 0, des: true}]};
+  const C = contextOf(E, craft); C.desChance = 1; C.basePrice = 5; C.leftovers = true;
+  const M = E.solverModel(C), st = E.craftStart(C), s = E.solverPosition(M, st);
+  assert.ok(st.mods.some(m => m.groups.includes('Dexterity')), 'a Dexterity modifier is on the item');
+  // Every Chaos Orb and Exalted Orb step on the starting item: the chances the search lists are the rules'.
+  let compared = 0;
+  for (const a of E.craftMenu(C).filter(x => (x.kind === 'chaos' && x.removal !== 'whittle') || (x.kind === 'exalt' && !x.two))) {
+    if (E.craftRefusal(C, st, a)) continue;
+    const real = new Map(), got = new Map();
+    for (const o of E.craftOutcomes(C, st, a)) { const k = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(k, (real.get(k) || 0) + o.p); }
+    for (const [p, u] of E.solverOutcomes(M, s, a)) { const k = E.solverKey(u); got.set(k, (got.get(k) || 0) + p); }
+    assert.deepEqual([...got.keys()].sort(), [...real.keys()].sort(), E.solverStepText(a));
+    for (const [k, p] of real) assert.ok(Math.abs(p - got.get(k)) < 1e-9, `${E.solverStepText(a)}: ${got.get(k)} listed, ${p} by the rules`);
+    compared++;
+  }
+  assert.ok(compared >= 12, `${compared} steps compared`);
 });

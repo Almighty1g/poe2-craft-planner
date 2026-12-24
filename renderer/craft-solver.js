@@ -79,7 +79,10 @@ function solverModel(C){
     const mask=T.map((t,i)=>(m.groups||[]).some(g=>t.groups.includes(g))?i:-1).filter(i=>i>=0);
     if(mustGo.has(m.id)){ const b=blockerType(m.type,mask,"u"+m.id,m.name,groupKey(m)); btypes[b].go=true; mustGo.set(m.id,b); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
     else if(mask.length){ const b=blockerType(m.type,mask,"","",groupKey(m)); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
-    else { others.push(m); levels.forEach(L=>{ junk[L][m.type]+=weightAt(m,L); }); }
+    // A modifier that never rolls on this item (one that only an essence or alloy gives; one whose every tier is
+    // above the item's level) is not one of the others: no roll puts it on the item, and counted among them it
+    // would tie together the clusters of every group it has.
+    else if(weightAt(m,0)>0){ others.push(m); levels.forEach(L=>{ junk[L][m.type]+=weightAt(m,L); }); }
   }
   levels.forEach(L=>btypes.forEach((b,k)=>{ if(bw[k][L]==null) bw[k][L]=0; }));
   // The other modifiers are only counted, so the solver cannot know which of them are on the item. It takes them
