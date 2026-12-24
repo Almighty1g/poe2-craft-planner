@@ -79,13 +79,24 @@ By default the search stops after 20 seconds and the playing-out after 3 (`maxMs
 that was cut short is valid and marked `provenCheapest: false`. Pass `maxMs: 0, simMs: 0` for an answer that
 repeats exactly for a fixed `seed` however long it takes.
 
-`leftovers: true` lets modifiers that were not asked for stay on the finished item (off by default; on the page it
-is the `leftovers` option of `simCtx`). A modifier listed in `start.remove` still goes, and goes again if it is rolled back; so does
-anything in a wanted modifier's way or in a slot one needs. The solver follows the setting, and with it a locked
-(fractured) leftover is no longer the end of a craft. The tested strategies always remove every other modifier;
-`leftoversNote` says so, and `solver.leftoversNote` says which setting the solver's plan was made with.
-`solver.startOver` says on how many of the items the plan can reach it gives the item up for a fresh base; such an
-item is counted as worth nothing.
+Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
+aim for every wanted modifier and remove everything else), and the answer says so in `goalNote`.
+- `leftovers: true`: modifiers that were not asked for may stay on the finished item. A modifier listed in
+  `start.remove` still goes, and goes again if it is rolled back; so does anything in a wanted modifier's way or in a
+  slot one needs. With this setting a locked (fractured) leftover is no longer the end of a craft.
+- `atLeast: n`: at least n of the wanted modifiers (`targets` and `start.keep` together) are enough. A modifier in
+  `start.keep` is a must unless it says `must: false`; a target is a must when it says `must: true`. The wanted
+  modifiers must still fit on one item together.
+
+`goal` gives the settings as used (`wanted`, `atLeast`, `must`, `leftovers`), `solver.goalNote` the goal of the
+solver's plan in a sentence. `solver.startOver` says on how many of the items the plan can reach it gives the item up
+for a fresh base; such an item is counted as worth nothing. On the page both settings are options of `simCtx`
+(`leftovers`, `atLeast`), and a wanted modifier carries `must`.
+
+`solver.simulated` has the played-out average with its margin (`marginExalted`, two standard errors), `agrees`, and
+when it does not agree, why: `verdict` is `cut-short` when only the limits of time or of steps cut tries off (that
+says nothing against the plan), `differs` when the two numbers are further apart than chance explains, `unsound`
+when a try ended without the wanted item for any other reason. `note` says it in a sentence.
 
 What the plan promises and what it does not: it finishes for certain (a craft that could only succeed by luck is
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the

@@ -513,7 +513,10 @@ test('one call for the page: the plan, the plan played out and a block of HTML; 
   const E = engineFor('BUILTIN_LIKE'), C = ringCraft(E, {basePrice: 5}), page = E.solverForPage(C, {trials: 200});
   assert.equal(page.plan.ok, true); assert.equal(page.sim.allFinished, true);
   assert.match(page.html, /<h4>Order worked out for this craft<\/h4>/);
-  assert.match(page.html, /Expected cost about <b>[^<]+<\/b>\. Played out 200 times on full items: about <b>[^<]+<\/b> on average\./);
+  // The played-out number comes with its margin and with what the two numbers say about each other.
+  assert.match(page.html, /Expected cost about <b>[^<]+<\/b>\. Played out 200 times on full items: <b>[^<]+<\/b> on average, give or take [^<]+ ex\. The expected cost lies (within that margin|(below|above) that margin, but no further than a run of 200 tries can be off by chance)\./);
+  assert.equal(page.check.agrees, true); assert.ok(['agrees', 'within-chance'].includes(page.check.verdict));
+  assert.ok(Math.abs(page.check.margin - 2 * page.sim.standardError) < 1e-12 && Math.abs(page.check.difference - (page.sim.mean - page.plan.expected)) < 1e-12);
   assert.match(page.html, /start over on a fresh base/);
   // A craft that cannot be planned gives a block that says why; a broken call gives a block that says so.
   const ring = baseNamed(E, 'Ring'), high = Object.assign(E.planContext(ring, [], [], [E.flatten(ring.mods.find(m => m.name === FIRE), 0)], 60, 'normal', 'custom'), {league: 'challenge'});
