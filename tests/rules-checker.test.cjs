@@ -101,8 +101,11 @@ test('checker: each tool on the game\'s own terms', () => {
   assert.equal(use(item('rare', four), ['Fracturing Orb']).results.length, 4);
   assert.equal(rule(item('rare', four.slice(0, 3)), ['Fracturing Orb']), 'needs-4-fracturable');
   assert.equal(rule(item('rare', [[LIFE, 0, {fractured: true}], [MANA], [SPIRIT], [FIRE], [COLD]]), ['Fracturing Orb']), 'already-fractured');
-  assert.equal(rule(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT], [FIRE], [COLD]]), ['Fracturing Orb']), 'B3', 'open question, not a refusal');
-  assert.ok(use(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT], [FIRE], [COLD]]), ['Fracturing Orb']).unsettled);
+  // A crafted modifier counts and can be the one fractured (the glossary's "otherwise behave identically"); the result says it is an assumption.
+  const beside = use(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT], [FIRE], [COLD]]), ['Fracturing Orb']);
+  assert.equal(beside.results.length, 5); assert.ok(beside.results.every(r => Math.abs(r.p - 0.2) < 1e-12));
+  assert.ok(beside.results.some(r => r.fractured.crafted)); assert.ok(beside.assumed.some(a => /a crafted modifier is fracturable like any other/.test(a)));
+  assert.equal(rule(item('rare', [[LIFE, 0, {crafted: true}], [MANA], [SPIRIT]]), ['Fracturing Orb']), 'needs-4-fracturable');
   // Everything is refused on a corrupted, sanctified or mirrored item.
   for (const flag of ['corrupted', 'sanctified', 'mirrored']) assert.equal(rule(item('rare', four, {[flag]: true}), ['Exalted Orb']), 'locked-item');
   assert.equal(rule(item('rare', four), ['Exalted Orb', 'Orb of Annulment']), 'one-tool');

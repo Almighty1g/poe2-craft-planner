@@ -6,16 +6,16 @@
  "totals": {
   "kinds": {
    "transmute": 2800,
-   "regal": 1831,
-   "annul": 294735,
-   "exalt": 294100,
+   "regal": 1833,
+   "annul": 295029,
+   "exalt": 294386,
    "essence_replace": 198,
-   "essence_upgrade": 969,
-   "fracture": 202
+   "essence_upgrade": 967,
+   "fracture": 204
   },
   "ends": {
-   "censored:action_cap": 2771,
-   "completed:targets_satisfied": 345,
+   "censored:action_cap": 2776,
+   "completed:targets_satisfied": 340,
    "failed:tool_unavailable_in_league": 200,
    "conditional:new_desecration_unknown_odds": 41,
    "failed:illegal_affix_state": 200,
@@ -222,20 +222,20 @@
   {
    "seed": 165,
    "craft": "Body Armour (INT), item level 64, normal, challenge, Serle's Triumph; 0 kept, 0 junk, 5 wanted",
-   "steps": 34131,
+   "steps": 34713,
    "kinds": {
     "transmute": 200,
-    "annul": 16616,
-    "essence_upgrade": 189,
-    "exalt": 16960,
-    "fracture": 155,
-    "regal": 11
+    "annul": 16910,
+    "essence_upgrade": 187,
+    "exalt": 17246,
+    "fracture": 157,
+    "regal": 13
    },
    "ends": {
-    "censored:action_cap": 126,
-    "completed:targets_satisfied": 74
+    "censored:action_cap": 131,
+    "completed:targets_satisfied": 69
    },
-   "sha256": "f885d716521822d0bf6451b8cc2c741ac6a1f9997575ec56c4a56d3d3df4ff3c"
+   "sha256": "64f944a723af3548f2492ef43ffecc691d00953c0035ae3eea981aca1e480705"
   },
   {
    "seed": 225,

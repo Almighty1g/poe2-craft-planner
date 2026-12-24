@@ -20,7 +20,10 @@
      [open]      an open question; the planner must not rely on either answer
 
    The open questions met here, as numbered in the question list of issue #14:
-     B3  does a crafted (essence) modifier count as fracturable in patch 1.0? (it did in 0.5)
+     B3  (answered by the game's own text, not by a test in game) a crafted modifier counts as fracturable:
+         [glossary: Crafted Modifiers] "An item can only have one Crafted Modifier, but they otherwise behave
+         identically to other Modifiers"; [glossary: Fractured Modifiers] names only Desecrated Modifiers as not
+         fracturable; [item: Essence of the Breach] adds "a new guaranteed Fractured Crafted modifier".
      B6  does an essence give its modifier on an item whose level is below that modifier's level?
 */
 
@@ -266,8 +269,9 @@ function use(item, tools, {league = 'challenge'} = {}) {
     if (item.mods.some(m => m.fractured)) return refuse('already-fractured', 'Cannot be used on Fractured items.');
     // [glossary: Desecrated Modifiers; notes 1.0.0] desecrated modifiers cannot be fractured and do not count.
     const can = item.mods.filter(m => !isDesecrated(item, m));
-    // [open: question B3] whether a crafted modifier is fracturable in 1.0. It decides both the count and the odds.
-    if (item.mods.some(m => m.crafted)) return unsettled('B3', 'Whether a crafted modifier counts as fracturable in patch 1.0 is not confirmed.');
+    // [glossary: Crafted Modifiers] crafted modifiers "otherwise behave identically to other Modifiers", so one counts
+    // toward the four and can be the one fractured (question B3; the text, not a test in game).
+    if (item.mods.some(m => m.crafted)) assumed.push('a crafted modifier is fracturable like any other (the glossary; not tested in game for this orb)');
     if (can.length < 4) return refuse('needs-4-fracturable', 'Fracturing Orb needs at least 4 fracturable modifiers.');
     assumed.push('each fracturable modifier is equally likely to be the one fractured');     // guides; the game does not say
     return {assumed, results: even(can.map(m => Object.assign(blank('rare'), {fractured: m})))};

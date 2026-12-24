@@ -155,7 +155,7 @@ test('a sufficient sample of failed trials still produces no winner', () => {
   assert.equal(result.bestConditional, null);
 });
 
-test('the exact fracture policy executes once, preserves its random result, and skips crafted states', () => {
+test('the exact fracture policy executes once, preserves its random result, and counts a crafted modifier as fracturable', () => {
   const rawMods = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => raw(id, [0, 1, 4].includes(i) ? 'prefix' : 'suffix'));
   const targets = rawMods.map(flat), base = baseOf(...rawMods), S = strategy(targets, {fracture: true});
   let C = ctx(base, {rarity: 'rare', mods: targets.slice(0, 4).map(t => P.sMod(t, 0))}, targets);
@@ -165,10 +165,14 @@ test('the exact fracture policy executes once, preserves its random result, and 
   assert.equal(r.trace.filter(a => a.kind === 'fracture').length, 1);
   assert.equal(r.terminalState.mods.filter(m => m.fractured).length, 1);
   assert.equal(r.terminalState.mods.find(m => m.id === 'a').fractured, true);
-  C = ctx(base, {rarity: 'rare', mods: targets.slice(0, 4).map((t, i) => P.sMod(t, 0, {crafted: i === 0}))}, targets);
+  // With a crafted modifier among the four the orb is used as well (it was skipped while that was an open question),
+  // and with this draw it locks the crafted one.
+  C = ctx(base, {rarity: 'rare', mods: targets.slice(0, 4).map((t, i) => P.sMod(t, 0, {crafted: i === 0}))}, targets.map((t, i) => i === 0 ? Object.assign({}, t, {crafted: true}) : t));
   r = P.simTrial(C, S, zero, {trace: true});
   assert.equal(r.status, 'completed');
-  assert.equal(r.counts['orb:fracture'], undefined);
+  assert.equal(r.counts['orb:fracture'], 1);
+  const locked = r.terminalState.mods.find(m => m.fractured);
+  assert.equal(locked.id, 'a'); assert.equal(locked.crafted, true);
 });
 
 test('censored spending is explicitly excluded from completion counts, means, and percentiles', () => {

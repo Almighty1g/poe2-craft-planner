@@ -584,9 +584,13 @@ function craftSpec(C,st,a,keep){
       return {rarity,remove:removed?{fixed:removed}:null,add:{fixed:added}};
     }
     case "fracture": {
-      // Patch 1.0: a Rare with at least four fracturable modifiers; desecrated modifiers are never fractured.
-      const pool=st.mods.filter(m=>!m.fractured&&!m.des&&!m.crafted);
-      if(st.rarity!=="rare" || pool.length<4 || st.mods.some(m=>m.fractured||m.crafted)) return {refusal:"ineligible_fracture"};
+      // Patch 1.0: a Rare item with at least four fracturable modifiers and no fractured one. A desecrated modifier
+      // is never fractured and does not count (glossary, Fractured Modifiers). A crafted modifier counts and can be
+      // the one locked: the glossary says crafted modifiers "otherwise behave identically to other Modifiers", and
+      // Essence of the Breach adds a "Fractured Crafted modifier". Not tested in game for this orb, so every plan
+      // that uses the orb says so (oddsCaveats).
+      const pool=st.mods.filter(m=>!m.fractured&&!m.des);
+      if(st.rarity!=="rare" || pool.length<4 || st.mods.some(m=>m.fractured)) return {refusal:"ineligible_fracture"};
       return {rarity:st.rarity,fracture:{pool}};
     }
   }
@@ -671,7 +675,7 @@ const CRAFT_REFUSAL_TEXT={
   unsafe_essence_replacement:"The essence would not be certain to remove the one unwanted modifier.",
   essence_above_item_level:"The essence's modifier is above the item's level; not confirmed that the game allows this.",
   illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
-  ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured or crafted one.",
+  ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured one; desecrated modifiers do not count.",
   roll_pending:"The Orb of Alchemy's remaining modifiers come first.",
   no_base_price:"Starting over needs the price of a fresh base."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
@@ -779,12 +783,14 @@ function craftGoalNote(C,plan){
   return `The finished item has ${all?mods(g.wanted):`at least ${g.atLeast} of the ${g.wanted} wanted modifiers${some}`}`
     +(g.leftovers?"; other modifiers may stay on it, except any that was marked for removal.":" and nothing else.");
 }
+// Said by every plan that uses a Fracturing Orb.
+const FRACTURE_CRAFTED_NOTE="A crafted modifier is taken to count as fracturable and to be lockable like any other: the game's glossary says crafted modifiers otherwise behave identically to other modifiers. Not tested in game for the Fracturing Orb.";
 function oddsCaveats(C,policy){
   const out=[];
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
   else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
   const stages=Array.isArray(policy&&policy.stages)?policy.stages:[];
-  if(stages.some(s=>s.kind==="fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.");
+  if(stages.some(s=>s.kind==="fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(Object.values((policy&&policy.orbFor)||{}).some(k=>MIN_MOD_LVL[k]>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
   if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
   return out;
@@ -846,7 +852,7 @@ function compileCraftPolicy(C,S){
   }
   stages.push({id:"cleanup",kind:"cleanup",condition:"Remove unwanted modifiers before adding any target. Prefer sides without desecrated/crafted keepers, then the side with fewer ordinary keepers. Inspect every removal and recover losses."});
   if(S.fracture) stages.push({id:"fracture",kind:"fracture",ledger:{"orb:fracture":1},
-    condition:"Once only: Rare, at least four satisfied fracturable keepers, another ordinary target missing, no existing fracture, and no crafted modifier (whether a crafted modifier can be fractured in patch 1.0 is not confirmed, so the planner does not fracture next to one). Desecrated modifiers cannot be fractured and do not count toward the four (patch 1.0). The protected modifier is random among the fracturable ones; equal chances are assumed, the game does not say."});
+    condition:"Once only: Rare, at least four satisfied fracturable keepers, another ordinary target missing and no existing fracture. A crafted modifier counts as fracturable and can be the one locked (the game's glossary says crafted modifiers behave like other modifiers; not tested in game for this orb). Desecrated modifiers cannot be fractured and do not count toward the four (patch 1.0). The protected modifier is random among the fracturable ones; equal chances are assumed, the game does not say."});
   stages.push({id:"recover_keeper",kind:"recover_keeper",targetKind:"keeper",order:targetOrder,orbFor,
     condition:"Recover missing original ordinary keepers before new additions, using their selected orb and checking the resulting tier. Missing desecrated or unknown crafted provenance stops as unresolved."});
   stages.push({id:"add_target",kind:"add_target",targetKind:"ordinary",order:targetOrder,orbFor,
