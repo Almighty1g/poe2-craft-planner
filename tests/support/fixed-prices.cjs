@@ -7,6 +7,8 @@ const BUILTIN_LIKE = {
   'Exalted Orb': 1, 'Greater Exalted Orb': 4.5, 'Perfect Exalted Orb': 862, 'Orb of Annulment': 220,
   'Orb of Transmutation': 0.4, 'Regal Orb': 1.5, 'Divine Orb': 375, 'Vaal Orb': 3, 'Fracturing Orb': 20, 'Chaos Orb': 0.6,
 };
+// (The Forgemark currencies have no price unless a test names one: a tool without a price is left out of the order
+// worked out per craft, so the plans of the tests that are not about Forgemarks stay as they were.)
 const BY_KIND = {orb: 1, omen: 2, ess: 6, bone: 3, rune: 7};
 
 // Every name the engine can spend, with its ledger kind.
@@ -17,6 +19,7 @@ function toolNames(E) {
   for (const b of Object.values(E.BONES)) for (const t of Object.keys(E.BONE_TIERS)) names.set(`${t} ${b.bone}`, 'bone');
   for (const b of Object.values(E.BASES)) for (const m of b.mods) for (const e of m.ess || []) names.set(e.n, 'ess');
   for (const n of Object.values(E.AUGMENT_RUNES || {serles: "Serle's Triumph"})) names.set(n, 'rune');
+  for (const group of Object.values(E.MARK_TOOLS || {})) for (const n of Object.values(group)) names.set(n, 'mark');
   return names;
 }
 
@@ -24,7 +27,9 @@ function toolNames(E) {
 function setPrices(E, named = BUILTIN_LIKE, byKind = BY_KIND) {
   const byName = {}, meta = {};
   for (const [name, kind] of toolNames(E)) {
-    byName[name] = name in named ? named[name] : byKind[kind];
+    const price = name in named ? named[name] : byKind[kind];
+    if (price == null) continue;
+    byName[name] = price;
     meta[name] = {source: 'manual', ts: 0};
   }
   byName['Exalted Orb'] = 1; delete meta['Exalted Orb'];

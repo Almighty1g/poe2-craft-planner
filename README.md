@@ -149,6 +149,16 @@ roll) and are asked for like any other. The modifier of Essence of the Breach is
 An essence that gives one of several modifiers (Essence of the Abyss) is not planned with, and an essence is not
 used below the level of its modifier (not confirmed that it works there).
 
+Forgemarks are steps of the search too: a mark in place of a modifier the plan names (in the grade's currency for
+the kind of item: the Irons, the Hides, the Golds, Raw Bloodstone), then the Reforge, which turns each mark into a
+Fractured modifier. Two things about them are **not confirmed in game** and are taken as the natural reading: the
+new modifier comes on the side of the modifier that was marked, and the usual weights decide which one it is.
+Every plan that uses a mark says so. The plan marks ordinary modifiers on Rare items only, does nothing but mark
+and reforge while a mark is on the item, and takes several marks to be turned one after another (prefixes first,
+plain before Greater before Perfect). A new modifier that has to go ends that item, since it is there for good; so
+marks are mostly of use where other modifiers may stay. Desecrating again after a mark, Upgrading Forgemarks and
+Bloodmarks are not part of the planner.
+
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
 `E.solverForPage(C)`, which never throws and returns `{plan, sim, html}`.
@@ -211,4 +221,4 @@ in a window. Rebuild with the `--dir` command above to produce a fresh `.exe`.
 - **Size:** Electron apps bundle a browser engine, so the app is ~350 MB unpacked (~145 MB zipped). That's the
   cost of the easy cross-platform path. If size ever matters, the tiny alternative is Tauri (~10 MB), which
   needs a Windows or cloud build.
-- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Forgemarks not modelled yet).
+- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Upgrading Forgemarks and Bloodmarks not modelled yet).

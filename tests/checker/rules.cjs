@@ -126,6 +126,21 @@ const OMENS = {
   'Omen of Light': {goesWith: 'annul', onlyDesecrated: true},
 };
 
+// ---------- Forgemarks ----------
+// [item] the three Irons: "Applies a (Greater / Perfect) Forgemark in place of a modifier of your choice on a Weapon
+// or Quiver"; the three Hides: "... on an Armour or Belt"; the three Golds: "... on an Amulet or Ring"; Raw
+// Bloodstone: "... on a Jewel" ("left click a rare jewel").
+// [item boxes] the plain ones of the first three kinds: "Maximum Item Level: 64"; the Greater ones "Minimum Modifier
+// Level: 35", the Perfect ones 50. Raw Bloodstone shows no such line.
+const MARKS = {
+  'Crimson Iron': {kind: 'weapon', grade: 'plain', maxItemLevel: 64}, 'Sanguine Iron': {kind: 'weapon', grade: 'greater', minLevel: 35}, 'Sovereign Iron': {kind: 'weapon', grade: 'perfect', minLevel: 50},
+  'Scarlet Hide': {kind: 'armour', grade: 'plain', maxItemLevel: 64}, 'Incurable Hide': {kind: 'armour', grade: 'greater', minLevel: 35}, 'Undying Hide': {kind: 'armour', grade: 'perfect', minLevel: 50},
+  'Vermilion Gold': {kind: 'jewellery', grade: 'plain', maxItemLevel: 64}, 'Auric Gold': {kind: 'jewellery', grade: 'greater', minLevel: 35}, 'Eternal Gold': {kind: 'jewellery', grade: 'perfect', minLevel: 50},
+  'Raw Bloodstone': {kind: 'jewel', grade: 'plain'},
+};
+// The Reforge is done at a bench and uses nothing up.
+const REFORGE = 'the Reforging Bench';
+
 // ---------- reading the raw data ----------
 const INDEX = new WeakMap();        // per base: modifier id -> its raw record
 const rawOf = (item, m) => {
@@ -139,10 +154,11 @@ const rawOf = (item, m) => {
 // Desecrated modifier ({unrevealed: true, side, lord, minLevel}) and a revealed desecrated modifier that is not the
 // one the craft wants ({unknownDesecrated: true, side}). Both hold a slot on their side and count as desecrated;
 // their group and level are not known.
-const unnamed = m => !!(m.unrevealed || m.unknownDesecrated);
+// A third one is a Forgemark ({mark: grade, side}): an unfinished modifier that holds the slot of the one it replaced.
+const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark);
 const sideOf = (item, m) => unnamed(m) ? m.side : rawOf(item, m).type;
 const levelOf = (item, m) => unnamed(m) ? null : rawOf(item, m).tiers[m.tier].ilvl;
-const isDesecrated = (item, m) => unnamed(m) || !!rawOf(item, m).des;
+const isDesecrated = (item, m) => m.mark ? false : unnamed(m) || !!rawOf(item, m).des;
 const onSide = (item, side) => item.mods.filter(m => sideOf(item, m) === side);
 const groupsOn = item => item.mods.flatMap(m => unnamed(m) ? [] : rawOf(item, m).groups || []);
 // What an essence does on this base: the raw data lists, per modifier, the essences that give it and at which tier.
@@ -213,12 +229,59 @@ function actOf(item, tools) {
   if (tools.length === 1 && tools[0] === NEW_BASE) return 'restart';
   if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
   if (tools.includes(REVEAL)) return 'reveal';
+  if (tools.includes(REFORGE)) return 'reforge';
+  if (tools.some(t => MARKS[t])) return 'mark';
   if (tools.some(t => BONES[t])) return 'desecrate';
   if (tools.length === 1 && tools[0] === NEXT_OWED) return 'owed-next';
   const orb = tools.find(t => ORBS[t]);
   if (orb) return ORBS[orb].act;
   const essence = tools.find(t => !OMENS[t]), outcomes = essence ? essenceOutcomes(item.base, essence) : [];
   return outcomes.length ? (outcomes[0].kind === 'u' ? 'upgrade' : 'swap') : null;
+}
+
+// ---------- Forgemarks ----------
+// A mark on the modifier the player chose (chosen: one of item.mods), or the Reforge.
+function forgemark(item, tools, chosen) {
+  const reforge = tools.includes(REFORGE);
+  if (tools.length !== 1) return refuse('one-tool', 'A step uses exactly one Forgemark currency, or is the Reforge; no omen changes either.');
+  const marks = item.mods.filter(m => m.mark);
+  if (reforge) {
+    // [glossary: Forgemarks] "Reforging the item ... will transform each Forgemark into a new Fractured Modifier from
+    // the pool of Modifiers that could normally appear on the item." Greater: "with a Minimum Modifier Level of 35",
+    // Perfect: 50. All marks go in one Reforge; here they are taken one at a time: prefixes first, and on a side
+    // plain before Greater before Perfect.
+    const rank = m => (m.side === 'prefix' ? 0 : 3) + ['plain', 'greater', 'perfect'].indexOf(m.mark);
+    const next = marks.slice().sort((a, b) => rank(a) - rank(b))[0];
+    if (!next) return refuse('nothing-to-reforge', 'The item has no Forgemark.');
+    const rest = Object.assign({}, item, {mods: item.mods.filter(m => m !== next)});
+    const pool = rollPool(rest, {side: next.side, minLevel: next.mark === 'greater' ? 35 : next.mark === 'perfect' ? 50 : 0, rarity: 'rare'}), total = pool.reduce((n, c) => n + c.weight, 0);
+    if (!(total > 0)) return refuse('nothing-can-roll', 'No modifier is left that can roll in the place of the Forgemark.');
+    // Not said by any text: on which side the new modifier comes, and with which chances.
+    return {assumed: ['the new modifier comes on the side of the modifier that was marked', 'the usual weights decide which modifier it is', 'several Forgemarks are turned one after another'],
+      results: pool.map(c => Object.assign(blank(item.rarity), {p: c.weight / total, removed: next, added: {id: c.id, tier: c.tier, crafted: false, fractured: true}}))};
+  }
+  const mark = MARKS[tools[0]];
+  // [guides, and Raw Bloodstone's own text] Rare items. Nobody tried a Magic one.
+  if (item.rarity !== 'rare') return unsettled('mark-on-other-rarity', `Guides name Rare items for ${tools[0]}; whether a ${item.rarity} item takes it was not tried.`);
+  const kind = boneKind(item.base), belt = /\bbelt\b/i.test(item.base.name);
+  if (!kind) return unsettled('item-kind', `Which Forgemark currency a ${item.base.name} takes is not known here.`);
+  // [item] a belt takes the armour's currency. [client table] belts are listed with amulets and rings as well.
+  if (belt && mark.kind === 'jewellery') return unsettled('gold-on-belt', 'The Golds say "on an Amulet or Ring"; the client lists belts for them too.');
+  if (mark.kind !== (belt ? 'armour' : kind)) return refuse('wrong-mark', `${tools[0]} is not for a ${item.base.name}.`);
+  if (mark.maxItemLevel != null && item.itemLevel > mark.maxItemLevel) return refuse('item-level-above-maximum', `${tools[0]} cannot be used on an item above item level ${mark.maxItemLevel}.`);
+  // [glossary: Minimum Modifier Level] "Currency with a Minimum Modifier Level cannot be used on items with an item level below" it.
+  if (item.itemLevel < (mark.minLevel || 0)) return refuse('item-level-below-minimum', `${tools[0]} needs item level ${mark.minLevel}.`);
+  // [glossary: Forgemarks] "you cannot Forgemark an item that already has a Fractured Modifier."
+  if (item.mods.some(m => m.fractured)) return refuse('fractured-item', 'An item that already has a Fractured modifier cannot be Forgemarked.');
+  if (!chosen || !item.mods.includes(chosen)) return refuse('no-modifier-chosen', 'A Forgemark replaces a modifier of your choice: none of this item\'s was chosen.');
+  // [message] "Cannot be applied to Forgemark modifiers."
+  if (chosen.mark) return refuse('mark-on-mark', 'A Forgemark cannot be applied to a Forgemark.');
+  // Not found for the replacing marks: a crafted modifier. Reported by players, in no game text: a desecrated one.
+  if (chosen.crafted) return unsettled('mark-on-crafted', 'Whether a Forgemark can replace a crafted modifier is not known.');
+  if (isDesecrated(item, chosen)) return unsettled('mark-on-desecrated', 'A Forgemark on a desecrated modifier is reported by players and is in no game text.');
+  // [maintainer] a prefix can be chosen: very likely, not confirmed in game. (One wiki says suffixes only.)
+  const assumed = sideOf(item, chosen) === 'prefix' ? ['a Forgemark can replace a prefix'] : [];
+  return {assumed, results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: mark.grade, side: sideOf(item, chosen)}})]};
 }
 
 // ---------- desecration ----------
@@ -282,7 +345,7 @@ function desecration(item, tools, wanted) {
 // removed and fractured are modifiers of the item passed in; added is {id, tier, crafted}.
 // start (optional): the item the craft started from, for the step that takes another one like it.
 // wanted (optional): {id, tier} of the desecrated modifier the craft is after, for the reveal.
-function use(item, tools, {league = 'challenge', start = null, wanted = null} = {}) {
+function use(item, tools, {league = 'challenge', start = null, wanted = null, chosen = null} = {}) {
   // The modifiers an orb still owes come first, and only then: an Orb of Alchemy gives all four at once, an Exalted
   // Orb with Omen of Greater Exaltation both.
   const next = tools.length === 1 && tools[0] === NEXT_OWED;
@@ -306,6 +369,9 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null} = 
     return {assumed: [item.owed ? 'the two modifiers of a Greater Exaltation are drawn one after the other' : 'the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
       results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, pending: item.pending - 1, owed: item.pending > 1 ? item.owed || null : null}))};
   }
+  if (tools.includes(REFORGE) || tools.some(t => MARKS[t])) return forgemark(item, tools, chosen);
+  // Whether a Forgemark can be removed, and what else an item with one takes before the Reforge, is not documented.
+  if (item.mods.some(m => m.mark)) return unsettled('step-on-marked-item', 'What an item with a Forgemark takes, apart from more marks and the Reforge, is not documented.');
   if (tools.includes(REVEAL) || tools.some(t => BONES[t])) return desecration(item, tools, wanted);
   const orbs = tools.filter(t => ORBS[t]), omens = tools.filter(t => OMENS[t]), others = tools.filter(t => !ORBS[t] && !OMENS[t]);
   if (orbs.length + others.length !== 1) return refuse('one-tool', 'A step uses exactly one orb or one essence.');
@@ -451,4 +517,4 @@ function after(item, result) {
   return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, ORBS, OMENS, BONES, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL};
+module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, ORBS, OMENS, BONES, MARKS, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};
