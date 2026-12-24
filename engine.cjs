@@ -1,5 +1,5 @@
 'use strict';
-// Node entry point for the planner's crafting engine (renderer/craft-engine.js + renderer/data.js + renderer/client-facts.js).
+// Node entry point for the planner's crafting engine (renderer/craft-engine.js and craft-solver.js + renderer/data.js + renderer/client-facts.js).
 // Runs the same browser engine code in an isolated VM context, so the app and other tools share one engine.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), crypto = require('node:crypto');
 const DIR = path.join(__dirname, 'renderer');
@@ -13,24 +13,29 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // item state and rules
   'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
-  'targetReachable','weightsKnown','oddsCaveats','ORB_FAMILY','ORB_MIN_LVL'];
+  'targetReachable','weightsKnown','oddsCaveats','ORB_FAMILY','ORB_MIN_LVL',
+  // the solver (renderer/craft-solver.js)
+  'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
+  'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
+  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
   const facts = fs.readFileSync(path.join(DIR, 'client-facts.js'), 'utf8');
   const engine = fs.readFileSync(path.join(DIR, 'craft-engine.js'), 'utf8');
+  const solver = fs.readFileSync(path.join(DIR, 'craft-solver.js'), 'utf8');
   const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-  return {data, facts, engine, dataSha256: sha(data), factsSha256: sha(facts), engineSha256: sha(engine)};
+  return {data, facts, engine, solver, dataSha256: sha(data), factsSha256: sha(facts), engineSha256: sha(engine), solverSha256: sha(solver)};
 }
 
 // extra: more source text run in the same context (the test harness adds UI-only helpers).
 function createEngine({extra = ''} = {}) {
   const src = sources();
   const ctx = vm.createContext({setTimeout, clearTimeout, console});
-  vm.runInContext([src.data, src.facts, src.engine, extra,
+  vm.runInContext([src.data, src.facts, src.engine, src.solver, extra,
     'globalThis.__E={' + EXPORTS.map(k => `${k}:typeof ${k}==="undefined"?undefined:${k}`).join(',') + '};'].join('\n'),
     ctx, {timeout: 10000});
-  return {...ctx.__E, context: ctx, dataSha256: src.dataSha256, factsSha256: src.factsSha256, engineSha256: src.engineSha256};
+  return {...ctx.__E, context: ctx, dataSha256: src.dataSha256, factsSha256: src.factsSha256, engineSha256: src.engineSha256, solverSha256: src.solverSha256};
 }
 
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
@@ -45,6 +50,15 @@ function createEngine({extra = ''} = {}) {
 // prices: {name: Exalted Orbs} for this call only, by in-game name ("Orb of Annulment": 124). They count as the
 //   caller's own prices; a name that is not given falls back as usual (built-in estimate, then a guess).
 // basePrice: what a fresh base of the same kind costs, in Exalted Orbs. Without it the planner never starts over.
+// solver: {trials, maxStates, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
+//   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
+//   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds (default 3000).
+//   maxMs stops the search after that many milliseconds (default 20000): the plan in hand is then valid, only not
+//   proven cheapest (provenCheapest false). Pass simMs: 0 and maxMs: 0 for an answer that repeats exactly for a
+//   fixed seed however long it takes. sensitivity: true adds which prices the plan hangs on (slower). compare: {name: {tool: price}} adds
+//   the best plan under each of those price tables and what each plan would cost under the others. A tool with no
+//   price at all is left out of the plan and named in solver.leftOut; guessed: true keeps such tools in at the
+//   engine's rough guess, and the plan is then marked as not reliable.
 function planItem(E, args) {
   const {prices = null, basePrice = null} = args;
   if (prices != null && (typeof prices !== 'object' || Array.isArray(prices))) throw Error('prices must be an object of name: Exalted Orbs');
@@ -66,7 +80,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null}) {
+function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -106,6 +120,7 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   // A last check of the starting item against the rule functions themselves.
   if (start && E.simStateError(C.start, C.cap))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
+  const solved = solver === false ? undefined : solverAnswer(E, C, seed, solver || {});
   const result = E.autoSimulate(C, {seed, ...search});
   const choice = result.best || result.bestConditional || null;
   const recipeHtml = E.buildPolicyPlan(C, choice);
@@ -131,7 +146,31 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
     // and every assumption the plan makes, as plain sentences.
     oddsBasis: E.weightsKnown(base) ? 'community' : 'placeholder', caveats: choice ? E.oddsCaveats(C, choice.policy) : E.oddsCaveats(C, null),
     basePriceExalted: C.basePrice == null ? undefined : C.basePrice,
+    solver: solved, solverSha256: E.solverSha256,
     engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
+}
+
+// The solver's answer, or what went wrong: a fault in the solver must never take the staged plan down with it.
+function solverAnswer(E, C, seed, options) {
+  try { return solverSummary(E, C, seed, options); }
+  catch (error) { return {ok: false, reason: 'error', detail: String(error && error.message || error)}; }
+}
+// The solver's answer for one craft, as plain data.
+function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, guessed = false, compare = null} = {}) {
+  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
+  if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut};
+  const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
+  // The two numbers agree when every trial finished and they are within four standard errors plus 2 per cent of
+  // each other. With trials cut short the mean is too low, and nothing is claimed.
+  const agrees = sim && sim.allFinished && Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 0.02 * plan.expected;
+  return {ok: true, expectedExalted: plan.expected, positions: plan.positions, conditional: plan.conditional,
+    simulated: sim && {asked: sim.asked, trials: sim.trials, completed: sim.completed, cut: sim.cut, allFinished: sim.allFinished,
+      meanExalted: sim.mean, standardErrorExalted: sim.standardError, reasons: sim.reasons, counts: sim.counts, agrees: !!agrees},
+    tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
+    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, provenCheapest: plan.converged,
+    oddsBasis: plan.oddsBasis, caveats: plan.caveats,
+    steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined,
+    compare: compare ? E.solverCompare(plan.solution, compare).map(({solution, ...rest}) => rest) : undefined};
 }
 
 module.exports = {createEngine, planItem, sources};

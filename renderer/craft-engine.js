@@ -863,7 +863,8 @@ function simSwapSide(C,policy,st,stage,rt){
   })||null;
 }
 function nextCraftAction(C,policy,st,rt){
-  const a=policyAction(C,policy,st,rt);
+  // A policy made by the solver (craft-solver.js) answers from its table of positions; the staged policy from its stages.
+  const a=policy.solver?solverNextAction(C,policy,st):policyAction(C,policy,st,rt);
   // Never emit an action whose ledger needs a tool this league can't obtain.
   if(a.kind!=="terminal" && Object.keys(a.ledger||{}).some(k=>!toolAvailable(k,C.league||"challenge")))
     return {stageId:a.stageId,kind:"terminal",status:"failed",reason:"tool_unavailable_in_league"};
