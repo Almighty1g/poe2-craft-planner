@@ -244,8 +244,10 @@ test('a tool with no price is left out of the plan and named; asked to guess, th
   assert.equal(guessing.reliable, false); assert.ok(guessing.expected < plan.expected);
   assert.ok(guessing.guessedPrices.length > 0 && guessing.guessedPrices.every(n => guessing.priceSources[n] === 'guess'));
   assert.match(E.solverPlanHTML(guessing), /Not reliable:<\/b> no price is known for/);
-  // With a price for everything nothing is left out and nothing is flagged.
-  const priced = engineFor('BUILTIN_LIKE'), full = priced.solvePlan(ringCraft(priced));
+  // With a price for everything nothing is left out and nothing is flagged. (The fixed markets leave the Forgemark
+  // currencies without a price, so that the plans of these tests stay as they were; here they get one.)
+  const priced = engineFor('BUILTIN_LIKE'); Object.assign(priced.PRICES.byName, {'Vermilion Gold': 5000, 'Auric Gold': 5000, 'Eternal Gold': 5000});
+  const full = priced.solvePlan(ringCraft(priced));
   assert.equal(full.reliable, true); assert.deepEqual([full.guessedPrices, full.leftOut, full.builtinPrices].map(list => [...list]), [[], [], []]);
   assert.doesNotMatch(priced.solverPlanHTML(full), /Not reliable|Not considered, for lack of a price|Dated prices/);
   assert.match(priced.solverPlanHTML(full), /<b>Not considered:<\/b> Omen of Whittling \(the order search has no model for it yet/);
@@ -276,7 +278,7 @@ test('which prices decide the plan: the Orb of Annulment at four prices, and the
 test('planItem carries the solver\'s answer next to the staged plan', () => {
   const E = createEngine(), ring = Object.entries(E.BASES).find(([, b]) => b.name === 'Ring'), id = n => ring[1].mods.find(m => m.name === n && !m.des).id;
   const quick = {screenN: 12, finalN: 60, screenMs: 0, finalMs: 0, minTrials: 10};
-  const everything = {...market(createEngine(), 'LIVE_LIKE')};          // a price for every tool, as a plain table
+  const everything = {...market(createEngine(), 'LIVE_LIKE'), 'Vermilion Gold': 5000, 'Auric Gold': 5000, 'Eternal Gold': 5000};   // a price for every tool, as a plain table
   const ask = {baseId: ring[0], targets: [{id: id(LIFE), tier: 2}, {id: id(FIRE), tier: 2}], seed: 7, search: quick, prices: everything};
   const exactly = {trials: 600, simMs: 0, maxMs: 0};                    // no limits of time: the answer repeats exactly
   const r = planItem(E, {...ask, basePrice: 5, solver: exactly});

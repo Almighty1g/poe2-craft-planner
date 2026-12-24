@@ -14,8 +14,8 @@ const rules = require('./rules.cjs');
 // A unit is one step, or a list of steps that belong together (an Orb of Alchemy and its three further modifiers;
 // an Exalted Orb with Omen of Greater Exaltation and its second modifier).
 // A modifier as one word: its id and tier, or which of the two unnamed desecrated modifiers it is (rules.cjs).
-const key = m => !m ? '-' : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier}`;
-const itemModKey = m => (m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
+const key = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier}`;
+const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
 const resultKey = r => [r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
 const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ');
 // Everything a step could do at that point, with the chances, as one comparable line.
@@ -29,7 +29,9 @@ const flat = units => units.flatMap(stepsOf);
 function replay(start, steps, opts) {
   let item = start; const shapes = [], items = [];
   for (let i = 0; i < steps.length; i++) {
-    const s = steps[i], verdict = rules.use(item, s.tools, opts);
+    // (A Forgemark replaces the modifier the player chose: the one the recorded step removed, if the item has it.)
+    const s = steps[i], mark = s.tools.some(t => rules.MARKS[t]), chosen = mark && s.removed ? item.mods.find(m => !m.mark && m.id === s.removed.id) || null : null;
+    const verdict = rules.use(item, s.tools, mark ? Object.assign({}, opts, {chosen}) : opts);
     if (verdict.refused) return {ok: false, at: i, why: 'refused', rule: verdict.rule, text: verdict.refused};
     if (verdict.unsettled) return {ok: false, at: i, why: 'unsettled', rule: verdict.rule, text: verdict.unsettled};
     const want = [key(s.removed), key(s.added), s.fractured || '-'].join(' ');
@@ -75,6 +77,8 @@ const LABELS = {
   rebuy: ['buys-again', 'discards'],
   desecrate: ['needs-rare', 'bone', 'adds'],
   reveal: ['reveal'],
+  mark: ['needs-rare', 'mark'],
+  reforge: ['reforge'],
 };
 function labels(item, unit) {
   const step = stepsOf(unit)[0], act = rules.actOf(item, step.tools), set = new Set(LABELS[act]);
@@ -127,6 +131,11 @@ const PRECEDENCE = [
   {id: 'DE15', first: 'removes', later: 'reveal', relation: 'changes', text: 'Removing a modifier of the wanted desecrated modifier\'s group lets the reveal offer it.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE16', first: 'reveal', later: 'adds', relation: 'changes', text: 'A revealed modifier takes its group out of the pool for later adds; an unrevealed one takes none.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE18', first: 'removes', later: 'reveal', relation: 'closes', text: 'A removal that takes the Unrevealed Desecrated modifier leaves nothing to reveal.', source: 'the Well of Souls\' own text'},
+  // Forgemarks. With a mark on the item the planner takes only further marks and the Reforge.
+  {id: 'FM1', first: 'mark', later: 'reforge', relation: 'first', text: 'The Reforge needs a Forgemark on the item; and a mark cannot be placed once the Reforge has made a Fractured modifier.', source: 'glossary: Forgemarks'},
+  {id: 'FM2', first: 'any-step', later: 'mark', relation: 'first', text: 'A Forgemark replaces a modifier that is on the item at that moment, and with a mark on the item nothing but marks and the Reforge follows: every other step comes before the first mark.', source: 'item texts; what an item with a Forgemark takes is not documented'},
+  {id: 'FM3', first: 'reforge', later: 'any-step', relation: 'first', text: 'After the last mark the Reforge comes before anything else.', source: 'what an item with a Forgemark takes is not documented'},
+  {id: 'FM4', first: 'reforge', later: 'reforge', relation: 'changes', text: 'Forgemarks are turned into modifiers one after another; each new modifier takes its group out of the pool for the next.', source: 'glossary: Forgemarks; the order is an assumption'},
   // Buying another item like the starting one. What that item is differs from craft to craft, so these entries are
   // about every step: after the purchase the steps act on that item, not on the one worked on before.
   {id: 'RB1', first: 'buys-again', later: 'any-step', relation: 'first', text: 'After buying the starting item again a step can be one that the item worked on before would have refused; such a step comes after the purchase.', source: 'what buying the item again is'},

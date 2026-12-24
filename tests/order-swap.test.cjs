@@ -13,7 +13,8 @@ const order = require('./checker/order.cjs');
 const bridge = require('./checker/bridge.cjs');
 
 const E = createEngine();
-const key = m => m ? `${m.id}|${m.ti == null ? m.tier : m.ti}` : '-';
+// (A Forgemark is named by its grade: which of two marks of one grade a Reforge turns first makes no difference.)
+const key = m => !m ? '-' : /^forgemark:/.test(m.id) ? 'mark:' + m.id.split(':')[1] : `${m.id}|${m.ti == null ? m.tier : m.ti}`;
 const resultKey = r => [key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
 
 // The engine's own replay of a list of steps, the counterpart of order.replay().
@@ -46,7 +47,7 @@ function engineSwapped(C, start, units, i) {
 // each, except that an Orb of Alchemy and the three modifiers that follow it at once are one unit.
 function walks(seed, count) {
   const R = prng(seed), bases = Object.values(E.BASES), out = [];
-  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart', 'rebuy', 'desecrate', 'reveal'];
+  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart', 'rebuy', 'desecrate', 'reveal', 'mark', 'reforge'];
   for (let n = 0; n < count; n++) {
     const base = pick(R, bases), opts = {extraSuffix: R() < 0.15 && E.canSocketAugment(base), basePrice: R() < 0.5 ? 5 : null}, itemLvl = pick(R, [20, 35, 50, 64, 82, 82]);
     // One craft in four starts from a bought item (Magic or Rare, sometimes with a fractured or crafted modifier)
