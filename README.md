@@ -55,6 +55,14 @@ and `E.craftResultState(item, result)` gives the item afterwards.
   crafts; add `--scripted` to compare them on random items and random action lists, which reaches the
   failure paths no real plan takes.
 
+### Changing a crafting rule
+`tests/checker/rules.cjs` states the rules a second time, from the game's own texts, without loading the engine.
+`npm test` replays simulated crafts through it and puts every action the engine knows to both on random items;
+`tests/checker/order.cjs` holds the reasons the order of two steps can matter. A rule change goes into the engine
+and into the checker, each written from the source, not copied from the other. A known defect is a test marked
+`todo` that states what the rules say; fixing the defect makes it pass, and the mark is then removed.
+`POE2_CHECK_SEED=7 npm test` runs the random parts on other items.
+
 ## Develop it (in VS Code)
 1. **Open the folder:** VS Code → File → Open Folder → `poe2-craft-planner-app`.
 2. **Install dependencies once:** open the built-in Terminal (Ctrl+`) and run `npm install`.
