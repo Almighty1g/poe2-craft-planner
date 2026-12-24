@@ -20,6 +20,7 @@ function mergePrices(live,manual){
   const byName={}, meta={}, unusable=[];
   for(const [name,ex] of Object.entries(live.byName||{})) if(okPrice(ex)){
     byName[name]=ex; meta[name]={source:"live", ts:(live.times&&live.times[name])||live.ts||0};
+    if(okPrice(live.traded&&live.traded[name])) meta[name].traded=live.traded[name];
   }
   const rates={};
   for(const unit of ["divine","chaos"]) if(okPrice(live.rates&&live.rates[unit])) rates[unit]=live.rates[unit];
@@ -41,6 +42,18 @@ function mergePrices(live,manual){
   const loaded=Object.keys(byName).length>0;
   byName["Exalted Orb"]=1; delete meta["Exalted Orb"];
   return {byName, meta, rates, loaded, ts:live.ts||0, unusable};
+}
+// Live prices that rest on few trades and matter to this craft: easy to push around, so worth a look in the game.
+// counts: what an average craft uses up. Only items that make up at least a twentieth of its cost are named.
+const THIN_TRADES=50;
+function thinPrices(counts){
+  const rows=[]; let total=0;
+  for(const [k,n] of Object.entries(counts||{})){
+    if(k.startsWith("base:")||!(n>0)) continue;
+    const {name,kind}=keyName(k), cost=n*unitPrice(name,kind), m=PRICES.meta&&PRICES.meta[name]; total+=cost;
+    if(priceSource(name)==="live" && m && m.traded<THIN_TRADES) rows.push({name,cost,traded:m.traded});
+  }
+  return rows.filter(r=>r.cost>=0.05*total).sort((a,b)=>a.traded-b.traded).map(({name,traded})=>({name,traded:Math.max(1,Math.round(traded))}));
 }
 // Saved manual prices: {league:{name:{amount,unit,ts}}}. Unreadable or invalid entries are dropped, never used.
 function cleanManual(saved){
