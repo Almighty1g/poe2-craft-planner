@@ -220,7 +220,8 @@ test('on random jewels that are after what an emotion adds, the solver\'s number
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
     assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     const uses = plan.tools.includes(emotion); if (raw.essOnly) { assert.ok(uses, what); tally.only++; }
-    assert.equal(plan.caveats.some(c => /^A Liquid Emotion removes/.test(c)), uses, what);
+    // (The second wanted modifier can be one that another emotion gives.)
+    assert.equal(plan.caveats.some(c => /^A Liquid Emotion removes/.test(c)), plan.tools.some(n => E.CLIENT_FACTS.emotions[n]), what);
     tally.plans++; if (uses) tally.used++; if (base.timeless) tally.timeLost++;
   }
   t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans checked, ${tally.used} use the emotion, ${tally.only} are after a modifier only it gives, ${tally.timeLost} on Time-Lost jewels; without a plan: ${JSON.stringify(tally.reasons)}`);
