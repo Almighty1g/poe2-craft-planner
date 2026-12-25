@@ -105,7 +105,7 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
       const s = E.solverPosition(M, st); if (s === 'dead') break;
       const others = s.j.prefix + s.j.suffix + s.jc.prefix + s.jc.suffix + s.jf.prefix + s.jf.suffix;
       for (const a of menu) {
-        if (a.kind === 'chaos' && a.removal === 'whittle') continue;                       // not in the solver: see the limits
+        if (a.kind === 'chaos' && a.removal === 'whittle') continue;                       // a step of a search with levels only: tests/whittling-search.test.cjs
         if (a.kind === 'restart' && E.solverKey(s) === fresh) continue;                    // pointless, so not offered
         // Desecration is offered to a craft that is after a desecrated modifier and has a chance for the reveal; its own test is in section 11.
         if (a.kind === 'desecrate' || a.kind === 'reveal' || (a.kind === 'annul' && a.side === 'des')) continue;
@@ -235,7 +235,7 @@ test('a tool with no price is left out of the plan and named; asked to guess, th
   for (const name of ['Omen of Dextral Annulment', 'Omen of Sinistral Erasure', 'Greater Chaos Orb', 'Perfect Orb of Transmutation', 'Essence of the Body'])
     assert.ok(plan.leftOut.includes(name), `${name} is named as left out`);
   assert.ok(!plan.leftOut.some(n => /Essence of (Ice|Hysteria)/.test(n)), 'an essence that could not give a target is not mentioned');
-  assert.ok(!plan.leftOut.includes('Omen of Whittling')); assert.deepEqual([...plan.notModelled], ['Omen of Whittling']);
+  assert.ok(plan.leftOut.includes('Omen of Whittling')); assert.deepEqual([...plan.notModelled], []); assert.equal(plan.whittling, null);
   const html = E.solverPlanHTML(plan);
   assert.match(html, /Not considered, for lack of a price:<\/b>/); assert.match(html, /Dated prices:<\/b>/); assert.doesNotMatch(html, /Not reliable/);
   // Asked to use guesses, the solver does, and says what that makes of the plan. (An unpriced orb counts as 0 in the
@@ -245,12 +245,12 @@ test('a tool with no price is left out of the plan and named; asked to guess, th
   assert.ok(guessing.guessedPrices.length > 0 && guessing.guessedPrices.every(n => guessing.priceSources[n] === 'guess'));
   assert.match(E.solverPlanHTML(guessing), /Not reliable:<\/b> no price is known for/);
   // With a price for everything nothing is left out and nothing is flagged. (The fixed markets leave the Forgemark
-  // currencies without a price, so that the plans of these tests stay as they were; here they get one.)
-  const priced = engineFor('BUILTIN_LIKE'); Object.assign(priced.PRICES.byName, {'Vermilion Gold': 5000, 'Auric Gold': 5000, 'Eternal Gold': 5000});
+  // currencies and Omen of Whittling without a price, so that the plans of these tests stay as they were; here they get one.)
+  const priced = engineFor('BUILTIN_LIKE'); Object.assign(priced.PRICES.byName, {'Vermilion Gold': 5000, 'Auric Gold': 5000, 'Eternal Gold': 5000, 'Omen of Whittling': 5000});
   const full = priced.solvePlan(ringCraft(priced));
   assert.equal(full.reliable, true); assert.deepEqual([full.guessedPrices, full.leftOut, full.builtinPrices].map(list => [...list]), [[], [], []]);
   assert.doesNotMatch(priced.solverPlanHTML(full), /Not reliable|Not considered, for lack of a price|Dated prices/);
-  assert.match(priced.solverPlanHTML(full), /<b>Not considered:<\/b> Omen of Whittling \(the order search has no model for it yet/);
+  assert.deepEqual({...full.whittling}, {searched: false, atBest: full.expected}, 'and Omen of Whittling was considered: at this price it can save nothing');
 });
 
 test('which prices decide the plan: the Orb of Annulment at four prices, and the sensitivity list', () => {
@@ -285,7 +285,7 @@ test('planItem carries the solver\'s answer next to the staged plan', () => {
   assert.equal(r.solver.ok, true); assert.ok(r.solver.expectedExalted > 50 && r.solver.expectedExalted < 100, `${r.solver.expectedExalted}`);
   assert.equal(r.solver.simulated.trials, 600); assert.equal(r.solver.simulated.completed, 600); assert.equal(r.solver.simulated.agrees, true);
   assert.ok(r.solver.tools.includes('a fresh base')); assert.ok(r.solver.steps.length > 3);
-  assert.equal(r.solver.reliable, true); assert.deepEqual([...r.solver.leftOut], []);
+  assert.equal(r.solver.reliable, true); assert.deepEqual([...r.solver.leftOut], ['Omen of Whittling'], 'the one tool without a price here (see support/fixed-prices.cjs)');
   assert.equal(r.solverSha256, E.solverSha256);
   assert.ok(r.budgetExalted > 100 * r.solver.expectedExalted, 'the staged plan at these prices costs over a hundred times as much');
   assert.equal(planItem(E, {...ask, solver: false}).solver, undefined);
@@ -295,8 +295,7 @@ test('planItem carries the solver\'s answer next to the staged plan', () => {
   const few = planItem(E, {...ask, prices: MARKETS.LIVE_LIKE, basePrice: 5, solver: {trials: 0}});
   assert.equal(few.solver.reliable, true); assert.equal(few.solver.simulated, null);
   for (const name of ['Essence of the Body', 'Greater Essence of Insulation', 'Omen of Dextral Exaltation']) assert.ok(few.solver.leftOut.includes(name), `${name} is named as left out`);
-  assert.ok(!few.solver.leftOut.includes('Omen of Whittling'), 'a tool the solver cannot use anyway is not asked for');
-  assert.deepEqual([...few.solver.notModelled], ['Omen of Whittling']);
+  assert.ok(few.solver.leftOut.includes('Omen of Whittling')); assert.deepEqual([...few.solver.notModelled], []);
   assert.ok(!few.solver.tools.some(n => /Essence/.test(n))); assert.ok(few.solver.expectedExalted > 5 * r.solver.expectedExalted);
   const none = planItem(E, {...ask, targets: [{id: id(FIRE), tier: 0}], itemLevel: 60});
   assert.equal(none.reason, 'target-cannot-roll');

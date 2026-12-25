@@ -96,7 +96,8 @@ r.solver.tools, r.solver.priceSources
 r.solver.leftOut                 // tools that were not considered because they have no price at all
 r.solver.builtinPrices           // tools of the plan priced from the dated built-in table
 r.solver.reliable                // false when the plan spends something whose price is only a guess (solver: {guessed: true})
-r.solver.provenCheapest          // false when the search was cut short by solver.maxMs; the plan is still valid
+r.solver.provenCheapest          // false when the search was cut short by solver.maxMs, or was a narrow one (see whittling);
+                                 // the plan is still valid
 ```
 `solver: {sensitivity: true}` adds which prices the plan hangs on: for each tool, the nearest change of its price
 (half, double, a tenth, ten times) that makes another plan the best one, what the old plan would then cost and what
@@ -140,7 +141,7 @@ What the plan promises and what it does not: it finishes for certain (a craft th
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
 modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
-numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Omen of Whittling is not part of the search yet; desecration is, when a chance for the reveal is given.
+numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Desecration is part of the search when a chance for the reveal is given.
 
 A step that adds more than one modifier (an Orb of Alchemy: four; an Exalted Orb with Omen of Greater Exaltation:
 two) is listed once, with the items it ends on. The omen is used only when two slots are open, on the side omen's
@@ -195,6 +196,15 @@ one that is good enough, to lock it: after the Reforge no Chaos Orb or Orb of An
 comes first. Players report that the better tier can be one the item's level would not let roll; no text of the game
 says so, and a step that relies on it carries the code `upgrade_level`. No saved price list has these currencies: type
 a price to have them in the plan.
+
+Omen of Whittling makes a Chaos Orb remove the modifier with the lowest modifier level (the level, not the tier: players'
+reports). The search uses it where a single unwanted modifier is on the item and its level is below that of every wanted
+one that can be removed: that modifier then goes for certain. This takes a second search that follows the levels, on
+three to four times as many items, so a bound comes first: only where the omen could save one per cent or more is that
+search made. `solver.whittling` says what happened: `searched`, `atBest` (used this way, no plan with the omen costs less),
+`narrow` when a large craft only got a quicker search, whose plan need not be the cheapest (`provenCheapest` is false), and
+`tooLarge` when there was no room or no time for that either. Not confirmed in game, and marked on the steps that rest on it: that
+a crafted or desecrated modifier counts with its own modifier level, and that the omen passes over a fractured one.
 
 Serle's Triumph (one more suffix) and Astrid's Creativity (a second crafted modifier) are steps of the search in a craft
 that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give). A rune

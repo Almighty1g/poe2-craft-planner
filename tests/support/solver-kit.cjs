@@ -24,6 +24,13 @@ const GUARD = {maxMs: 60000};
 const onlyCounted = s => ['j', 'jc', 'jd', 'jf'].reduce((n, bag) => n + s[bag].prefix + s[bag].suffix, 0);
 // The solver's number and the simulated mean agree when they are within four standard errors plus 2 per cent.
 const agrees = (expected, sim) => Math.abs(sim.mean - expected) <= 4 * sim.standardError + 0.02 * expected;
+// The same for crafts drawn at random. Some have a rare and very dear turn (buying the item again) that none of the tries
+// may take; their own spread is then far too small. So the plan's counts too: the larger of the two. chance: how far off
+// the average may be, as a part of the cost; a comparison is telling when that is small.
+function agreesWithPlan(E, plan, sim) {
+  const chance = 4 * Math.max(sim.standardError, E.solverSpread(plan.solution) / Math.sqrt(sim.completed)) + 0.02 * plan.expected;
+  return {ok: Math.abs(sim.mean - plan.expected) <= chance, chance: chance / plan.expected};
+}
 
 function randomCraft(E, R) {
   const bases = Object.values(E.BASES).filter(b => E.weightsKnown(b)), base = pick(R, bases), ilvl = pick(R, [44, 64, 75, 82, 82]), side = base.jewel ? 2 : 3;
@@ -152,4 +159,4 @@ function stepAgainstRules(assert, P, C, G, st, a) {
   return true;
 }
 
-module.exports = {playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
+module.exports = {playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};

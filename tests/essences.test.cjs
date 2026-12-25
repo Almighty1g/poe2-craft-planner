@@ -11,7 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
 const {prng, pick, randomStart, contextOf} = require('./support/random-crafts.cjs');
-const {playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
+const {playedThrough, checkListedSteps, agreesWithPlan} = require('./support/solver-kit.cjs');
 const {MARKETS} = require('./support/markets.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const checker = require('./checker/rules.cjs');
@@ -284,7 +284,7 @@ test('on random crafts that are after a modifier only an essence or alloy gives,
     assert.ok(plan.tools.includes(essence), `${what}: the plan uses ${essence}`);
     const sim = E.solverSimulate(C, plan.solution, plan.expected > 3000 ? 250 : 600, 300 + tally.drawn, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
-    assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    assert.ok(agreesWithPlan(E, plan, sim).ok, `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     tally.plans++; if (usable) tally.withStart++;
   }
   t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans checked (${tally.withStart} from a bought item); without a plan: ${JSON.stringify(tally.reasons)}`);
@@ -691,7 +691,7 @@ test('on random crafts on items of low level, after a tier that only an essence 
     assert.ok(uses.length > 0, `${what}: an essence above the item's level is in the plan`); assert.ok(plan.caveats.some(c => /gives its modifier on an item whose level is below/.test(c)), what);
     const sim = E.solverSimulate(C, plan.solution, plan.expected > 3000 ? 250 : 600, 700 + tally.drawn, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
-    assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    assert.ok(agreesWithPlan(E, plan, sim).ok, `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     // The same craft with essences kept within the item's level has no plan at all: nothing else gives the tier.
     const kept = Object.assign(E.planContext(base, [], [], targets, ilvl, 'normal', 'custom', {...opts, essencesBelowLevel: false}), {league: 'challenge'});
     assert.equal(E.solvePlan(kept, {maxMs: 20000}).ok, false, what);

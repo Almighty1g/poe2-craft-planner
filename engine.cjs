@@ -17,7 +17,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // the solver (renderer/craft-solver.js)
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
-  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck',
+  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck','solverSpread',
   'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext'];
 
 function sources() {
@@ -196,13 +196,13 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
   // What the played-out average says about the solver's number: the margin (two standard errors), whether the two
   // agree, and when they do not, why (verdict and note; "cut-short" means only that the limits of time or of steps
   // cut tries off, which says nothing against the plan).
-  const check = sim ? E.solverCheck(plan.expected, sim) : null;
+  const check = sim ? E.solverCheck(plan.expected, sim, () => E.solverSpread(plan.solution)) : null;
   return {ok: true, expectedExalted: plan.expected, positions: plan.positions, conditional: plan.conditional,
     simulated: sim && {asked: sim.asked, trials: sim.trials, completed: sim.completed, cut: sim.cut, allFinished: sim.allFinished,
       meanExalted: sim.mean, standardErrorExalted: sim.standardError, marginExalted: check.margin, reasons: sim.reasons, counts: sim.counts,
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
-    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, provenCheapest: plan.converged,
+    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, provenCheapest: plan.converged,
     oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,
     steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined,
     compare: compare ? E.solverCompare(plan.solution, compare).map(({solution, ...rest}) => rest) : undefined};

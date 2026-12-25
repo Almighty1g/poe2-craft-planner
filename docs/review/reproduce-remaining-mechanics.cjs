@@ -117,6 +117,24 @@ const EXAMPLES = {
     const plan = E.solvePlan(C); show(E, C, plan, (orb + a * (rune + orb) + (1 - done) * again) / done, 5000);
     say(`   Runes used per finished pair of gloves: ${plan.expectedCounts["Serle's Triumph"].toFixed(3)} (a / d). With the rune before the first orb, and the gloves given up on every miss as here, it would be 1 / d = ${(1 / done).toFixed(3)}, and the cost ${ex((rune + orb + a * orb + (1 - done) * again) / done)}.`);
   },
+  'whittling'() {
+    // A full Rare ring: three prefixes and two suffixes of the highest modifier levels, to keep, and a Lightning Resistance
+    // of level 13. Cold Resistance T3 or better wanted. (The orb is dear here so that a gamble without the omen never pays,
+    // which keeps the sum short.)
+    const omen = 1161.5, orb = 2000, again = 5000, E = engine({'Omen of Whittling': omen, 'Chaos Orb': orb, 'Orb of Annulment': 5000, 'Fracturing Orb': 5000, 'Greater Exalted Orb': 5000, 'Perfect Exalted Orb': 5000}), ring = baseNamed(E, 'Ring');
+    const cold = modNamed(ring, '+#% to Cold Resistance'), storm = modNamed(ring, '+#% to Lightning Resistance'), taken = new Set([...cold.groups, ...storm.groups]), top = m => m.tiers[0].ilvl;
+    const best = (side, n) => ring.mods.filter(m => !m.des && !m.essOnly && m.type === side && top(m) <= 82 && !m.groups.some(g => taken.has(g))).sort((a, b) => top(b) - top(a)).filter(m => !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n), kept = [...best('prefix', 3), ...best('suffix', 2)];
+    const C = context(E, ring, {keep: kept.map(m => E.flatten(m, 0)), remove: [E.flatten(storm, 6)], want: [E.flatten(cold, 2)], rarity: 'rare', leftovers: true, startPrice: again});
+    const line = Math.min(...kept.map(top)), held = new Set(kept.flatMap(m => m.groups)), pool = ring.mods.filter(m => !m.des && !m.essOnly && m.type === 'suffix' && !m.groups.some(g => held.has(g))), sum = (m, ok) => m.tiers.filter((t, i) => t.ilvl <= 82 && ok(t, i)).reduce((n, t) => n + t.weight, 0);
+    const W = pool.reduce((n, m) => n + sum(m, () => true), 0), hit = sum(cold, (t, i) => i <= 2), high = pool.reduce((n, m) => n + sum(m, (t, i) => t.ilvl >= line && !(m === cold && i <= 2)), 0), p = hit / W, h = high / W, w = omen + orb;
+    say(`Omen of Whittling: a full Rare ring with five modifiers to keep, all of modifier level ${line} or higher, and a Lightning Resistance of level ${storm.tiers[6].ilvl}. Wanted: Cold Resistance T3 or better (level ${cold.tiers[2].ilvl}).`,
+      '   A Chaos Orb alone takes a kept modifier five times in six. With the omen it takes the one with the lowest level: the Lightning Resistance.',
+      `   The prefixes are full, so the new modifier is a suffix: weight ${W}. Cold Resistance T3 or better weighs ${hit}: p = ${p.toFixed(6)}.`,
+      `   Modifiers of level ${line} or higher weigh ${high}: h = ${h.toFixed(6)}. The omen might take a kept one then, so the ring is bought again for ${again} ex.`,
+      `   Any other has a lower level than the kept ones, and the next orb takes it. V = w + (1 - p - h) V + h (${again} + V), so V = (${omen} + ${orb} + h x ${again}) / p`);
+    const plan = E.solvePlan(C); show(E, C, plan, (w + h * again) / p, 5000);
+    say(`   Without the omen: ${ex(E.solvePlan(C, {levels: false}).expected)}. The bound worked out first: with the omen, used on a single unwanted modifier, no plan costs less than ${ex(plan.whittling.atBest)}.`);
+  },
 };
 
 const asked = process.argv.slice(2), unknown = asked.filter(n => !EXAMPLES[n]);

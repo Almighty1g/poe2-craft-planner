@@ -17,7 +17,7 @@ const bridge = require('./checker/bridge.cjs');
 const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {MARKETS} = require('./support/markets.cjs');
-const {checkListedSteps} = require('./support/solver-kit.cjs');
+const {checkListedSteps, agreesWithPlan} = require('./support/solver-kit.cjs');
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
@@ -218,7 +218,7 @@ test('on random jewels that are after what an emotion adds, the solver\'s number
     if (!plan.ok) { tally.reasons[plan.reason] = (tally.reasons[plan.reason] || 0) + 1; continue; }
     const sim = E.solverSimulate(C, plan.solution, plan.expected > 3000 ? 250 : 600, 900 + tally.drawn, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
-    assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    assert.ok(agreesWithPlan(E, plan, sim).ok, `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     const uses = plan.tools.includes(emotion); if (raw.essOnly) { assert.ok(uses, what); tally.only++; }
     // (The second wanted modifier can be one that another emotion gives.)
     assert.equal(plan.caveats.some(c => /^A Liquid Emotion removes/.test(c)), plan.tools.some(n => E.CLIENT_FACTS.emotions[n]), what);
