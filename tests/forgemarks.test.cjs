@@ -16,7 +16,7 @@ const checker = require('./checker/rules.cjs');
 const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const {MARKETS} = require('./support/markets.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
-const {checkListedSteps, stepAgainstRules} = require('./support/solver-kit.cjs');
+const {checkListedSteps, stepAgainstRules, agreesWithPlan} = require('./support/solver-kit.cjs');
 const searchAgainstRules = (...given) => stepAgainstRules(assert, ...given);
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
@@ -398,7 +398,7 @@ test('on random crafts with the Forgemark currencies priced, the solver\'s numbe
     if (!plan.ok) { tally.reasons[plan.reason] = (tally.reasons[plan.reason] || 0) + 1; continue; }
     const sim = P.solverSimulate(C, plan.solution, plan.expected > 3000 ? 250 : 600, 500 + tally.drawn, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
-    assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    assert.ok(agreesWithPlan(E, plan, sim).ok, `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     checkListedSteps(assert, plan, what);
     tally.plans++; if (plan.tools.some(n => tools.includes(n))) { tally.withMark++; assert.ok(plan.caveats.some(c => /Forgemarks, not confirmed in game/.test(c)), what); }
   }

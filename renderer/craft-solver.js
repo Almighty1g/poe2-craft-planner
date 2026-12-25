@@ -15,6 +15,7 @@
 // Levels a roll can be asked for (0 = no minimum). Only those of orbs the item's level allows are used.
 function solverLevels(C){ return [...new Set(Object.values(ORB_MIN_LVL))].filter(L=>L<=C.itemLvl).sort((a,b)=>a-b); }
 // opts.lifts: false for a search in which no Upgrading Forgemark is a step (it has no price, or marks are left out).
+// opts.levels: true for a search with Omen of Whittling (see "levels" below).
 function solverModel(C,opts){
   const base=C.base, ilvl=C.itemLvl, levels=solverLevels(C), sides=["prefix","suffix"];
   // The wanted modifiers: the ordinary targets and keepers, and desecrated keepers (which can only stay).
@@ -146,17 +147,126 @@ function solverModel(C,opts){
   // Without a chance for the reveal a desecrated modifier still to be added is not part of the search; the plan then
   // ends on a Rare item that has a slot open for it on its side (reserve) and no desecrated modifier in the way.
   const pending=C.desChance==null?craftDesToAdd(C):null;
-  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,
+  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,lines:null,named:[...mustGo.values()],hits,
     des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?augmentSockets(base):0};
   // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
   // before solving. They were not asked for, so they have to go.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d","",groupKey(m)); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
   // Which kinds of blocker cannot be on the item together: those that share a group (a kind with itself, always).
   M.clash=btypes.map((b,k)=>btypes.map((x,q)=>q).filter(q=>q===k || btypes[q].groups.some(g=>b.groups.includes(g))));
+  if(opts&&opts.levels) solverLines(M,{others,find,roots});
   M.freshKey=solverKey(solverFresh(M));
   // The item the craft starts from, for the step that buys another one like it.
   M.startPosition=solverPosition(M,craftStart(C)); M.startKey=solverKey(M.startPosition);
   return M;
+}
+// ---------- levels, in a search with Omen of Whittling ----------
+// The omen: "your next Chaos Orb will remove the lowest level modifier". The search uses it on an item with a single
+// unwanted modifier whose level is below that of every wanted one that can be removed: that modifier goes for certain. So
+// a position has to say how the level of an unwanted modifier compares with the wanted ones on the item. The lines
+// (M.lines) are the levels of the wanted modifiers, each at its worst tier that is good enough, lowest first; class c
+// (from 1) is a level below line c and not below line c - 1, and the last class is on or above every line. The limit of an
+// item is the last class that lies below all its wanted modifiers that can be removed: what is within it, the omen takes.
+// A position holds a class for each side (hp for the prefixes, hs for the suffixes; 0: no unwanted modifier there):
+//   one unwanted modifier on the side: its own class;
+//   two or more: 1 when all of them are below the lowest line, the last class when one is not.
+// The omen needs no more than the first. The rest is there because a plan that forgot a level could hope for better at every
+// turn: put a modifier on, take one off, and count the one that stayed as low this time; or lose a wanted modifier and bring
+// it back. Such a plan costs more than its number says, and can go round for ever. So the level of a modifier that is alone
+// on its side is never lost sight of, and among several a high one is only rid of when a removal has hit it
+// (solverHighestLeft).
+// M.byClass: how the weight of what can be added is spread over the classes: others[x][L][kx][ky] (as M.free), kinds[k][L]
+// and worse[i][L] (the tiers of a target that are too low); each {share, upTo}: the share of every class, and of the classes
+// up to it. M.within[category][c]: the share of a category's weight, at any level, in the classes up to c; a category is a
+// side (one of the others there) or a kind of blocker. M.known[kind]: the class of a modifier of the starting item that is to
+// be removed.
+const SOLVER_LINES=2;
+function solverLines(M,{others,find,roots}){
+  const {C,T,ilvl,levels,sides,btypes,most,taken}=M;
+  const lineOf=t=>t.des?desWantedLevel(C,t.flat):modLevel(C,{id:t.id,ti:t.tier});
+  // Two lines are kept (SOLVER_LINES): more make many more items and save next to nothing. Of two neighbours with the least
+  // weight between them the higher one goes, and its modifiers are held to the lower one: the omen is then used too rarely
+  // rather than wrongly.
+  const between=(a,b)=>M.base.mods.reduce((n,m)=>m.des||m.crafted?n:n+eligibleTiers(m,0,ilvl).reduce((q,{t})=>t.ilvl>=a && t.ilvl<b?q+t.weight:q,0),0);
+  // A wanted modifier that is fractured on the starting item has no line: the omen passes over it. (Should a fresh base have to
+  // get it unfractured, it is held to a line that is too low, or to none, and then the omen is not used beside it.)
+  const held=t=>craftStart(C).mods.some(m=>m.fractured && simSatisfies(m,t.flat));
+  M.lines=[...new Set(T.filter(t=>!held(t)).map(lineOf))].sort((a,b)=>a-b);
+  while(M.lines.length>SOLVER_LINES){ let at=1; for(let k=2;k<M.lines.length;k++) if(between(M.lines[k-1],M.lines[k])<between(M.lines[at-1],M.lines[at])) at=k; M.lines.splice(at,1); }
+  T.forEach(t=>{ t.level=lineOf(t); t.line=M.lines.filter(l=>l<=t.level).length; });
+  const size=M.lines.length+2, empty=()=>new Float64Array(size), add=(to,m,L,keep)=>eligibleTiers(m,L,ilvl).forEach(({t,i})=>{ if(t.weight>0 && (!keep || keep(i))) to[solverClass(M,t.ilvl)]+=t.weight; });
+  const inCluster=roots.map(()=>({prefix:{},suffix:{}})); roots.forEach((r,c)=>sides.forEach(x=>levels.forEach(L=>{ const w=inCluster[c][x][L]=empty(); others.forEach(m=>{ if(m.type===x && find(m)===r) add(w,m,L); }); })));
+  const byClass={cluster:inCluster,others:{},kinds:btypes.map(()=>({})),worse:T.map(()=>({}))};
+  sides.forEach((x,xi)=>{ const y=sides[1-xi]; byClass.others[x]={}; levels.forEach(L=>{ byClass.others[x][L]=[...Array(most+1)].map((_,kx)=>[...Array(most+1)].map((_,ky)=>{
+    const w=empty(); inCluster.forEach((u,c)=>{ const free=(1-taken[x][kx][c])*(1-taken[y][ky][c]); u[x][L].forEach((v,q)=>{ w[q]+=v*free; }); }); return w; })); }); });
+  levels.forEach(L=>{ btypes.forEach((b,k)=>{ byClass.kinds[k][L]=empty(); }); T.forEach((t,i)=>{ byClass.worse[i][L]=empty(); }); });
+  for(const m of M.base.mods){
+    if(m.des || m.crafted) continue;
+    const ti=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type);
+    if(ti>=0){ const t=T[ti], rolls=!t.needsCrafted && !t.needsFractured && !t.source;
+      levels.forEach(L=>{ add(byClass.worse[ti][L],m,L,i=>!(rolls && i<=t.tier) && !(t.nextType!=null && i===t.tier+1)); if(t.nextType!=null) add(byClass.kinds[t.nextType][L],m,L,i=>i===t.tier+1); }); continue; }
+    const k=M.mustGo.has(m.id)?M.mustGo.get(m.id):-1, mask=solverMask(M,m), kind=k>=0?k:mask?solverBlockerKind(M,m,mask):-1;
+    if(kind>=0) levels.forEach(L=>add(byClass.kinds[kind][L],m,L));
+  }
+  const spread=w=>{ const total=w.reduce((n,v)=>n+v,0); let sum=0; const share=Array.from(w,v=>total>0?v/total:0); return {share,upTo:share.map(v=>total>0?Math.min(1,sum+=v):1)}; };
+  M.within={}; sides.forEach(x=>{ M.within[x]=spread(byClass.others[x][0][0][0]).upTo; });
+  btypes.forEach((b,k)=>{ const i=T.findIndex(t=>t.lowType===k); M.within[k]=spread(byClass.kinds[k][0].map((v,q)=>v+(i>=0?byClass.worse[i][0][q]:0))).upTo; });
+  // A modifier of the starting item that is to be removed is known by name, and its level with it. (One of its kind that an orb
+  // brings back later can be of another level; it is taken to be the same.)
+  M.known={}; for(const m of craftStart(C).mods){ const k=M.mustGo.get(m.id); if(k==null || m.crafted || m.des || m.fractured) continue; const c=M.known[k]=solverClass(M,modLevel(C,m)); M.within[k]=Array.from(empty(),(v,q)=>q>=c?1:0); }
+  const every=o=>{ for(const L of levels) o[L]=spread(o[L]); return o; }; byClass.kinds.forEach(every); byClass.worse.forEach(every);
+  sides.forEach(x=>levels.forEach(L=>{ byClass.others[x][L]=byClass.others[x][L].map(row=>row.map(spread)); }));
+  M.byClass={others:byClass.others,kinds:byClass.kinds,worse:byClass.worse};
+}
+const solverClass=(M,level)=>{ let c=1; while(c<=M.lines.length && level>=M.lines[c-1]) c++; return c; };
+// The plain modifiers on the item that nobody asked for (crafted, desecrated and fractured ones not counted), as a list of
+// their categories.
+function solverUnwanted(M,s){
+  const list=[]; for(const x of M.sides) for(let n=0;n<s.j[x];n++) list.push(x);
+  for(let k=0;k<s.b.length;k++) if(s.b[k] && M.btypes[k].flag!=="c" && M.btypes[k].flag!=="d") for(let n=0;n<s.b[k];n++) list.push(k);
+  return list;
+}
+function solverSideOf(M,category){ return typeof category==="string"?category:M.btypes[category].side; }
+// The last class below every wanted modifier on the item that can be removed.
+function solverLimit(M,s){ let c=M.lines.length+1; for(let i=0;i<M.n;i++) if(s.t[i] && !s.f[i] && M.T[i].line<c) c=M.T[i].line; return c; }
+// One modifier has gone from s, or has been locked: u is the item after that. What it says of the levels on each side, as
+// [[share, position], ...]. (A wanted modifier that goes changes nothing there; one that comes is solverAdd's business.)
+function solverSettle(M,s,u){
+  if(!M.lines || u===SOLVER_DEAD) return [[1,u]];
+  const had=solverUnwanted(M,s), left=solverUnwanted(M,u); if(left.length===had.length) return [[1,u]];
+  const went=had.find(k=>left.filter(q=>q===k).length<had.filter(q=>q===k).length), x=solverSideOf(M,went), field=x==="prefix"?"hp":"hs";
+  return solverHighestLeft(M,left.filter(k=>solverSideOf(M,k)===x),went,s[field]).map(([p,c])=>{ const z=solverClone(u); z[field]=c; return [p,z]; });
+}
+// One of several unwanted modifiers on a side has gone (went; stay: the others; all by category). m is what the position said
+// of them: 1 when all were below the lowest line, else the last class. What it says of the ones that are left, as [[share,
+// class], ...]: the class of a single one, 1 or the last class for more.
+// When not all of them were low, the high one is remembered as well as two values can: one of them is taken to be of the last
+// class, the more likely the more of its category's weight is not low, and the others are as their weights say. So a high one
+// is only rid of when a removal has hit it, and the plan does not hope that it was low after all.
+function solverHighestLeft(M,stay,went,m){
+  if(!stay.length) return [[1,0]];
+  if(m===1) return [[1,1]];
+  const top=M.lines.length+1, high=k=>1-M.within[k][1], all=high(went)+stay.reduce((n,k)=>n+high(k),0), hit=all>0?high(went)/all:1/(stay.length+1), out=[], put=(p,c)=>{ if(p>1e-12) out.push([p,c]); };
+  if(stay.length===1){ const [k]=stay, w=M.within[k]; for(let c=1;c<=top;c++) put(hit*(w[c]-w[c-1])+(c===(M.known[k]>1?M.known[k]:top)?1-hit:0),c); return out; }
+  const low=hit*stay.reduce((p,k)=>p*M.within[k][1],1); put(low,1); put(1-low,top);
+  return out;
+}
+const solverSettled=(M,s,outs)=>!M.lines || !outs?outs:outs.flatMap(([p,u,why])=>solverSettle(M,s,u).map(([q,v])=>[p*q,v,why]));
+// What the omen's Chaos Orb removes: the only unwanted modifier, when its level is within the item's limit. The search does
+// not use it with several. The orb would take an unwanted one there too, but always the lowest, and which one that is the
+// position does not say; one of a high level could stay for ever. Nor does it use it on an item with a modifier whose
+// level the position does not know: one that is crafted or desecrated and was not asked for, or the Mark of the Abyssal Lord.
+function solverLowest(M,s){
+  if(!M.lines || Math.max(s.hp,s.hs)>solverLimit(M,s)) return null;
+  const went=solverWithoutUnwanted(M,s); return went && [[1,went[0],went[1]+", the lowest in level"]];
+}
+// The item without its only unwanted modifier, and what went; null when there is none, more than one, or one of an unknown level.
+function solverWithoutUnwanted(M,s){
+  if(s.am || s.u || s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix || M.btypes.some((b,k)=>s.b[k] && (b.flag==="c" || b.flag==="d"))) return null;
+  const list=solverUnwanted(M,s), [k]=list; if(list.length!==1) return null;
+  const u=solverClone(s); u.hp=u.hs=0;
+  if(typeof k==="string"){ u.j[k]--; return [u,"removes the other "+k]; }
+  u.b[k]--; return [u,"removes "+(M.btypes[k].name||"the blocker")];
 }
 // Which targets a modifier blocks without satisfying them: null when it satisfies or blocks none.
 function solverMask(M,m){
@@ -186,14 +296,16 @@ const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>
 //  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay),
 //  u: 1 while an Unrevealed Desecrated modifier is on the item that can still become the wanted one (on its side),
 //  am: the side of the Mark of the Abyssal Lord on the item ("" when there is none); it is a crafted modifier,
+//  hp, hs: what is known of the levels of the unwanted prefixes and suffixes, 0 when there is none (only in a search with
+//  levels, see solverLines),
 //  rn: the runes in the item's sockets, one bit each (only in a craft whose runes are steps; 0 otherwise),
 //  mk: {prefix, suffix} the Forgemarks on each side, by grade [plain, Greater, Perfect],
 //  up: the wanted modifiers with an Upgrading Forgemark on them (on the tier just below the wanted one, or on one that
 //  is good enough), one bit each (0: none). The Reforge gives the wanted modifier, fractured, in both cases}
 const SOLVER_DEAD="dead";
-function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,am:"",rn:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
+function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,am:"",rn:0,hp:0,hs:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
   j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0}; }
-function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,am:s.am,rn:s.rn,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
+function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,am:s.am,rn:s.rn,hp:s.hp,hs:s.hs,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
   mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
 // How many Forgemarks a plan places on one item. The game sets no limit; each further mark multiplies the items the
@@ -213,7 +325,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"");
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(s.hp||s.hs?"v"+s.hp+s.hs:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -248,6 +360,10 @@ function solverPosition(M,st){
   // An item that has lost a must which cannot be put back is one that cannot be finished, as a removal that takes
   // such a modifier says (solverRemove).
   for(let i=0;i<M.n;i++) if(!s.t[i] && M.T[i].lost) return SOLVER_DEAD;
+  if(M.lines) for(const x of M.sides){
+    const list=st.mods.filter(m=>m.type===x && !m.mark && !m.crafted && !m.des && !m.fractured && !M.T.some(t=>simSatisfies(m,t.flat))).map(m=>solverClass(M,modLevel(M.C,m)));
+    if(list.length) s[x==="prefix"?"hp":"hs"]=list.length===1?list[0]:list.some(c=>c>1)?M.lines.length+1:1;
+  }
   return s;
 }
 // The lord of the wanted desecrated modifier, whether or not the item takes that lord's omen.
@@ -279,21 +395,29 @@ function solverDone(M,s){
 // ---------- what a step can do to a position: [[chance, position, what happened], ...] or null when it cannot be used ----------
 function solverAdd(M,s,sideList,L,rarity){
   const lim=craftLimits(solverCap(M,s),rarity), out=[]; let total=0;
+  // In a search with levels the first unwanted modifier on side x has a class of its own (spread: how its weight is spread
+  // over the classes). With a second one the side only says whether all of them are below the lowest line.
+  const put=(w,u,why,x,spread)=>{ total+=w; if(!M.lines){ out.push([w,u,why]); return; }
+    const field=x==="prefix"?"hp":"hs", now=s[field], top=M.lines.length+1;
+    if(!now){ for(let c=1;c<=top;c++) if(spread.share[c]>0){ const z=solverClone(u); z[field]=c; out.push([w*spread.share[c],z,why]); } return; }
+    const low=now===1?spread.upTo[1]:0; if(low>1e-12) out.push([w*low,u,why]);
+    if(low<1-1e-12){ const z=solverClone(u); z[field]=top; out.push([w*(1-low),z,why]); } };
   const present=x=>s.j[x]+s.jc[x]+s.jf[x];                      // the others on side x that take groups out of the pool
   for(const x of sideList){
     if(solverCount(M,s,x)>=lim[x]) continue;
     const y=x==="prefix"?"suffix":"prefix", kx=Math.min(M.most,present(x)), ky=Math.min(M.most,present(y));
     let jw=M.free[x][L][kx][ky];
     // A named modifier on the item takes the clusters of its groups out of the pool for certain.
+    const classes=M.lines?M.byClass.others[x][L][kx][ky]:null;
     if(M.named.length){ let gone=null;
       for(const k of M.named) if(s.b[k]) for(const c of M.hits[k]){ if(!gone) gone=new Set(); if(!gone.has(c)){ gone.add(c); jw-=M.cw[c][x][L]*(1-M.taken[x][kx][c])*(1-M.taken[y][ky][c]); } }
       if(jw<1e-12) jw=0; }
-    if(jw>0){ const u=solverClone(s); u.r=rarity; u.j[x]++; out.push([jw,u,"another "+x]); total+=jw; }
+    if(jw>0){ const u=solverClone(s); u.r=rarity; u.j[x]++; put(jw,u,"another "+x,x,classes); }
     M.T.forEach((t,i)=>{
       if(t.des || t.side!==x || s.t[i] || solverBlocked(M,s,i)) return;
       const h=M.hit[i][L], l=M.low[i][L];
-      if(h>0){ const u=solverClone(s); u.r=rarity; u.t[i]=1; out.push([h,u,"hits "+t.name]); total+=h; }
-      if(l>0){ const u=solverClone(s); u.r=rarity; u.b[t.lowType]++; out.push([l,u,"a tier of "+t.name+" that is too low"]); total+=l; }
+      if(h>0){ const u=solverClone(s); u.r=rarity; u.t[i]=1; total+=h; out.push([h,u,"hits "+t.name]); }
+      if(l>0){ const u=solverClone(s); u.r=rarity; u.b[t.lowType]++; put(l,u,"a tier of "+t.name+" that is too low",x,M.lines?M.byClass.worse[i][L]:null); }
     });
     M.btypes.forEach((b,k)=>{
       if(b.side!==x || !(M.bw[k][L]>0)) return;
@@ -301,7 +425,7 @@ function solverAdd(M,s,sideList,L,rarity){
       // (one of its kind, on either side, crafted, desecrated or named).
       if(b.mask.some(i=>s.t[i]) || M.clash[k].some(q=>s.b[q]>0)) return;
       const u=solverClone(s); u.r=rarity; u.b[k]++;
-      out.push([M.bw[k][L],u,b.name?"brings back "+b.name+", which was marked for removal":b.flag==="n"?"a tier of "+M.T[b.mask[0]].name+" that is one too low":"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and ")]); total+=M.bw[k][L];
+      put(M.bw[k][L],u,b.name?"brings back "+b.name+", which was marked for removal":b.flag==="n"?"a tier of "+M.T[b.mask[0]].name+" that is one too low":"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "),x,M.lines?M.byClass.kinds[k][L]:null);
     });
   }
   if(!(total>0)) return null;
@@ -323,7 +447,7 @@ function solverRemove(M,s,sideList){
     if(s[bag][x]){ const u=solverClone(s); u[bag][x]--; out.push([s[bag][x],u,"removes "+what]); count+=s[bag][x]; }
   }
   if(!count) return null;
-  return out.map(([w,u,why])=>[w/count,u,why]);
+  return solverSettled(M,s,out.map(([w,u,why])=>[w/count,u,why]));
 }
 // How many modifiers on one side a removal could take (everything there that is not fractured).
 function solverRemovable(M,s,side){
@@ -356,9 +480,23 @@ function solverNextUpgrade(M,s){
   let best=-1; for(let i=0;i<M.n;i++){ if(!(s.up>>i&1)) continue; const t=M.T[i], b=best<0?null:M.T[best]; if(!b || (t.side!==b.side?t.side==="prefix":"forgemark:upgrading:"+t.id<"forgemark:upgrading:"+b.id)) best=i; }
   return best;
 }
-// Steps the solver has no model for. Whittling removes the modifier with the lowest level, and a position does not
-// record the level of the modifiers it only counts.
-const solverUnmodelled=a=>a.kind==="chaos" && a.removal==="whittle";
+const solverWhittles=a=>a.kind==="chaos" && a.removal==="whittle";
+// The start of the search with levels (H) from the solution of the one without (G, R): every item takes the step that the same
+// item without its levels takes, or the omen where that is cheaper by the costs of that plan. (Such a change makes no item
+// dearer, so this plan finishes for certain like the one it comes from.) null where that is not a whole plan. The menu of H is
+// that of G with the omen's steps in between.
+function solverCarryOver(G,R,H){
+  const step=[]; H.menu.forEach((a,m)=>{ if(!solverWhittles(a)) step.push(m); }); if(!R.certain || step.length!==G.menu.length) return null;
+  const price=H.menu.map(a=>solverWhittles(a)?Object.entries(a.ledger).reduce((n,[k,q])=>n+q*H.C.p(k),0):null);
+  const same=H.states.map(s=>{ if(s===SOLVER_DEAD) return G.index.get("dead"); const u=solverClone(s); u.hp=u.hs=0; return G.index.get(solverKey(u)); });
+  const choice=H.states.map((s,i)=>{
+    if(H.done[i] || !H.safe[i]) return null;
+    const c=same[i]==null?null:R.choice[same[i]]; let take=c?H.acts[i].find(x=>x.m===step[c.m])||null:null, least=R.V[same[i]];
+    if(take) for(const a of H.acts[i]) if(price[a.m]!=null){ let sum=price[a.m]; for(let k=0;k<a.to.length;k++) sum+=a.p[k]*R.V[same[a.to[k]]]; if(sum<least){ least=sum; take=a; } }
+    return take;
+  });
+  return H.states.every((s,i)=>H.done[i] || !H.safe[i] || choice[i])?{states:H.states,choice}:null;
+}
 // What one of the engine's actions does to a position, or null when it cannot be used there.
 function solverOutcomes(M,s,a){
   const C=M.C, both=M.sides, sidesOf=x=>x==="any"?both:[x];
@@ -372,7 +510,7 @@ function solverOutcomes(M,s,a){
     const D=M.des, hit=solverBlocked(M,s,D.i)?0:a.echoes?1-(1-D.chance)*(1-D.chance):D.chance, out=[];
     if(hit>0){ const v=solverClone(s); v.u=0; v.t[D.i]=1; out.push([hit,v,"reveals "+M.T[D.i].name]); }
     if(hit<1){ const w=solverClone(s); w.u=0; w.jd[D.side]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
-    return out;
+    return solverSettled(M,s,out);
   }
   if(a.kind==="reveal") return null;
   // Forgemarks. A mark replaces one modifier of a class the position knows: one that is in a wanted modifier's way
@@ -387,12 +525,12 @@ function solverOutcomes(M,s,a){
     const g=SOLVER_GRADES.indexOf(a.grade), grade=MARK_GRADES[a.grade], u=solverClone(s);
     if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>grade.maxItemLvl || M.ilvl<grade.minLvl) return null;
     // An Upgrading Forgemark goes on a wanted modifier, one tier too low or good enough, and keeps it there.
-    if(a.cls.lock!=null){ const i=a.cls.lock, t=M.T[i]; if(!t.lockable || !s.t[i] || s.c[i]) return null; u.t[i]=0; u.up|=1<<i; return [[1,u,"an Upgrading Forgemark on "+t.name]]; }
-    if(a.cls.up!=null){ const t=M.T[a.cls.up]; if(t.nextType==null || !s.b[t.nextType]) return null; u.b[t.nextType]--; u.up|=1<<a.cls.up; return [[1,u,"an Upgrading Forgemark on the tier just below "+t.name]]; }
-    if(a.cls.j){ if(!s.j[a.cls.j]) return null; u.j[a.cls.j]--; u.mk[a.cls.j][g]++; return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of another "+a.cls.j]]; }
+    if(a.cls.lock!=null){ const i=a.cls.lock, t=M.T[i]; if(!t.lockable || !s.t[i] || s.c[i]) return null; u.t[i]=0; u.up|=1<<i; return solverSettled(M,s,[[1,u,"an Upgrading Forgemark on "+t.name]]); }
+    if(a.cls.up!=null){ const t=M.T[a.cls.up]; if(t.nextType==null || !s.b[t.nextType]) return null; u.b[t.nextType]--; u.up|=1<<a.cls.up; return solverSettled(M,s,[[1,u,"an Upgrading Forgemark on the tier just below "+t.name]]); }
+    if(a.cls.j){ if(!s.j[a.cls.j]) return null; u.j[a.cls.j]--; u.mk[a.cls.j][g]++; return solverSettled(M,s,[[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of another "+a.cls.j]]); }
     const k=a.cls.b, b=M.btypes[k]; if(!b || !s.b[k] || b.flag==="c" || b.flag==="d") return null;
     u.b[k]--; u.mk[b.side][g]++;
-    return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of "+(b.name||"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "))]];
+    return solverSettled(M,s,[[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of "+(b.name||"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "))]]);
   }
   if(s!==SOLVER_DEAD && a.kind==="reforge"){
     if(!solverMarked(s)) return null;
@@ -403,6 +541,8 @@ function solverOutcomes(M,s,a){
     const out=[]; let dead=0;
     for(const [p,v,why] of drawn){
       const i=M.T.findIndex((t,k)=>v.t[k] && !u.t[k]);
+      // (The new modifier is fractured: it counts neither as a wanted one that can be removed nor as an unwanted one.)
+      v.hp=u.hp; v.hs=u.hs;
       if(i>=0){ v.f[i]=1; out.push([p,v,why+", fractured"]); continue; }
       if(v.j[x]>u.j[x] && M.leftovers){ v.j[x]--; v.jf[x]++; out.push([p,v,"another "+x+", fractured: it stays for good"]); continue; }
       dead+=p;
@@ -456,8 +596,8 @@ function solverOutcomes(M,s,a){
       const u=solverClone(s); u.u=1; return [[1,u,"an Unrevealed Desecrated modifier"]];
     }
     case "chaos": {
-      if(s.r!=="rare" || solverUnmodelled(a)) return null;
-      return solverChain(solverRemove(M,s,sidesOf(a.removal)),u=>solverAdd(M,u,both,a.minLvl,"rare"));
+      if(s.r!=="rare") return null;
+      return solverChain(solverWhittles(a)?solverLowest(M,s):solverRemove(M,s,sidesOf(a.removal)),u=>solverAdd(M,u,both,a.minLvl,"rare"));
     }
     case "essence_upgrade": case "essence_replace": {
       if(a.abyss){
@@ -508,7 +648,7 @@ function solverOutcomes(M,s,a){
       }
       if(fatal){ out.push([fatal,SOLVER_DEAD,"locks a modifier that has to go"]); pool+=fatal; }
       if(pool<4) return null;
-      return out.map(([w,u,why])=>[w/pool,u,why]);
+      return solverSettled(M,s,out.map(([w,u,why])=>[w/pool,u,why]));
     }
   }
   return null;
@@ -537,17 +677,23 @@ function solverGraph(C,opts){ return solverApart(()=>solverGraphOf(solverContext
 function solverContext(C,opts){
   return solverApart(()=>runeContext(C,rune=>["orb:artificer","rune:"+AUGMENT_RUNES[rune]].every(k=>toolAvailable(k,C.league||"challenge") && (opts&&opts.guessed || priceSource(keyName(k).name)!=="guess"))));
 }
+// A step of an item as the graph keeps it: menu entry m leads to item to[k] with chance p[k]. why: every result in words,
+// worked out only when somebody asks for it (say).
+class SolverStep{
+  constructor(m,to,p,say){ this.m=m; this.to=to; this.p=p; this.say=say; }
+  get why(){ if(typeof this.say==="function") this.say=this.say(); return this.say; }
+}
 function solverGraphOf(C,opts){
   const league=C.league||"challenge", maxStates=opts.maxStates||SOLVER_MAX_POSITIONS, maxMarks=opts.maxMarks==null?SOLVER_MAX_MARKS:opts.maxMarks;
   // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
   // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
   // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
-  const priced=k=>k===NEW_BASE || k===SAME_ITEM || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), notModelled=new Set();
+  const priced=k=>k===NEW_BASE || k===SAME_ITEM || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), whittles=[];
   const lifter=craftMenu(C).find(a=>a.kind==="mark" && a.grade==="upgrading");
-  const M=solverModel(C,{lifts:maxMarks>0 && !!lifter && Object.keys(lifter.ledger).every(k=>opts.guessed || priced(k))}); M.maxMarks=maxMarks;
+  const M=solverModel(C,{lifts:maxMarks>0 && !!lifter && Object.keys(lifter.ledger).every(k=>opts.guessed || priced(k)),levels:opts.levels===true}); M.maxMarks=maxMarks;
   const offered=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
-    // A step the solver has no model for is never offered (see solverOutcomes); it is named so the result can say so.
-    if(solverUnmodelled(a)){ Object.keys(a.ledger).filter(k=>/^omen:/.test(k)).forEach(k=>notModelled.add(keyName(k).name)); return false; }
+    // Omen of Whittling is a step of a search with levels only; solverPlanOf makes one where the omen can pay.
+    if(solverWhittles(a) && !M.lines){ const missing=Object.keys(a.ledger).filter(k=>!priced(k)); if(missing.length && !opts.guessed) missing.forEach(k=>leftOut.add(keyName(k).name)); else whittles.push(a); return false; }
     // Desecration is for a craft that is after a desecrated modifier and has a chance for the reveal: the bones that
     // can give that modifier, and the reveal. Omen of Light also serves a craft that starts with a desecrated
     // modifier to remove. For any other craft these steps are of no use, and are not named as left out.
@@ -582,7 +728,8 @@ function solverGraphOf(C,opts){
   const marksPerItem=marks?M.maxMarks:offered.some(a=>a.kind==="mark")?0:null;
   // (abyss: whether Essence of the Abyss is a step of this search; false when it was left out for size.)
   const abyss=menu.some(a=>a.abyss)?true:opts.abyss===false?false:null;
-  const index=new Map(), states=[], acts=[];
+  // opts.only (a search with levels): which steps are worth working out, by item (see solverWhittleBound).
+  const index=new Map(), states=[], acts=[], worth=opts.only?opts.only(menu):null;
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
   const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false, visited=0, ordinary=1;
   const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity;
@@ -596,29 +743,42 @@ function solverGraphOf(C,opts){
   menu.forEach((a,m)=>{ if(a.kind==="exalt" && !a.two){ const m2=menu.findIndex(b=>b.kind==="exalt" && b.two && b.orb===a.orb && b.side===a.side); if(m2>=0) twin.set(m,m2); } });
   const fresh=u=>{ const had=index.size, j=add(u); if(index.size>had){ queue.push(j); if(u===SOLVER_DEAD || u.pend===0) ordinary++; } return j; };
   const build=(m,raw)=>{ const outs=solverMerge(raw), to=new Int32Array(outs.length), p=new Float64Array(outs.length), why=[];
-    outs.forEach(([q,u,w],k)=>{ to[k]=fresh(u); p[k]=q; why.push(w); }); return {m,to,p,why}; };
+    outs.forEach(([q,u,w],k)=>{ to[k]=fresh(u); p[k]=q; why.push(w); }); return new SolverStep(m,to,p,why); };
+  // What an orb adds to a Rare item is worked out once per item, side and minimum level (item key -> "side level" -> step).
+  // An Exalted Orb's step is just that; a Chaos Orb's is that after each of its removals, put together from the parts.
+  const sidesOf=x=>x==="any"?M.sides:[x], added=new Map(), adds=(u,side,L)=>{ const k=solverKey(u); let of=added.get(k); if(!of) added.set(k,of={}); const at=side+L; if(of[at]===undefined){ const raw=solverAdd(M,u,sidesOf(side),L,"rare"); of[at]=raw?build(-1,raw):null; } return of[at]; };
+  const words=(s,a,to)=>()=>{ const by=new Map(solverMerge(solverOutcomes(M,s,a)).map(([q,u,w])=>[index.get(solverKey(u)),w])); return Array.from(to,j=>by.get(j)); };
+  const stepOf=(m,s)=>{
+    const a=menu[m];
+    if(s!==SOLVER_DEAD && s.r==="rare" && !s.pend && !s.u && !solverMarked(s) && (a.kind==="exalt" || a.kind==="chaos") && C.itemLvl>=a.minLvl){
+      if(a.kind==="exalt"){ const e=adds(s,a.side,a.minLvl); return e&&new SolverStep(m,e.to,e.p,words(s,a,e.to)); }
+      const less=solverWhittles(a)?solverLowest(M,s):solverRemove(M,s,sidesOf(a.removal)); if(!less) return null;
+      const sum=new Map(); for(const [p,u] of less){ if(u===SOLVER_DEAD){ const j=fresh(u); sum.set(j,(sum.get(j)||0)+p); continue; } const e=adds(u,"any",a.minLvl); if(!e) return null; for(let k=0;k<e.to.length;k++) sum.set(e.to[k],(sum.get(e.to[k])||0)+p*e.p[k]); }
+      const to=Int32Array.from(sum.keys()); return new SolverStep(m,to,Float64Array.from(sum.values()),words(s,a,to));
+    }
+    const raw=solverOutcomes(M,s,a); return raw&&build(m,raw);
+  };
   for(;;){
     while(queue.length){
       const i=queue.pop(), s=states[i];
       if(s!==SOLVER_DEAD && solverDone(M,s)){ acts[i]=[]; continue; }
       if(s!==SOLVER_DEAD && s.pend===1 && rollAt>=0){ owing.push(i); continue; }
-      const list=[], limits=s===SOLVER_DEAD?null:craftLimits(solverCap(M,s),"rare");
+      const list=[], limits=s===SOLVER_DEAD?null:craftLimits(solverCap(M,s),"rare"), may=worth?worth(s):null;
       for(let m=0;m<menu.length;m++){
-        const a=menu[m];
+        const a=menu[m], m2=twin.get(m), both=m2!=null && (!may || may[m2]===1);
         if(a.kind==="exalt" && a.two) continue;                        // made from its twin, just below
-        const raw=solverOutcomes(M,s,a); if(!raw) continue;
-        const act=build(m,raw); list.push(act);
-        const m2=twin.get(m);
-        if(m2!=null && (a.side==="any"?["prefix","suffix"]:[a.side]).reduce((n,x)=>n+limits[x]-solverCount(M,s,x),0)>=2){
+        if(may && !may[m] && !both) continue;
+        const act=stepOf(m,s); if(!act) continue; if(!may || may[m]) list.push(act);
+        if(both && (a.side==="any"?["prefix","suffix"]:[a.side]).reduce((n,x)=>n+limits[x]-solverCount(M,s,x),0)>=2){
           const to=new Int32Array(act.to.length);
           for(let k=0;k<to.length;k++){
             const u=states[act.to[k]]; if(u===SOLVER_DEAD){ to[k]=act.to[k]; continue; }
             // The item in between shares its modifiers with the item underneath (a position is never changed once
             // it is made), and remembers which item that is.
-            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,am:u.am,rn:u.rn,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
+            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,am:u.am,rn:u.rn,hp:u.hp,hs:u.hs,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
             to[k]=fresh(z); underOf.set(to[k],act.to[k]);
           }
-          list.push({m:m2,to,p:act.p,why:act.why});
+          list.push(new SolverStep(m2,to,act.p,()=>act.why));
         }
       }
       acts[i]=list;
@@ -631,7 +791,7 @@ function solverGraphOf(C,opts){
       const s=states[i]; let j=underOf.get(i);
       if(j==null){ const u=solverClone(s); u.pend=0; u.os="any"; u.ol=0; j=index.get(solverKey(u)); }     // (the last modifier of an Orb of Alchemy)
       const under=j!=null && acts[j]?acts[j].find(x=>{ const a=menu[x.m]; return a.kind==="exalt" && !a.two && a.side===s.os && a.minLvl===s.ol; }):null;
-      if(under) acts[i]=[{m:rollAt,to:under.to,p:under.p,why:under.why}];
+      if(under) acts[i]=[new SolverStep(rollAt,under.to,under.p,()=>under.why)];
       else { const raw=solverOutcomes(M,s,menu[rollAt]); acts[i]=raw?[build(rollAt,raw)]:[]; }      // (no such plain step in this menu: worked out directly)
     }
   }
@@ -654,9 +814,16 @@ function solverGraphOf(C,opts){
   }
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
-  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),notModelled:[...notModelled].sort(),marksPerItem,abyss};
+  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),whittles,marksPerItem,abyss};
 }
 const SOLVER_MAX_POSITIONS=40000;
+// Omen of Whittling, the search with levels (solverPlanOf). It is made when the omen could save one part in a hundred
+// (WORTH). It has 1.6 to 4.6 times the items of the first search, mostly three to four times (ITEMS), and may have twice as
+// many as that one is allowed (ROOM). Finding them takes about twice as long as the first search and the bound (TIMES), and
+// there is no plan before they are all found: with less time, or without the room, the narrow search is made instead. It
+// works out only the steps that are close to the best on their item, to within one part in a hundred of the craft's cost
+// (NEAR), and takes about as long as the first search. With less than 0.3 seconds left nothing is begun.
+const SOLVER_WHITTLE_WORTH=0.01, SOLVER_LEVEL_ITEMS=3, SOLVER_LEVEL_ROOM=2, SOLVER_LEVEL_TIMES=2, SOLVER_LEVEL_NEAR=0.01, SOLVER_LEVEL_MIN_MS=300;
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
 // equations V(i) = price(i) + sum of chance x V(result), with V = 0 on a finished item.
 // The unknowns are eliminated one at a time, the one that ties the fewest others together first, so the work
@@ -921,6 +1088,50 @@ function solverPrune(list,cost){
   return [...seen.values()];
 }
 
+// ---------- Omen of Whittling: is it worth a search with levels? ----------
+// The cost of the craft if a Chaos Orb with the omen always took the unwanted modifier where there is only one (the search
+// uses it nowhere else, see solverLowest). The real step does so only when that one has a level below the wanted ones, so no
+// plan of the search with levels costs less than this. It is worked out on the items the search has already (G, R: its graph
+// and its solution), and only where the step's price is below what is left to pay.
+// null when the time ran out in R or here: a plan that is not proven the cheapest says nothing about a lower limit.
+function solverWhittleBound(G,R,opts){
+  if(!R.converged) return null;
+  const M=G.M, C=G.C, steps=G.whittles.map(a=>({a,price:Object.entries(a.ledger).reduce((n,[k,q])=>n+q*C.p(k),0)})), menu=G.menu.concat(steps.map(x=>x.a)), acts=G.acts.slice(); let better=false, known=true;
+  G.states.forEach((s,i)=>{
+    if(s===SOLVER_DEAD || G.done[i] || !G.safe[i] || s.r!=="rare" || s.pend || solverMarked(s)) return;
+    const u=solverWithoutUnwanted(M,s); if(!u) return;
+    steps.forEach((x,q)=>{
+      if(!(x.price<R.V[i]) || C.itemLvl<x.a.minLvl) return;
+      const outs=solverAdd(M,u[0],M.sides,x.a.minLvl,"rare"), to=[], p=[]; let sum=x.price; if(!outs) return;
+      for(const [w,v] of outs){ const j=G.index.get(solverKey(v)); if(j==null){ known=false; return; } to.push(j); p.push(w); sum+=w*R.V[j]; }
+      if(acts[i]===G.acts[i]) acts[i]=acts[i].slice();
+      acts[i].push({m:G.menu.length+q,to:Int32Array.from(to),p:Float64Array.from(p),why:to.map(()=>"")}); if(sum<R.V[i]*(1-1e-9)) better=true;
+    });
+  });
+  // (Every result is one the plain Chaos Orb can have too, so all of them are among the items. Better nowhere: then the plan
+  // in hand is the best with the omen too.)
+  if(!known) return null;
+  if(!better) return {least:R.expected};
+  const S=solverSolve(Object.assign({},G,{menu,acts}),null,Object.assign({},opts,{from:R})); if(!S.converged) return null;
+  // For the narrow search with levels: the steps that are among the best on the item in either solution. (own: the menu of
+  // that search. It is the one of G with the omen's steps in between.) The best plan with levels can need others: on 240
+  // random crafts the narrow search's plan was 1.8 per cent dearer on average, and once 59. So it is only for crafts for
+  // which the whole one is too large, and its plan is not called the cheapest.
+  const near=SOLVER_LEVEL_NEAR*S.expected, at=new Array(G.states.length);
+  return {least:S.expected,only:own=>{
+    let k=0, q=0; const from=own.map(a=>solverWhittles(a)?G.menu.length+q++:k++); if(k!==G.menu.length || q!==steps.length) return ()=>null;
+    return s=>{
+      let i; if(s===SOLVER_DEAD) i=G.index.get("dead"); else { if(s.pend) return null; const u=solverClone(s); u.hp=u.hs=0; i=G.index.get(solverKey(u)); }
+      if(i==null || !G.safe[i]) return null;
+      if(!at[i]){
+        const good=new Uint8Array(menu.length);
+        for(const a of acts[i]){ let least=S.cost[a.m], most=least; for(let e=0;e<a.to.length;e++){ least+=a.p[e]*S.V[a.to[e]]; most+=a.p[e]*R.V[a.to[e]]; } if(least-S.V[i]<=near || most-R.V[i]<=near) good[a.m]=1; }
+        at[i]=Uint8Array.from(from,m=>good[m]);
+      }
+      return at[i];
+    };
+  }};
+}
 // ---------- using the solution ----------
 // The step the solution takes on a real item: an action for the trial loop, or a terminal answer.
 function solverNextAction(C,policy,st){
@@ -973,10 +1184,18 @@ function solverDescribe(M,s){
   if(s.u) parts.push("an Unrevealed Desecrated modifier");
   if(s.am) parts.push(`the Mark of the Abyssal Lord (a ${s.am})`);
   if(s.rn) parts.push(solverRunes(s).map(r=>AUGMENT_RUNES[r]).join(" and ")+" in a socket");
+  if((s.hp || s.hs) && M.lines.length){
+    const on=x=>solverUnwanted(M,s).filter(k=>solverSideOf(M,k)===x).length, single=on("prefix")+on("suffix")===1;
+    for(const [x,c] of [["prefix",s.hp],["suffix",s.hs]]) if(c){ const {from,below}=solverLevelRange(M,c,on(x));
+      parts.push(`the ${on(x)>1?"highest ":""}unwanted ${single?"modifier":x} has `+(below==null?`level ${from} or higher`:from==null?`a level below ${below}`:`a level from ${from} to ${below-1}`)); }
+  }
   for(const x of M.sides){ const n=solverMarks(s,x); if(n) parts.push(`${n} Forgemark${n>1?"s":""} in place of ${x}es`); }
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the last orb to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
+// The modifier levels of a class (see solverLines): from and below, null where there is no such end. With several (n) on a
+// side: the level of the highest of them.
+const solverLevelRange=(M,c,n)=>n>1 && c>1?{from:M.lines[0],below:null}:{from:c>1?M.lines[c-2]:null,below:c<=M.lines.length?M.lines[c-1]:null};
 // The same position as data, for a page that wants to draw it: which wanted modifiers are on the item, missing or
 // blocked, and how many other modifiers sit on each side.
 function solverPositionData(M,s){
@@ -993,6 +1212,10 @@ function solverPositionData(M,s){
     ...(s.am?{abyssalMark:s.am}:{}),
     // The runes in its sockets (present only in a craft whose runes are steps, when there is one).
     ...(s.rn?{runes:solverRunes(s).map(r=>AUGMENT_RUNES[r])}:{}),
+    // The modifier level of the only unwanted modifier: {from, below}. With several: that of the highest one on each side,
+    // {prefix: {from, below}, suffix: {from, below}} (both present only in a plan whose search followed levels).
+    ...(!s.hp && !s.hs || !M.lines.length?{}:solverUnwanted(M,s).length===1?{unwantedLevel:solverLevelRange(M,s.hp||s.hs,1)}
+      :{unwantedLevels:Object.assign({},...[["prefix",s.hp],["suffix",s.hs]].filter(([x,c])=>c).map(([x,c])=>({[x]:solverLevelRange(M,c,solverUnwanted(M,s).filter(k=>solverSideOf(M,k)===x).length)})))}),
     // Forgemarks on the item, by side and grade (present only when there is one).
     ...(solverMarked(s)?{marks:{prefix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.prefix[i]])),suffix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.suffix[i]])),...(s.up?{upgrading:M.T.filter((t,i)=>s.up>>i&1).map(t=>t.name)}:{})}}:{})};
 }
@@ -1101,6 +1324,21 @@ function solverLoopVisits(chain,group,local){
   }
   return B;
 }
+// The same for a group too large for elimination: passes over the equations y(v) (1 - self(v)) = given(v) + the sum of
+// p y(u) over the [u, p] that links(v) lists, until no value moves by more than enough. order: the group in the order in
+// which a craft comes to its items (or the other way round), so that one pass carries a value a long way. (Thousands of
+// passes can be needed; no global name in the loop, because looking one up is slow where the engine runs in a context.)
+function solverGroupPasses(order,given,links,self,enough){
+  const m=order.length, at=new Map(order.map((v,x)=>[v,x])), from=new Int32Array(m+1), link=[], part=[];
+  order.forEach((v,x)=>{ for(const [u,p] of links(v)){ link.push(at.get(u)); part.push(p); } from[x+1]=link.length; });
+  const U=Int32Array.from(link), P=Float64Array.from(part), start=Float64Array.from(order,given), scale=Float64Array.from(order,v=>1/(1-Math.min(self[v],1-1e-15))), y=new Float64Array(m);
+  for(let pass=0;pass<20000;pass++){
+    let change=0;
+    for(let x=0;x<m;x++){ let sum=start[x]; for(let e=from[x],end=from[x+1];e<end;e++) sum+=P[e]*y[U[e]]; sum*=scale[x]; let d=sum-y[x]; if(d<0) d=-d; if(d>change) change=d; y[x]=sum; }
+    if(change<enough) break;
+  }
+  return y;
+}
 // How a craft that follows the plan passes through the items, restarts included.
 //   chance[v]  the chance that the craft comes to item v at least once before it is finished
 //   visits[v]  how often a finished craft has been at item v, on average
@@ -1110,13 +1348,14 @@ function solverLoopVisits(chain,group,local){
 // before it is back at the start, and q the chance that an attempt finishes, the craft comes to the item with
 // chance a / (q + a (1 - g)). a is the number of times an attempt is at the item, divided by the number of times an
 // attempt that is at it is at it. All of it is exact (elimination within each group of items that lead back to
-// each other); only in a group of more than 400 such items, which no craft tried so far has, a is taken a little
-// too high.
+// each other); only in a group of more than 400 such items, which a search with levels can have, a is taken a
+// little too high.
 function solverPassing(R){
   const chain=solverPlanChain(R), loops=solverLoops(chain.succ), n=chain.succ.length;
   const groupOf=new Int32Array(n), local=new Int32Array(n); loops.forEach((group,k)=>group.forEach((v,x)=>{ groupOf[v]=k; local[v]=x; }));
   const inside=loops.map(group=>solverLoopVisits(chain,group,local));
-  const selfOf=v=>{ let self=0; if(v!==0) for(const [j,p] of chain.succ[v]) if(j===v) self+=p; return self; };
+  const self=Float64Array.from(chain.succ,(list,v)=>{ let sum=0; if(v!==0) for(const [j,p] of list) if(j===v) sum+=p; return sum; });
+  const toGo=v=>R.V[chain.ids[v]];
   const into=chain.succ.map(()=>[]); chain.succ.forEach((list,u)=>list.forEach(([v,p])=>{ if(v!==0 && v!==u) into[v].push([u,p]); }));
   // How often one attempt is at each item: groups in the order an attempt meets them.
   const perAttempt=new Float64Array(n);
@@ -1124,9 +1363,7 @@ function solverPassing(R){
     const group=loops[k], m=group.length, B=inside[k];
     const entering=group.map(v=>{ let sum=v===0?1:0; for(const [u,p] of into[v]) if(groupOf[u]!==k) sum+=p*perAttempt[u]; return sum; });
     if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=entering[w]*B[w*m+x]; perAttempt[group[x]]=sum; }
-    else for(let sweep=0;sweep<20000;sweep++){ let change=0;
-      for(let x=0;x<m;x++){ const v=group[x]; let sum=entering[x]; for(const [u,p] of into[v]) if(groupOf[u]===k) sum+=p*perAttempt[u]; const y=sum/(1-Math.min(selfOf(v),1-1e-15)), d=Math.abs(y-perAttempt[v]); if(d>change) change=d; perAttempt[v]=y; }
-      if(change<1e-13) break; }
+    else { const order=group.slice().sort((a,b)=>toGo(b)-toGo(a) || a-b), y=solverGroupPasses(order,v=>entering[local[v]],v=>into[v].filter(([u])=>groupOf[u]===k),self,1e-13); order.forEach((v,x)=>{ perAttempt[v]=y[x]; }); }
   }
   // The chance that an attempt which is at an item finishes before it is back at the start: groups from the end.
   const finishes=new Float64Array(n);
@@ -1135,13 +1372,11 @@ function solverPassing(R){
     if(m===1 && !chain.results[group[0]]){ finishes[group[0]]=R.done[chain.ids[group[0]]]?1:0; continue; }
     const leaving=group.map(v=>{ let sum=0; for(const [j,p] of chain.succ[v]) if(j!==0 && groupOf[j]!==k) sum+=p*finishes[j]; return sum; });
     if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=B[x*m+w]*leaving[w]; finishes[group[x]]=sum; }
-    else for(let sweep=0;sweep<20000;sweep++){ let change=0;
-      for(let x=0;x<m;x++){ const v=group[x]; let sum=leaving[x]; for(const [j,p] of chain.succ[v]) if(j!==v && j!==0 && groupOf[j]===k) sum+=p*finishes[j]; const y=sum/(1-Math.min(selfOf(v),1-1e-15)), d=Math.abs(y-finishes[v]); if(d>change) change=d; finishes[v]=y; }
-      if(change<1e-15) break; }
+    else { const order=group.slice().sort((a,b)=>toGo(a)-toGo(b) || a-b), y=solverGroupPasses(order,v=>leaving[local[v]],v=>chain.succ[v].filter(([j])=>j!==v && j!==0 && groupOf[j]===k),self,1e-15); order.forEach((v,x)=>{ finishes[v]=y[x]; }); }
   }
   const q=finishes[0], chance=new Float64Array(n), visits=new Float64Array(n);
   for(let v=0;v<n;v++){
-    const k=groupOf[v], m=loops[k].length, B=inside[k], own=B?B[local[v]*m+local[v]]:1/(1-Math.min(selfOf(v),1-1e-15));
+    const k=groupOf[v], m=loops[k].length, B=inside[k], own=B?B[local[v]*m+local[v]]:1/(1-Math.min(self[v],1-1e-15));
     const a=Math.min(1,perAttempt[v]/own);
     chance[v]=v===0?1:a>0?Math.min(1,a/(q+a*(1-finishes[v]))):0;
     visits[v]=q>0?perAttempt[v]/q:0;
@@ -1231,14 +1466,22 @@ function solverBranches(R,opts,passing){
 //   two_runes       both runes in one item
 //   emotion_side    a Liquid Emotion on a jewel with no slot left on the new modifier's side: that the removal comes
 //                   from that side
+//   whittle_level   Omen of Whittling on an item with a crafted or desecrated modifier that could go as well: that it
+//                   counts with its own modifier level; or with a fractured one that may be the lowest: that it is
+//                   passed over
 function solverUnconfirmed(M,s,a,locks){
   const C=M.C, live=s!==SOLVER_DEAD, side=a.output&&a.output.type;
   // (The Reforge turns one mark after another: this step is about the first of those on the item.)
   const lifted=!live?-1:a.kind==="mark"&&solverLifts(a)?(a.cls.up!=null?a.cls.up:a.cls.lock):a.kind==="reforge"&&s.up?solverNextUpgrade(M,s):-1;
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
   return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && solverRunes(s).length?"two_runes":null,
+    live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null].filter(Boolean);
 }
+// The two things nobody confirms about Omen of Whittling, on this item: own: there is a wanted modifier that is crafted or
+// desecrated and can be removed; locked: there is a fractured one that can have a lower level than the unwanted one, whose
+// class reaches up to the next line.
+const solverWhittleRests=(M,s)=>({own:M.T.some((t,i)=>s.t[i] && !s.f[i] && (s.c[i] || t.des)),locked:M.T.some((t,i)=>s.f[i] && !(t.level>=M.lines[Math.max(s.hp,s.hs)-1])) || s.jf.prefix+s.jf.suffix>0});
 // The steps (entries of the menu) the plan can take from the positions it can reach.
 function solverPlanMenu(R){
   const seen=new Set([R.start]), queue=[R.start], used=new Set();
@@ -1247,10 +1490,10 @@ function solverPlanMenu(R){
     for(let k=0;k<a.to.length;k++) if(!seen.has(a.to[k])){ seen.add(a.to[k]); queue.push(a.to[k]); } }
   return [...used].sort((x,y)=>x-y).map(m=>R.menu[m]);
 }
-// Can the plan come to an item of this kind?
+// Can the plan come to an item of this kind? (test: gets the position and the step the plan takes there, if any.)
 function solverHolds(R,test){
   const seen=new Set([R.start]), queue=[R.start];
-  while(queue.length){ const i=queue.pop(), a=R.choice[i]; if(test(R.states[i])) return true; if(a) for(const j of a.to) if(!seen.has(j)){ seen.add(j); queue.push(j); } }
+  while(queue.length){ const i=queue.pop(), a=R.choice[i]; if(test(R.states[i],a&&R.menu[a.m])) return true; if(a) for(const j of a.to) if(!seen.has(j)){ seen.add(j); queue.push(j); } }
   return false;
 }
 // Every ledger key the plan can spend from the positions it can reach.
@@ -1310,6 +1553,8 @@ function upgradeNote(M,steps){
   return "An Upgrading Forgemark comes only from Acts 1 and 2 and works up to item level 35. At the Reforge the modifier it is on comes back one tier better and fractured."
     +(relies.length?` Not confirmed in game: that the better tier can be above the item's level, which players report. On this item of level ${C.itemLvl} the plan relies on it ${relies.join(", and ")}.`:"");
 }
+// Said by a plan that uses Omen of Whittling.
+const WHITTLE_NOTE="Omen of Whittling: the Chaos Orb takes the modifier with the lowest modifier level. That is not the tier (players' reports; the omen says “the lowest level modifier”). The plan uses it only where a single unwanted modifier is on the item and its level is below that of every wanted one that can be removed. With the omen active the game shows which modifier will go when you hold the orb over the item: look before you click.";
 // Said by a plan that sockets a rune.
 function runeNote(C,runes){
   const what={serles:"Serle's Triumph (one more suffix)",astrids:"Astrid's Creativity (a second crafted modifier)"};
@@ -1326,6 +1571,10 @@ function solverCaveats(C,R){
   else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
   if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
+  if(menu.some(solverWhittles)){
+    const rests=k=>solverHolds(R,(s,a)=>!!a && solverWhittles(a) && solverWhittleRests(R.M,s)[k]), open=[rests("own")?"that a crafted or desecrated modifier counts with its own modifier level (one player's report fits)":null,rests("locked")?"that the omen passes over a fractured modifier":null].filter(Boolean);
+    out.push(WHITTLE_NOTE+(open.length?` Not confirmed in game: ${open.join(", and ")}.`:""));
+  }
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
   if(menu.some(a=>a.kind==="essence_replace" && !a.emotion)) out.push(ESSENCE_REMOVAL_NOTE);
   if(menu.some(a=>a.emotion)) out.push(EMOTION_NOTE);
@@ -1382,18 +1631,28 @@ function solverSimulate(C,R,n,seed,opts){
   for(const k in counts) counts[k]/=m||1;
   return {asked:n,trials,completed:m,cut,allFinished:m===n,mean,standardError:m?Math.sqrt(variance/m):Infinity,reasons,counts};
 }
+// The spread (standard deviation) of what one craft costs when it follows the plan, from the solution itself. The variance
+// of the cost from an item on is that from its results, on average, plus the average square of how far a result leads away
+// from the expected cost: the same equations as those of the costs, with another price per step.
+function solverSpread(R){
+  const {states,choice,cost,V,through,start}=R;
+  const off=states.map((s,i)=>{ const a=choice[i]; if(!a || !(V[i]<Infinity)) return 0; let sum=0; for(let k=0;k<a.to.length;k++){ const d=cost[a.m]+V[a.to[k]]-V[i]; sum+=a.p[k]*d*d; } return sum; });
+  return Math.sqrt(solverExactValues(states.length,i=>choice[i]?{m:i,to:choice[i].to,p:choice[i].p}:null,off,0,through)[start]);
+}
 // How the plan played out compares with the solver's number.
 //   margin    two standard errors of the played-out average: about 19 runs in 20 of this check land within it
 //   verdict   "agrees"         every try finished and the difference is within the margin
 //             "within-chance"  every try finished; the difference is larger than the margin, but no larger than a run
-//                              of this size can produce by chance (four standard errors plus 2 per cent of the cost)
+//                              of this size can produce by chance (four standard errors plus 2 per cent of the cost).
+//                              spreadOf (optional) gives the plan's own spread (solverSpread), for the case that the
+//                              tries say too little about it: a rare and very dear turn that few of them took, or none
 //             "differs"        every try finished and the difference is larger than that
 //             "cut-short"      tries were cut by the limit of time or of steps, or not run at all: the average of the
 //                              finished ones leaves out the longest and is too low, so it says nothing either way
 //             "unsound"        a try ended without the wanted item for another reason: a fault in the plan
 //             "not-played"     nothing was played out
 //   agrees    true for "agrees" and "within-chance"; note says the verdict in a sentence
-function solverCheck(expected,sim){
+function solverCheck(expected,sim,spreadOf){
   if(!sim || !sim.trials) return {agrees:false,verdict:"not-played",margin:null,difference:null,note:"The plan was not played out."};
   const margin=sim.completed?2*sim.standardError:null, difference=sim.completed?sim.mean-expected:null;
   const notRun=sim.asked-sim.trials, byTime=(sim.reasons.deadline||0)+notRun, bySteps=sim.reasons.action_cap||0, other=sim.trials-sim.completed-(sim.reasons.deadline||0)-bySteps;
@@ -1408,6 +1667,8 @@ function solverCheck(expected,sim){
   if(off<=margin) return {agrees:true,verdict:"agrees",margin,difference,note:"The expected cost lies within that margin."};
   if(off<=4*sim.standardError+0.02*expected) return {agrees:true,verdict:"within-chance",margin,difference,
     note:`The expected cost lies ${difference>0?"below":"above"} that margin, but no further than a run of ${sim.completed} tries can be off by chance.`};
+  if(spreadOf && off<=4*spreadOf()/Math.sqrt(sim.completed)+0.02*expected) return {agrees:true,verdict:"within-chance",margin,difference,
+    note:`The expected cost lies ${difference>0?"below":"above"} that margin. The plan has a rare and very dear turn that ${difference>0?"more of these tries took than usual":"few of these tries took, or none"}: a run of ${sim.completed} tries can be off this far by chance.`};
   return {agrees:false,verdict:"differs",margin,difference,
     note:`The expected cost lies ${difference>0?"below":"above"} that margin by more than chance explains. Treat it with care.`};
 }
@@ -1450,7 +1711,26 @@ function solverPlanOf(asked,opts){
   }
   if(G.limited) return Object.assign({ok:false,reason:"search-limited",detail:G.limited,positions:G.positions},setting);
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
-  const R=solverSolve(G,null,opts.maxMs>0?Object.assign({},opts,{maxMs:Math.max(1,opts.maxMs-(clock()-began))}):opts);
+  const left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{};
+  let R=solverSolve(G,null,Object.assign({},opts,left())), whittling=null;
+  // Omen of Whittling. It needs a search that follows the level of an unwanted modifier, on more items, so a bound comes
+  // first: what could the omen save at best? Only where that is worth something is the search made.
+  if(G.whittles.length && opts.levels!==false){
+    const bound=R.certain?solverWhittleBound(G,R,Object.assign({now:clock},left())):null, atBest=bound&&bound.least, worth=atBest==null || atBest<R.expected*(1-SOLVER_WHITTLE_WORTH);
+    whittling={searched:false,atBest,...(worth?{tooLarge:true}:{})};
+    const used=clock()-began, most=SOLVER_LEVEL_ROOM*(opts.maxStates||SOLVER_MAX_POSITIONS), time=n=>!(opts.maxMs>0) || opts.maxMs-(clock()-began)>=Math.max(SOLVER_LEVEL_MIN_MS,n*used);
+    // The whole search where there is room and time for it, else the narrow one.
+    for(const narrow of [false,true]){
+      if(!worth || whittling.searched || (narrow?!bound || !bound.only || !time(1):SOLVER_LEVEL_ITEMS*G.positions>most || !time(SOLVER_LEVEL_TIMES))) continue;
+      const H=solverGraph(C,Object.assign({},opts,left(),{levels:true,maxStates:most,only:narrow?bound.only:null},G.marksPerItem!=null?{maxMarks:G.marksPerItem}:{},G.abyss===false?{abyss:false}:{}));
+      if(H.limited) continue;
+      const S=solverSolve(H,null,Object.assign({},opts,left(),{from:solverCarryOver(G,R,H)})), cheaper=S.certain && (!R.certain || S.expected<R.expected);
+      // (Narrow or cut short, and nothing cheaper in hand: then the omen was not worked out, and the plan says so.)
+      if(cheaper || (S.converged && !narrow)) whittling=Object.assign({searched:true,atBest},narrow?{narrow:true}:{});
+      if(cheaper){ H.leftOut=G.leftOut; Object.assign(S,narrow?{converged:false}:{},{positions:Math.max(S.positions,G.positions)}); G=H; R=S; }      // (positions: the larger of the two searches)
+      break;
+    }
+  }
   if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R},setting);
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE||k===SAME_ITEM?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=sourceOf(k); });
@@ -1468,8 +1748,13 @@ function solverPlanOf(asked,opts){
     // The runes that were steps of the search, by name (null: none was); runesDropped: true when some were left out
     // because the search grew too large with them.
     runes:C.runeSteps&&C.runeSteps.length?C.runeSteps.map(r=>AUGMENT_RUNES[r]):null,...(runesDropped?{runesDropped:true}:{}),
-    // Tools the solver has no model for (today: Omen of Whittling); the staged plans can use them, the solver cannot.
-    notModelled:G.notModelled,
+    // Omen of Whittling (null: no price, or no step of this craft). atBest: with the omen, used as the search uses it, no plan
+    // costs less than this (null: not known, because there is no plan without it or the time ran out).
+    // searched: the search that follows levels was made; narrow: only its narrow form, so a cheaper plan may exist (the plan
+    // is not called converged then). tooLarge: the omen could have saved something, but there was no room or no time for it.
+    whittling,
+    // Tools the solver has no model for: none today.
+    notModelled:[],
     // A desecrated modifier that has yet to be added is not part of the search: the plan covers the ordinary
     // modifiers, as the staged plan does. (One that is already on the item and must stay is part of it.)
     // (With a chance for the reveal, C.desChance, the bone is part of the search and the plan is not conditional.)
@@ -1480,7 +1765,7 @@ function solverPlanOf(asked,opts){
     // For every tool of the plan, how many of it a finished craft has used on average (restarts included); exact,
     // from the plan itself. (solverSimulate counts the same by playing the plan out.)
     expectedCounts:passing.counts,
-    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R).concat(runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[]),
+    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R).concat(whittling&&whittling.narrow?[`Omen of Whittling was worked out only in part for this craft: all of it takes more items or more time than the search has. A cheaper plan may exist, but none below ${costDisp(whittling.atBest)} the way the planner uses the omen.`]:[],whittling&&whittling.tooLarge?[`Omen of Whittling was not worked out for this craft: that takes more items or more time than the search has. It could make the craft cheaper${whittling.atBest!=null?`, but not below ${costDisp(whittling.atBest)} the way the planner uses it`:""}.`]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[]),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
     // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
     startOver:solverStartOver(C,R),
@@ -1586,7 +1871,7 @@ function solverForPage(C,opts){
   try{
     const plan=solvePlan(C,{maxMs:opts.maxMs,guessed:!!opts.guessed});
     const sim=plan.ok && opts.trials>0?solverSimulate(C,plan.solution,opts.trials,opts.seed,{maxMs:opts.simMs}):null;
-    return {plan,sim,check:plan.ok?solverCheck(plan.expected,sim):null,html:solverPlanHTML(plan,sim)};
+    return {plan,sim,check:plan.ok?solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)):null,html:solverPlanHTML(plan,sim)};
   }catch(e){
     const message=String(e&&e.message||e);
     return {plan:{ok:false,reason:"error",detail:message},sim:null,check:null,
@@ -1605,14 +1890,13 @@ function solverPlanHTML(plan,simulated){
   const rows=plan.steps.filter(s=>!s.done).slice(0,14).map(s=>`<li><b>${escapeHTML(s.item)}</b><br>${s.kind==="restart"||s.kind==="rebuy"||s.kind==="reveal"||s.kind==="reforge"?"":"use "}<b>${escapeHTML(s.step||"nothing")}</b> (${costDisp(s.price||0)}; about ${costDisp(s.toGo)} still to go)`+
     `<br><span class="legend">${(s.results||[]).slice(0,4).map(r=>pct(r.chance)+" "+escapeHTML(r.what)).join(" · ")}</span></li>`).join("");
   // The played-out average with its margin, and what the two numbers say about each other.
-  const check=simulated?solverCheck(plan.expected,simulated):null;
+  const check=simulated?solverCheck(plan.expected,simulated,()=>solverSpread(plan.solution)):null;
   const played=!check?"":!simulated.completed?" "+escapeHTML(check.note)
     :` Played out ${simulated.completed} times on full items: <b>${costDisp(simulated.mean)}</b> on average, give or take ${costDisp(check.margin)}. ${escapeHTML(check.note)}`;
   const notes=(plan.converged?"":`<p class="legend"><b>⚠ Search cut short:</b> this plan finishes for certain and its cost is exact, but a cheaper plan may exist.</p>`)
     +(plan.guessedPrices.length?`<p class="legend"><b>⚠ Not reliable:</b> no price is known for ${plan.guessedPrices.map(escapeHTML).join(", ")}, so this plan rests on a rough guess.</p>`:"")
     +(plan.builtinPrices.length?`<p class="legend"><b>⚠ Dated prices:</b> ${plan.builtinPrices.map(escapeHTML).join(", ")} ${plan.builtinPrices.length>1?"are":"is"} priced from the built-in estimates of ${FALLBACK_DATE}, which may be far off.</p>`:"")
     +(plan.leftOut.length?`<p class="legend"><b>Not considered, for lack of a price:</b> ${plan.leftOut.map(escapeHTML).join(", ")}. Enter a price for any of them and the planner will use it where it pays.</p>`:"")
-    +(plan.notModelled.length?`<p class="legend"><b>Not considered:</b> ${plan.notModelled.map(escapeHTML).join(", ")} (the order search has no model for ${plan.notModelled.length>1?"them":"it"} yet; the tested strategies below may use ${plan.notModelled.length>1?"them":"it"}).</p>`:"");
   return `<div class="simbox"><h4>Order worked out for this craft</h4>
     <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${notes}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>

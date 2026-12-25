@@ -3,7 +3,7 @@
 // 9. Omen of Greater Exaltation.  10. Starting from a bought item.  11. Desecration.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing} = require('./support/solver-kit.cjs');
+const {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing} = require('./support/solver-kit.cjs');
 
 // ---------- 9. Omen of Greater Exaltation in the search ----------
 
@@ -151,7 +151,7 @@ test('on 40 random crafts or more a price for Omen of Greater Exaltation never m
     const usesIt = withOmen.tools.includes(GREATER), sim = usesIt ? E.solverSimulate(C, withOmen.solution, withOmen.expected > 3000 ? 250 : 700, 300 + n, {maxActions: 400000, ...GUARD}) : null;
     if (usesIt) {
       used++; assert.equal(sim.allFinished, true, `${what}: ${JSON.stringify(sim.reasons)}`);
-      assert.ok(agrees(withOmen.expected, sim), `${what}: solver ${withOmen.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+      assert.ok(agreesWithPlan(E, withOmen, sim).ok, `${what}: solver ${withOmen.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     }
     unpriced();
     const without = E.solvePlan(context(), {maxStates: 6000});

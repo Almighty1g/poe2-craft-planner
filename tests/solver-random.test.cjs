@@ -4,7 +4,7 @@
 // 4. The solver's plan never costs more than the staged plan it replaces.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {prng, pick, awkwardCraft, contextOf, SHIFT, engineFor, GUARD, onlyCounted, agrees, randomCraft, playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
+const {prng, pick, awkwardCraft, contextOf, SHIFT, engineFor, GUARD, onlyCounted, agreesWithPlan, randomCraft, playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
 
 // ---------- 3. and 4. random crafts ----------
 
@@ -18,7 +18,7 @@ test('on 30 random crafts in three markets the solver\'s number agrees with the 
     // Dear plans take long to play out: fewer trials for them (the test of agreement allows for the standard error).
     const trials = plan.expected > 3000 ? 250 : 700, sim = E.solverSimulate(C, plan.solution, trials, 100 + n, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
-    assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    assert.ok(agreesWithPlan(E, plan, sim).ok, `${what}: solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     checked++; if (basePrice != null) withBase++;
   }
   assert.equal(checked, 30); assert.ok(withBase >= 5);
