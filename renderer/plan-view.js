@@ -381,16 +381,18 @@ function planViewHTML(view,options){
   const thin=sim&&sim.completed?thinPrices(sim.counts):[];
   if(thin.length) warn.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
   // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Else a line says
-  // why there may be a cheaper one, and below which cost there is none. (That limit doesn't cover what was left out for size.)
+  // why there may be a cheaper one, and below which cost there is none. Both hold by the planner's averages, and the page says so. (The
+  // engine gives no limit where something was left out for size, and neither does planCheaper where that was a rune.)
   const cheapest=plan.provenCheapest && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length;
   const large=[plan.marksPerItem===0?"Forgemarks":plan.marksPerItem===1?"a second Forgemark on the same item":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean), omen=OMENS.whittle.n;
-  const known=whittling.atBest!=null&&!large.length, limit=!known?"":costDisp(whittling.atBest)===costDisp(plan.expected)?", but not by much":`, but none below ${costDisp(whittling.atBest)}`;
+  const known=whittling.atBest!=null&&!large.length, limit=!known?"":costDisp(whittling.atBest)===costDisp(plan.expected)?", but not by much":`, but none below ${costDisp(whittling.atBest)} by the planner's averages`;
   const cut=[plan.converged?"":"The search ran out of time.",
     whittling.tooLarge?`${omen} wasn't tried, because that takes more time or room than the search had.`:"",
     plan.runesLate?"A rune wasn't tried to the end, because that takes more time or room than the search had.":"",
     whittling.linesOf?`For ${omen} the plan only tells ${whittling.lines} of the ${whittling.linesOf} levels of your mods apart, so it uses the omen less than it could.`:""].filter(Boolean);
-  if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
-  else if(!plan.provenCheapest && !large.length) warn.push(whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`
+  if(cheapest) warn.push("<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.");
+  else if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
+  else if(!plan.provenCheapest && !large.length) warn.push(whittling.refused?`<b>A cheaper plan may exist${limit}.</b> ${omen} could help, but the search found no plan with it that is sure to finish.`:whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`
     :`<b>${omen} could save a little more,</b> but less than 1%, so it wasn't tried.`);
   if(large.length) warn.push(`<b>⚠ Left out:</b> ${pvJoin(large)}. With ${large.length>1?"them":"that"} this craft is too big to work out.`);
   if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
@@ -412,14 +414,20 @@ function planViewHTML(view,options){
     <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
     ${pvSkipped(left)}<ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
 }
-// No plan. Where a price is all that is missing the page says which one, and where it was time (view.longer: there can be
-// more of it) it offers a longer search. For the rest it has the engine's words.
-function planNoneHTML(view){
+// No plan. Where a price is all that is missing the page says which one. A craft that was too much for the search is said to be that, with
+// what the player can do about it (view.longer: there can be more time; view.again: this was with more time already; recipe: a tested
+// one follows below). For the rest it has the engine's words.
+function planNoneHTML(view,recipe){
   const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview"><h4>${title}</h4><p>${text}</p>`;
   if(plan.detail==="needs_a_rune_without_a_price") return box("Your picks need a rune",`They only fit on one item with a rune in it, and there's no price for ${escapeHTML(pvJoin(left))}. Type what ${left.length>1?"they cost":"it costs"} under My prices and the plan will include ${left.length>1?"them":"it"}.`)
     +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
-  const late=!!(view&&view.longer)&&plan.reason==="search-limited"&&plan.detail==="time";
-  return (view&&view.html||"")+(left.length||late?`<div class="simbox planview">${pvSkipped(left)}${late?`<p>${PV_LONGER}</p>`:""}</div>`:"");
+  if(plan.reason==="search-limited"){
+    const time=plan.detail==="time", ways=[time&&view.longer?PV_LONGER:"","Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks.",
+      time?"Close what keeps your PC busy, then press Generate again.":""].filter(Boolean);
+    return box("No plan: this craft is too big",`${!time?"It can lead to more different items than the planner can keep track of.":view.again?"Even a minute wasn't enough to work it out.":"The time ran out before the planner had worked it out."} That doesn't mean your item can't be made. You can:`)
+      +`<ul class="notes">${ways.map(x=>`<li>${x}</li>`).join("")}</ul>${recipe?"<p>Or use the recipe below. It was tested for this craft, but it can cost more than a plan would.</p>":""}${pvSkipped(left)}</div>`;
+  }
+  return (view&&view.html||"")+(left.length?`<div class="simbox planview">${pvSkipped(left)}</div>`:"");
 }
 // The same cards as plain text, for the Copy steps button.
 function planText(plan,title){

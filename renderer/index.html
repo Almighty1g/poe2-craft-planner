@@ -952,7 +952,7 @@ function planAnswerHTML(recipe,desecration,shopping){
   const solved=SOLVED&&SOLVED.plan&&SOLVED.plan.ok, choice=AUTOSIM&&(AUTOSIM.best||AUTOSIM.bestConditional);
   // (The tested strategies cannot work without a rune that has no price: their table would only say so once more.)
   const noRune=SOLVED&&SOLVED.plan&&SOLVED.plan.detail==="needs_a_rune_without_a_price";
-  if(!solved) return (SOLVED?planNoneHTML(SOLVED):"")+(noRune?"":autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
+  if(!solved) return (SOLVED?planNoneHTML(SOLVED,!!choice):"")+(noRune?"":autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
   return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,longer:SOLVED.longer,ask:!!SOLVED.about})+(planned?"":desecration)+planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)+
@@ -1015,7 +1015,7 @@ async function planWithSim(ctx,longer){
       if(request!==planRun||controller.signal.aborted)return;
       const solved=await solveCraft(ctx,controller.signal,longer?{maxMs:60000}:undefined);
       if(request!==planRun||controller.signal.aborted){ if(solved&&solved.close) solved.close(); return; }
-      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",longer:!longer&&!!solved.aside,
+      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",longer:!longer&&!!solved.aside,again:!!longer,
         about:solved.plan.ok&&solved.ask&&ctx.recipe?askAbout(ctx,solved.plan):null,
         runes:ctx.runes===true?[...Object.values(AUGMENT_RUNES),ORBS.artificer.n]:[]});
       lastPlanned={ctx,tested:result};
