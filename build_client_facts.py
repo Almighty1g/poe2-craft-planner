@@ -12,7 +12,7 @@ want. The export's config.json needs these tables:
     TieredCurrency         columns BaseItemType, MinimumModLevel
     AbyssBenchTicketTypes  columns BaseItemType, UsableOnItemClasses, MaximumItemLevel, MinimumModLevel
     LiquidEmotionOutcomes  columns BaseItemType, RadiusJewel, and Prefix / Suffix for Ruby, Emerald, Sapphire, Diamond
-    Mods                   columns Id, Level, GenerationType, Families
+    Mods                   columns Id, Level, GenerationType, Families, Stat1 to Stat6, Stat1Value to Stat6Value
     ModFamily              column  Id
     Essences               column  BaseItemType
     EssenceMods            columns Essence, TargetItemCategory, Mod, OutcomeMods, OutcomeModWeights
@@ -37,13 +37,15 @@ What is derived, and from where:
     weightedEssences  EssenceMods: the essences that add one of several modifiers and for which the client has a weight
                    for each: the side and the modifier families of every outcome, with its weight
     essences       EssenceMods: for each essence and alloy, by the item classes it is used on, what it adds: the side, the
-                   modifier level and the modifier families; where it adds one of several, each of them
+                   modifier level, the modifier families and the range of each of its values (without a sign; 1 or 0 for one that is
+                   only on or off); where it adds one of several, each of them
 """
 import argparse, json, os, sys
 
 TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories"]
 JEWELS = ["Ruby", "Emerald", "Sapphire", "Diamond"]
 SIDES = {1: "prefix", 2: "suffix"}      # Mods.GenerationType
+STATS = ["Stat" + str(n) for n in range(1, 7)]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renderer", "client-facts.js")
 
 
@@ -83,7 +85,7 @@ def derive(export, patch):
     need(t["TieredCurrency"], "TieredCurrency", "BaseItemType", "MinimumModLevel")
     need(t["AbyssBenchTicketTypes"], "AbyssBenchTicketTypes", "BaseItemType", "UsableOnItemClasses", "MaximumItemLevel", "MinimumModLevel")
     need(t["LiquidEmotionOutcomes"], "LiquidEmotionOutcomes", "BaseItemType", "RadiusJewel", *[j + s for j in JEWELS for s in ("Prefix", "Suffix")])
-    need(t["Mods"], "Mods", "Id", "Level", "GenerationType", "Families")
+    need(t["Mods"], "Mods", "Id", "Level", "GenerationType", "Families", *STATS, *[s + "Value" for s in STATS])
     need(t["ModFamily"], "ModFamily", "Id")
     need(t["Essences"], "Essences", "BaseItemType")
     need(t["EssenceMods"], "EssenceMods", "Essence", "TargetItemCategory", "Mod", "OutcomeMods", "OutcomeModWeights")
@@ -139,7 +141,9 @@ def derive(export, patch):
 
     def outcome(i):
         m = t["Mods"][i]
-        return f'{SIDES[m["GenerationType"]]} {int(m["Level"])} {" + ".join(t["ModFamily"][f]["Id"] for f in m["Families"])}'
+        ranges = [sorted(abs(int(v)) for v in m[s + "Value"]) for s in STATS if m[s] is not None]
+        values = ", ".join(str(v[0]) if v[0] == v[-1] else f"{v[0]}–{v[-1]}" for v in ranges)
+        return f'{SIDES[m["GenerationType"]]} {int(m["Level"])} {" + ".join(t["ModFamily"][f]["Id"] for f in m["Families"])}: {values}'
 
     essences = {}
     for r in t["EssenceMods"]:
