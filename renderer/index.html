@@ -986,7 +986,7 @@ function planAnswerHTML(recipe,desecration,shopping){
 // the page does the same work itself: slower to respond, same answer. options: solverForPage's (more time for a longer search).
 // An answer from the worker says so (aside): only then can the page offer a search that takes a minute.
 function solveCraft(ctx,signal,options){
-  const here=()=>solverForPage(ctx,options);
+  const here=()=>planForPage(ctx,options);
   if(typeof Worker==="undefined"||!ctx.recipe) return Promise.resolve(here());
   return new Promise(resolve=>{
     let worker, over=false;

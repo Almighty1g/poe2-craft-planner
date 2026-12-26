@@ -1,6 +1,20 @@
 /* The planner's answer on the page: the order craft-solver.js worked out, as cards, with its shopping list.
  * Loaded after craft-solver.js. No DOM access: it turns a solved craft into HTML. */
 
+// The planner's answer for the page: solverForPage's, with steps[].unlike. In a plan that goes by mod levels the same item can need
+// another step at another level. The plan lists the likeliest items only, so its list doesn't show that. The full table of
+// positions does (a worker doesn't hand it on): unlike has the levels, {range, lowest}, at which such an item takes another step.
+function planForPage(C,options){
+  const view=solverForPage(C,options), {plan}=view, R=plan.solution, listed=new Map(); if(!plan.ok || !R || !R.base) return view;
+  for(const s of plan.steps) if(s.step && s.position.levels){ const b=R.base[s.id]; if(!listed.has(b)) listed.set(b,[]); listed.get(b).push(s); }
+  if(listed.size) R.base.forEach((b,i)=>{
+    const like=R.choice[i]&&!R.done[i]&&listed.get(b); if(!like) return;
+    const step=solverStepText(R.menu[R.choice[i].m]), other=like.filter(s=>s.step!==step); if(!other.length) return;
+    const {range,lowest}=solverPositionData(R.M,R.states[i]).levels, same=x=>JSON.stringify([x.range,x.lowest]);
+    for(const s of other){ s.unlike=s.unlike||[]; if(!s.unlike.some(x=>same(x)===same({range,lowest}))) s.unlike.push({range,lowest}); }
+  });
+  return view;
+}
 const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
 const pvBig=x=>x[0].toUpperCase()+x.slice(1);
 const pvJoin=list=>list.length<2?list.join(""):list.slice(0,-1).join(", ")+" and "+list[list.length-1];
@@ -40,42 +54,80 @@ function pvShort(plan){
       if(b.blocks.length===1 && !has(r.to,n) && (r.what.includes(`a tier of ${n} that is one too low`) || has(s.id,n) && !r.what.includes(n))){ add(r.to,n); grew=true; } } }
   return short;
 }
-// A plan with Omen of Whittling goes by the levels of the mods nobody asked for: {from, below}, null for no such end; with
-// several on a side, of the highest one there. The levels that these items cover together, or nothing when that is all.
-function pvCover(ranges){
-  const low=r=>r.from==null?-Infinity:r.from, high=r=>r.below==null?Infinity:r.below, out=[];
-  for(const r of [...ranges].sort((a,b)=>low(a)-low(b))){ const last=out[out.length-1]; if(last && low(r)<=high(last)){ if(high(r)>high(last)) last.below=r.below; } else out.push({from:r.from,below:r.below}); }
-  return out.some(r=>r.from==null && r.below==null)?[]:out;
+// A plan with Omen of Whittling goes by the levels of the mods nobody asked for (position.levels; crafted, desecrated and
+// fractured ones are not counted). The levels of your mods cut the scale into ranges. levels.lowest: the kinds of mod that have
+// one in the lowest range with a mod in it. With more than one kind, each has one there, and which is the lower one is not known.
+const pvSide=what=>(/^another (prefix|suffix)$/.exec(what)||[])[1], pvBlocks=what=>(/^a modifier that blocks (.+)$/.exec(what)||[])[1], pvOdd=o=>["crafted","desecrated","fractured"].filter(k=>o[k]);
+const pvLowest=p=>p.levels?[...new Set(p.levels.lowest.map(x=>x.what))].sort():[];
+const pvMany=(what,p)=>pvSide(what)?p.others[pvSide(what)].plain:p.blockers.reduce((sum,b)=>sum+(b.blocks.join(" and ")===pvBlocks(what)?b.count:0),0)||1;
+// A kind of mod, in the engine's words, as a card calls it on this item: "the other prefix", "one of the other suffixes", "the
+// mod in the way of ...", or its name. all: the text has already left out the ones that are not counted.
+function pvCalled(what,s,short,all){
+  const p=s.position, side=pvSide(what), blocks=pvBlocks(what), n=pvMany(what,p), odd=side&&!all?pvOdd(p.others[side]):[];
+  return side?(n>1?`one of the other ${side}es`:`the other ${side}`)+(odd.length?` that ${n>1?"aren't":"isn't"} ${odd.join(" or ")}`:"")
+    :!blocks?`“${what}”`:n>1?`one of the mods in the way of ${blocks}`:(short.get(s.id)||new Set()).has(blocks)?`the mod one tier short of ${blocks}`:`the mod in the way of ${blocks}`;
 }
-function pvLevels(positions){
-  const say=(r,one)=>r.from==null?`${one?"":"all "}below ${r.below}`:r.below==null?`${one?"":"one at "}${r.from} or higher`:`${r.from} to ${r.below-1}`, told=(list,one)=>pvCover(list).map(r=>say(r,one)).join(" or ");
-  if(positions.every(p=>p.unwantedLevel)){ const text=told(positions.map(p=>p.unwantedLevel),true); return text&&"mod level "+text; }
-  if(!positions.every(p=>p.unwantedLevels)) return "";
-  // Several unwanted mods: a level per side. With every mix of the two sides there, each side is told on its own; else the
-  // mixes are listed. (A side with a single one is told as such. Of a mod marked to remove the side is not known.)
-  const sides=["prefix","suffix"].filter(x=>positions.some(p=>p.unwantedLevels[x])), key=(p,x)=>JSON.stringify(p.unwantedLevels[x]||null);
-  const single=x=>positions.every(p=>!(p.toRemove||[]).length && p.others[x].plain+p.blockers.reduce((n,b)=>n+(b.side===x?b.count:0),0)===1);
-  const both=list=>{ const parts=sides.map(x=>[single(x)?x:x+"es",told(list(x),single(x))]).filter(([,t])=>t); return parts.length>1&&parts[0][1]===parts[1][1]?parts[0][1]:parts.map(([x,t])=>sides.length>1?`${x} ${t}`:t).join(", "); };
-  const mixes=new Map(positions.map(p=>[sides.map(x=>key(p,x)).join(),p.unwantedLevels])), whole=mixes.size===sides.reduce((n,x)=>n*new Set(positions.map(p=>key(p,x))).size,1);
-  const text=whole?both(x=>positions.map(p=>p.unwantedLevels[x])):[...mixes.values()].map(l=>both(x=>[l[x]])).join("; or "); return text&&"mod levels: "+text;
+const pvSpan=r=>r.from==null?`below ${r.below}`:r.below==null?`${r.from} or higher`:`${r.from} to ${r.below-1}`;
+const pvMeet=(a,b)=>(a.from==null||b.below==null||a.from<b.below)&&(b.from==null||a.below==null||b.from<a.below);
+// The range of the lowest mod over several items, as one text; nothing when it can be any level.
+function pvRange(items){
+  const low=r=>r.from==null?-Infinity:r.from, high=r=>r.below==null?Infinity:r.below, out=[];
+  for(const r of items.map(s=>s.position.levels.range).sort((a,b)=>low(a)-low(b))){ const last=out[out.length-1]; if(last && low(r)<=high(last)){ if(high(r)>high(last)) last.below=r.below; } else out.push({from:r.from,below:r.below}); }
+  return out.some(r=>r.from==null && r.below==null)?"":"mod level "+out.map(pvSpan).join(" or ");
+}
+// All that the plan knows of the levels on one item with several such mods: the lowest range with a mod in it and what is in
+// there, and how many are below the levels further up.
+const pvKinds=p=>["prefix","suffix"].filter(x=>p.others[x].plain).map(x=>"another "+x).concat(p.toRemove,p.blockers.map(b=>"a modifier that blocks "+b.blocks.join(" and ")));
+function pvExact(s,short){
+  const p=s.position, {of,range,mods,counts}=p.levels, who=pvLowest(p);
+  if(mods){
+    const [a,b]=mods; if(a.from===b.from && a.below===b.below) return "both mod level "+pvSpan(a);
+    return a.what===b.what?`one mod level ${pvSpan(a)}, the other ${pvSpan(b)}`:`${pvCalled(a.what,s,short,true)}: mod level ${pvSpan(a)}, ${pvCalled(b.what,s,short,true)}: ${pvSpan(b)}`;
+  }
+  const known=(counts.find(x=>x.below===range.below)||{count:range.below==null?of:null}).count, several=who.filter(what=>pvMany(what,p)>1), up=counts.filter(x=>x.count>0 && x.below>range.below), end=up.findIndex(x=>x.count===of);
+  if(known===of) return "all mod level "+pvSpan(range);
+  const only=known!=null || !pvKinds(p).every(what=>who.includes(what));
+  // (How many of a kind are in there is known when it is the only kind with several mods. Else it is "other suffixes", one or more.)
+  const call=what=>{ const n=known!=null&&several.length===1?known-(who.length-1):0, kind=pvSide(what)?`other ${pvSide(what)}es`:`mods in the way of ${pvBlocks(what)}`; return pvMany(what,p)<2?pvCalled(what,s,short,true):n?`${n} of the ${kind}`:only&&(who.length<2||several.length>1)?kind:`at least one of the ${kind}`; };
+  return `mod level ${pvSpan(range)}: ${only?"only ":""}${pvJoin(who.map(call))}${known!=null&&several.length>1?`, ${known} in all`:""}${range.from!=null?", none lower":""}`
+    +(up.length?`; ${(end<0?up:up.slice(0,end+1)).map(x=>`${x.count===of?"all":`${x.count} of the ${of}`} below ${x.below}`).join(", ")}`:"");
+}
+// What a card says of the levels on items that read the same otherwise. No item of others, which read the same too and take
+// another step, may fit it as well. So: the level of the lowest mod, or also which one that is, or all there is to know.
+function pvLevels(items,others,omen,short){
+  const p=items[0].position; if(!items.every(s=>s.position.levels) || !others.length&&!omen) return "";
+  if(p.levels.of===1){
+    const what=p.levels.lowest[0].what, level=pvRange(items), odd=pvOdd(p.others[pvSide(what)]||{}), alone=!["prefix","suffix"].some(x=>pvOdd(p.others[x]).length) && !p.unrevealed && !p.abyssalMark && !p.marks;
+    return level&&!alone?`${odd.length?`the one that isn't ${odd.join(" or ")}`:pvCalled(what,items[0],short)}: ${level}`:level;
+  }
+  const meets=test=>others.some(({position:o})=>o.levels && items.some(({position:q})=>pvMeet(q.levels.range,o.levels.range) && test(pvLowest(q),pvLowest(o))));
+  const odd=[...new Set(["prefix","suffix"].flatMap(x=>pvOdd(p.others[x])))], left=odd.reduce((n,k)=>n+p.others.prefix[k]+p.others.suffix[k],0), lowest="the lowest"+(odd.length?` that isn't ${odd.join(" or ")}`:"")+": ";
+  if(!omen && !meets(()=>true)) return pvRange(items)&&lowest+pvRange(items);
+  if(meets((a,b)=>a.some(what=>b.includes(what)))) return (left?`leaving out the ${odd.join(" and ")} one${left>1?"s":""}, `:"")+[...new Set(items.map(s=>pvExact(s,short)))].join("; or ");
+  const by=new Map(); for(const s of items){
+    const kinds=pvLowest(s.position), who=kinds.length>1&&pvKinds(s.position).every(what=>kinds.includes(what))?s.position.levels.of===2?"either one":"any of them":kinds.map(what=>pvCalled(what,s,short)).join(" or ");
+    if(!by.has(who)) by.set(who,[]); by.get(who).push(s); }
+  return lowest+[...by].map(([who,list])=>[who,pvRange(list)].filter(Boolean).join(", ")).join("; or ");
 }
 // Every way in which the items of one card read: text -> the items that read so.
 function pvWays(items,named,short){
-  const ways=new Map(); for(const s of items){ const text=pvExtras(s.position,named,short.get(s.id)); if(!ways.has(text)) ways.set(text,[]); ways.get(text).push(s.position); }
+  const ways=new Map(); for(const s of items){ const text=pvExtras(s.position,named,short.get(s.id)); if(!ways.has(text)) ways.set(text,[]); ways.get(text).push(s); }
   return ways;
 }
-// What else is on the items of each card (c.extras). Next to a card with the same heading every way is listed, with the mod
-// levels where they decide: where two cards read the same without them, and for a single unwanted mod on and next to a card
-// with Omen of Whittling (the plan uses it for a single one only). Without such a neighbour "anything else" will do for more
-// than three (c.any).
+// What else is on the items of each card (c.extras). Next to a card with the same heading every way is listed. The levels of the
+// mods are told where they decide: where two cards read the same or the same item takes another step at other levels (unlike), and
+// on a card with Omen of Whittling. Without such a neighbour "anything else" will do for more than three (c.any).
 function pvTellApart(cards,short){
   for(const c of cards){
     if(c.position.dead){ c.extras=[]; continue; }
-    const near=cards.filter(x=>x!==c && !x.position.dead && pvItem(x)===pvItem(c)), shared=(text,named)=>near.some(x=>pvWays(x.items,named,short).has(text)), omen=[c,...near].some(x=>pvUses(x,"omen:whittle"));
+    const near=cards.filter(x=>x!==c && !x.position.dead && pvItem(x)===pvItem(c)), same=(text,named)=>near.filter(x=>x.step!==c.step).flatMap(x=>pvWays(x.items,named,short).get(text)||[]);
+    const omen=pvUses(c,"omen:whittle"), unlike=items=>items.flatMap(s=>(s.unlike||[]).map(levels=>({position:{levels}})));
     let named=true, ways=[...pvWays(c.items,true,short)];
-    if(ways.length>3){ const brief=[...pvWays(c.items,false,short)]; if(!brief.some(([text])=>shared(text,false))){ named=false; ways=brief; } }
-    c.extras=ways.map(([text,positions])=>{ const level=shared(text,named)||omen&&positions.every(p=>p.unwantedLevel)?pvLevels(positions):""; return level&&text.endsWith(")")?`${text.slice(0,-1)}, ${level})`:level?`${text} (${level})`:text; });
-    c.any=!near.length && c.extras.length>3;
+    if(ways.length>3 && !unlike(c.items).length){ const brief=[...pvWays(c.items,false,short)]; if(!brief.some(([text])=>same(text,false).length)){ named=false; ways=brief; } }
+    c.extras=ways.map(([text,items])=>{
+      const level=pvLevels(items,same(text,named).concat(unlike(items)),omen,short);
+      return level&&text.endsWith(")")?`${text.slice(0,-1)}; ${level})`:level?`${text} (${level})`:text; });
+    c.any=!near.length && !omen && !unlike(c.items).length && c.extras.length>3;
   }
   return cards;
 }
@@ -84,7 +136,8 @@ const pvAlsoText=c=>c.any?"anything else":c.extras.join(", or ");
 // such an item than that.)
 const pvLost=what=>/^loses /.test(what)?`${what.slice(6)} is gone and can't be put back`:/modifier that has to go$/.test(what)?"a mod you can't keep is fractured, so it stays for good":what;
 // Positions that show the same wanted modifiers and call for the same step are one card: the player reads
-// "none of your mods > start over" once, not once for every kind of miss.
+// "none of your mods > start over" once, not once for every kind of miss. (With Omen of Whittling only where the same mod
+// goes, so that the card can name it.)
 function planCards(plan){
   const cards=new Map(), lost=new Set(plan.steps.filter(s=>s.position.dead).map(s=>s.id));
   for(const s of plan.steps){
@@ -94,7 +147,7 @@ function planCards(plan){
       cards.set("dead",{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:s.chance||0,toGo:s.toGo,results:[],merged:1,items:[s],lost:[...ways]}); continue; }
     // One Reforge turns every Forgemark. The engine takes them one by one; the items in between are never in a player's hand.
     if(s.kind==="reforge" && (p.fractured.length || p.others.prefix.fractured || p.others.suffix.fractured)) continue;
-    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.abyssalMark||"",p.runes||[],p.marks||null,s.step]);
+    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.abyssalMark||"",p.runes||[],p.marks||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
     const c=cards.get(key), w=s.chance||0;
     if(!c) cards.set(key,{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:w,toGo:s.toGo,results:s.results||[],merged:1,items:[s]});
     else {
@@ -102,7 +155,8 @@ function planCards(plan){
       c.weight=total; c.merged++; c.items.push(s);
     }
   }
-  return pvTellApart([...cards.values()],pvShort(plan)).map(c=>Object.assign(c,{unsure:[...new Set(c.items.flatMap(s=>s.unconfirmed||[]))]}));
+  const short=pvShort(plan);
+  return pvTellApart([...cards.values()],short).map(c=>Object.assign(c,{short,unsure:[...new Set(c.items.flatMap(s=>s.unconfirmed||[]))]}));
 }
 function pvItem(c){
   const p=c.position; if(p.dead) return "An item that can't be finished any more";
@@ -127,11 +181,10 @@ const pvTakesHidden=c=>pvWords(c).some(w=>w.includes("Unrevealed Desecrated"));
 function pvReason(c){
   const p=c.position; if(p.dead) return "";
   if(pvUses(c,"omen:whittle")){
-    // The one mod nobody asked for, as the card calls it; in general where the items on the card differ in it.
-    const names=new Set(c.items.map(({position:q})=>q.toRemove.length?`“${q.toRemove[0]}”`:q.blockers.length?`the mod in the way of ${pvJoin(q.blockers[0].blocks)}`:`the other ${q.others.prefix.plain?"prefix":"suffix"}`));
-    const gone=names.size===1?[...names][0]:"the one mod you don't want", tops=c.items.map(s=>(s.position.unwantedLevel||{}).below), top=tops.some(x=>x==null)?null:Math.max(...tops);
-    const mine=p.on.some(n=>!p.fractured.includes(n));
-    return `The omen makes the orb take the mod with the lowest level. Here that is ${gone}: `+(top==null||!mine?"it is the only one that can go.":`its level is below ${top}, and your mods that could go are all level ${top} or higher.`)
+    // The mod that goes. All items of the card agree in it, but one can have a single other suffix and the next one three.
+    const gone=pvLowest(p).map(what=>[...new Set(c.items.map(s=>pvCalled(what,s,c.short)))].join(", or ")), tops=c.items.map(s=>s.position.levels.range.below), top=tops.includes(null)?null:Math.max(...tops);
+    return `The omen makes the orb take the mod with the lowest level. Here that is ${gone.join(" or ")}${gone.length>1?", whichever is lower":""}. `
+      +(p.on.some(n=>!p.fractured.includes(n))&&top!=null?`Its level is below ${top}, and your mods that could go are all level ${top} or higher.`:"None of your mods can go.")
       +" With the omen on, hold the orb over the item and the game marks the mod that will go. If it marks one of yours, stop.";
   }
   if(pvUses(c,"ess:"+ABYSS_ESSENCE)){
@@ -146,6 +199,8 @@ function pvReason(c){
     return `The item can then hold ${serles?"one more suffix":"a second crafted mod, the kind essences give"}. The rune stays in for good.${serles?" Players say you can wear only one item with it.":""} If your item has a free socket, leave out the ${ORBS.artificer.n}.`;
   }
   if(c.kind==="mark" && Object.values(MARK_TOOLS).some(g=>g.upgrading && pvUses(c,"mark:"+g.upgrading))) return "At the Reforge this mod comes back one tier better and fractured, so nothing can remove it any more.";
+  // (A plan that goes by mod levels counts on the lower ones staying, for Omen of Whittling.)
+  const side=pvSide((/ on (another (?:prefix|suffix))$/.exec(c.step)||[])[1]); if(c.kind==="mark" && c.items.some(({position:q})=>q.levels && (side?q.others[side].plain:Math.max(0,...q.blockers.map(b=>b.count)))>1)) return "If there is more than one, mark the one with the highest mod level.";
   if(c.kind==="reforge"){
     const kept=p.marks&&p.marks.upgrading||[], rolled=["prefix","suffix"].some(x=>p.marks && Object.values(p.marks[x]).some(n=>n>0));
     return [kept.length?`${pvJoin(kept)} ${kept.length>1?"come":"comes"} back fractured, so nothing can remove ${kept.length>1?"them":"it"} any more.`:"",
@@ -170,9 +225,11 @@ const PV_UNSURE={
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
 // What can come out of the step on a card of one item, likeliest first. Results that read the same are told once, with their
-// chances together; one that leads back to the same item (a mod goes and its like comes) says so.
+// chances together; one that leads back to the same item (a mod goes and its like comes) says so. (With Omen of Whittling the
+// reason has said what goes, so only what comes is left to tell.)
 function pvResults(c){
-  const by=new Map(); for(const r of c.results){ const what=r.to===c.items[0].id?"back to this card":r.what.replace(/ \/ /g,", or "); by.set(what,(by.get(what)||0)+r.chance); }
+  const told=pvUses(c,"omen:whittle")&&pvLowest(c.position).length===1, by=new Map();
+  for(const r of c.results){ const what=r.to===c.items[0].id?"back to this card":(told?r.what.replace(/(^| \/ )removes .+?, the lowest in level, then /g,"$1"):r.what).replace(/ \/ /g,", or "); by.set(what,(by.get(what)||0)+r.chance); }
   return [...by].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([what,chance])=>`${pvChance(chance)} ${what}`);
 }
 const pvMarks=p=>p.marks?(p.marks.upgrading||[]).length+["prefix","suffix"].reduce((n,x)=>n+Object.values(p.marks[x]).reduce((a,b)=>a+b,0),0):0;

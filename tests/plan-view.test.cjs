@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {MARKETS} = require('./support/markets.cjs');
-const {read, html, cut, text, plain, page, inPage} = require('./support/page-kit.cjs');
+const {read, html, cut, text, plain, page, inPage, answer, CRAFTS} = require('./support/page-kit.cjs');
 function ring(E, basePrice) {
   const b = E.BASES['1'], pick = id => E.flatten(b.mods.find(m => m.id === id), 2);
   setPrices(E, MARKETS.LIVE_LIKE); E.PRICES.basePrice = basePrice;
@@ -95,6 +95,9 @@ test('the craft is worked out in a worker, and on the page itself when a worker 
   class NoLoad { postMessage() { setTimeout(() => this.onerror({}), 0); } terminate() {} }
   class Broken { postMessage() { setTimeout(() => this.onmessage({data: {id: 1, error: 'x'}}), 0); } terminate() {} }
   for (const W of [undefined, NoStart, NoLoad, Broken]) { const own = await run(W, C); assert.ok(own.plan.expected > 50); assert.equal(own.aside, undefined); }
+  // That one too has what only the full table of positions shows (steps[].unlike).
+  const x = CRAFTS['Omen of Whittling on several mods'](); Object.assign(x.E.context, {Worker: undefined}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', x.E.context);
+  assert.ok((await x.E.context.solveCraft(x.C, undefined, {maxMs: 0, simMs: 0, trials: 0})).plan.steps.some(s => s.unlike));
   const stop = new AbortController(); class Slow { postMessage() {} terminate() { ended++; } }
   const waiting = run(Slow, C, stop.signal); stop.abort(); assert.equal(await waiting, null); assert.equal(ended, 2);
 });
@@ -113,6 +116,10 @@ test('the worker loads the engine files in page order and gives the same answer'
   box.onmessage({data: {id: 9, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}], desTargets: [des], plan: {targets: [...C.targets, des]}}, league: 'challenge', prices: {}}});
   assert.equal(out[1].solved.plan.conditional, true);
   box.onmessage({data: {id: 8, args: {base: 'nope', rest: []}, prices: {}}}); assert.ok(out[2].error);
+  // Where the plan goes by mod levels, what only the full table of positions shows comes along (steps[].unlike).
+  const x = CRAFTS['Omen of Whittling on several mods'](), D = x.C, own = answer(x.E, D).plan, P = x.E.PRICES, limits = {maxMs: 0, simMs: 0, trials: 0};
+  box.onmessage({data: {id: 10, args: {base: '1', rest: [60, D.start, D.targets, [], 'finish', {leftovers: true, startPrice: 400}], plan: D.plan}, league: 'challenge', prices: {...plain({...P}), basePrice: null}, options: limits}});
+  const aside = out[3].solved.plan; assert.equal(aside.expected, own.expected); assert.deepEqual(plain([...aside.steps].map(s => s.unlike || null)), plain([...own.steps].map(s => s.unlike || null))); assert.ok(aside.steps.some(s => s.unlike));
 });
 
 test('another item like the starting one: its own card, its own shopping row, and a tip only where it helps', () => {

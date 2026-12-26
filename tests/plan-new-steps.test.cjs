@@ -6,6 +6,7 @@ const {text, plain, page, inPage, priced, baseNamed, modNamed, craft, answer, lo
 const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {MARKETS} = require('./support/markets.cjs');
+const cardReader = require('./support/card-reader.cjs');
 // POE2_CHECK_SEED=n runs the random crafts on other ones (used for the verification rounds).
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 
@@ -23,7 +24,6 @@ function checkAnswer({E, C, basePrice, startPrice, finish}, view, what) {
   assert.ok(total && head, `${what}: ${text(list).slice(-400)}`); assert.equal(total[1], head[1], what);
   for (const [name, n] of Object.entries(plan.expectedCounts)) if (!/^a(nother)? /.test(name)) assert.ok(text(list).includes(name), `${what}: ${name} (${n}) is in the list`);
   // Every step that rests on something says so on its card and in the copied text; no other card does.
-  const steps = [...plan.steps].filter(s => !s.done && s.step && !s.position.dead);
   cards.forEach((c, i) => {
     const codes = [...new Set(c.items.flatMap(s => s.unconfirmed || []))];
     assert.equal((shown[i].match(/⚠ Not confirmed in game: /g) || []).length, codes.length, `${what}: card ${i + 1} (${codes})`);
@@ -33,13 +33,35 @@ function checkAnswer({E, C, basePrice, startPrice, finish}, view, what) {
   assert.equal(notes > 0, /⚠ Not confirmed in game: \d+ of the \d+ cards below/.test(text(V.planViewHTML(view, options))), what);
   // Every note of the plan stands under the cards, each on a line of its own.
   assert.equal((V.planViewHTML(view, options).split('<ul class="legend notes">')[1].match(/<li>/g) || []).length, plan.caveats.length, what);
-  // Two listed items that need different steps never read the same.
-  const short = V.pvShort(plan), said = new Map();
-  for (const s of steps) {
-    const reads = `${V.pvItem({position: s.position})} | ${V.pvExtras(s.position, true, short.get(s.id))} | ${V.pvLevels([s.position])}`;
-    assert.ok(!said.has(reads) || said.get(reads) === s.step, `${what}: "${reads}" calls for "${s.step}" and for "${said.get(reads)}"`); said.set(reads, s.step);
-  }
+  // Two cards with different steps never read the same.
+  const said = new Map();
+  for (const c of cards) for (const more of c.any ? ['anything else'] : c.extras) { const reads = `${V.pvItem(c)} | ${more}`; assert.ok(!said.has(reads) || said.get(reads) === c.step, `${what}: "${reads}" calls for "${c.step}" and for "${said.get(reads)}"`); said.set(reads, c.step); }
   return shown;
+}
+// The plan is played out on full items, and on each of them a reader who knows nothing but the cards looks for the ones that fit. On an
+// item that the plan lists they all call for the plan's step. On one that is like a listed one but for the levels of its mods they never
+// call for another. And Omen of Whittling takes the mod that its card names, never one of the player's. Returns what was seen.
+function readAlong({E}, plan, seed, moves, what) {
+  const reader = cardReader(E, plan), S = plan.solution, policy = E.solverPolicy(S.C, S), rng = E.mulberry(seed), listed = new Map(plan.steps.map(s => [s.id, s])), like = new Set(S.base ? plan.steps.filter(s => s.position.levels).map(s => S.base[s.id]) : []), seen = {listed: 0, levels: 0, omen: 0, several: 0, either: 0, notFirst: 0};
+  for (let n = 0, item = E.craftStart(S.C); n < moves; n++) {
+    const a = E.solverNextAction(S.C, policy, item); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); item = E.craftStart(S.C); continue; }
+    const id = S.index.get(E.solverKey(E.solverPosition(S.M, item))), s = listed.get(id), out = E.craftDraw(S.C, item, a, rng), mods = reader.unasked(item), on = `${what}: ${item.mods.map(m => `${m.name} (${m.type[0]}${E.context.modLevel(S.C, m)}${m.fractured ? ' fractured' : ''})`).join(', ')}`;
+    if (a.kind !== 'roll' && a.kind !== 'reforge' && (s || like.has(S.base && S.base[id]))) {      // (half an Orb of Alchemy or half a Reforge is never in a player's hand)
+      const found = reader.find(item, id), step = E.context.solverStepText(S.menu[S.choice[id].m]); if (s) { seen.listed++; assert.ok(found.length, `${on} has no card, and the plan lists it`); } else seen.levels++;
+      for (const c of found) assert.equal(c.step, step, `${on} fits the card of "${c.step}"`);
+    }
+    if (a.kind === 'mark' && a.cls.up == null && a.cls.lock == null && s && s.position.levels) {
+      const marked = item.mods.find(m => m.id === a.modId), own = mods.find(u => u.mod === marked), alike = mods.filter(u => own && u.kind === own.kind); if (alike.length > 1) { seen.marked = (seen.marked || 0) + 1; assert.ok(alike.every(u => u.level <= own.level), on); assert.match(E.context.V.pvWhy(reader.find(item, id)[0]), /mark the one with the highest mod level/, on); }
+    }
+    if (a.removal === 'whittle') {
+      const card = s ? reader.find(item, id)[0] : E.context.V.planCards({...plan, steps: [{id, position: E.context.solverPositionData(S.M, S.states[id]), step: 'x', kind: a.kind, ledger: a.ledger, results: []}]})[0], says = reader.takes(card), gone = mods.find(u => u.mod.id === out.removed.id);
+      const first = E.context.solverPositionData(S.M, S.states[id]).toRemove[0], named = S.M.btypes[S.M.mustGo.get(out.removed.id)]; seen.omen++; if (mods.length > 1) seen.several++; if (says.either) seen.either++; if (first && !(named && named.name === first)) seen.notFirst++;
+      assert.ok(gone && gone.names.some(name => says.names.includes(name)), `${on}: the card says ${says.names}, and ${out.removed.name} goes`);
+      const yours = item.mods.filter(m => !m.fractured && !mods.some(u => u.mod === m)).map(m => E.context.modLevel(S.C, m)); assert.equal(says.below == null, !yours.length, on); if (yours.length) assert.ok(gone.level < says.below && yours.every(level => level >= says.others), on);
+    }
+    item = E.craftResultState(item, out);
+  }
+  return seen;
 }
 const made = {};      // each full plan is worked out once
 const solved = name => made[name] || (made[name] = (() => { const x = CRAFTS[name](), view = answer(x.E, x.C); assert.equal(view.plan.ok, true, name); return {...x, view, V: x.E.context.V, cards: checkAnswer(x, view, name), list: text(x.E.context.V.planShoppingHTML(view.plan, x.basePrice, x.startPrice))}; })());
@@ -74,17 +96,48 @@ test('both runes in one item: the second one says that nobody has confirmed it',
 });
 
 test('Omen of Whittling: the card says which mod goes and why, and a card with another step is told apart by the level', () => {
-  const {cards, view, V} = solved('Omen of Whittling');
-  const omen = cards.find(c => /Use Chaos Orb with Omen of Whittling 3,162 ex/.test(c)), again = cards.find(c => /Start over/.test(c));
-  assert.match(omen, /The omen makes the orb take the mod with the lowest level\. Here that is the one mod you don't want: its level is below 75, and your mods that could go are all level 75 or higher\./);
-  assert.match(omen, /hold the orb over the item and the game marks the mod that will go\. If it marks one of yours, stop\./);
-  assert.match(omen, /\(marked to remove, mod level below 75\), or 1 other suffix \(mod level below 75\)/); assert.match(again, /1 other suffix \(mod level 75 or higher\)/);
+  const {E, cards, view, V} = solved('Omen of Whittling'), {plan} = view;
+  const omen = cards.filter(c => /Use Chaos Orb with Omen of Whittling 3,162 ex/.test(c)), again = cards.find(c => /Start over/.test(c)); assert.ok(omen.length >= 2);
+  // The first step of the craft: the mod to remove, by its name.
+  const first = omen.find(c => /marked to remove/.test(c));
+  assert.match(first, /\+#% to Lightning Resistance \(marked to remove; mod level below \d+\)/);
+  assert.match(first, /The omen makes the orb take the mod with the lowest level\. Here that is “\+#% to Lightning Resistance”\. Its level is below (\d+), and your mods that could go are all level \1 or higher\./);
+  assert.match(first, /hold the orb over the item and the game marks the mod that will go\. If it marks one of yours, stop\./);
+  // A mod that came in its place, at a level that is low enough, and at one that is not.
+  assert.ok(omen.some(c => /1 other suffix \(mod level [^)]*\)\. .* Here that is the other suffix\./.test(c))); assert.match(again, /1 other suffix \(mod level \d+ (or higher|to \d+)/);
   assert.match(text(V.planViewHTML(view, {startPrice: 5000, finish: true})), /Mod levels: some cards go by the level of a mod\. The tier lists above show it as “ilvl”\./); assert.match(html, /\$\{t\.val\} · ilvl \$\{t\.ilvl\}/);
-  // One kind of item on the card: the mod is named. (The first step of the same craft.)
-  const first = V.planCards({...view.plan, steps: [view.plan.steps[0]]})[0];
-  assert.match(V.pvWhy(first), /Here that is “\+#% to Lightning Resistance”: its level is below 60, and your mods that could go are all level 60 or higher\./);
-  // With every mod of yours fractured there is nothing else the orb could take.
-  const p = view.plan.steps[0].position, alone = {...first, position: {...p, fractured: p.on}}; assert.match(V.pvWhy(alone), /it is the only one that can go\./);
+  const seen = readAlong({E}, plan, 5, 1500, 'the ring'); assert.ok(seen.omen > 100 && seen.listed > 500, JSON.stringify(seen));
+  // With every mod of yours fractured none of them can go.
+  const step = plan.steps[0], alone = V.planCards({...plan, steps: [{...step, position: {...step.position, fractured: step.position.on}}]})[0]; assert.match(V.pvWhy(alone), /None of your mods can go\./);
+});
+
+test('Omen of Whittling with several mods nobody asked for: the card names the lowest, or each that can be it, and the levels decide between cards', () => {
+  const {E, cards, view, V} = solved('Omen of Whittling on several mods'), {plan} = view, omen = cards.filter(c => /with Omen of Whittling/.test(c));
+  for (const [form, about] of [['one of them by name', /Here that is “\+#(?:%? to [^”]+)”\. Its level is below/], ['two that can be the lowest', /Here that is .+ or .+, whichever is lower\. Its level is below/]]) assert.ok(omen.some(c => about.test(c)), `${form}: ${omen.join('\n')}`);
+  assert.ok(omen.every(c => /mod level/.test(c.split('Use ')[0])), 'every such card says at which levels it holds');
+  // The results say which one goes only where that is open.
+  const results = omen.filter(c => /Then: /.test(c)), open = results.filter(c => /whichever is lower/.test(c)); assert.ok(open.length > 0 && open.length < results.length); for (const c of results) assert.equal(/Then: .*the lowest in level/.test(c), open.includes(c), c);
+  // Played out: nearly every use of the omen is on an item with several such mods.
+  const seen = readAlong({E}, plan, 7, 2500, 'the ring'); assert.ok(seen.omen > 60 && seen.several > 50 && seen.either > 20 && seen.levels > 100, JSON.stringify(seen));
+  assert.ok(seen.notFirst > 5, `the first unwanted mod of the item, which the card once named, is often not the one that goes: ${seen.notFirst} of ${seen.omen}`);
+});
+
+test('levels are told where another one needs another step, also when the plan does not list that item', () => {
+  const {E, C, view, V} = solved('Omen of Whittling on several mods'), bare = E.solvePlan(C), cards = V.planCards(view.plan), without = V.planCards(bare);
+  assert.ok(bare.steps.every(s => !s.unlike) && view.plan.steps.some(s => s.unlike)); assert.equal(cards.length, without.length);
+  const levels = list => list.map(c => /mod level/.test((c.extras || []).join())), told = levels(cards), before = levels(without); assert.ok(before.every((x, i) => !x || told[i])); assert.ok(told.filter(Boolean).length > before.filter(Boolean).length);
+  // Where every level takes the same step, none is told.
+  const S = view.plan.solution, stepOf = i => E.context.solverStepText(S.menu[S.choice[i].m]);
+  for (const s of view.plan.steps) if (s.step && s.position.levels) { const other = [...S.base.keys()].some(i => S.base[i] === S.base[s.id] && S.choice[i] && !S.done[i] && stepOf(i) !== s.step); assert.equal(!!s.unlike, other, s.item); }
+  assert.ok(cards.some((c, i) => !told[i] && c.items.some(s => s.position.levels)));
+  // More than three ways to read an item are put shorter, but not where that would lose what the level belongs to.
+  const none = {plain: 0, crafted: 0, desecrated: 0, fractured: 0}, low = {from: null, below: 60}, high = {from: 60, below: null}, way = (name, id, range, unlike) => ({id, step: 'Chaos Orb', kind: 'chaos', ledger: {'orb:chaos': 1}, chance: 0.1, toGo: 1, results: [], ...(unlike ? {unlike: [{range: unlike, lowest: [{what: `a modifier that blocks ${name}`}]}]} : {}),
+    position: {rarity: 'rare', on: [], fractured: [], crafted: [], toRemove: [], blockers: [{side: 'prefix', blocks: [name], count: 1}], others: {prefix: none, suffix: none}, levels: {of: 1, lowest: [{what: `a modifier that blocks ${name}`}], range}}});
+  const ways = more => plain(V.planCards({steps: [way('A', 1, low, more), way('B', 2, high), way('C', 3, low), way('D', 4, high)]})[0].extras);
+  assert.deepEqual(ways(high), ['a mod in the way of A (mod level below 60)', 'a mod in the way of B', 'a mod in the way of C', 'a mod in the way of D']); assert.deepEqual(ways(), ['1 mod in the way of one you want']);
+  // A card with the omen never takes "anything else": it holds for these levels only.
+  const four = ledger => V.planCards({steps: ['A', 'B', 'C', 'D'].map((name, i) => ({...way(name, i, low), ledger, position: {...way(name, i, low).position, blockers: [{side: 'prefix', blocks: ['A'], count: 1}], others: {prefix: none, suffix: {...none, fractured: i}}, levels: {of: 1, lowest: [{what: 'a modifier that blocks A'}], range: low}}}))})[0];
+  assert.equal(four({'orb:chaos': 1}).any, true); assert.equal(four({'orb:chaos': 1, 'omen:whittle': 1}).any, false); assert.ok(four({'orb:chaos': 1, 'omen:whittle': 1}).extras.every(x => /mod level below 60/.test(x)));
 });
 
 test('Omen of Whittling that was not worked out: the answer says so at the top, with the lowest it could cost and a longer search', () => {
@@ -158,6 +211,9 @@ test('a plain, Greater or Perfect Forgemark is named by its grade, and its Refor
   const reforge = cards.find(c => /Reforge at the Reforging Bench/.test(c));
   assert.match(reforge, /2 Greater Forgemarks in place of suffixes/); assert.match(reforge, /Each Forgemark turns into a new random mod that is fractured: it stays for good\./);
   assert.match(reforge, /⚠ Not confirmed in game: that the new mod comes on the side of the mod you marked, and with the usual odds\./);
+  // Which of several: only a plan that goes by mod levels cares, and it counts on the highest.
+  const V = E.context.V, step = plain(view.plan.steps.find(s => s.kind === 'mark')), side = /another (prefix|suffix)/.exec(step.step)[1], none = {plain: 0, crafted: 0, desecrated: 0, fractured: 0}, levels = {of: 1, lowest: [{what: `another ${side}`}], range: {from: null, below: 40}};
+  const why = (n, more) => V.pvWhy(V.planCards({...view.plan, steps: [{...step, position: {...step.position, others: {prefix: none, suffix: none, [side]: {...none, plain: n}}, ...more}}]})[0]); assert.equal(why(2, {levels}), 'If there is more than one, mark the one with the highest mod level.'); assert.equal(why(1, {levels}), ''); assert.equal(why(2), '');
 });
 
 test('a Liquid Emotion on a full side: the step, its results and what it rests on', () => {
@@ -218,16 +274,37 @@ test('exactly one tier too low: read from the words of a step or of the results 
   assert.deepEqual([2, 3, 4, 5, 6, 7, 8].map(reads), ['a mod one tier short of Life', 'a mod in the way of Life', 'a mod one tier short of Life', 'a mod one tier short of Life and a mod one tier short of Mana', 'a mod in the way of Life', 'a mod in the way of Life', 'a mod one tier short of Life']);
 });
 
-test('mod levels: what the items of one card cover together, for a single mod and for several on one side or both', () => {
-  const {pvLevels} = page().context.V, one = (from, below) => ({unwantedLevel: {from, below}}), low = {from: null, below: 60}, high = {from: 60, below: null};
-  assert.equal(pvLevels([one(null, 60)]), 'mod level below 60'); assert.equal(pvLevels([one(60, 75), one(null, 60)]), 'mod level below 75'); assert.equal(pvLevels([one(60, 75)]), 'mod level 60 to 74');
-  assert.equal(pvLevels([one(75, null)]), 'mod level 75 or higher'); assert.equal(pvLevels([one(null, 60), one(60, 75), one(75, null)]), '', 'every level: nothing to say');
-  assert.equal(pvLevels([one(null, 60), one(75, null)]), 'mod level below 60 or 75 or higher'); assert.equal(pvLevels([{}]), '');
-  const both = (p, s, [np, ns] = [2, 2], more = {}) => ({unwantedLevels: {...(p ? {prefix: p} : {}), ...(s ? {suffix: s} : {})}, others: {prefix: {plain: np}, suffix: {plain: ns}}, blockers: [], ...more});
-  assert.equal(pvLevels([both(low, low)]), 'mod levels: all below 60'); assert.equal(pvLevels([both(low, high)]), 'mod levels: prefixes all below 60, suffixes one at 60 or higher'); assert.equal(pvLevels([both(null, high)]), 'mod levels: one at 60 or higher');
-  assert.equal(pvLevels([both(low, high, [1, 1])]), 'mod levels: prefix below 60, suffix 60 or higher'); assert.equal(pvLevels([both(low, high, [0, 2], {blockers: [{side: 'prefix', count: 1}]})]), 'mod levels: prefix below 60, suffixes one at 60 or higher');
-  assert.equal(pvLevels([both(low, low), both(low, high)]), 'mod levels: prefixes all below 60', 'the suffixes can have any'); assert.equal(pvLevels([both(low, low), both(low, high), both(high, low), both(high, high)]), '');
-  assert.equal(pvLevels([both(low, high), both(high, low)]), 'mod levels: prefixes all below 60, suffixes one at 60 or higher; or prefixes one at 60 or higher, suffixes all below 60', 'not every mix: the ones there are');
+test('mod levels in words: the lowest mod, which one it is, or all there is to know, whatever it takes to keep other items out', () => {
+  const {pvLevels} = page().context.V, none = {plain: 0, crafted: 0, desecrated: 0, fractured: 0}, low = {from: null, below: 60}, mid = {from: 60, below: 75}, top = {from: 75, below: null}, P = 'another prefix', S = 'another suffix', short = new Map([[2, new Set(['Cold'])]]);
+  const item = (of, lowest, range, {prefix, suffix, id = 1, ...more} = {}, rest = {}) => ({id, position: {others: {prefix: {...none, ...prefix}, suffix: {...none, ...suffix}}, blockers: [], toRemove: [], levels: {of, lowest: lowest.map(what => ({what})), range, ...rest}, ...more}});
+  const say = (items, others = [], omen = false) => pvLevels(items, others, omen, short);
+  // One mod: its level says it all. Nothing is said where nothing else reads the same.
+  const one = (range, more) => item(1, [S], range, {suffix: {plain: 1}, ...more}), other = [one(top)];
+  assert.equal(say([one(low)]), ''); assert.equal(say([one(low)], [], true), 'mod level below 60'); assert.equal(say([one(low)], other), 'mod level below 60'); assert.equal(say([one(mid)], other), 'mod level 60 to 74'); assert.equal(say([one(top)], [one(low)]), 'mod level 75 or higher');
+  assert.equal(say([one(mid), one(low)], other), 'mod level below 75'); assert.equal(say([one(low), one(top)], [one(mid)]), 'mod level below 60 or 75 or higher'); assert.equal(say([one(low), one(mid), one(top)], other), '', 'every level: nothing to say');
+  assert.equal(say([one(low, {suffix: {plain: 1, fractured: 1}})], other), "the one that isn't fractured: mod level below 60"); assert.equal(say([one(low, {prefix: {crafted: 1}})], other), 'the other suffix: mod level below 60'); assert.equal(say([one(low, {unrevealed: true})], other), 'the other suffix: mod level below 60');
+  // Several: the level of the lowest is enough where the other items have it elsewhere; else which one that is.
+  const pair = (who, range, a, b) => item(2, who, range, {prefix: {plain: 1}, suffix: {plain: 1}}, {mods: [{what: P, ...a}, {what: S, ...b}]}), pLow = pair([P], low, low, mid), sLow = pair([S], low, mid, low), both = pair([P, S], low, low, low), high = pair([P, S], top, top, top);
+  assert.equal(say([pLow], [high]), 'the lowest: mod level below 60'); assert.equal(say([pLow], [high], true), 'the lowest: the other prefix, mod level below 60', 'a card with the omen always says which'); assert.equal(say([pLow], [sLow]), 'the lowest: the other prefix, mod level below 60');
+  assert.equal(say([both], [], true), 'the lowest: either one, mod level below 60'); assert.equal(say([pLow, pair([P], mid, mid, top)], [sLow]), 'the lowest: the other prefix, mod level below 75'); assert.equal(say([pLow, high], [sLow]), 'the lowest: the other prefix, mod level below 60; or either one, mod level 75 or higher');
+  // An item with both below 60 fits "the lowest: the other prefix" too. Then every level is told.
+  assert.equal(say([pLow], [both]), 'the other prefix: mod level below 60, the other suffix: 60 to 74'); assert.equal(say([both], [pLow]), 'both mod level below 60');
+  assert.equal(say([item(2, [S], low, {suffix: {plain: 2}}, {mods: [{what: S, ...low}, {what: S, ...top}]})], [item(2, [S], low, {suffix: {plain: 2}}, {mods: [{what: S, ...low}, {what: S, ...low}]})]), 'one mod level below 60, the other 75 or higher');
+  // Three and more: the lowest range that has one, what is in there, and how many are below the levels further up.
+  const three = (who, range, counts, more) => item(3, who, range, {prefix: {plain: 1}, suffix: {plain: 2}, ...more}, {counts}), all = (it, near = three([P, S], it.position.levels.range, [])) => say([it], [near]);
+  assert.equal(all(three([P], low, [{below: 60, count: 1}, {below: 75, count: 3}, {below: 80, count: 3}])), 'mod level below 60: only the other prefix; all below 75'); assert.equal(all(three([S], low, [{below: 60, count: 1}, {below: 75, count: 2}])), 'mod level below 60: only 1 of the other suffixes; 2 of the 3 below 75');
+  assert.equal(all(three([P, S], low, [{below: 60, count: 2}])), 'mod level below 60: only the other prefix and 1 of the other suffixes'); assert.equal(all(three([P, S], mid, [{below: 60, count: 0}, {below: 75, count: 3}])), 'all mod level 60 to 74'); assert.equal(all(three([P, S], top, [])), 'all mod level 75 or higher');
+  assert.equal(all(three([S], mid, [{below: 80, count: 2}])), 'mod level 60 to 74: only other suffixes, none lower; 2 of the 3 below 80'); assert.equal(all(three([P, S], low, [])), 'mod level below 60: the other prefix and at least one of the other suffixes');
+  const four = item(4, [P, S], low, {prefix: {plain: 2}, suffix: {plain: 2}}, {counts: [{below: 60, count: 3}]}); assert.equal(say([four], [four]), 'mod level below 60: only other prefixes and other suffixes, 3 in all'); assert.equal(say([four], [], true), 'the lowest: any of them, mod level below 60');
+  // One that is not counted is left out by name, or "both" and "all" would take it in.
+  const lock = {prefix: {plain: 1}, suffix: {plain: 1, fractured: 1}}, two = (a, b, more) => item(2, a.below === b.below ? [P, S] : [P], low, lock, {mods: [{what: P, ...a}, {what: S, ...b}], ...more});
+  assert.equal(say([two(low, low)], [two(low, mid)]), 'leaving out the fractured one, both mod level below 60'); assert.equal(say([two(low, mid), two(low, low)], [two(low, low)]), 'leaving out the fractured one, the other prefix: mod level below 60, the other suffix: 60 to 74; or both mod level below 60');
+  assert.equal(say([two(low, low)], [], true), "the lowest that isn't fractured: either one, mod level below 60");
+  assert.equal(say([item(3, [P, S], low, {prefix: {plain: 1, crafted: 1}, suffix: {plain: 2, fractured: 1}}, {counts: [{below: 60, count: 3}]})], [three([P, S], low, [])]), 'leaving out the crafted and fractured ones, all mod level below 60');
+  // What the lowest one is called: a mod in the way of one you want, one that is a tier short of it, one of several, and one marked to remove.
+  const cold = 'a modifier that blocks Cold', way = (count, id) => item(2, [cold], low, {id, suffix: {plain: 1}, blockers: [{side: 'suffix', blocks: ['Cold'], count}]}, {mods: [{what: cold, ...low}, {what: S, ...top}]});
+  assert.equal(say([way(1)], [], true), 'the lowest: the mod in the way of Cold, mod level below 60'); assert.equal(say([way(1, 2)], [], true), 'the lowest: the mod one tier short of Cold, mod level below 60'); assert.equal(say([way(2)], [], true), 'the lowest: one of the mods in the way of Cold, mod level below 60');
+  assert.equal(say([item(2, ['+# to Mana'], low, {suffix: {plain: 1, fractured: 1}, toRemove: ['+# to Mana']}, {mods: []})], [], true), "the lowest that isn't fractured: “+# to Mana”, mod level below 60");
 });
 
 test('results that read the same are told once, and one that changes nothing leads back to the card', () => {
@@ -264,11 +341,11 @@ test('the price boxes open on what the plan had to skip, say "no live price", an
   assert.deepEqual(shown, [['Sanguar Oil', 'no live price', ''], ["Serle's Triumph", 'no live price', ''], ['Vermilion Gold', 'no live price', ''], ['Regal Orb', 'no live price', '2'], ['Chaos Orb', 'live ≈ 12 ex', ''], ['Divine Orb', 'live ≈ 300 ex', ''], ['Orb of Annulment', 'no live price', '']]);
 });
 
-test('on random crafts with everything priced: every answer can be drawn, its list adds up, and no two items with different steps read the same', t => {
+test('on random crafts with everything priced: every answer can be drawn, its list adds up, and the cards alone lead to the plan\'s step', t => {
   // (Item level 44 or more. Below 36 an Upgrading Forgemark makes "one tier too low" a kind of its own, and an Orb of
   // Alchemy can lead to such an item without the engine saying so: see pvShort.)
   const E = page(), kinds = new Set(), notes = new Set(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Omen of Whittling': 60}, {orb: 1, omen: 40, ess: 6, bone: 3, rune: 170, mark: 15});
-  let plans = 0, drawn = 0, lost = 0;
+  let plans = 0, drawn = 0, lost = 0; const seen = {};
   for (; drawn < 60 && plans < 24; drawn++) {
     const R = prng(SHIFT + 7000 + drawn), base = pick(R, Object.values(E.BASES)), level = pick(R, [44, 64, 75, 82]), start = R() < 0.6 ? randomStart(E, R, base, level, {}) : null;
     const usable = base.mods.filter(m => !m.des && (m.essOnly ? m.ess.some(e => !e.alt) : m.tiers.some(x => x.ilvl <= level))), taken = new Set((start ? start.mods : []).flatMap(m => m.groups)), want = [];
@@ -277,8 +354,9 @@ test('on random crafts with everything priced: every answer can be drawn, its li
     const C = craft(E, base, {keep, remove, want, level, rarity: start ? start.rarity : 'normal', leftovers: R() < 0.6, basePrice, startPrice}), view = answer(E, C, 5);
     if (!view.plan.ok) continue;
     plans++; checkAnswer({E, C, basePrice, startPrice, finish: !!start}, view, `craft ${drawn} (${base.name})`);
+    for (const [what, n] of Object.entries(readAlong({E}, view.plan, SHIFT + drawn, 150, `craft ${drawn} (${base.name})`))) seen[what] = (seen[what] || 0) + n;
     for (const s of view.plan.steps) { if (s.kind) kinds.add(s.kind); if (s.position.dead) lost++; (s.unconfirmed || []).forEach(c => notes.add(c)); }
   }
-  t.diagnostic(`${drawn} crafts drawn, ${plans} answers; steps: ${[...kinds].sort().join(', ')}; notes: ${[...notes].sort().join(', ')}; ${lost} list an item that cannot be finished`);
-  assert.ok(plans >= 15 && kinds.has('mark') && lost > 0, `${plans} answers, ${lost} with a lost item`);
+  t.diagnostic(`${drawn} crafts drawn, ${plans} answers; steps: ${[...kinds].sort().join(', ')}; notes: ${[...notes].sort().join(', ')}; ${lost} list an item that cannot be finished; read along: ${JSON.stringify(seen)}`);
+  assert.ok(plans >= 15 && kinds.has('mark') && lost > 0 && seen.listed > 500, `${plans} answers, ${lost} with a lost item, ${seen.listed} items read`);
 });

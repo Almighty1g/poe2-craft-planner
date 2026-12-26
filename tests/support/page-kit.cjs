@@ -3,6 +3,7 @@
 // craft per kind of step (the worked examples of docs/review/remaining-mechanics.md) with prices typed here.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const {createEngine} = require('../../engine.cjs');
+const {MARKETS} = require('./markets.cjs');
 const read = f => fs.readFileSync(path.join(__dirname, '../../renderer', f), 'utf8');
 const html = read('index.html');
 const cut = (a, b) => { const from = html.indexOf(a), to = html.indexOf(b, from); if (from < 0 || to < 0) throw Error(`marker missing: ${a} … ${b}`); return html.slice(from, to); };
@@ -10,7 +11,7 @@ const text = s => s.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/&qu
 const plain = x => JSON.parse(JSON.stringify(x));
 
 // An engine with price-book.js, plan-view.js and the part of the page that puts an answer together. V: their functions.
-const NAMES = ['mergePrices', 'pricedNames', 'pricedTools', 'planCards', 'planText', 'planStop', 'planViewHTML', 'planNoneHTML', 'planShoppingHTML', 'planAnswerHTML', 'cleanBases', 'basePriceExalted', 'baseProblem',
+const NAMES = ['mergePrices', 'pricedNames', 'pricedTools', 'planForPage', 'planCards', 'planText', 'planStop', 'planViewHTML', 'planNoneHTML', 'planShoppingHTML', 'planAnswerHTML', 'cleanBases', 'basePriceExalted', 'baseProblem',
   'pvExtras', 'pvLevels', 'pvShort', 'pvItem', 'pvStep', 'pvWhy', 'pvUnsure', 'pvAlsoText', 'PV_UNSURE'];
 const page = () => createEngine({extra: read('price-book.js') + read('plan-view.js') + cut("// The auto-simulator's verdict", '// UI runs the same search') +
   `\nglobalThis.V={${NAMES.join(',')},set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};`});
@@ -28,7 +29,7 @@ const modNamed = (base, name) => base.mods.find(m => m.name === name && !m.des);
 const craft = (E, base, {keep = [], remove = [], want = [], level = 82, rarity = 'normal', ...opts}) =>
   Object.assign(E.planContext(base, keep, remove, want, level, rarity, rarity === 'normal' ? 'custom' : 'finish', opts), {league: 'challenge'});
 // The answer for a craft with no limit of time, so that a test says the same on every computer.
-const answer = (E, C, trials = 40) => E.solverForPage(C, {maxMs: 0, simMs: 0, trials});
+const answer = (E, C, trials = 40) => E.context.V.planForPage(C, {maxMs: 0, simMs: 0, trials});
 // n modifiers per side that share no group with each other or with those in taken.
 const apart = (base, side, n, taken) => base.mods.filter(m => !m.des && !m.essOnly && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n);
 const lowest = (E, m, more) => Object.assign(E.flatten(m, m.tiers.length - 1), more || {});
@@ -70,6 +71,11 @@ const CRAFTS = {
     const cold = modNamed(ring, '+#% to Cold Resistance'), storm = modNamed(ring, '+#% to Lightning Resistance'), taken = new Set([...cold.groups, ...storm.groups]), top = m => m.tiers[0].ilvl;
     const byLevel = {mods: ring.mods.filter(m => top(m) <= 82).sort((a, b) => top(b) - top(a))}, keep = [...apart(byLevel, 'prefix', 3, taken), ...apart(byLevel, 'suffix', 2, taken)].map(m => E.flatten(m, 0));
     return {E, C: craft(E, ring, {keep, remove: [E.flatten(storm, 6)], want: [E.flatten(cold, 2)], rarity: 'rare', leftovers: true, startPrice: 5000}), startPrice: 5000, finish: true};
+  },
+  // Section 7: the omen on items with two and more mods nobody asked for. A Rare ring of item level 60 with Life to keep.
+  'Omen of Whittling on several mods'() {
+    const E = priced({...MARKETS.LIVE_LIKE, 'Omen of Whittling': 20}), ring = baseNamed(E, 'Ring'), at = (name, tier) => E.flatten(modNamed(ring, name), tier);
+    return {E, C: craft(E, ring, {keep: [at('+# to maximum Life', 2)], remove: [at('+#% to Lightning Resistance', 6), at('+# to maximum Mana', 8)], want: [at('+#% to Cold Resistance', 2)], level: 60, rarity: 'rare', leftovers: true, startPrice: 400}), startPrice: 400, finish: true};
   },
   // Section 7.4: a Sapphire whose plan uses an orb and a Liquid Emotion on items with an unrevealed desecrated mod.
   'a step before the reveal'() {
