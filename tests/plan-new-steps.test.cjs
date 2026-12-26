@@ -31,6 +31,8 @@ function checkAnswer({E, C, basePrice, startPrice, finish}, view, what) {
   const notes = cards.reduce((n, c) => n + c.unsure.length, 0);
   assert.equal((V.planText(plan, 'x').match(/^ {3}Not confirmed in game: /gm) || []).length, notes, `${what}: the copied steps say it too`);
   assert.equal(notes > 0, /⚠ Not confirmed in game: \d+ of the \d+ cards below/.test(text(V.planViewHTML(view, options))), what);
+  // Every note of the plan stands under the cards, each on a line of its own.
+  assert.equal((V.planViewHTML(view, options).split('<ul class="legend notes">')[1].match(/<li>/g) || []).length, plan.caveats.length, what);
   // Two listed items that need different steps never read the same.
   const short = V.pvShort(plan), said = new Map();
   for (const s of steps) {

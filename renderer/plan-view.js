@@ -261,7 +261,7 @@ function planViewHTML(view,options){
     <p style="margin:14px 0 0"><b>After every step, look at your item, find the card that matches, and do what it says.</b></p>
     ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
     <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
-    ${pvSkipped(left)}<p class="legend">${plan.caveats.map(escapeHTML).join(" ")}</p></div>`;
+    ${pvSkipped(left)}<ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
 }
 // No plan. Where a price is all that is missing the page says which one, and where it was time (view.longer: there can be
 // more of it) it offers a longer search. For the rest it has the engine's words.
