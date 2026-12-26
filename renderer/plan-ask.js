@@ -1,0 +1,136 @@
+/* "Paste your item, get the next step". Reads a pasted item, asks the solved plan what it does with exactly that item, and asks
+ * the player only where the answer hangs on something that the text leaves open. Loaded after item-reader.js and plan-view.js.
+ * No DOM access: the page hands the text in and shows the HTML that comes out. */
+
+const ASK_COPY="Point at the item in the game, press Ctrl+C and paste again.", ASK_MOST=400;
+const askRunes=runes=>pvJoin(runes.map(r=>AUGMENT_RUNES[r])), askSaid=t=>`“${t}”`, askCap=t=>t[0].toUpperCase()+t.slice(1), askBase=id=>(BASES[id]||{name:"another base"}).name, askMod=(base,o)=>base.mods.find(m=>m.id===o.id && m.type===o.side);
+
+// Two item levels are the same to a plan when no modifier of the base, no orb, mark or bone starts or stops at a level in between. (So a
+// plan for level 82 is good for all that are higher.)
+function askSameLevel(base,a,b){
+  const marks=Object.values(MARK_GRADES), bones=Object.values(CLIENT_FACTS.bones), first=[...base.mods.flatMap(m=>m.tiers.map(t=>t.ilvl)),...Object.values(ORB_MIN_LVL),...marks.map(g=>g.minLvl),...bones.map(b=>b.minModLevel)];
+  const last=[...marks.map(g=>g.maxItemLvl),...bones.map(b=>b.maxItemLevel)].filter(l=>l!=null); return !first.concat(last.map(l=>l+1)).some(l=>l>Math.min(a,b) && l<=Math.max(a,b));
+}
+// ---------- what the text can mean for this plan ----------
+// about: what the plan is for, {base: its id, itemLvl, targets: [{id, type, ti, des, name}], conditional, bone: the player has said that
+// unrevealed modifiers come from this plan's own bone}.
+// Gives {problem} in the player's words, with a title (offer: it would help to plan from this item), or {text: the item as it was
+// read, parts, had}.
+// parts: one per modifier, with every reading of it the way planStepFor takes a modifier (options). had: a desecrated modifier that is
+// wanted and on the item already, in a plan that stops before the desecration.
+function askRead(source,about){
+  const text=readItem(source), stop=(title,problem,offer)=>({title,problem,offer:!!offer,text,source}), base=BASES[about.base], parts=[], other="This item doesn't fit the plan";
+  if(!text.rarity || !text.itemClass&&!text.mods.length) return stop("That isn't an item",`It doesn't look like text copied from the game (in English). ${ASK_COPY}`);
+  if(!["normal","magic","rare"].includes(text.rarity)) return stop(other,`It is ${askCap(text.rarity)}. A plan is for Normal, Magic and Rare items.`);
+  if(text.unidentified) return stop("Not identified yet","Identify the item, copy it again and paste it here.");
+  const spent=["corrupted","sanctified","mirrored"].find(k=>text[k]); if(spent) return stop(`This item is ${spent}`,"Nothing in this plan works on it any more.");
+  if(text.itemLevel==null) return stop("That isn't the whole item",`There is no item level in the text. ${ASK_COPY}`);
+  const {ids,sure}=readBases(text), name=text.names[text.names.length-1]||"item";
+  if(!ids.includes(about.base)) return stop(other,`The plan is for the base ${askSaid(askBase(about.base))}. Your item is ${ids.length===1?`of the base ${askSaid(askBase(ids[0]))}`:`another one, ${askSaid(name)}`}.`,ids.length===1);
+  if(!askSameLevel(base,about.itemLvl,text.itemLevel)) return stop(other,`The plan is for item level ${about.itemLvl}, and your item has item level ${text.itemLevel}. The level decides which mods can come, so the steps would not be the same.`,true);
+  // (The bare lines of an older copy, or of a site, do not tell a modifier with two lines from two modifiers.)
+  if(!text.told && text.mods.some(m=>!m.unrevealed && !m.mark)) return stop("That text has no tiers in it",`The game's own text says of every mod which one it is. ${ASK_COPY}`);
+  if(!sure) parts.push({ask:"base",name,options:[{},{outside:true}]});
+  for(const entry of text.mods){
+    const sides=entry.side?[entry.side]:["prefix","suffix"], put=(ask,options)=>parts.push({ask,entry,options}), {crafted,fractured}=entry;
+    if(entry.unrevealed) put("bone",sides.flatMap(side=>[{side,unrevealed:true},...(about.bone?[]:[{side,unrevealed:true,lord:"another"}])]));
+    else if(entry.mark==="upgrading") put("under",about.targets.filter(t=>!t.des && sides.includes(t.type)).map(t=>({side:t.type,mark:"upgrading",name:`the one for ${t.name}`,keeps:{id:t.id,ti:Math.min(t.ti+1,base.mods.find(m=>m.id===t.id && m.type===t.type).tiers.length-1)}})).concat({side:sides[0],mark:"upgrading",other:true}));
+    else if(entry.mark) put("side",sides.map(side=>({side,mark:entry.mark})));
+    else {
+      const found=readMatches(base,entry,text.told); if(!found.length) return stop("One mod is new to the planner",`It doesn't know ${askSaid(entry.text)} on this base, so it can't tell what comes next.`);
+      put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>({id:m.id,side:m.type,ti,crafted,fractured}))));
+    }
+  }
+  const had=[]; if(about.conditional) for(const p of parts.filter(p=>p.entry && (p.entry.unrevealed || p.options.some(o=>o.id && askMod(base,o).des)))){
+    if(p.entry.unrevealed || !p.options.every(o=>about.targets.some(t=>t.des && t.id===o.id))) return stop("This plan stops before the desecration","No reveal chance was typed for it, so it has no step for an item with a desecrated mod.");
+    parts.splice(parts.indexOf(p),1); had.push(p); }
+  return {text,source,parts,had};
+}
+// What a plan is for, as far as reading an item goes (ctx: the craft it was made for).
+function askAbout(ctx,plan){
+  const all=ctx.targets.concat((ctx.desTargets||[]).filter(t=>!ctx.targets.some(x=>x.id===t.id && x.type===t.type)));
+  return {base:ctx.recipe.base,itemLvl:ctx.itemLvl,conditional:!!plan.conditional,targets:all.map(t=>({id:t.id,type:t.type,ti:simTier(t),des:!!t.des,name:t.val||t.name}))};
+}
+// Every item that the open readings can make. pick: the place of the reading taken in each part. out: one that no plan knows.
+function askItems(read){
+  const picks=read.parts.reduce((list,p)=>list.flatMap(l=>p.options.map((_,i)=>[...l,i])),[[]]);
+  return picks.map(pick=>{ const took=pick.map((i,k)=>read.parts[k].options[i]); return {pick,out:took.some(o=>o.outside),item:{rarity:read.text.rarity,runes:read.text.runes,mods:took.filter(o=>o.side)}}; });
+}
+// Asks the plan. ask: a list of items -> a promise of its answers (planStepFor's). Adds answer and pick where the player would be told the
+// same whatever the open readings are, else question: the part to ask about, the one that settles the most. (A reading that no item can
+// be is none.)
+async function askPlan(read,about,ask){
+  if(read.problem) return read;
+  if(read.parts.reduce((n,p)=>n*p.options.length,1)>ASK_MOST) return Object.assign({},read,{title:"That text leaves too much open",problem:`The game's own text has the tiers in it. ${ASK_COPY}`});
+  const every=askItems(read), known=every.filter(x=>!x.out), got=known.length?await ask(known.map(x=>x.item)):[], all=every.map(x=>[x,x.out?{outside:"unknown"}:got[known.indexOf(x)]]), can=all.filter(([,a])=>a.outside!=="illegal");
+  if(!can.length) return Object.assign({},read,{title:"This item can't be read",problem:"It has more mods than such an item can hold, so something on it is not known to the planner."});
+  const items=can.map(([x])=>x), told=can.map(([{pick},answer])=>Object.assign({},read,{answer,pick})), said=told.map(r=>askSays(r,about)); if(new Set(said).size===1) return told[0];
+  const left=k=>Math.max(...read.parts[k].options.map((_,o)=>new Set(said.filter((_,i)=>items[i].pick[k]===o)).size)), size=k=>read.parts[k].options.length;
+  return Object.assign({},read,{question:read.parts.map((_,k)=>k).filter(k=>size(k)>1).sort((a,b)=>left(a)-left(b) || size(a)-size(b))[0]});
+}
+// The same after the player has answered: only that reading is left.
+const askPick=(read,part,option)=>({text:read.text,source:read.source,had:read.had,parts:read.parts.map((p,k)=>k===part?Object.assign({},p,{options:[p.options[option]]}):p)});
+
+// ---------- in words ----------
+function askQuestion(read,about){
+  const {ask,entry,options,name}=read.parts[read.question], base=BASES[about.base], differ=f=>new Set(options.map(f)).size>1;
+  if(ask==="base") return {text:`Is your ${askSaid(name)} a ${askSaid(askBase(about.base))}?`,labels:["Yes","No"]};
+  if(ask==="bone") return {text:"Did the unrevealed mod come from the bone and the omens that this plan uses?",labels:options.map(o=>`${differ(o=>o.side)?askCap(o.side)+": ":""}${o.lord?"no, from another one":"yes"}`).map(askCap)};
+  if(ask==="under") return {text:`Which ${entry.side||"mod"} did you put the Upgrading Forgemark on?`,labels:options.map(o=>o.other?"Another one":askCap(o.name))};
+  if(ask==="side" || differ(o=>o.side) && !differ(o=>askMod(base,o).name)) return {text:`Is ${askSaid(entry.text)} a prefix or a suffix?`,labels:options.map(o=>askCap(o.side))};
+  if(!differ(o=>o.id)) return {text:`Which tier is ${askSaid(entry.text)}? Hold Alt over the item in the game to see it.`,labels:options.map(o=>{ const t=askMod(base,o).tiers[o.ti]; return `${t.t}: ${t.val}`; })};
+  return {text:`Which mod is ${askSaid(entry.text)}?`,labels:options.map(o=>{ const m=askMod(base,o), t=m.tiers[o.ti]; return `${m.tiers.length>1?t.t+": ":""}${t.val}${m.essOnly?` (only from ${m.ess[0].n})`:m.des?" (desecrated)":""}`; })};
+}
+// A modifier of the item as the text has it, without the ranges, and what is known of it.
+const askPlain=entry=>entry.text.replace(/(\d)\([^)]*\)/g,"$1");
+// (What is still open here makes no difference to the answer; it is not made out to be known.)
+function askTold(base,{entry,options},about){
+  const [o]=options, open=options.length>1; if(o.unrevealed) return `an unrevealed desecrated ${entry.side||"mod"}${open||o.lord||about.conditional?"":", from this plan's bone"}`;
+  if(!o.id) return `${entry.text}${open?"":o.name?` on ${o.name}`:o.other?" on another mod":""}`;
+  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des?"desecrated":"",open||base.jewel?"":`level ${t.ilvl}`].filter(Boolean).join(", ");
+  return askPlain(entry)+(more&&` (${more})`);
+}
+// The item as it was read, for the player to see: what counts for the goal, and what else is on it.
+function askSeen(read,about){
+  const base=BASES[about.base], yours=[], others=[]; for(const p of read.parts.concat(read.had)) if(p.entry)
+    (p.options.every(o=>o.id && about.targets.some(t=>t.id===o.id && t.type===o.side && o.ti<=t.ti))?yours:others).push(askTold(base,p,about));
+  const {rarity,runes}=read.text; return `${askCap(rarity)} item${runes.length?` with ${askRunes(runes)}`:""}. ${yours.length?`Yours: ${yours.join("; ")}. `:rarity==="normal"?"":"None of your mods is on it. "}${others.length?`Also on it: ${others.join("; ")}.`:rarity==="normal"?"":"Nothing else is on it."}`;
+}
+// The modifiers of the item with their readings, in the order in which planStepFor names them; and the words for one of them.
+const askOn=read=>read.parts.map((p,k)=>[p,p.options[read.pick[k]]]).filter(([,o])=>o.side), askNamed=read=>{ const on=askOn(read); return k=>askSaid(askPlain(on[k][0].entry)); };
+// Why this step: what the omen takes or the mark goes on, by the item's own modifiers; else what the cards say; and what is still to do.
+function askWhy(read,about,card){
+  const {answer:a}=read, base=BASES[about.base], p=a.position, on=askOn(read), named=askNamed(read), lines=[];
+  if(p.dead) return "This item can't be finished any more: a mod you need is gone for good, or one you can't keep is fractured.";
+  if(a.goes){
+    const mine=k=>about.targets.some(t=>t.id===on[k][1].id && t.type===on[k][1].side && on[k][1].ti<=t.ti), own=a.levels.filter((l,k)=>l!=null && !on[k][1].fractured && mine(k)), risk=a.goes.filter(mine), {length:n}=a.goes;
+    lines.push(`The omen makes the orb take the mod with the lowest level. On your item that is ${a.goes.map(named).join(" or ")} (${n>2?"all ":n>1?"both ":""}level ${a.levels[a.goes[0]]}).${risk.length?` You want ${pvJoin(risk.map(named))}, so this can go wrong.`:own.length?` Your own mods that could go are all level ${Math.min(...own)} or higher.`:""} With the omen on, hold the orb over the item and the game marks the mod that will go. If it marks one of yours, stop.`);
+  } else {
+    if(a.on!=null) lines.push(`Put it on ${named(a.on)}.`);
+    lines.push(PV_AGAIN[card.kind]?"Going on with this item would cost more, on average, than starting over.":pvWhy(card));
+  }
+  const get=p.missing.concat(p.blocked), go=p.toRemove; if(!PV_AGAIN[card.kind]) lines.push(get.length?`Still to get: ${pvJoin(get)}.`:"",go.length?`Still to go: ${pvJoin(go)}.`:"");
+  return lines.filter(Boolean).join(" ");
+}
+
+// ---------- on the page ----------
+// The box. It stays; what the plan says to the last item that was pasted comes under it (askHTML).
+const askBoxHTML=()=>`<div class="askbox"><label for="askitem"><b>After every step: copy your item in the game (Ctrl+C) and paste it here.</b> You get the next step for exactly that item.</label>
+    <textarea id="askitem" class="search" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste your item (Ctrl+V)"></textarea><div id="askanswer" role="status" aria-live="polite"></div></div>`;
+const askLine=(text,cls="why")=>text?`<p${cls&&` class="${cls}"`}>${text}</p>`:"", askCard=(title,body,cls)=>`<div class="asked step${cls?" "+cls:""}"><div><h4>${title}</h4>${body}</div></div>`;
+// What the plan says to the item as it was read (more: what goes under it).
+function askSays(read,about,more=""){
+  const {answer:a}=read, line=askLine, esc=escapeHTML; if(a.outside) return askCard("This plan has no step for your item",line(esc(a.outside==="runes"?`It isn't made for an item with ${askRunes(read.text.runes)} in it, so it can't say what is best here.`
+    :a.outside==="blocks"?`${askNamed(read)(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`:"It never comes to an item like this one, so it can't say what is best here."),"")+more);
+  if(a.done){ const left=about.conditional&&!read.had.length; return askCard(left?"The part this plan covers is finished":"Finished",line(left?"Every ordinary mod you want is on it. What is left is your desecrated mod: this plan stops before it, because no reveal chance was typed.":"Your item has everything you asked for. Stop here.","")+more,"asked-done"); }
+  const card=planCards({steps:[Object.assign({chance:1,results:[]},a)]})[0], results=PV_AGAIN[card.kind]||card.results.length===1&&pvReason(card)?"":`Then: ${pvResults(card).map(t=>esc(t.replace(/back to this card$/,"an item like this one again"))).join(" · ")}`;
+  return askCard(`${esc(pvStep(card))} <span class="price">${costDisp(card.price)}</span>`,line(esc(askWhy(read,about,card)))+line(results)+pvUnsure(card).map(t=>line(`<b>⚠ Not confirmed in game:</b> ${esc(t)}`,"unsure")).join("")+more);
+}
+// finish: the page can plan from an item (not from a jewel).
+function askHTML(read,about,finish){
+  const line=askLine, box=askCard, esc=escapeHTML;
+  const open=read.text&&read.text.mods.some(m=>m.unrevealed||m.mark), offer=!finish?"":open?line("To plan from this item, reveal its desecrated mod or do the Reforge first."):`<p><button class="btn sm askfinish" type="button">Plan from this item</button> <span class="legend">That is a new plan, under Finish My Item, with your item filled in.</span></p>`;
+  if(read.problem) return box(esc(read.title),line(esc(read.problem),"")+(read.offer?offer:""));
+  if(read.question!=null){ const q=askQuestion(read,about); return box("One question first",line(esc(q.text),"")+`<p class="askoptions">${q.labels.map((l,i)=>`<button class="btn sm ghost askoption" type="button" data-n="${i}">${esc(l)}</button>`).join(" ")}</p>`); }
+  return askSays(read,about,(read.answer.outside?offer:"")+line(`<b>Read from your item:</b> ${esc(askSeen(read,about))}`,"legend"));
+}

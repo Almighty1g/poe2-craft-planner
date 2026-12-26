@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const engine = require('./harness.cjs').load();
+const {itemText} = require('./support/item-text.cjs'), {prng} = require('./support/random-crafts.cjs');
 const repo = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(repo, 'renderer/index.html'), 'utf8');
 const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8');
@@ -25,7 +26,7 @@ function loadUI() {
       value: '', textContent: '', innerHTML: '', style: {}, dataset: {},
       addEventListener(event, fn) { handlers[`${name}:${event}`] = fn; },
       querySelector() { return element(`${name}/child`); },
-      querySelectorAll() { return []; }, focus() {}, click() { handlers[`${name}:click`]?.(); }
+      querySelectorAll() { return []; }, focus() {}, scrollIntoView() {}, click() { handlers[`${name}:click`]?.(); }
     };
   }
   element('#base').value = '2'; element('#ilvl').value = '82'; element('#rarity').value = 'rare'; element('#esslevel').checked = true;
@@ -85,7 +86,8 @@ function loadUI() {
     cut('let lastBase=', '/* ===================== SAVE / LOAD / SHARE'),
     cut('function captureCraft(', 'function refreshSavedList('),
     cut('const craftCode=', 'refreshSavedList();'),
-    'globalThis.UI={importItemText,selectedFinish,selected,captureCraft,applyCraft,craftCode,',
+    'let lastPlanned=null;', cut('function askFinish(', '$("#getprices")'),
+    'globalThis.UI={askFinish,planned:craft=>{lastPlanned={ctx:{craft}};},importItemText,selectedFinish,selected,captureCraft,applyCraft,craftCode,',
     'resolveImportIssue,bestTierFor,finishInputError,isPicked,state:()=>({importFlags,importMeta,importIssues})};'
   ].join('\n'), ctx, {timeout: 5000});
   return {UI: ctx.UI, element, row: id => rows[id], calls, context: ctx,
@@ -314,6 +316,22 @@ test('a rune that is in the item: read from its text, passed on, saved, and forg
   h.shareReload(); assert.deepEqual(has(), [true, false]); assert.deepEqual([...h.calls.at(-1).startRunes], ['serles']);
   h.import(['Can have 1 additional Crafted Modifier (rune)', '+12% to Fire Resistance']); assert.deepEqual(has(), [false, true]);
   h.import(['+12% to Fire Resistance']); assert.deepEqual(has(), [false, false]);
+});
+
+test('planning from a pasted item: the Finish tab holds it, with the goal of the plan that it did not fit', () => {
+  const RING = '1', id = name => byName(RING, name), [life, cold, storm, dex, mana] = ['+# to maximum Life', '+#% to Cold Resistance', '+#% to Lightning Resistance', '+# to Dexterity', '+# to maximum Mana'].map(id), h = loadUI();
+  h.UI.applyCraft({version: 2, base: RING, mode: 'custom', ilvl: 82, leftovers: true, atLeast: 2, picks: [{id: life, ti: 2}, {id: cold, ti: 3}, {id: storm, ti: 1}]}); h.UI.planned(JSON.parse(JSON.stringify(h.UI.captureCraft())));
+  const item = (base, level, ...mods) => itemText(engine.BASES[base], {rarity: 'rare', runes: [], mods: mods.map(([id, ti, more]) => ({id, type: engine.BASES[base].mods.find(m => m.id === id).type, ti, ...more}))}, level, prng(1));
+  h.UI.askFinish(item(RING, 75, [life, 5], [cold, 1, {crafted: true}], [dex, 2, {fractured: true}], [mana, 4]));
+  // Wanted and good enough: keep. Wanted at a worse tier: to get better. Wanted and not on it: add. The rest is set to go, for the player to change;
+  // a fractured one can't go, so it stays.
+  const role = x => [h.row(x).role.value, +h.row(x).tier.value]; assert.deepEqual([life, cold, storm, dex, mana].map(role), [['up', 5], ['keep', 1], ['add', 1], ['keep', 2], ['junk', 4]]); assert.equal(h.row(life).up.value, '2'); assert.deepEqual([h.row(cold).crafted.checked, h.row(dex).fractured.checked], [true, true]);
+  assert.deepEqual([h.context.mode, h.element('#ilvl').value, h.element('#rarity').value, h.element('#leftovers').checked, h.element('#atleast').value, h.element('#startprice').value], ['finish', '75', 'rare', true, '2', ''], 'what the item is worth is not made up');
+  assert.match(h.element('#importreview').innerHTML, /This is the item you pasted, with the goal of your last plan\. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate\. \(One set to “remove” has to go, even though extra mods may stay\. That can cost more\.\)</); assert.equal(h.calls.length, 0, 'the plan is only made when the player asks for it');
+  h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1); assert.deepEqual([...h.calls[0].start.mods].map(m => m.id).sort(), [life, cold, dex, mana].sort());
+  // Another base: what cannot be on it is said.
+  const amulet = '2', g = loadUI(), own = byName(amulet, '+# to maximum Life'), only = engine.BASES[RING].mods.find(m => !m.des && !m.essOnly && !engine.BASES[amulet].mods.some(x => x.id === m.id)); assert.ok(only);
+  g.UI.planned({version: 2, base: RING, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 2}, {id: only.id, ti: 0}]}); g.UI.askFinish(item(amulet, 82, [own, 2])); assert.equal(g.element('#base').value, amulet); assert.equal(g.row(own).role.value, 'keep'); assert.match(g.element('#importreview').innerHTML, /then press Generate\. \(1 of your mods can't be on this base\.\)</);
 });
 
 test('saved crafts keep the new settings, and older ones load: a rune is used where that is cheaper, unless the player saved that it is not', () => {

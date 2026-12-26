@@ -328,9 +328,9 @@ function planShoppingHTML(plan,basePrice,startPrice){
 const PV_LONGER='<button class="btn sm ghost" type="button" id="searchlonger">⏳ Search longer (up to a minute)</button>';
 // The tools a plan had to do without, and the way to type a price for them.
 const pvSkipped=names=>names.length?`<p class="legend"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. Add one under My prices to include it. <button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p>`:"";
-// view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, jewel, runes, longer}. jewel: the page can't
-// plan from one that is found. runes: the names a craft may socket whenever that is cheaper (the engine only names one without a
-// price when the item cannot do without it). longer: the page can search again with more time.
+// view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, longer, ask}. runes: the names a craft
+// may socket whenever that is cheaper (the engine only names one without a price when the item cannot do without it).
+// longer: the page can search again with more time. ask: it can say what to do with a pasted item (plan-ask.js).
 function planViewHTML(view,options){
   const {plan,sim}=view, o=options||{}, hasBase=Number.isFinite(o.basePrice)&&o.basePrice>=0, whittling=plan.whittling||{};
   const bought=Number.isFinite(o.startPrice);
@@ -373,9 +373,9 @@ function planViewHTML(view,options){
     <p class="legend">${check} Any one craft can cost much less or much more.</p>
     ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
     <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>
-    <p style="margin:14px 0 0"><b>After every step, look at your item, find the card that matches, and do what it says.</b></p>
+    ${o.ask?askBoxHTML():""}<p style="margin:14px 0 0"><b>${o.ask?"Or go by the cards: after":"After"} every step, look at your item, find the card that matches, and do what it says.</b></p>
     ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
-    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.jewel?"":" If no card fits your item, paste it under Finish My Item and plan on from there."}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
+    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
     ${pvSkipped(left)}<ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
 }
 // No plan. Where a price is all that is missing the page says which one, and where it was time (view.longer: there can be

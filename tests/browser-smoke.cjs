@@ -10,6 +10,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
+const {createEngine} = require('../engine.cjs');
+const {itemText} = require('./support/item-text.cjs');
+const ring = createEngine().BASES['1'], ringMod = name => ring.mods.find(m => m.name === name && !m.des);
+// A Rare ring (without modifiers a Normal one) as the game copies it.
+const copied = (level, ...mods) => itemText(ring, {rarity: mods.length ? 'rare' : 'normal', mods: mods.map(([m, ti]) => m.mark ? m : ({id: m.id, type: m.type, ti}))}, level);
 let chromium;
 try { ({chromium} = require('playwright')); }
 catch (error) {
@@ -63,6 +68,14 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     await page.evaluate(() => document.querySelectorAll('#out details').forEach(d => { d.open = true; }));
     return page.locator('#out').innerText();
   }
+  // The event a paste gives (the computer's own clipboard is left alone), and the answer, which replaces the last one.
+  async function pasteUnderPlan(text, target = '#askitem') {
+    await page.evaluate(([text, target]) => { document.querySelector('#askanswer').innerHTML = ''; const data = new DataTransfer(); data.setData('text/plain', text); document.querySelector(target).dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, [text, target]);
+    await page.waitForFunction(() => document.querySelector('#askanswer').innerHTML !== '', null, {timeout: 5000});
+    return (await page.locator('#askanswer').innerText()).replace(/\s+/g, ' ');
+  }
+  // The box is ready for the next item: empty, and the keyboard is in it.
+  const boxReady = async () => assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.querySelector('#askitem').value]), ['askitem', '']);
   async function screenshot(name, target) {
     if (target) await page.locator(target).scrollIntoViewIfNeeded();
     else await page.evaluate(() => window.scrollTo(0, 0));
@@ -205,6 +218,27 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.match(await page.locator('.planview').innerText(), /Use Sanguar Oil on the tier just below/);
       assert.match(await page.locator('#out > .shoplist').last().innerText(), /Sanguar Oil/);
       await screenshot('upgrading-forgemark.png', '.planview');
+      // The text of a marked item does not say which mod the Forgemark is on. The one question about it is answered with the keyboard.
+      assert.match(await pasteUnderPlan(copied(30, [{mark: 'upgrading', type: 'prefix'}], [ringMod('+# to maximum Mana'), 8])), /^One question first Which prefix did you put the Upgrading Forgemark on\?/);
+      assert.match(await page.evaluate(() => document.activeElement.textContent), /^The one for .* to maximum Life$/);
+      await page.keyboard.press('Enter'); await page.waitForFunction(() => /^Reforge at/.test(document.querySelector('#askanswer').innerText)); await boxReady();
+    });
+
+    await check('an item copied in the game and pasted under the plan: its next step, one that is finished, and a new plan from one that does not fit', async () => {
+      const [life, cold, fire] = ['+# to maximum Life', '+#% to Cold Resistance', '+#% to Fire Resistance'].map(ringMod), pasted = async (...what) => { const said = await pasteUnderPlan(...what); await boxReady(); return said; };
+      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      for (const [m, ti] of [[life, 4], [cold, 3]]) { await page.locator(`#cb_${m.id}`).check(); await page.locator(tier(m.id)).selectOption(String(ti)); }
+      await generated();
+      // A fresh base: the same step as on the first card.
+      const first = (await page.locator('.planview .step:not(.asked)').first().innerText()).replace(/\s+/g, ' '), fresh = await pasted(copied(82)); assert.ok(first.includes(/^Use (.+?) [\d.,]+ ex/.exec(fresh)[1]), `${first} | ${fresh}`);
+      const next = await pasted(copied(82, [life, 2], [fire, 6])); assert.match(next, /^(Use|Start over) .* Read from your item: Rare item\. Yours: \+\d+ to maximum Life \(T3, level \d+\)\. Also on it: \+\d+% to Fire Resistance \(T7, level \d+\)\./);
+      await screenshot('paste-next-step.png', '#askitem');
+      assert.match(await pasted(copied(82, [life, 1], [cold, 0], [fire, 6])), /^Finished Your item has everything you asked for\. Stop here\./);
+      // Pasted next to the box, and of another item level: said so, and offered as a plan of its own.
+      assert.match(await pasted(copied(70, [life, 2], [fire, 6]), 'body'), /^This item doesn't fit the plan The plan is for item level 82, and your item has item level 70\./);
+      await page.locator('.askfinish').click();
+      assert.deepEqual(await page.evaluate(ids => [mode, document.querySelector('#ilvl').value, ...ids.map(id => document.querySelector(`select.rolesel[data-id="${id}"]`).value)], [life.id, cold.id, fire.id]), ['finish', '70', 'keep', 'add', 'junk']);
+      assert.match(await generated(), /average cost, from the item you have/);
     });
 
     await check('Cancel stays responsive and the settled old run cannot overwrite the cancellation', async () => {

@@ -118,6 +118,8 @@
   .pricerow button:disabled{opacity:.35;cursor:default}
   .pricerow select{width:auto}
   .planview .step h4{color:var(--gold2)} .planview .notes{margin:12px 0 0;padding-left:18px} .notes li{margin:4px 0} .planwarn{margin:6px 0} details.oldplan{margin-top:18px} details.oldplan summary{cursor:pointer;color:var(--muted)}
+  .askbox{margin-top:14px;background:#13241a;border:1px solid var(--green);border-radius:10px;padding:12px 14px} .askbox label{display:block;font-size:14px} .askbox .search{margin-top:8px;font:12.5px ui-monospace,Consolas,monospace;resize:none}
+  .askbox .asked{padding:12px 0 0;border-bottom:none} .asked>div{flex:1;min-width:0} .planview .asked h4{font-size:17px} .asked .price{color:var(--green);font-weight:400;font-size:14px} .asked-done h4::before{content:"✓ "} .askoptions{display:flex;flex-wrap:wrap;gap:8px} .askoptions .btn{text-align:left}
   .mustlab{display:none;font-size:12px;color:var(--gold2);margin-left:6px} .partial .mod:has(>input:checked) .mustlab,.partial .finishrow .mustlab{display:inline-block}
   .ilvlrow input[type=checkbox]{width:auto;margin:0 6px 0 0} #atleastrow{white-space:nowrap} #atleast{width:auto;display:inline-block} #musthint{white-space:normal}
   .pricebar select{flex:0 1 auto;min-width:120px}
@@ -271,6 +273,7 @@
 <script src="craft-solver.js"></script>
 <script src="item-reader.js"></script>
 <script src="plan-view.js"></script>
+<script src="plan-ask.js"></script>
 <script src="price-book.js"></script>
 <script>
 /* MOD DATA lives in data.js (BASES) — generated from Craft of Exile's 1.0 dataset. */
@@ -544,7 +547,7 @@ function renderImportReview(){
     const candidates=(issue.candidates.length?issue.candidates:b.mods.map(m=>m.id)).map(id=>b.mods.find(m=>m.id===id)).filter(Boolean);
     return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name+(m.essOnly&&(m.ess||[]).length?` (only from ${essenceSources(m)})`:m.des?" (desecrated)":""))}</option>`).join("")}<option value="ignore">Skip this line explicitly</option></select></li>`;
   }).join("");
-  el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${pending.length?`<p>${pending.length} imported line(s) need a decision before Generate. Match each to one modifier, or explicitly skip a line that is not part of this craft.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
+  el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${pending.length?`<p>${pending.length} imported line(s) need a decision before Generate. Match each to one modifier, or explicitly skip a line that is not part of this craft.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
   el.style.display="block";
   el.querySelectorAll("select.importresolve").forEach(sel=>sel.addEventListener("change",()=>resolveImportIssue(+sel.dataset.issue,sel.value)));
   el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); });
@@ -673,7 +676,7 @@ function selectedFinish(){
 }
 
 // A craft for the engine, with the inputs it was made from so the background worker can make the same one.
-function craftCtx(...rest){ const ctx=simCtx(BASES[baseSel.value],...rest); ctx.recipe={base:baseSel.value,rest}; return ctx; }
+function craftCtx(...rest){ const ctx=simCtx(BASES[baseSel.value],...rest); ctx.recipe={base:baseSel.value,rest}; ctx.craft=captureCraft(); return ctx; }
 let lastBase=null, lastDesTargets=[], lastItemMods=[];   // remembered for the item preview + desecration section
 // What another item like the starting one costs (Finish tab). It belongs to one item, so it is saved with the craft
 // and cleared when the base, the tab or the pasted item changes.
@@ -952,7 +955,7 @@ function planAnswerHTML(recipe,desecration,shopping){
   if(!solved) return (SOLVED?planNoneHTML(SOLVED):"")+(noRune?"":autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,jewel:SOLVED.jewel,runes:SOLVED.runes,longer:SOLVED.longer})+(planned?"":desecration)+planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)+
+  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,longer:SOLVED.longer,ask:!!SOLVED.about})+(planned?"":desecration)+planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`);
 }
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,
@@ -1007,7 +1010,8 @@ async function planWithSim(ctx,longer){
       if(request!==planRun||controller.signal.aborted)return;
       const solved=await solveCraft(ctx,controller.signal,longer?{maxMs:60000}:undefined);
       if(request!==planRun||controller.signal.aborted){ if(solved&&solved.close) solved.close(); return; }
-      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",jewel:ctx.mode==="jewel",longer:!longer&&!!solved.aside,
+      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",longer:!longer&&!!solved.aside,
+        about:solved.plan.ok&&solved.ask&&ctx.recipe?askAbout(ctx,solved.plan):null,
         runes:ctx.runes===true?[...Object.values(AUGMENT_RUNES),ORBS.artificer.n]:[]});
       lastPlanned={ctx,tested:result};
     }
@@ -1145,6 +1149,50 @@ out.addEventListener("click",e=>{
   }
   if(e.target.closest("#searchlonger") && lastPlanned) planWithSim(lastPlanned.ctx,lastPlanned);
 });
+// "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks
+// the plan that is shown. asked: what the last one came to.
+let asked=null, askRun=0;
+function askShow(read){
+  asked=read; const el=$("#askanswer"), jewel=!!BASES[SOLVED.about.base].jewel; el.innerHTML=askHTML(read,SOLVED.about,!jewel);
+  (el.querySelector(".askoption")||$("#askitem")).focus({preventScroll:true}); el.scrollIntoView({block:"nearest"});
+}
+async function askFor(read){
+  const run=++askRun, plan=SOLVED; let got;
+  try{ got=await askPlan(read,SOLVED.about,plan.ask); }catch(e){ got={title:"This plan is gone",problem:"It can't be asked any more. Generate it again."}; }
+  if(run===askRun && plan===SOLVED && $("#askanswer")) askShow(got);
+}
+const askPaste=text=>{ $("#askitem").value=""; return askFor(askRead(text,SOLVED.about)); };
+document.addEventListener("paste",e=>{
+  const box=$("#askitem"), here=e.target===box, text=e.clipboardData?e.clipboardData.getData("text"):"";
+  if(!box || !SOLVED || !SOLVED.about || out.style.display==="none" || !here && (e.target.closest&&e.target.closest("input,textarea,select") || !/^(Item Class|Rarity):/m.test(text)) || !text.trim()) return;
+  e.preventDefault(); askPaste(text);
+});
+// (Dropped text, or a paste that no event tells of.)
+out.addEventListener("input",e=>{ if(e.target.id==="askitem" && /\n/.test(e.target.value.trim())) askPaste(e.target.value); });
+out.addEventListener("click",e=>{
+  const pick=e.target.closest(".askoption");
+  if(pick && asked){ const {ask,options}=asked.parts[asked.question], o=options[+pick.dataset.n]; if(ask==="bone" && !o.lord) SOLVED.about.bone=true; askFor(askPick(asked,asked.question,+pick.dataset.n)); }      // (one answer on the bone is enough)
+  if(e.target.closest(".askfinish") && asked) askFinish(asked.source);
+});
+// Plans from the pasted item: the Finish tab with that item filled in, and with the goal of the plan that it did not fit. What is wanted
+// and on it stays, what is on it at a worse tier is to get better, what is missing is added. The rest is set to go, but for a fractured
+// one, which can't: the player's to change.
+function askFinish(source){
+  const goal=lastPlanned.ctx.craft, item=readItem(source), role=id=>modcols.querySelector(`select.rolesel[data-id="${id}"]`), tier=id=>modcols.querySelector(`select.tiersel[data-id="${id}"]`);
+  if(!applyCraft(Object.assign({},goal,{base:readBases(item).ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
+  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true}));
+  const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
+  modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
+  for(const w of wanted){
+    const rs=role(w.id), ts=tier(w.id); if(!rs) continue;
+    if(rs.value!=="keep"){ rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; }
+    else if(+ts.value>w.ti){ rs.value="up"; const up=modcols.querySelector(`select.uptier[data-id="${w.id}"]`); if(up) up.value=String(w.ti); }
+    const must=flag(w.id,"must"); if(must) must.checked=w.must;
+  }
+  const never=wanted.filter(w=>!role(w.id)).length, goes=[...modcols.querySelectorAll("select.rolesel")].some(rs=>rs.value==="junk");
+  importMeta.note=`This is the item you pasted, with the goal of your last plan. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}`;
+  updateConflicts(); renderImportReview(); $("#importreview").scrollIntoView({behavior:"smooth",block:"center"}); $("#go").focus({preventScroll:true});
+}
 $("#getprices").addEventListener("click",()=>getPrices(true));
 $("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; replan(); });
 $("#leaguesel").addEventListener("change",()=>{ try{ localStorage.setItem(LEAGUE_LS,league()); }catch(e){} priceProblem=""; applyPrices(); renderPriceRows(); replan(); if(window.poeapi) getPrices(); });

@@ -26,9 +26,10 @@ test('the plan leads with its cost and its check, and asks for a base price only
   assert.match(shown, /^Cheapest plan for this craft 8\d ex average cost, start to finish/);
   assert.match(shown, /Checked by playing it 300 times: \d+ ex on average, give or take \d/);
   assert.doesNotMatch(shown, /Tip:/);
-  // An item that no card fits can be planned from, but the page takes no jewel that is found.
-  assert.match(shown, /situations you'll meet most often\. If no card fits your item, paste it under Finish My Item and plan on from there\. Stop when/); assert.match(html, /id="tab-finish">🔍 Finish My Item</);
-  assert.match(text(V.planViewHTML(view, {basePrice: 5, jewel: true})), /situations you'll meet most often\. Stop when/);
+  // Where the plan can be asked, the box for the item comes first, and it is for what no card fits, too.
+  const boxed = V.planViewHTML(view, {basePrice: 5, ask: true}); assert.ok(boxed.indexOf('<textarea id="askitem"') > boxed.indexOf('<b>Goal:</b>') && boxed.indexOf('<textarea id="askitem"') < boxed.indexOf('<div class="step">'));
+  assert.match(text(boxed), /After every step: copy your item in the game \(Ctrl\+C\) and paste it here\. You get the next step for exactly that item\. Or go by the cards: after every step, look at your item/); assert.match(text(boxed), /situations you'll meet most often\. If no card fits your item, paste it into the box above\. Stop when/);
+  assert.match(shown, /After every step, look at your item, find the card that matches/); assert.match(shown, /situations you'll meet most often\. Stop when/); assert.doesNotMatch(shown, /paste/);
   const none = E.solverForPage(ring(E, null));
   assert.match(text(V.planViewHTML(none, {basePrice: null})), /first base not counted.*Tip: type what a new base costs/);
 });
