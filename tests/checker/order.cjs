@@ -15,9 +15,10 @@ const rules = require('./rules.cjs');
 // an Exalted Orb with Omen of Greater Exaltation and its second modifier).
 // A modifier as one word: its id and tier, or which of the two unnamed desecrated modifiers it is (rules.cjs).
 const key = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier}`;
-const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
-const resultKey = r => [r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ');
+const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
+// (A step that sockets a rune has one result and leaves the rarity what it is, so its line does not name the rarity.)
+const resultKey = r => [r.socketed ? 'rune' : r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ') + (item.runesAreSteps ? ` runes ${item.plusSuffix}${item.plusCrafted}` : '');
 // Everything a step could do at that point, with the chances, as one comparable line.
 // (A reveal's results have no chance: what the Well of Souls offers is not published.)
 const shapeOf = results => results.map(r => `${resultKey(r)}=${r.p == null ? 'not known' : r.p.toFixed(12)}`).sort().join(' ; ');
@@ -78,6 +79,7 @@ const LABELS = {
   desecrate: ['needs-rare', 'bone', 'adds'],
   reveal: ['reveal'],
   mark: ['needs-rare', 'mark'],
+  socket: ['rune'],
   reforge: ['reforge'],
 };
 function labels(item, unit) {
@@ -85,6 +87,9 @@ function labels(item, unit) {
   if (act === 'chaos' && step.tools.includes('Omen of Whittling')) set.add('whittling');
   if (act === 'exalt' && step.tools.includes('Omen of Greater Exaltation')) set.add('two-at-once');
   if (act === 'annul' && step.tools.includes('Omen of Light')) set.add('light');
+  if (step.tools.includes('Essence of the Abyss')) set.add('lords-mark');
+  if (step.tools.includes("Serle's Triumph")) set.add('rune-for-a-suffix');
+  if (step.tools.includes("Astrid's Creativity")) set.add('rune-for-a-crafted');
   set.add('any-step');                               // what every step is; for the entries about an item that is replaced
   return set;
 }
@@ -127,6 +132,8 @@ const PRECEDENCE = [
   {id: 'DE2', first: 'bone', later: 'bone', relation: 'closes', text: 'Items with Desecrated Modifiers cannot be Desecrated again.', source: 'glossary: Desecrated Modifiers'},
   {id: 'DE3', first: 'light', later: 'bone', relation: 'first', text: 'An Orb of Annulment with Omen of Light removes the desecrated modifier, so that the item can be desecrated again.', source: 'item text; glossary: Desecrated Modifiers'},
   {id: 'DE7', first: 'reveal', later: 'removes', relation: 'undo', text: 'A random removal can take the desecrated modifier, revealed or not; which of the two it takes depends on whether the reveal came first.', source: 'item texts; player reports'},
+  {id: 'DE8', first: 'lords-mark', later: 'bone', relation: 'first', text: 'A bone takes the place of the Mark of the Abyssal Lord, whatever else is on the item; without the Mark it needs an open slot and a Necromancy omen. So the essence that gives the Mark comes before the bone.', source: 'glossary: Mark of the Abyssal Lord'},
+  {id: 'DE9', first: 'bone', later: 'lords-mark', relation: 'closes', text: 'On an item with a desecrated modifier no bone can turn the Mark any more, so the essence is of no use after the bone.', source: 'glossary: Desecrated Modifiers; a wiki; one player report'},
   {id: 'DE14', first: 'adds', later: 'reveal', relation: 'changes', text: 'A modifier of the wanted desecrated modifier\'s group on the item keeps that modifier out of the reveal.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE15', first: 'removes', later: 'reveal', relation: 'changes', text: 'Removing a modifier of the wanted desecrated modifier\'s group lets the reveal offer it.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE16', first: 'reveal', later: 'adds', relation: 'changes', text: 'A revealed modifier takes its group out of the pool for later adds; an unrevealed one takes none.', source: 'game message "This item already has a mod of this type"'},
@@ -136,6 +143,14 @@ const PRECEDENCE = [
   {id: 'FM2', first: 'any-step', later: 'mark', relation: 'first', text: 'A Forgemark replaces a modifier that is on the item at that moment, and with a mark on the item nothing but marks and the Reforge follows: every other step comes before the first mark.', source: 'item texts; what an item with a Forgemark takes is not documented'},
   {id: 'FM3', first: 'reforge', later: 'any-step', relation: 'first', text: 'After the last mark the Reforge comes before anything else.', source: 'what an item with a Forgemark takes is not documented'},
   {id: 'FM4', first: 'reforge', later: 'reforge', relation: 'changes', text: 'Forgemarks are turned into modifiers one after another; each new modifier takes its group out of the pool for the next.', source: 'glossary: Forgemarks; the order is an assumption'},
+  // Runes that raise a limit of the item they are socketed into, for as long as that item lasts.
+  {id: 'AU2a', first: 'rune-for-a-suffix', later: 'adds', relation: 'first', text: 'A fourth suffix needs the slot that Serle\'s Triumph gives, so the rune is socketed before the step that adds it.', source: 'glossary: Changes to Allowed Modifier Count; a guide'},
+  {id: 'AU2b', first: 'rune-for-a-suffix', later: 'adds', relation: 'changes', text: 'With one more suffix slot an add without a side omen can land on a side that was full before, and an essence whose own side was full has room there.', source: 'glossary: Changes to Allowed Modifier Count'},
+  {id: 'AU2c', first: 'rune-for-a-crafted', later: 'crafted', relation: 'first', text: 'A second crafted modifier needs Astrid\'s Creativity in the item first.', source: 'item text; game message "This item already has a crafted Mod"'},
+  {id: 'AU5a', first: 'rune', later: 'restart', relation: 'undo', text: 'Starting over leaves the rune in the item given up: the fresh base needs another one.', source: 'glossary: Socket-bound Augments'},
+  {id: 'AU5b', first: 'restart', later: 'rune', relation: 'first', text: 'An item takes each of these runes once; a fresh base has none and takes it again.', source: 'client table: limited to one'},
+  {id: 'AU5c', first: 'rune-for-a-suffix', later: 'rune-for-a-suffix', relation: 'closes', text: 'An item takes one Serle\'s Triumph.', source: 'client table: limited to one'},
+  {id: 'AU5d', first: 'rune-for-a-crafted', later: 'rune-for-a-crafted', relation: 'closes', text: 'An item takes one Astrid\'s Creativity.', source: 'client table: limited to one'},
   // Buying another item like the starting one. What that item is differs from craft to craft, so these entries are
   // about every step: after the purchase the steps act on that item, not on the one worked on before.
   {id: 'RB1', first: 'buys-again', later: 'any-step', relation: 'first', text: 'After buying the starting item again a step can be one that the item worked on before would have refused; such a step comes after the purchase.', source: 'what buying the item again is'},

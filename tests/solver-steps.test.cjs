@@ -3,7 +3,7 @@
 // 9. Omen of Greater Exaltation.  10. Starting from a bought item.  11. Desecration.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing} = require('./support/solver-kit.cjs');
+const {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing} = require('./support/solver-kit.cjs');
 
 // ---------- 9. Omen of Greater Exaltation in the search ----------
 
@@ -136,12 +136,12 @@ test('a step that adds two or four modifiers lists the items it ends on, never t
   assert.ok(ends.some(([, , what]) => /^hits .*; .*other/.test(what)), 'a result reads like "hits …; 2 other prefixes; another suffix"');
 });
 
-test('on 40 random crafts a price for Omen of Greater Exaltation never makes the plan dearer; where the plan uses it, the plan played out agrees', t => {
+test('on 40 random crafts or more a price for Omen of Greater Exaltation never makes the plan dearer; where the plan uses it, the plan played out agrees', t => {
   const {setPrices} = require('./support/fixed-prices.cjs');
   const E = createEngine(), R = prng(6161 + SHIFT); let used = 0, cheaper = 0, both = 0;
   const priced = () => setPrices(E, {...MARKETS.LIVE_LIKE, [GREATER]: 0.5});
   const unpriced = () => { setPrices(E, MARKETS.LIVE_LIKE); delete E.PRICES.byName[GREATER]; delete E.PRICES.meta[GREATER]; };
-  for (let n = 0; n < 40; n++) {
+  for (let n = 0; n < 40 || (n < 400 && !(both >= 25 && used >= 8 && cheaper >= 8)); n++) {      // (until the omen has been used often enough)
     priced();
     const craft = randomCraft(E, R), options = {basePrice: R() < 0.6 ? pick(R, [1, 5, 40]) : null, leftovers: R() < 0.6}, league = pick(R, ['challenge', 'standard']);
     const context = () => Object.assign(E.planContext(craft.base, [], [], craft.targets, craft.ilvl, 'normal', 'custom', options), {league});
@@ -151,7 +151,7 @@ test('on 40 random crafts a price for Omen of Greater Exaltation never makes the
     const usesIt = withOmen.tools.includes(GREATER), sim = usesIt ? E.solverSimulate(C, withOmen.solution, withOmen.expected > 3000 ? 250 : 700, 300 + n, {maxActions: 400000, ...GUARD}) : null;
     if (usesIt) {
       used++; assert.equal(sim.allFinished, true, `${what}: ${JSON.stringify(sim.reasons)}`);
-      assert.ok(agrees(withOmen.expected, sim), `${what}: solver ${withOmen.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+      assert.ok(agreesWithPlan(E, withOmen, sim).ok, `${what}: solver ${withOmen.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     }
     unpriced();
     const without = E.solvePlan(context(), {maxStates: 6000});
@@ -293,9 +293,10 @@ test('a base with a fractured modifier, bought again when the craft goes wrong; 
   assert.equal('startPrice' in E.PRICES, false, 'the engine\'s prices are as they were');
 });
 
-test('on random crafts that start from a bought item (until 40 have a plan) the plan plays out cleanly, lists what the rules give, and buys again where that is cheaper', t => {
+test('on random crafts that start from a bought item (until 40 have a plan and 15 of those buy again) the plan plays out cleanly, lists what the rules give, and buys again where that is cheaper', t => {
   const E = engineFor('BUILTIN_LIKE'), tally = {}; let plans = 0, withPurchase = 0, exact = 0, purchases = 0, drawn = 0;
-  for (let n = 0; n < 500 && plans < 40; n++) {
+  // (Drawn until there is enough of everything the test is about, so that no choice of crafts makes it fail or pass by luck.)
+  for (let n = 0; n < 1500 && !(plans >= 40 && withPurchase >= 15 && purchases >= 5 && exact >= 60); n++) {
     const seed = 8000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 13 + 5);
     if (craft.rarity === 'normal') continue;
     drawn++;
@@ -312,17 +313,18 @@ test('on random crafts that start from a bought item (until 40 have a plan) the 
     const sim = E.solverSimulate(C, plan.solution, 8, seed, {maxActions: 3000, ...GUARD});
     assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
     // One craft step by step: the results the plan lists are those the rules give; buying again gives the starting item.
-    const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S); let st = E.craftStart(C);
+    // (On the craft as the search took it, S.C: with a rune as a step where the craft asks for one.)
+    const S = plan.solution, M = S.M, X = S.C, policy = E.solverPolicy(X, S); let st = E.craftStart(X);
     for (let step = 0; step < 40; step++) {
-      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
-      assert.equal(E.craftRefusal(C, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
+      const a = E.nextCraftAction(X, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
+      assert.equal(E.craftRefusal(X, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
       const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s)), listed = new Map(), real = new Map();
       for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
-      for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+      for (const o of E.craftOutcomes(X, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
       for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
       if (a.kind === 'rebuy') { purchases++; assert.deepEqual([...listed.keys()], [E.solverKey(S.states[S.start])], what); assert.equal(listed.get(E.solverKey(S.states[S.start])), 1); }
       if (s === 'dead' || onlyCounted(s) === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
-      st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+      st = E.craftResultState(st, E.craftDraw(X, st, a, R));
     }
   }
   t.diagnostic(`${drawn} crafts drawn, ${plans} plans, ${withPurchase} of them buy again; ${purchases} purchases and ${exact} exact steps in the step-by-step crafts; ${JSON.stringify(tally)}`);
@@ -366,7 +368,7 @@ test('an item that has lost a must which cannot be put back is one that cannot b
   const life = ring.mods.find(m => m.name === LIFE && !m.des);
   const back = Object.assign(E.planContext(ring, [flat(life, 2, {crafted: true})], [flat(other, 4)], [flat(fire, 3)], 82, 'rare', 'finish', {}), {league: 'challenge'});
   const M2 = E.solverModel(back), kept = M2.T.find(t => t.id === life.id), from = E.craftStart(back), annul = E.craftMenu(back).find(a => a.kind === 'annul' && a.side === 'any');
-  assert.ok(kept.essU || kept.essR, 'an essence gives it'); assert.equal(kept.lost, false);
+  assert.ok(kept.essU.length || kept.essR.length, 'an essence gives it'); assert.equal(kept.lost, false);
   const without = E.craftResultState(from, E.craftOutcomes(back, from, annul).find(o => o.removed.id === life.id));
   assert.notEqual(E.solverPosition(M2, without), 'dead', 'the item without it can still be finished');
   assert.ok(E.solverOutcomes(M2, E.solverPosition(M2, from), annul).every(([, u]) => u !== 'dead'), 'and no removal of the plan ends the craft');
@@ -509,7 +511,7 @@ test('the solver offers a bone exactly when the rules allow it and it can give t
       for (const a of menu.filter(x => x.kind === 'desecrate' || x.kind === 'reveal' || (x.kind === 'annul' && x.side === 'des'))) {
         const refused = E.craftRefusal(C, st, a), model = E.solverOutcomes(M, s, a), what = `${base.name}, item level ${ilvl}, ${E.solverStepText(a)} on ${E.solverDescribe(M, s)}`;
         if (a.kind === 'desecrate') {
-          const bone = E.CLIENT_FACTS.bones[a.bone], fits = a.side === wanted.type && (a.lord || null) === D.lord && bone.minModLevel <= level;
+          const bone = E.CLIENT_FACTS.bones[a.bone], fits = (a.side === wanted.type || a.side === 'mark') && (a.lord || null) === D.lord && bone.minModLevel <= level;
           assert.equal(!!model, !refused && fits, `${what}: rules ${refused || 'allow'}, the bone ${fits ? 'fits' : 'does not fit'} the wanted modifier`);
           if (model) bonesOffered++; else bonesRefused++;
         } else if (a.kind === 'reveal') { assert.equal(!!model, !refused && s.u === 1, what); if (model) reveals++; }
@@ -547,17 +549,18 @@ test('on random crafts that are after a desecrated modifier, with a chance for t
     plans++; assert.equal(plan.conditional, false, what); if (plan.tools.some(x => / (Jawbone|Rib|Collarbone|Cranium)$/.test(x))) withBone++;
     const sim = E.solverSimulate(C, plan.solution, 8, seed, {maxActions: 3000, ...GUARD});
     assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
-    const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S); let st = E.craftStart(C);
+    // (On the craft as the search took it, S.C: with a rune as a step where the craft asks for one.)
+    const S = plan.solution, M = S.M, X = S.C, policy = E.solverPolicy(X, S); let st = E.craftStart(X);
     for (let step = 0; step < 40; step++) {
-      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
-      assert.equal(E.craftRefusal(C, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
+      const a = E.nextCraftAction(X, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
+      assert.equal(E.craftRefusal(X, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
       const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s)), listed = new Map(), real = new Map();
       for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
-      for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+      for (const o of E.craftOutcomes(X, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
       for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
       if (a.kind === 'desecrate' || a.kind === 'reveal' || (a.kind === 'annul' && a.side === 'des')) desSteps++;
       if (s === 'dead' || onlyCounted(s) === 0) { exact++; for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`); }
-      st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+      st = E.craftResultState(st, E.craftDraw(X, st, a, R));
     }
     // A better chance never makes the craft dearer.
     if (chance < 1) { const sure = E.solvePlan(make(1), {maxStates: 2500}); if (sure.ok) assert.ok(sure.expected <= plan.expected * (1 + 1e-9) + 1e-9, `${what}: ${sure.expected} with a certain reveal, ${plan.expected} at ${chance}`); }

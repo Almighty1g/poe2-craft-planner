@@ -21,7 +21,7 @@ test('every modifier tier that can roll has a spawn weight above zero on its bas
     }
     for (const t of m.tiers) { assert.ok(Number.isFinite(t.weight) && t.weight > 0, `${base.name}: ${m.name} ${t.t} has weight ${t.weight}`); tiers++; }
   }
-  assert.ok(tiers > 10000, `${tiers} tiers checked`); assert.equal(essenceOnly, 600);
+  assert.ok(tiers > 10000, `${tiers} tiers checked`); assert.equal(essenceOnly, 612, '600 of essences and alloys, 12 of Liquid Emotions');
 });
 
 test('the two-hand mace offers "increased Critical Hit Chance" and no flat critical chance suffix', () => {

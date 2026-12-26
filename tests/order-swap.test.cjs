@@ -26,7 +26,7 @@ function engineReplay(C, start, steps) {
     if (reason) return {ok: false, at: i, why: 'refused', reason};
     const outcomes = E.craftOutcomes(C, st, a), match = outcomes.find(o => resultKey(o) === steps[i].result);
     if (!match) return {ok: false, at: i, why: 'impossible'};
-    shapes.push(outcomes.map(o => `${o.rarity} ${resultKey(o)}=${o.p.toFixed(12)}`).sort().join(' ; '));
+    shapes.push(outcomes.map(o => `${o.socketed ? 'rune' : o.rarity} ${resultKey(o)}=${o.p.toFixed(12)}`).sort().join(' ; '));
     st = E.craftResultState(st, match);
   }
   return {ok: true, st, shapes};
@@ -45,11 +45,12 @@ function engineSwapped(C, start, units, i) {
 
 // Random legal walks, made of steps both the engine and the checker allow. A walk is a list of units: one step
 // each, except that an Orb of Alchemy and the three modifiers that follow it at once are one unit.
-function walks(seed, count) {
-  const R = prng(seed), bases = Object.values(E.BASES), out = [];
-  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart', 'rebuy', 'desecrate', 'reveal', 'mark', 'reforge'];
+// With runes: crafts on bases that can hold an Augment Socket, whose two runes are steps of the craft.
+function walks(seed, count, runes) {
+  const R = prng(seed), bases = Object.values(E.BASES).filter(b => !runes || E.canSocketAugment(b)), out = [];
+  const RARE_TOOLS = ['fracture', 'essence_replace', 'essence_upgrade', 'annul', 'chaos', 'alch', 'augment', 'restart', 'rebuy', 'desecrate', 'reveal', 'mark', 'reforge', 'socket'];
   for (let n = 0; n < count; n++) {
-    const base = pick(R, bases), opts = {extraSuffix: R() < 0.15 && E.canSocketAugment(base), basePrice: R() < 0.5 ? 5 : null}, itemLvl = pick(R, [20, 35, 50, 64, 82, 82]);
+    const base = pick(R, bases), opts = {extraSuffix: !runes && R() < 0.15 && E.canSocketAugment(base), basePrice: R() < 0.5 ? 5 : null}, itemLvl = pick(R, [20, 35, 50, 64, 82, 82]);
     // One craft in four starts from a bought item (Magic or Rare, sometimes with a fractured or crafted modifier)
     // that can be bought again.
     const bought = R() < 0.25 ? randomStart(E, R, base, itemLvl, opts) : null;
@@ -57,7 +58,8 @@ function walks(seed, count) {
     // Four crafts in ten are after a desecrated modifier and give a chance for the reveal.
     const wanted = R() < 0.4 ? randomDesWanted(E, R, base, itemLvl) : null;
     if (wanted) opts.desChance = pick(R, [0.2, 0.6]);
-    const C = Object.assign(E.planContext(base, bought ? bought.mods : [], [], wanted ? [wanted] : [], itemLvl, bought ? bought.rarity : 'normal', bought ? 'finish' : 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
+    const plain = Object.assign(E.planContext(base, bought ? bought.mods : [], [], wanted ? [wanted] : [], itemLvl, bought ? bought.rarity : 'normal', bought ? 'finish' : 'custom', opts), {league: pick(R, ['challenge', 'standard'])});
+    const C = runes ? E.context.runeContext(Object.assign(plain, {runes: true}), () => true) : plain;
     const start = E.craftStart(C); let st = start; const units = [];
     for (let k = 0, len = 3 + Math.floor(R() * 10); k < len || st.pending > 0; k++) {
       // Starting over is always possible once a base price is known; keep it occasional, or it crowds out the rest.
@@ -83,7 +85,7 @@ function walks(seed, count) {
 }
 
 // POE2_CHECK_SEED=n runs on other crafts than the default ones (used for the verification rounds).
-const WALKS = walks(6021 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003, 1400);
+const WALKS = walks(6021 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003, 1400).concat(walks(8086 + Number(process.env.POE2_CHECK_SEED || 0) * 1000003, 500, true));
 const SWAPS = (() => {
   const kinds = {same: 0, differs: 0, impossible: 0, illegal: 0}, unexplained = [], disagreements = [], used = {}, pairs = {};
   let total = 0;
@@ -113,7 +115,7 @@ const SWAPS = (() => {
   return {total, kinds, unexplained, disagreements, used, pairs};
 })();
 
-test('1,400 random crafts: every exchange of two neighbouring steps that matters is explained by the precedence table', () => {
+test('1,900 random crafts: every exchange of two neighbouring steps that matters is explained by the precedence table', () => {
   assert.ok(SWAPS.total > 5000, `${SWAPS.total} exchanges`);
   assert.ok(SWAPS.kinds.illegal > 500 && SWAPS.kinds.differs > 500 && SWAPS.kinds.same > 100 && SWAPS.kinds.impossible > 50, JSON.stringify(SWAPS.kinds));
   assert.deepEqual(SWAPS.unexplained.slice(0, 8), [], `${SWAPS.unexplained.length} unexplained`);
@@ -130,15 +132,15 @@ test('the engine says the same as the checker about every exchange, apart from t
 
 test('every entry of the precedence table is seen at work', () => {
   // Entries about two steps that cannot both be in one legal craft are checked directly, below.
-  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2']);
+  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2', 'AU5c', 'AU5d']);
   const idle = order.PRECEDENCE.filter(e => !direct.has(e.id) && !SWAPS.used[e.id]).map(e => e.id);
   assert.deepEqual(idle, []);
 });
 
 test('steps that close a later step off: after the first, the second is refused on every item reached', () => {
-  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2'];
+  const ids = ['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2', 'AU5c', 'AU5d'];
   const closes = order.PRECEDENCE.filter(e => e.relation === 'closes' && ids.includes(e.id)), seen = {};
-  for (const w of WALKS.slice(0, 400)) {
+  for (const w of WALKS.slice(0, 400).concat(WALKS.slice(-150))) {
     const item0 = bridge.itemOf(E, w.C, w.start), steps = w.units.flat(), replayed = order.replay(item0, steps, bridge.optionsOf(E, w.C));
     let st = w.start;
     steps.forEach((s, i) => {
@@ -146,7 +148,8 @@ test('steps that close a later step off: after the first, the second is refused 
       st = E.craftResultState(st, E.craftOutcomes(w.C, st, s.action).find(o => resultKey(o) === s.result));
       const item = replayed.items[i];
       for (const e of closes) {
-        if (!la.has(e.first)) continue;
+        // (With Astrid's Creativity in the item a crafted modifier closes nothing off; those walks are for the runes' own entries.)
+        if (!la.has(e.first) || e.id.startsWith('AU') !== !!w.C.runeSteps) continue;
         // A crafted or fractured modifier closes the later step only while it is still on the item, so look right after.
         for (const a of E.craftMenu(w.C)) {
           const tools = bridge.toolsOf(E, a.ledger, a.kind);

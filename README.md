@@ -45,10 +45,16 @@ To plan from a half-finished item instead of a Normal base (what the Finish My I
 mark such modifiers. An item the planner cannot work on comes back as `{ok: false, reason: 'invalid-item', message}`.
 
 Other inputs and answers of `planItem`: `serlesTriumph: true` (one more suffix) and `astridsCreativity: true` (a second
-crafted modifier) for the two augment runes; `{ok: false, reason: 'target-cannot-roll', message}` when a wanted
+crafted modifier) for the two augment runes, `runeSteps` and `start.runes` for what the solver does with them (see
+below); `{ok: false, reason: 'target-cannot-roll', message}` when a wanted
 modifier can never come onto the item (a tier above the item's level, or no spawn weight on that base);
 `oddsBasis` (`'community'` weights, or `'placeholder'` on the bases for which no weights are known) and `caveats`,
 the assumptions the plan makes, as plain sentences.
+
+A tier above the item's level can be asked for when an essence gives it: an essence is taken to give its modifier
+whatever the item's level is. That is **not confirmed in patch 1.0** (one player's report from patch 0.5 fits the
+game's numbers; the game's texts do not say), every plan that relies on it says so, and `essencesBelowLevel: false`
+keeps essences to items of at least their modifier's level.
 
 Prices for one call: `prices: {'Orb of Annulment': 124, ...}` (Exalted Orbs, by in-game name; they count as the
 caller's own prices and are gone after the call) and `basePrice: 5`, what a fresh base of the same kind costs.
@@ -67,7 +73,9 @@ chance of its own for a reveal. `desChance: 0.2` (also an option of `simCtx`) is
 the desecrated modifier you asked for. With it the solver plans the bone (a grade that fits the item, always with
 the Necromancy omen of that side, and with the lich omen when the modifier belongs to a lord and the item takes that
 omen), the reveal with or without Omen of Abyssal Echoes, and an Orb of Annulment with Omen of Light to clear a miss;
-a desecrated modifier that gets removed can then be desecrated again. Without it the solver's plan stops before the
+a desecrated modifier that gets removed can then be desecrated again. Essence of the Abyss is a second way in: it swaps
+one modifier for the Mark of the Abyssal Lord, and the bone then replaces the Mark, with no open slot and no Necromancy
+omen. That is how a full side takes the desecrated modifier. Without a chance the solver's plan stops before the
 bone, ends with a slot open on that side, and `solver.desecration` says what one try costs and what clearing a miss
 costs (`perTry`, `undo`, `note`). The tested strategies price one attempt, as before.
 
@@ -81,13 +89,15 @@ r.solver.ok                      // false with a reason: 'impossible-goal', 'inv
 r.solver.expectedExalted         // the expected cost of the plan
 r.solver.simulated               // the same plan played out on full items: meanExalted, standardErrorExalted, agrees
 r.solver.steps                   // the items the craft most often passes through: item, position, step, tools, price,
-                                 // toGo, chance, and for every result its chance and which item it leads to
+                                 // toGo, chance, and for every result its chance and which item it leads to;
+                                 // unconfirmed: short codes, on a step that rests on something not confirmed in game
 r.solver.expectedCounts          // how many of each tool a finished craft uses on average, restarts included
 r.solver.tools, r.solver.priceSources
 r.solver.leftOut                 // tools that were not considered because they have no price at all
 r.solver.builtinPrices           // tools of the plan priced from the dated built-in table
 r.solver.reliable                // false when the plan spends something whose price is only a guess (solver: {guessed: true})
-r.solver.provenCheapest          // false when the search was cut short by solver.maxMs; the plan is still valid
+r.solver.provenCheapest          // false when the search was cut short by solver.maxMs, or was a narrow one (see whittling);
+                                 // the plan is still valid
 ```
 `solver: {sensitivity: true}` adds which prices the plan hangs on: for each tool, the nearest change of its price
 (half, double, a tenth, ten times) that makes another plan the best one, what the old plan would then cost and what
@@ -131,7 +141,7 @@ What the plan promises and what it does not: it finishes for certain (a craft th
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
 modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
-numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Omen of Whittling is not part of the search yet; desecration is, when a chance for the reveal is given.
+numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Desecration is part of the search when a chance for the reveal is given.
 
 A step that adds more than one modifier (an Orb of Alchemy: four; an Exalted Orb with Omen of Greater Exaltation:
 two) is listed once, with the items it ends on. The omen is used only when two slots are open, on the side omen's
@@ -146,18 +156,66 @@ likely, and a plan that uses the step says so. When the side of the new modifier
 with the omen; players report that the removal then comes from that side anyway, and the planner does not rely on
 it. The modifiers that only an essence or alloy gives are in the data (`essOnly: true`, weight 0: they never
 roll) and are asked for like any other. The modifier of Essence of the Breach is crafted and fractured at once.
-An essence that gives one of several modifiers (Essence of the Abyss) is not planned with, and an essence is not
-used below the level of its modifier (not confirmed that it works there).
+Where several grades of an essence give the wanted tier or a better one, their prices decide which one is used. On an
+item below the level of its modifier an essence is a step like any other, and the plan says that this is not
+confirmed in patch 1.0 (code `essence_level` on the step). An essence that gives one of several modifiers (those of the
+Infinite) is not planned with.
+
+Essence of the Abyss is planned with in a craft that is after a desecrated modifier and has a chance for the reveal. The
+Mark comes as a prefix or a suffix with equal chances, by the client's own weights. When one side is full it can only
+take the other, so a plan often fills the side it does not want first, and names the other with a Crystallisation omen.
+The game's glossary says that a bone always replaces the Mark. **Not confirmed in game** (code `abyss_mark` on both
+steps): that the desecrated modifier comes on the Mark's side, that the Mark ends on the side that has room (players
+report that the game sometimes refuses the essence there and takes it on another try), that a lich omen works on that
+bone, and that the reveal then offers the modifier with the chance that was typed. The essence makes for more items to
+work out; a search that grows too large is made again without it, and the plan says so (`solver.caveats`).
+
+A Liquid Emotion on a Rare jewel is the same swap without an omen (the basic ones on Rubies, Emeralds and Sapphires,
+the Ancient ones on Time-Lost jewels): one modifier goes at random, the emotion's own comes as the crafted one. What
+each adds on which jewel comes from the game client; an emotion can give a modifier the jewel cannot roll. With no
+slot left on the new modifier's side the removal is taken to come from that side, which is **not confirmed in game**
+(code `emotion_side` on the step). So the order matters: a plan often fills that side with an Exalted Orb first, and
+the emotion then cannot take a modifier of the other side. Potent Liquid Ferocity and the two Contempts add one of two
+modifiers and are not planned with. No weights are known for jewels, so the odds of every *roll* on a jewel are not
+real, and the plan says so; what an emotion adds is certain.
 
 Forgemarks are steps of the search too: a mark in place of a modifier the plan names (in the grade's currency for
 the kind of item: the Irons, the Hides, the Golds, Raw Bloodstone), then the Reforge, which turns each mark into a
 Fractured modifier. Two things about them are **not confirmed in game** and are taken as the natural reading: the
 new modifier comes on the side of the modifier that was marked, and the usual weights decide which one it is.
-Every plan that uses a mark says so. The plan marks ordinary modifiers on Rare items only, does nothing but mark
-and reforge while a mark is on the item, and takes several marks to be turned one after another (prefixes first,
-plain before Greater before Perfect). A new modifier that has to go ends that item, since it is there for good; so
-marks are mostly of use where other modifiers may stay. Desecrating again after a mark, Upgrading Forgemarks and
-Bloodmarks are not part of the planner.
+Every plan that uses a mark says so (code `forgemark` on the steps). The plan marks ordinary modifiers on Rare items
+only, does nothing but mark and reforge while a mark is on the item, and takes several marks to be turned one after
+another (prefixes first, plain before Greater before Perfect). A new modifier that has to go ends that item, since it is there for good; so
+marks are mostly of use where other modifiers may stay. Desecrating again after a mark and Bloodmarks are not part of
+the planner.
+
+Upgrading Forgemarks (Sanguar Resin on weapons and quivers, Sanguar Thread on armour and belts, Sanguar Oil on amulets
+and rings; from Acts 1 and 2, up to item level 35) are steps of the search as well. The Reforge gives the modifier they
+are on one tier better and fractured, for certain. The plan puts one on a wanted modifier that is one tier too low, or on
+one that is good enough, to lock it: after the Reforge no Chaos Orb or Orb of Annulment can take it, so the mark often
+comes first. Players report that the better tier can be one the item's level would not let roll; no text of the game
+says so, and a step that relies on it carries the code `upgrade_level`. No saved price list has these currencies: type
+a price to have them in the plan.
+
+Omen of Whittling makes a Chaos Orb remove the modifier with the lowest modifier level (the level, not the tier: players'
+reports). The search uses it where a single unwanted modifier is on the item and its level is below that of every wanted
+one that can be removed: that modifier then goes for certain. This takes a second search that follows the levels, on
+three to four times as many items, so a bound comes first: only where the omen could save one per cent or more is that
+search made. `solver.whittling` says what happened: `searched`, `atBest` (used this way, no plan with the omen costs less),
+`narrow` when a large craft only got a quicker search, whose plan need not be the cheapest (`provenCheapest` is false), and
+`tooLarge` when there was no room or no time for that either. Not confirmed in game, and marked on the steps that rest on it: that
+a crafted or desecrated modifier counts with its own modifier level, and that the omen passes over a fractured one.
+
+Serle's Triumph (one more suffix) and Astrid's Creativity (a second crafted modifier) are steps of the search in a craft
+that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give). A rune
+is there for good, and an item that is given up takes its rune along, so the plan sockets it as late as it can. It
+pays for every rune, and for an Artificer's Orb with each: whether an item has a free socket it cannot see. A fresh
+base has no rune. `start.runes: ["Serle's Triumph"]` says that the starting item holds one. `runeSteps: true` lets the
+plan socket either rune wherever that is cheaper; it is not the default, because the socket is worth something the
+planner does not know. `runeSteps: false` keeps to the old reading, a rune that is on every item from the start and
+costs nothing; so does a rune without a price, and the plan says so. Rings, amulets, belts, quivers and jewels take no
+rune. Body armour and two-handed weapons have room for two sockets, other weapons and armour for one (four guides; no
+text of the game says). Both runes in one item are **not confirmed in game** (code `two_runes`).
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
@@ -204,6 +262,7 @@ and into the checker, each written from the source, not copied from the other. A
    `python3 build_client_facts.py --export <folder>`. The tables themselves are never committed; only the
    small derived file `renderer/client-facts.js` is, and its header names the patch it came from.
    With `POE2_CLIENT_EXPORT=<folder>` set, `npm test` also checks that the committed file matches the export.
+   After a patch do this before step 4: `build_data.py` reads from this file which Liquid Emotion adds what to a jewel.
 
 ## Build the Windows app
 - `npm run dist:dir` → builds the unpacked x64 app into `dist/win-unpacked/` (what we ship). **Run this on
@@ -221,4 +280,4 @@ in a window. Rebuild with the `--dir` command above to produce a fresh `.exe`.
 - **Size:** Electron apps bundle a browser engine, so the app is ~350 MB unpacked (~145 MB zipped). That's the
   cost of the easy cross-platform path. If size ever matters, the tiny alternative is Tauri (~10 MB), which
   needs a Windows or cloud build.
-- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Upgrading Forgemarks and Bloodmarks not modelled yet).
+- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Bloodmarks not modelled yet).

@@ -24,7 +24,12 @@
          [glossary: Crafted Modifiers] "An item can only have one Crafted Modifier, but they otherwise behave
          identically to other Modifiers"; [glossary: Fractured Modifiers] names only Desecrated Modifiers as not
          fracturable; [item: Essence of the Breach] adds "a new guaranteed Fractured Crafted modifier".
-     B6  does an essence give its modifier on an item whose level is below that modifier's level?
+     B6  does an essence give its modifier on an item whose level is below that modifier's level? Taken as yes, on a
+         player's first-hand report [players: official forum, thread 4020634, 27 November 2026, patch 0.5]: a Greater
+         Essence of Abrasion on a weapon from Act 2 gave it "Requires Level 48". That is 80 per cent of 60, the level
+         of the modifier this essence gives; no weapon from Act 2 is of item level 60. Two guides say that the item's
+         level limits essences, without a test. The essences' own texts name no level, where the tools that have such
+         a limit show one ("Minimum Modifier Level", "Maximum Item Level"). Not tested in 1.0.
 */
 
 // ---------- how many modifiers fit ----------
@@ -126,6 +131,12 @@ const OMENS = {
   'Omen of Light': {goesWith: 'annul', onlyDesecrated: true},
 };
 
+// ---------- Liquid Emotions ----------
+// [item] "Removes a random modifer and Augments a Rare Basic Jewel with a new guaranteed Crafted modifier"; the Ancient
+// ones: "... a Rare Time-Lost Jewel ...". [client strings] basic ones "cannot be used on Time-Lost Jewels", Ancient ones
+// "can only be used on Time-Lost Jewels". What each adds on which jewel is in the raw data, as for the essences.
+const EMOTION = /^(Ancient )?(Diluted |Concentrated |Potent )?Liquid (Ire|Guilt|Greed|Paranoia|Envy|Disgust|Despair|Fear|Suffering|Isolation|Melancholy|Ferocity|Contempt)$/;
+
 // ---------- Forgemarks ----------
 // [item] the three Irons: "Applies a (Greater / Perfect) Forgemark in place of a modifier of your choice on a Weapon
 // or Quiver"; the three Hides: "... on an Armour or Belt"; the three Golds: "... on an Amulet or Ring"; Raw
@@ -137,6 +148,10 @@ const MARKS = {
   'Scarlet Hide': {kind: 'armour', grade: 'plain', maxItemLevel: 64}, 'Incurable Hide': {kind: 'armour', grade: 'greater', minLevel: 35}, 'Undying Hide': {kind: 'armour', grade: 'perfect', minLevel: 50},
   'Vermilion Gold': {kind: 'jewellery', grade: 'plain', maxItemLevel: 64}, 'Auric Gold': {kind: 'jewellery', grade: 'greater', minLevel: 35}, 'Eternal Gold': {kind: 'jewellery', grade: 'perfect', minLevel: 50},
   'Raw Bloodstone': {kind: 'jewel', grade: 'plain'},
+  // [item] "Apply an Upgrading Forgemark to a modifier of your choice on a Weapon or Quiver, allowing you to upgrade the
+  // tier of the modifier at the Reforging Bench"; "... on an Armour or Belt"; "... on an Amulet or Ring". [glossary:
+  // Upgrading Forgemarks] "cannot be used on items higher than item level 35".
+  'Sanguar Resin': {kind: 'weapon', grade: 'upgrading', maxItemLevel: 35}, 'Sanguar Thread': {kind: 'armour', grade: 'upgrading', maxItemLevel: 35}, 'Sanguar Oil': {kind: 'jewellery', grade: 'upgrading', maxItemLevel: 35},
 };
 // The Reforge is done at a bench and uses nothing up.
 const REFORGE = 'the Reforging Bench';
@@ -155,12 +170,14 @@ const rawOf = (item, m) => {
 // one the craft wants ({unknownDesecrated: true, side}). Both hold a slot on their side and count as desecrated;
 // their group and level are not known.
 // A third one is a Forgemark ({mark: grade, side}): an unfinished modifier that holds the slot of the one it replaced.
+// An Upgrading Forgemark is on a modifier that stays what it is ({mark: 'upgrading', side, keeps: {id, tier}}): its group
+// is still on the item.
 const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark);
 const sideOf = (item, m) => unnamed(m) ? m.side : rawOf(item, m).type;
 const levelOf = (item, m) => unnamed(m) ? null : rawOf(item, m).tiers[m.tier].ilvl;
 const isDesecrated = (item, m) => m.mark ? false : unnamed(m) || !!rawOf(item, m).des;
 const onSide = (item, side) => item.mods.filter(m => sideOf(item, m) === side);
-const groupsOn = item => item.mods.flatMap(m => unnamed(m) ? [] : rawOf(item, m).groups || []);
+const groupsOn = item => item.mods.flatMap(m => m.keeps ? rawOf(item, m.keeps).groups || [] : unnamed(m) ? [] : rawOf(item, m).groups || []);
 // What an essence does on this base: the raw data lists, per modifier, the essences that give it and at which tier.
 // kind "u": used on a Magic item, which becomes Rare. kind "r": used on a Rare item, where it replaces a modifier.
 function essenceOutcomes(base, name) {
@@ -191,8 +208,11 @@ function problems(item) {
   // [glossary: Fractured Modifiers] "Desecrated Modifiers cannot be Fractured."
   if (item.mods.some(m => m.fractured && isDesecrated(item, m))) out.push({rule: 'fractured-desecrated', text: 'a desecrated modifier is marked fractured'});
   // No limit on the number of fractured modifiers: a Reforged item has one for every Forgemark [glossary: Forgemarks].
-  // A modifier cannot roll above the item's level. An essence's modifier may be an exception [open: question B6].
-  for (const m of item.mods) if (!m.crafted && !unnamed(m) && levelOf(item, m) > item.itemLevel)
+  // A modifier cannot roll above the item's level. An essence's modifier is an exception [players: question B6].
+  // [players: three sources] So is one that an Upgrading Forgemark lifted: fractured, on an item of level 35 at most, and
+  // of a tier just above one that the item's level allows.
+  const lifted = m => { const below = m.fractured && item.itemLevel <= 35 && rawOf(item, m).tiers[m.tier + 1]; return !!below && below.ilvl <= item.itemLevel; };
+  for (const m of item.mods) if (!m.crafted && !unnamed(m) && levelOf(item, m) > item.itemLevel && !lifted(m))
     out.push({rule: 'above-item-level', text: `${rawOf(item, m).name} needs item level ${levelOf(item, m)}, the item is ${item.itemLevel}`});
   return out;
 }
@@ -226,6 +246,7 @@ const blank = rarity => ({rarity, removed: null, added: null, fractured: null});
 // What kind of step these tools make on this item: one of transmute, augment, regal, exalt, chaos, alchemy,
 // owed-next, annul, fracture, upgrade (an essence on a Magic item), swap (an essence on a Rare item), restart.
 function actOf(item, tools) {
+  if (tools.some(t => RUNES[t])) return 'socket';
   if (tools.length === 1 && tools[0] === NEW_BASE) return 'restart';
   if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
   if (tools.includes(REVEAL)) return 'reveal';
@@ -248,9 +269,14 @@ function forgemark(item, tools, chosen) {
   if (reforge) {
     // [glossary: Forgemarks] "Reforging the item ... will transform each Forgemark into a new Fractured Modifier from
     // the pool of Modifiers that could normally appear on the item." Greater: "with a Minimum Modifier Level of 35",
-    // Perfect: 50. All marks go in one Reforge; here they are taken one at a time: prefixes first, and on a side
-    // plain before Greater before Perfect.
+    // Perfect: 50. All marks go in one Reforge; here they are taken one at a time: the Upgrading ones first (by side,
+    // then by modifier), then prefixes before suffixes, and on a side plain before Greater before Perfect.
     const rank = m => (m.side === 'prefix' ? 0 : 3) + ['plain', 'greater', 'perfect'].indexOf(m.mark);
+    const raising = marks.filter(m => m.keeps).sort((a, b) => (a.side === b.side ? (a.keeps.id < b.keeps.id ? -1 : 1) : a.side === 'prefix' ? -1 : 1))[0];
+    // [glossary: Upgrading Forgemarks] they "do not roll a new modifier when Reforging the item, but instead upgrades the
+    // tier of the Forgemarked modifiers by 1 level"; [bench] "Reforge it to Fracture its Forgemarks".
+    if (raising) { const {id, tier} = raising.keeps, above = rawOf(item, raising.keeps).tiers[tier - 1].ilvl > item.itemLevel;
+      return {assumed: above ? ['an Upgrading Forgemark can lift a modifier to a tier above the item\'s level'] : [], results: [Object.assign(blank(item.rarity), {p: 1, removed: raising, added: {id, tier: tier - 1, crafted: false, fractured: true}})]}; }
     const next = marks.slice().sort((a, b) => rank(a) - rank(b))[0];
     if (!next) return refuse('nothing-to-reforge', 'The item has no Forgemark.');
     const rest = Object.assign({}, item, {mods: item.mods.filter(m => m !== next)});
@@ -261,8 +287,9 @@ function forgemark(item, tools, chosen) {
       results: pool.map(c => Object.assign(blank(item.rarity), {p: c.weight / total, removed: next, added: {id: c.id, tier: c.tier, crafted: false, fractured: true}}))};
   }
   const mark = MARKS[tools[0]];
-  // [guides, and Raw Bloodstone's own text] Rare items. Nobody tried a Magic one.
-  if (item.rarity !== 'rare') return unsettled('mark-on-other-rarity', `Guides name Rare items for ${tools[0]}; whether a ${item.rarity} item takes it was not tried.`);
+  // [item, the controller's directions] "on a rare weapon", "on a rare armour or belt", "on a rare amulet or ring", "on a
+  // rare jewel" to apply it: every Forgemark currency says so there.
+  if (item.rarity !== 'rare') return refuse('mark-on-other-rarity', `${tools[0]} is applied to a rare item.`);
   const kind = boneKind(item.base), belt = /\bbelt\b/i.test(item.base.name);
   if (!kind) return unsettled('item-kind', `Which Forgemark currency a ${item.base.name} takes is not known here.`);
   // [item] a belt takes the armour's currency. [client table] belts are listed with amulets and rings as well.
@@ -279,9 +306,71 @@ function forgemark(item, tools, chosen) {
   // Not found for the replacing marks: a crafted modifier. Reported by players, in no game text: a desecrated one.
   if (chosen.crafted) return unsettled('mark-on-crafted', 'Whether a Forgemark can replace a crafted modifier is not known.');
   if (isDesecrated(item, chosen)) return unsettled('mark-on-desecrated', 'A Forgemark on a desecrated modifier is reported by players and is in no game text.');
+  if (mark.grade === 'upgrading') {
+    // [client string] "Selected modifier is already at the highest possible tier." [guide, tried in game] The window lists
+    // prefixes and suffixes.
+    if (chosen.tier === 0) return refuse('highest-tier', 'Selected modifier is already at the highest possible tier.');
+    return {assumed: [], results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: 'upgrading', side: sideOf(item, chosen), keeps: {id: chosen.id, tier: chosen.tier}}})]};
+  }
   // [maintainer] a prefix can be chosen: very likely, not confirmed in game. (One wiki says suffixes only.)
   const assumed = sideOf(item, chosen) === 'prefix' ? ['a Forgemark can replace a prefix'] : [];
   return {assumed, results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: mark.grade, side: sideOf(item, chosen)}})]};
+}
+
+// ---------- runes that raise a limit ----------
+// [item] Serle's Triumph: "+1 Suffix Modifier allowed"; Astrid's Creativity: "Can have 1 additional Crafted Modifier";
+// both "Place into an empty Augment Socket in any Equipment". [glossary: Socket-bound Augments] "Once Socketed, they
+// cannot be removed, replaced or extracted by any means." [notes 1.0.0] Astrid's Creativity is Socket-bound too.
+// [client table] Limited to 1. [notes 0.5.4] Neither can be socketed into a Corrupted or Sanctified item.
+const RUNES = {"Serle's Triumph": 'plusSuffix', "Astrid's Creativity": 'plusCrafted'};
+// [item] Artificer's Orb: "Adds an Augment Socket to a Martial Weapon, wand, staff or Armour".
+const ARTIFICER = "Artificer's Orb";
+// [guides, four that agree] At most two sockets on body armour and two-handed weapons, one on other weapons and armour.
+// [glossary: Martial Weapons] axes, bows, claws, crossbows, daggers, flails, maces, quarterstaves, spears, swords, talismans, traps.
+function socketRoom(base) {
+  const n = base.name.toLowerCase(), kind = boneKind(base);
+  if (base.jewel || kind === 'jewellery' || /quiver/.test(n) || !kind) return 0;
+  return /body armour|grasping mail|two hand|\bbow\b|crossbow|staff|talisman/.test(n) ? 2 : 1;
+}
+// An Artificer's Orb and one of the runes, as one step: the socket and what fills it.
+function socketRune(item, tools) {
+  const runes = tools.filter(t => RUNES[t]);
+  if (runes.length !== 1 || tools.length !== 2 || !tools.includes(ARTIFICER)) return refuse('one-tool', 'The step is one Artificer\'s Orb and one rune.');
+  const field = RUNES[runes[0]], filled = (item.plusSuffix || 0) + (item.plusCrafted || 0);
+  if (!socketRoom(item.base)) return refuse('no-augment-socket', `A ${item.base.name} cannot have an Augment Socket.`);
+  if (item[field]) return refuse('rune-limited-to-one', `${runes[0]} is in the item already.`);
+  if (filled >= socketRoom(item.base)) return refuse('no-room-for-a-socket', 'The item has as many Augment Sockets as Artificer\'s Orbs can give it.');
+  return {assumed: filled ? ['both runes can be in one item'] : [], results: [Object.assign(blank(item.rarity), {p: 1, socketed: field})]};
+}
+
+// ---------- the Mark of the Abyssal Lord ----------
+// The modifier "Bears the Mark of the Abyssal Lord", a prefix or a suffix, which only Essence of the Abyss gives.
+const MARK_FAMILY = 'EssenceAbyss';
+const isLordsMark = (item, m) => !unnamed(m) && !isDesecrated(item, m) && (rawOf(item, m).groups || []).includes(MARK_FAMILY);
+// Essence of the Abyss on an item. side: the side a Crystallisation omen names, or null.
+function abyssEssence(item, outcomes, side) {
+  // [item] "Removes a random modifier and augments a Rare item with a new guaranteed modifier".
+  if (item.rarity !== 'rare') return refuse('wrong-rarity', 'Essence of the Abyss needs a rare item.');
+  // [message] "This item already has a crafted Mod". [players] The Mark is a crafted modifier like other essences'.
+  if (item.mods.filter(m => m.crafted).length >= craftedLimit(item)) return refuse('second-crafted', 'This item already has a crafted modifier.');
+  if (item.mods.some(m => isLordsMark(item, m))) return refuse('same-group', 'This item already has a modifier of this type.');
+  // [a wiki] refused on an item with a desecrated modifier; [players] one got it on and was stuck with both.
+  if (item.mods.some(m => isDesecrated(item, m))) return unsettled('lords-mark-with-desecrated', 'Whether the Mark can come onto an item with a desecrated modifier is not settled.');
+  // [client table of the outcomes] the prefix and the suffix form have the same weight. [players] The side is random
+  // whichever side the removed modifier was on.
+  const lim = limits(item), room = (s, gone) => onSide(item, s).length - (gone && sideOf(item, gone) === s ? 1 : 0) < lim[s];
+  const can = item.mods.filter(m => !m.fractured && (!side || sideOf(item, m) === side)), assumed = [];
+  if (!side && !(room('prefix') && room('suffix'))) return unsettled('lords-mark-on-full-side', 'With a side full and no omen it is not known where the removed modifier comes from.');
+  if (!can.length) return refuse('nothing-to-remove', 'No modifier the essence can remove' + (side ? ` on the ${side} side.` : '.'));
+  if (can.length > 1) assumed.push('each removable modifier is equally likely to be the one replaced');
+  const results = [];
+  for (const gone of can) {
+    const open = outcomes.filter(o => room(sideOf(item, o), gone));
+    // [players] The game sometimes refuses the essence there and takes it on another try: it drew the side without room.
+    if (open.length < outcomes.length && !assumed.includes('with no slot left on one side the Mark ends on the other')) assumed.push('with no slot left on one side the Mark ends on the other');
+    for (const o of open) results.push(Object.assign(blank('rare'), {p: 1 / can.length / open.length, removed: gone, added: {id: o.id, tier: o.tier, crafted: true}}));
+  }
+  return {assumed, results};
 }
 
 // ---------- desecration ----------
@@ -320,6 +409,7 @@ function desecration(item, tools, wanted) {
   if (item.mods.some(m => isDesecrated(item, m))) return refuse('already-desecrated', 'The item already has a desecrated modifier.');
   const sideOmens = omens.filter(o => OMENS[o].side), lichOmens = omens.filter(o => OMENS[o].lord);
   if (sideOmens.length > 1 || lichOmens.length > 1) return refuse('two-omens', 'Two omens of one kind on one step.');
+  const mark = item.mods.find(m => isLordsMark(item, m));
   const lord = lichOmens.length ? OMENS[lichOmens[0]].lord : null, assumed = [];
   if (lord) {
     // [item] "Weapon or Jewellery Desecration". [glossary] "Amulets and Rings are considered Jewellery".
@@ -328,6 +418,18 @@ function desecration(item, tools, wanted) {
     if (/belt/i.test(item.base.name)) assumed.push('a belt takes the lich omens (the maintainer\'s word; the glossary names amulets and rings as Jewellery)');
     // (A reading of the client's table suggests the omens go with Preserved and Ancient bones only; no text says so.)
     if (/^Gnawed /.test(bones[0])) return unsettled('lich-omen-with-gnawed-bone', 'Whether a lich omen works with a Gnawed bone is not settled.');
+  }
+  // [glossary: Mark of the Abyssal Lord] "Desecrating an item with the Mark of the Abyssal Lord modifier always removes
+  // that modifier, replacing it with an Unrevealed Desecrated modifier of a higher tier."
+  if (mark) {
+    // [glossary: Fractured Modifiers] "It cannot be removed or altered." [a wiki] another modifier goes instead.
+    if (mark.fractured) return unsettled('fractured-lords-mark', 'What a bone does on an item whose Mark is fractured is not settled.');
+    // [players] an omen for the other side is "not valid" there. One for the Mark's own side: nobody says.
+    if (sideOmens.length) return OMENS[sideOmens[0]].side !== sideOf(item, mark) ? refuse('omen-points-away', 'The bone takes the place of the Mark, and the omen names the other side.')
+      : unsettled('necromancy-on-lords-mark', 'What a Necromancy omen does on an item with the Mark is not settled.');
+    assumed.push('the desecrated modifier comes on the side of the Mark it replaces');
+    if (lord) assumed.push('a lich omen works on the bone that replaces the Mark');
+    return {assumed, results: [Object.assign(blank('rare'), {p: 1, removed: mark, added: {unrevealed: true, side: sideOf(item, mark), lord, minLevel: bone.minLevel}})]};
   }
   // [glossary] "Desecrating an item adds an Unrevealed Desecrated modifier. If modifiers are full then a random
   // modifier is also removed." Which modifier, and what a Necromancy omen does when its side is full, is not
@@ -369,12 +471,19 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
     return {assumed: [item.owed ? 'the two modifiers of a Greater Exaltation are drawn one after the other' : 'the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
       results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, pending: item.pending - 1, owed: item.pending > 1 ? item.owed || null : null}))};
   }
+  if (tools.some(t => RUNES[t]) || tools.includes(ARTIFICER)) return item.mods.some(m => m.mark) ? unsettled('step-on-marked-item', 'What an item with a Forgemark takes is not documented.') : socketRune(item, tools);
   if (tools.includes(REFORGE) || tools.some(t => MARKS[t])) return forgemark(item, tools, chosen);
   // Whether a Forgemark can be removed, and what else an item with one takes before the Reforge, is not documented.
   if (item.mods.some(m => m.mark)) return unsettled('step-on-marked-item', 'What an item with a Forgemark takes, apart from more marks and the Reforge, is not documented.');
   if (tools.includes(REVEAL) || tools.some(t => BONES[t])) return desecration(item, tools, wanted);
   const orbs = tools.filter(t => ORBS[t]), omens = tools.filter(t => OMENS[t]), others = tools.filter(t => !ORBS[t] && !OMENS[t]);
   if (orbs.length + others.length !== 1) return refuse('one-tool', 'A step uses exactly one orb or one essence.');
+  const emotion = EMOTION.exec(others[0] || '');
+  if (emotion) {
+    if (!item.base.jewel || !!item.base.timeless !== !!emotion[1]) return refuse('wrong-jewel', `${others[0]} is for a Rare ${emotion[1] ? 'Time-Lost' : 'Basic'} Jewel.`);
+    // [item: the two Crystallisation omens] "your next Alloy, Perfect or Corrupted Essence": no word on emotions.
+    if (omens.length) return unsettled('omen-with-emotion', 'Whether a Crystallisation omen acts on a Liquid Emotion is not known: its text names Alloys, Perfect and Corrupted Essences.');
+  }
   const essence = others.length ? essenceOutcomes(item.base, others[0]) : null;
   if (others.length && !essence.length) return refuse('unknown-tool', `${others[0]} does nothing on a ${item.base.name}, or is not a tool this checker knows.`);
   const act = essence ? (essence[0].kind === 'u' ? 'upgrade' : 'swap') : ORBS[orbs[0]].act;
@@ -474,6 +583,7 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   // ---- essences ----
   // [glossary: Crafted Modifiers] the modifier an essence guarantees is a Crafted modifier, and an item has one at most.
   // [message] "This item already has a crafted Mod": the essence is refused, it does not replace the old one.
+  if (others[0] === 'Essence of the Abyss' && essence.length === 2) return abyssEssence(item, essence, side);
   if (essence.length > 1 || essence[0].oneOfSeveral) return unsettled('several-outcomes', `${others[0]} gives one of several modifiers on this base; the chances are not published.`);
   // [item: Essence of the Breach] "a new guaranteed Fractured Crafted modifier": crafted and fractured at once.
   const out = essence[0], add = Object.assign({id: out.id, tier: out.tier, crafted: true}, others[0] === 'Essence of the Breach' ? {fractured: true} : {}), addSide = sideOf(item, add);
@@ -484,8 +594,8 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   // that group is the one the essence would remove (two first-hand reports, patches 0.4 and 0.5).
   const groups = new Set(rawOf(item, add).groups || []);
   if (item.mods.some(m => m.id === add.id) || groupsOn(item).some(g => groups.has(g))) return refuse('same-group', 'This item already has a modifier of this type.');
-  // [open: question B6] whether an essence works when its modifier's level is above the item's level.
-  if (levelOf(item, add) > item.itemLevel) return unsettled('B6', `${others[0]} gives a modifier of level ${levelOf(item, add)} on an item of level ${item.itemLevel}; not confirmed that this works.`);
+  // [players: question B6] An essence gives its modifier whatever the item's level is.
+  if (levelOf(item, add) > item.itemLevel) assumed.push('an essence gives its modifier on an item below that modifier\'s level');
 
   if (act === 'upgrade') {
     // [notes 0.3.0] "Lesser, Normal, and Greater Essences can upgrade a Magic item to Rare, adding a guaranteed modifier."
@@ -497,9 +607,11 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   let can = item.mods.filter(m => !m.fractured && (!side || sideOf(item, m) === side));
   // [players] The new modifier still needs a slot on its own side. If that side is full the removed modifier comes
   // from it, and a Crystallisation omen that points at the other side makes the game refuse.
+  // [players: a guide for patch 1.0] The same for a Liquid Emotion on a jewel with two prefixes and two suffixes.
   if (onSide(item, addSide).length >= lim[addSide]) {
     if (side && side !== addSide) return refuse('omen-points-away', 'The essence cannot be applied: its own side is full and the omen removes from the other side.');
     can = can.filter(m => sideOf(item, m) === addSide);
+    if (!side) assumed.push('with no slot left on the side of the new modifier the removal comes from that side');
   }
   if (!can.length) return refuse('nothing-to-remove', 'No modifier the essence can remove' + (side ? ` on the ${side} side.` : '.'));
   if (can.length > 1) assumed.push('each removable modifier is equally likely to be the one replaced');
@@ -508,13 +620,16 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
 
 // The item after one result. The item passed in is not changed.
 function after(item, result) {
-  if (result.reset) return Object.assign({}, item, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0, owed: null});
-  if (result.again) return Object.assign({}, item, {rarity: result.again.rarity, mods: result.again.mods.map(m => Object.assign({}, m)),
+  // (A fresh base has no rune in it; the item bought again has what the starting one had.) runesAreSteps: false for a craft
+  // that counts its runes as part of every item.
+  const bare = item.runesAreSteps ? {plusSuffix: item.fixedSuffix || 0, plusCrafted: item.fixedCrafted || 0} : {};
+  if (result.reset) return Object.assign({}, item, bare, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0, owed: null});
+  if (result.again) return Object.assign({}, item, item.runesAreSteps ? {plusSuffix: result.again.plusSuffix, plusCrafted: result.again.plusCrafted} : {}, {rarity: result.again.rarity, mods: result.again.mods.map(m => Object.assign({}, m)),
     corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null});
   const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
   const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
   if (result.added) mods.push(unnamed(result.added) ? Object.assign({crafted: false, fractured: false}, result.added) : {id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: !!result.added.fractured});
-  return Object.assign({}, item, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
+  return Object.assign({}, item, result.socketed ? {[result.socketed]: 1} : {}, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, ORBS, OMENS, BONES, MARKS, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};
+module.exports = {RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, ORBS, OMENS, BONES, MARKS, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};

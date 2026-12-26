@@ -4,7 +4,7 @@
 // 4. The solver's plan never costs more than the staged plan it replaces.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {prng, pick, awkwardCraft, contextOf, SHIFT, engineFor, GUARD, onlyCounted, agrees, randomCraft, playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
+const {prng, pick, awkwardCraft, contextOf, SHIFT, engineFor, GUARD, onlyCounted, agreesWithPlan, randomCraft, playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
 
 // ---------- 3. and 4. random crafts ----------
 
@@ -18,7 +18,7 @@ test('on 30 random crafts in three markets the solver\'s number agrees with the 
     // Dear plans take long to play out: fewer trials for them (the test of agreement allows for the standard error).
     const trials = plan.expected > 3000 ? 250 : 700, sim = E.solverSimulate(C, plan.solution, trials, 100 + n, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`);
-    assert.ok(agrees(plan.expected, sim), `${what}: solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+    assert.ok(agreesWithPlan(E, plan, sim).ok, `${what}: solver ${plan.expected.toFixed(1)}, simulated ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     checked++; if (basePrice != null) withBase++;
   }
   assert.equal(checked, 30); assert.ok(withBase >= 5);
@@ -64,19 +64,20 @@ test('on random crafts with awkward starting items (120 or more, until 90 of the
     assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
     // One trial step by step: the results the plan lists for the item are the results the rules give
     // (exactly, when the item carries no modifier that the plan only counts).
-    const S = plan.solution, M = S.M, policy = E.solverPolicy(C, S); let st = E.craftStart(C);
+    // (On the craft as the search took it, S.C: with a rune as a step where the craft asks for one.)
+    const S = plan.solution, M = S.M, X = S.C, policy = E.solverPolicy(X, S); let st = E.craftStart(X);
     for (let step = 0; step < 25; step++) {
-      const a = E.nextCraftAction(C, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
-      assert.equal(E.craftRefusal(C, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
+      const a = E.nextCraftAction(X, policy, st, {}); if (a.kind === 'terminal') { assert.equal(a.status, 'completed', what); break; }
+      assert.equal(E.craftRefusal(X, st, a), null, `${what}, step ${step}: ${a.kind} refused`);
       const s = E.solverPosition(M, st), i = S.index.get(E.solverKey(s)), listed = new Map(), real = new Map();
       for (let k = 0; k < S.choice[i].to.length; k++) listed.set(E.solverKey(S.states[S.choice[i].to[k]]), S.choice[i].p[k]);
-      for (const o of E.craftOutcomes(C, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
+      for (const o of E.craftOutcomes(X, st, a)) { const key = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(key, (real.get(key) || 0) + o.p); }
       for (const key of real.keys()) assert.ok(listed.has(key), `${what}, step ${step}: the rules give a result the plan does not list`);
       if (s === 'dead' || onlyCounted(s) === 0) {     // (an item that cannot be finished is started over)
         exact++;
         for (const [key, p] of listed) assert.ok(Math.abs(p - (real.get(key) || 0)) < 1e-9, `${what}, step ${step}: chance ${p} against ${real.get(key) || 0}`);
       }
-      st = E.craftResultState(st, E.craftDraw(C, st, a, R));
+      st = E.craftResultState(st, E.craftDraw(X, st, a, R));
     }
   }
   t.diagnostic(`${drawn} crafts drawn, ${played} plans played, ${exact} steps compared exactly; ${JSON.stringify(tally)}`);
@@ -86,7 +87,7 @@ test('on random crafts with awkward starting items (120 or more, until 90 of the
 
 test('on random crafts the list of steps tells how to finish: every tool that half of the finished crafts use is in a listed step, a listed way leads from every listed item to a finished one, and the chances are those of crafts played out', t => {
   const R = prng(6161 + SHIFT), tally = {drawn: 0, checked: 0, played: 0, manyBases: 0, longLists: 0};
-  while (tally.checked < 40 && tally.drawn < 600) {
+  while (!(tally.checked >= 40 && tally.played >= 8 && tally.manyBases >= 5) && tally.drawn < 1200) {
     tally.drawn++;
     const name = pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS']), E = engineFor(name), craft = randomCraft(E, R);
     const opts = {basePrice: R() < 0.65 ? pick(R, [1, 5, 40]) : null, leftovers: R() < 0.4};
@@ -106,12 +107,15 @@ test('on random crafts the list of steps tells how to finish: every tool that ha
         const seen = played.passed(s.id), margin = 5 * Math.sqrt(Math.max(s.chance * (1 - s.chance), 1e-3) / played.finished) + 0.01;
         assert.ok(Math.abs(seen - s.chance) <= margin, `${what}: ${s.item}: ${(100 * s.chance).toFixed(1)} % by the plan, ${(100 * seen).toFixed(1)} % played out`);
       }
+      // (A tool that hardly any of the 300 crafts used says little about its own spread, none at all if none did: there the
+      // spread is that of uses that come ten at a time.)
+      const spread = (tool, count) => (played.share[tool] || 0) * played.finished < 10 ? Math.max(played.error[tool] || 0, Math.sqrt(10 * count / played.finished)) : played.error[tool];
       for (const [tool, count] of Object.entries(plan.expectedCounts))
-        assert.ok(Math.abs((played.mean[tool] || 0) - count) <= 5 * (played.error[tool] || 0) + 0.03 * count + 0.02, `${what}: ${tool}: ${count.toFixed(2)} by the plan, ${(played.mean[tool] || 0).toFixed(2)} ± ${(played.error[tool] || 0).toFixed(2)} played out`);
+        assert.ok(Math.abs((played.mean[tool] || 0) - count) <= 5 * spread(tool, count) + 0.03 * count + 0.02, `${what}: ${tool}: ${count.toFixed(2)} by the plan, ${(played.mean[tool] || 0).toFixed(2)} ± ${(played.error[tool] || 0).toFixed(2)} played out`);
       tally.played++;
     }
     tally.checked++;
   }
   t.diagnostic(`${tally.drawn} crafts drawn, ${tally.checked} lists checked, ${tally.played} of them against crafts played out; ${tally.manyBases} use more than five bases, ${tally.longLists} list 30 items or more`);
-  assert.ok(tally.checked === 40 && tally.played >= 8 && tally.manyBases >= 5, JSON.stringify(tally));
+  assert.ok(tally.checked >= 40 && tally.played >= 8 && tally.manyBases >= 5, JSON.stringify(tally));
 });

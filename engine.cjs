@@ -13,12 +13,12 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // item state and rules
   'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
-  'targetReachable','weightsKnown','oddsCaveats','ORB_FAMILY','ORB_MIN_LVL',
+  'targetReachable','targetRollable','aboveItemLevel','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
   // the solver (renderer/craft-solver.js)
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
-  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck',
-  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES'];
+  'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck','solverSpread',
+  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -42,6 +42,8 @@ function createEngine({extra = ''} = {}) {
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
 // Runs the same strategy search as the app and returns plain data plus the engine's HTML recipe.
 // league: 'challenge' (default) or 'standard'. Challenge plans never use Standard-only tools.
+// essencesBelowLevel: false keeps essences to items of at least their modifier's level. Without it the planner uses
+//   them on any item and says that this is not confirmed in patch 1.0.
 // serlesTriumph: true models the augment rune's '+1 Suffix Modifier allowed' (3 prefixes / 4 suffixes; 1 / 2 on a Magic item).
 // astridsCreativity: true models the augment rune's 'Can have 1 additional Crafted Modifier'.
 // start: a half-finished item to plan from instead of a Normal base (what the app's Finish My Item tab does):
@@ -95,7 +97,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, solver = {}}) {
+function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -118,14 +120,21 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (typeof astridsCreativity !== 'boolean') throw Error('astridsCreativity must be a boolean');
   if ((serlesTriumph || astridsCreativity) && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
   if (typeof leftovers !== 'boolean') throw Error('leftovers must be a boolean');
+  if (typeof essencesBelowLevel !== 'boolean') throw Error('essencesBelowLevel must be a boolean');
+  // The two augment runes as steps of the solver's plan: true (either, wherever that is cheaper), false (never), or by
+  // default for the ones asked for and the ones the goal cannot do without.
+  if (runeSteps != null && typeof runeSteps !== 'boolean') throw Error('runeSteps must be a boolean');
+  const startRunes = start && start.runes ? start.runes.map(name => Object.keys(E.AUGMENT_RUNES).find(k => E.AUGMENT_RUNES[k] === name)) : [];
+  if (startRunes.includes(undefined)) throw Error('start.runes holds names of augment runes: ' + Object.values(E.AUGMENT_RUNES).join(', '));
+  if (startRunes.length && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
   if (desChance != null && !(typeof desChance === 'number' && desChance > 0 && desChance <= 1)) throw Error('desChance must be a number above 0 and up to 1');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
-    const invalid = E.finishInputError(keepers, junk, mods, rarity, itemLevel, {...flags, ...runes, jewel: !!base.jewel});
+    const invalid = E.finishInputError(keepers, junk, mods, rarity, itemLevel, {...flags, ...runes, jewel: !!base.jewel, canSocket: runeSteps !== false && E.canSocketAugment(base)});
     if (invalid) return {ok: false, reason: 'invalid-item', message: invalid};
   }
   const C = E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, runes);
@@ -135,7 +144,7 @@ function planWith(E, {baseId, targets, itemLevel = 82, mode, seed = 12345, searc
   if (stuck.length) return {ok: false, reason: 'target-cannot-roll',
     targets: stuck.map(t => ({id: t.id, name: t.name, tier: t.tierLabel, needsItemLevel: t.ilvl})),
     message: stuck.map(t => t.ilvl > itemLevel
-      ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence the planner uses gives it.`
+      ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence${essencesBelowLevel ? '' : ' within its level'}${E.markToolsFor(base).upgrading && itemLevel <= E.MARK_GRADES.upgrading.maxItemLvl ? ' or Upgrading Forgemark' : ''} gives it.`
       : `${t.name} (${t.tierLabel}) cannot roll on a ${base.name}, and no modelled tool adds it.`).join(' ')};
   // A last check of the starting item against the rule functions themselves.
   if (start && E.simStateError(C.start, C.cap))
@@ -187,13 +196,13 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
   // What the played-out average says about the solver's number: the margin (two standard errors), whether the two
   // agree, and when they do not, why (verdict and note; "cut-short" means only that the limits of time or of steps
   // cut tries off, which says nothing against the plan).
-  const check = sim ? E.solverCheck(plan.expected, sim) : null;
+  const check = sim ? E.solverCheck(plan.expected, sim, () => E.solverSpread(plan.solution)) : null;
   return {ok: true, expectedExalted: plan.expected, positions: plan.positions, conditional: plan.conditional,
     simulated: sim && {asked: sim.asked, trials: sim.trials, completed: sim.completed, cut: sim.cut, allFinished: sim.allFinished,
       meanExalted: sim.mean, standardErrorExalted: sim.standardError, marginExalted: check.margin, reasons: sim.reasons, counts: sim.counts,
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
-    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, provenCheapest: plan.converged,
+    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, provenCheapest: plan.converged,
     oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,
     steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined,
     compare: compare ? E.solverCompare(plan.solution, compare).map(({solution, ...rest}) => rest) : undefined};

@@ -7,8 +7,9 @@ const BUILTIN_LIKE = {
   'Exalted Orb': 1, 'Greater Exalted Orb': 4.5, 'Perfect Exalted Orb': 862, 'Orb of Annulment': 220,
   'Orb of Transmutation': 0.4, 'Regal Orb': 1.5, 'Divine Orb': 375, 'Vaal Orb': 3, 'Fracturing Orb': 20, 'Chaos Orb': 0.6,
 };
-// (The Forgemark currencies have no price unless a test names one: a tool without a price is left out of the order
-// worked out per craft, so the plans of the tests that are not about Forgemarks stay as they were.)
+// (The Forgemark currencies and Omen of Whittling have no price unless a test names one: a tool without a price is left
+// out of the order worked out per craft, so the plans of the tests that are not about them stay as they were.)
+const UNPRICED = ['Omen of Whittling'];
 const BY_KIND = {orb: 1, omen: 2, ess: 6, bone: 3, rune: 7};
 
 // Every name the engine can spend, with its ledger kind.
@@ -27,7 +28,7 @@ function toolNames(E) {
 function setPrices(E, named = BUILTIN_LIKE, byKind = BY_KIND) {
   const byName = {}, meta = {};
   for (const [name, kind] of toolNames(E)) {
-    const price = name in named ? named[name] : byKind[kind];
+    const price = name in named ? named[name] : UNPRICED.includes(name) ? null : byKind[kind];
     if (price == null) continue;
     byName[name] = price;
     meta[name] = {source: 'manual', ts: 0};

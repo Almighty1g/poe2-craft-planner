@@ -14,8 +14,12 @@ Without the network, from a copy of that data file saved earlier:
 The Time-Lost jewels (which come from poe2db) are then carried over from the
 data.js that is already there. --as-of is the day the copy was downloaded; it
 goes into the first line of data.js.
+
+What the Liquid Emotions add to jewels is not in Craft of Exile's file. It comes
+from renderer/client-facts.js (side and family of each outcome, from the game
+client) and is matched to the jewel's own modifiers here.
 """
-import argparse, datetime, json, re, urllib.request
+import argparse, datetime, json, os, re, urllib.request
 
 URL = "https://www.craftofexile.com/json/poe2/main/poec_data.json"
 UA = "poe2-craft-planner/1.7 (+https://github.com/Almighty1g/poe2-craft-planner)"  # honest, identifiable client
@@ -206,6 +210,60 @@ def fetch_timeless():
     return out
 
 
+# ---- Liquid Emotions: what each adds to a jewel ----
+# The client's table names the side and the modifier family of every outcome. On most jewels one modifier of that side
+# has exactly that family: that is the one. These are the outcomes for which that does not settle it, with the text the
+# game shows (patch 1.0): modifiers the jewel cannot roll, and the larger radius of the Time-Lost jewels, of which two
+# modifiers share a family.
+EMOTION_TEXT = {
+    ("Liquid Disgust", "Emerald"): "Recover 1–2% of maximum Life on Kill",
+    ("Potent Liquid Melancholy", "Ruby"): "Debilitate Enemies on Hit while you have an Emerald and a Sapphire socketed in your tree",
+    ("Potent Liquid Melancholy", "Emerald"): "Blind Enemies on Hit while you have a Ruby and a Sapphire socketed in your tree",
+    ("Potent Liquid Melancholy", "Sapphire"): "Inflict Elemental Exposure on Hit while you have a Ruby and an Emerald socketed in your tree",
+    ("Ancient Liquid Disgust", "Time-Lost Emerald"): "Notable Passive Skills in Radius also grant Recover 1% of maximum Life on Kill",
+    ("Ancient Concentrated Liquid Isolation", "Time-Lost Ruby"): "Increases and Reductions to Cold and Lightning Damage in Radius are transformed to apply to Fire Damage",
+    ("Ancient Concentrated Liquid Isolation", "Time-Lost Emerald"): "Increases and Reductions to Cold and Fire Damage in Radius are transformed to apply to Lightning Damage",
+    ("Ancient Concentrated Liquid Isolation", "Time-Lost Sapphire"): "Increases and Reductions to Fire and Lightning Damage in Radius are transformed to apply to Cold Damage",
+    ("Ancient Potent Liquid Ferocity", "Time-Lost Ruby"): "Notable Passive Skills in Radius also grant +(5-7)% to Fire Resistance",
+    ("Ancient Potent Liquid Ferocity", "Time-Lost Emerald"): "Notable Passive Skills in Radius also grant +(5-7)% to Lightning Resistance",
+    ("Ancient Potent Liquid Ferocity", "Time-Lost Sapphire"): "Notable Passive Skills in Radius also grant +(5-7)% to Cold Resistance",
+    ("Ancient Potent Liquid Ferocity", "Time-Lost Diamond"): "Notable Passive Skills in Radius also grant +(4-5)% to Chaos Resistance",
+    **{("Ancient Potent Liquid Melancholy", "Time-Lost " + c): "Upgrades Radius to Large25% reduced Effect of Small Passive Skills in Radius"
+       for c in ("Ruby", "Emerald", "Sapphire", "Diamond")},
+}
+
+def client_facts():
+    js = open(os.path.join("renderer", "client-facts.js"), encoding="utf-8").read()
+    return json.loads(js[js.index("= {") + 2:js.rindex(";")])
+
+def add_emotions(data):
+    """Note on every jewel modifier which Liquid Emotion adds it, and add the modifiers only an emotion gives."""
+    emotions = client_facts()["emotions"]
+    for b in data.values():
+        if not b.get("jewel"): continue
+        colour = b["name"].replace("Time-Lost ", "")
+        # (Time-Lost jewels are carried over from the data.js already there: what an earlier run added is made again.)
+        b["mods"] = [m for m in b["mods"] if not m["id"].startswith("emotion_")]
+        for m in b["mods"]: m.pop("ess", None)
+        for name, e in emotions.items():
+            if (e["on"] == "Time-Lost") != bool(b.get("timeless")) or colour not in e: continue
+            # Potent Liquid Ferocity and the two Contempts add one of two modifiers; they are not modelled.
+            if len(e[colour]) != 1: continue
+            (side, family), = e[colour].items()
+            families, text = family.split(" + "), EMOTION_TEXT.get((name, b["name"]))
+            hits = [m for m in b["mods"] if m["type"] == side and not m.get("des") and set(m["groups"]) == set(families)
+                    and (text is None or m["tiers"][0]["val"] == text)]
+            if len(hits) > 1 or (not hits and text is None):
+                raise SystemExit(f"{name} on {b['name']}: {len(hits)} modifiers fit; add its text to EMOTION_TEXT")
+            if not hits:
+                hits = [{"id": "emotion_" + name.replace(" ", ""), "name": re.sub(r"\d+(–\d+)?", "#", text) if not b.get("timeless") else text,
+                         "type": side, "tags": [], "groups": families, "tiers": [{"t": "T1", "ilvl": 1, "weight": 0, "val": text}], "essOnly": True}]
+                b["mods"] += hits
+            hits[0].setdefault("ess", []).append({"n": name, "lvl": 1, "kind": "r", "alt": False, "ti": 0, "emotion": True})
+        b["mods"].sort(key=lambda x: (x["type"] != "prefix", -x["tiers"][0]["weight"]))
+    return data
+
+
 def timeless_from(path):
     """The Time-Lost jewels of a data.js that is already there."""
     js = open(path, encoding="utf-8").read()
@@ -232,6 +290,7 @@ if __name__ == "__main__":
             data = {k: data[k] for k in sorted(data, key=lambda k: data[k]["name"])}
         except Exception as e:
             print("Time-Lost fetch skipped:", e)
+    add_emotions(data)
     as_of = args.as_of or datetime.date.today().isoformat()
     js = f"/* PoE2 1.0 mod data — generated by build_data.py from Craft of Exile (craftofexile.com), its data file as downloaded on {as_of}. */\n"
     js += "const BASES = " + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n"
