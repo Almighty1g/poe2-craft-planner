@@ -598,417 +598,417 @@ const CLIENT_FACTS = {
  },
  "essences": {
   "Adaptive Alloy": {
-   "Staves": "prefix 25 FireDamage",
-   "Wands": "prefix 25 FireDamage",
-   "Sceptres": "prefix 25 MinionGainPuppetMasterOnCommand",
-   "Gloves": "suffix 25 IncreasedAttackSpeed"
+   "Staves": "prefix 25 FireDamage: 42–52",
+   "Wands": "prefix 25 FireDamage: 21–26",
+   "Sceptres": "prefix 25 MinionGainPuppetMasterOnCommand: 30–50",
+   "Gloves": "suffix 25 IncreasedAttackSpeed: 10–15"
   },
   "Celestial Alloy": {
-   "Staves, Wands": "prefix 65 IncreasedMana",
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "prefix 65 IncreasedAccuracy"
+   "Staves, Wands": "prefix 65 IncreasedMana: 142–188, 1",
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "prefix 65 IncreasedAccuracy: 327–427, 5–8"
   },
   "Cyclonic Alloy": {
-   "Body Armours": "suffix 45 SlowPotency",
-   "Boots": "suffix 45 SkillEffectDuration",
-   "Gloves": "suffix 45 DamagingAilmentDuration",
-   "Helmets": "suffix 45 ArchonDuration"
+   "Body Armours": "suffix 45 SlowPotency: 15–30",
+   "Boots": "suffix 45 SkillEffectDuration: 15–19",
+   "Gloves": "suffix 45 DamagingAilmentDuration: 20–25",
+   "Helmets": "suffix 45 ArchonDuration: 35–42"
   },
   "Essence of Abrasion": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 46 PhysicalDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 46 PhysicalDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 46 PhysicalDamage: 10–15, 18–26",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 46 PhysicalDamage: 13–20, 23–34"
   },
   "Essence of Alacrity": {
-   "Foci, Wands": "suffix 30 IncreasedCastSpeed",
-   "Staves": "suffix 30 IncreasedCastSpeed"
+   "Foci, Wands": "suffix 30 IncreasedCastSpeed: 16–18",
+   "Staves": "suffix 30 IncreasedCastSpeed: 24–28"
   },
   "Essence of Battle": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "prefix 36 IncreasedAccuracy"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "prefix 36 IncreasedAccuracy: 124–167"
   },
   "Essence of Command": {
-   "Sceptres": "prefix 33 AllDamage"
+   "Sceptres": "prefix 33 AllDamage: 55–64"
   },
   "Essence of Delirium": {
-   "Body Armours": "prefix 1 EssenceGrantedPassive"
+   "Body Armours": "prefix 1 EssenceGrantedPassive: 0"
   },
   "Essence of Electricity": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 46 LightningDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 46 LightningDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 46 LightningDamage: 1–3, 55–60",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 46 LightningDamage: 1–4, 73–81"
   },
   "Essence of Enhancement": {
    "Helmets, Body Armours, Gloves, Boots, Tower Shields, Bucklers, Foci, Targes, Crest Shields": [
-    "prefix 46 DefencesPercent",
-    "prefix 46 DefencesPercent",
-    "prefix 46 DefencesPercent",
-    "prefix 46 DefencesPercent",
-    "prefix 46 DefencesPercent",
-    "prefix 46 DefencesPercent"
+    "prefix 46 DefencesPercent: 56–67",
+    "prefix 46 DefencesPercent: 56–67",
+    "prefix 46 DefencesPercent: 56–67",
+    "prefix 46 DefencesPercent: 56–67",
+    "prefix 46 DefencesPercent: 56–67",
+    "prefix 46 DefencesPercent: 56–67"
    ]
   },
   "Essence of Flames": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 46 FireDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 46 FireDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 46 FireDamage: 20–24, 32–37",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 46 FireDamage: 27–34, 41–52"
   },
   "Essence of Grounding": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 37 LightningResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 37 LightningResistance: 21–25"
   },
   "Essence of Haste": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Quarterstaves, Daggers, Flails, Talismans": "suffix 37 IncreasedAttackSpeed",
-   "Bows, Crossbows, Traps": "suffix 22 IncreasedAttackSpeed"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Quarterstaves, Daggers, Flails, Talismans": "suffix 37 IncreasedAttackSpeed: 17–19",
+   "Bows, Crossbows, Traps": "suffix 22 IncreasedAttackSpeed: 11–13"
   },
   "Essence of Horror": {
-   "Gloves, Boots": "suffix 1 SoulCore"
+   "Gloves, Boots": "suffix 1 SoulCore: 60"
   },
   "Essence of Hysteria": {
-   "Helmets": "suffix 5 IncreaseSocketedGemLevel",
-   "Body Armours": "prefix 63 Thorns",
-   "Gloves": "suffix 45 CriticalStrikeMultiplier",
-   "Boots": "prefix 65 MovementVelocity",
-   "Rings": "suffix 55 ManaRegeneration",
-   "Amulets": "suffix 68 DamageTakenGainedAsLife",
-   "Belts": "suffix 72 StunThreshold",
-   "Tower Shields, Bucklers, Targes, Crest Shields": "prefix 33 IncreasedShieldBlockPercentage",
-   "Quivers": "prefix 60 DamageWithWeaponTypeSkill",
-   "Foci": "suffix 66 EnergyShieldRegeneration"
+   "Helmets": "suffix 5 IncreaseSocketedGemLevel: 1",
+   "Body Armours": "prefix 63 Thorns: 64–97, 98–145",
+   "Gloves": "suffix 45 CriticalStrikeMultiplier: 25–29",
+   "Boots": "prefix 65 MovementVelocity: 30",
+   "Rings": "suffix 55 ManaRegeneration: 50–59",
+   "Amulets": "suffix 68 DamageTakenGainedAsLife: 19–21",
+   "Belts": "suffix 72 StunThreshold: 254–304",
+   "Tower Shields, Bucklers, Targes, Crest Shields": "prefix 33 IncreasedShieldBlockPercentage: 20–24",
+   "Quivers": "prefix 60 DamageWithWeaponTypeSkill: 36–40",
+   "Foci": "suffix 66 EnergyShieldRegeneration: 20–23"
   },
   "Essence of Ice": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 46 ColdDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 46 ColdDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 46 ColdDamage: 17–20, 26–32",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 46 ColdDamage: 23–28, 35–43"
   },
   "Essence of Insanity": {
-   "Belts": "suffix 1 CorruptionIntertactions"
+   "Belts": "suffix 1 CorruptionIntertactions: 1"
   },
   "Essence of Insulation": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 36 FireResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 36 FireResistance: 21–25"
   },
   "Essence of Opulence": {
-   "Helmets, Rings, Amulets, Boots, Gloves": "suffix 24 ItemFoundRarityIncrease"
+   "Helmets, Rings, Amulets, Boots, Gloves": "suffix 24 ItemFoundRarityIncrease: 11–14"
   },
   "Essence of Ruin": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 30 ChaosResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 30 ChaosResistance: 8–11"
   },
   "Essence of Seeking": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 30 CriticalStrikeChanceIncrease",
-   "Foci, Wands": "suffix 28 SpellCriticalStrikeChanceIncrease",
-   "Staves": "suffix 28 SpellCriticalStrikeChanceIncrease"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 30 CriticalStrikeChanceIncrease: 27–36",
+   "Foci, Wands": "suffix 28 SpellCriticalStrikeChanceIncrease: 40–46",
+   "Staves": "suffix 28 SpellCriticalStrikeChanceIncrease: 60–69"
   },
   "Essence of Sorcery": {
-   "Wands": "prefix 33 WeaponCasterDamagePrefix",
-   "Foci": "prefix 25 WeaponCasterDamagePrefix",
-   "Staves": "prefix 33 WeaponCasterDamagePrefix"
+   "Wands": "prefix 33 WeaponCasterDamagePrefix: 32–36",
+   "Foci": "prefix 25 WeaponCasterDamagePrefix: 16–17",
+   "Staves": "prefix 33 WeaponCasterDamagePrefix: 51–57"
   },
   "Essence of Thawing": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 38 ColdResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 38 ColdResistance: 21–25"
   },
   "Essence of the Abyss": {
    "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Helmets, Body Armours, Gloves, Boots, Tower Shields, Staves, Wands, Sceptres, Rings, Amulets, Belts, Quivers, Crossbows, Flails, Talismans, Foci, Bucklers, Targes, Crest Shields": [
-    "prefix 1 EssenceAbyss",
-    "suffix 1 EssenceAbyss"
+    "prefix 1 EssenceAbyss: 1",
+    "suffix 1 EssenceAbyss: 1"
    ]
   },
   "Essence of the Body": {
-   "Belts, Body Armours, Helmets, Tower Shields, Bucklers, Targes, Crest Shields": "prefix 46 IncreasedLife",
-   "Amulets, Boots, Gloves, Rings": "prefix 38 IncreasedLife"
+   "Belts, Body Armours, Helmets, Tower Shields, Bucklers, Targes, Crest Shields": "prefix 46 IncreasedLife: 100–119",
+   "Amulets, Boots, Gloves, Rings": "prefix 38 IncreasedLife: 80–99"
   },
   "Essence of the Breach": {
-   "Rings, Amulets": "prefix 72 LocalMaximumQuality"
+   "Rings, Amulets": "prefix 72 LocalMaximumQuality: 20"
   },
   "Essence of the Infinite": {
    "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Helmets, Body Armours, Gloves, Boots, Tower Shields, Staves, Wands, Sceptres, Rings, Amulets, Belts, Quivers, Crossbows, Flails, Talismans, Foci, Bucklers, Targes, Crest Shields": [
-    "suffix 33 Strength",
-    "suffix 33 Dexterity",
-    "suffix 33 Intelligence"
+    "suffix 33 Strength: 17–20",
+    "suffix 33 Dexterity: 17–20",
+    "suffix 33 Intelligence: 17–20"
    ]
   },
   "Essence of the Mind": {
-   "Boots, Gloves, Helmets, Belts": "prefix 38 IncreasedMana",
-   "Rings, Amulets": "prefix 46 IncreasedMana"
+   "Boots, Gloves, Helmets, Belts": "prefix 38 IncreasedMana: 65–79",
+   "Rings, Amulets": "prefix 46 IncreasedMana: 80–89"
   },
   "Expansive Alloy": {
-   "Gloves": "suffix 25 RemnantPickupRadius",
-   "Body Armours": "suffix 25 PresenceRadius",
-   "Helmets": "prefix 25 ManaCostEfficiency",
-   "Boots": "suffix 25 TemporaryMinionLimit"
+   "Gloves": "suffix 25 RemnantPickupRadius: 35–50",
+   "Body Armours": "suffix 25 PresenceRadius: 35–50",
+   "Helmets": "prefix 25 ManaCostEfficiency: 18–29",
+   "Boots": "suffix 25 TemporaryMinionLimit: 1–2"
   },
   "Greater Essence of Abrasion": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 60 PhysicalDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 60 PhysicalDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 60 PhysicalDamage: 16–24, 28–42",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 60 PhysicalDamage: 21–32, 36–54"
   },
   "Greater Essence of Alacrity": {
-   "Foci, Wands": "suffix 60 IncreasedCastSpeed",
-   "Staves": "suffix 60 IncreasedCastSpeed"
+   "Foci, Wands": "suffix 60 IncreasedCastSpeed: 22–24",
+   "Staves": "suffix 60 IncreasedCastSpeed: 34–37"
   },
   "Greater Essence of Battle": {
    "Gloves, Quivers, One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": [
-    "prefix 58 IncreasedAccuracy",
-    "prefix 58 IncreasedAccuracy"
+    "prefix 58 IncreasedAccuracy: 237–346",
+    "prefix 58 IncreasedAccuracy: 237–346"
    ]
   },
   "Greater Essence of Command": {
-   "Sceptres": "prefix 60 AllDamage"
+   "Sceptres": "prefix 60 AllDamage: 75–89"
   },
   "Greater Essence of Electricity": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 60 LightningDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 60 LightningDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 60 LightningDamage: 1–6, 85–107",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 60 LightningDamage: 1–8, 117–149"
   },
   "Greater Essence of Enhancement": {
    "Helmets, Body Armours, Gloves, Boots, Tower Shields, Bucklers, Foci, Targes, Crest Shields": [
-    "prefix 54 DefencesPercent",
-    "prefix 54 DefencesPercent",
-    "prefix 54 DefencesPercent",
-    "prefix 54 DefencesPercent",
-    "prefix 54 DefencesPercent",
-    "prefix 54 DefencesPercent"
+    "prefix 54 DefencesPercent: 68–79",
+    "prefix 54 DefencesPercent: 68–79",
+    "prefix 54 DefencesPercent: 68–79",
+    "prefix 54 DefencesPercent: 68–79",
+    "prefix 54 DefencesPercent: 68–79",
+    "prefix 54 DefencesPercent: 68–79"
    ]
   },
   "Greater Essence of Flames": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 60 FireDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 60 FireDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 60 FireDamage: 35–44, 56–71",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 60 FireDamage: 51–64, 77–98"
   },
   "Greater Essence of Grounding": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 60 LightningResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 60 LightningResistance: 31–35"
   },
   "Greater Essence of Haste": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Quarterstaves, Daggers, Flails, Talismans": "suffix 60 IncreasedAttackSpeed",
-   "Bows, Crossbows, Traps": "suffix 30 IncreasedAttackSpeed"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Quarterstaves, Daggers, Flails, Talismans": "suffix 60 IncreasedAttackSpeed: 23–25",
+   "Bows, Crossbows, Traps": "suffix 30 IncreasedAttackSpeed: 14–16"
   },
   "Greater Essence of Ice": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 60 ColdDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 60 ColdDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 60 ColdDamage: 31–38, 47–59",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 60 ColdDamage: 42–53, 64–81"
   },
   "Greater Essence of Insulation": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 60 FireResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 60 FireResistance: 31–35"
   },
   "Greater Essence of Opulence": {
-   "Helmets, Rings, Amulets, Boots, Gloves": "suffix 40 ItemFoundRarityIncrease"
+   "Helmets, Rings, Amulets, Boots, Gloves": "suffix 40 ItemFoundRarityIncrease: 15–18"
   },
   "Greater Essence of Ruin": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 56 ChaosResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 56 ChaosResistance: 16–19"
   },
   "Greater Essence of Seeking": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 44 CriticalStrikeChanceIncrease",
-   "Foci, Wands": "suffix 41 SpellCriticalStrikeChanceIncrease",
-   "Staves": "suffix 41 SpellCriticalStrikeChanceIncrease"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 44 CriticalStrikeChanceIncrease: 37–46",
+   "Foci, Wands": "suffix 41 SpellCriticalStrikeChanceIncrease: 47–53",
+   "Staves": "suffix 41 SpellCriticalStrikeChanceIncrease: 70–79"
   },
   "Greater Essence of Sorcery": {
-   "Wands": "prefix 60 WeaponCasterDamagePrefix",
-   "Foci": "prefix 40 WeaponCasterDamagePrefix",
-   "Staves": "prefix 60 WeaponCasterDamagePrefix"
+   "Wands": "prefix 60 WeaponCasterDamagePrefix: 42–46",
+   "Foci": "prefix 40 WeaponCasterDamagePrefix: 18–19",
+   "Staves": "prefix 60 WeaponCasterDamagePrefix: 67–76"
   },
   "Greater Essence of Thawing": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 60 ColdResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 60 ColdResistance: 31–35"
   },
   "Greater Essence of the Body": {
-   "Belts, Body Armours, Helmets, Tower Shields, Bucklers, Targes, Crest Shields": "prefix 54 IncreasedLife",
-   "Amulets, Boots, Gloves": "prefix 46 IncreasedLife"
+   "Belts, Body Armours, Helmets, Tower Shields, Bucklers, Targes, Crest Shields": "prefix 54 IncreasedLife: 120–139",
+   "Amulets, Boots, Gloves": "prefix 46 IncreasedLife: 100–119"
   },
   "Greater Essence of the Infinite": {
    "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Helmets, Body Armours, Gloves, Boots, Tower Shields, Staves, Wands, Sceptres, Rings, Amulets, Belts, Quivers, Crossbows, Flails, Talismans, Foci, Bucklers, Targes, Crest Shields": [
-    "suffix 55 Strength",
-    "suffix 55 Dexterity",
-    "suffix 55 Intelligence"
+    "suffix 55 Strength: 25–27",
+    "suffix 55 Dexterity: 25–27",
+    "suffix 55 Intelligence: 25–27"
    ]
   },
   "Greater Essence of the Mind": {
-   "Boots, Gloves, Helmets, Belts": "prefix 46 IncreasedMana",
-   "Rings, Amulets": "prefix 54 IncreasedMana"
+   "Boots, Gloves, Helmets, Belts": "prefix 46 IncreasedMana: 80–89",
+   "Rings, Amulets": "prefix 54 IncreasedMana: 90–104"
   },
   "Lesser Essence of Abrasion": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 8 PhysicalDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 8 PhysicalDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 8 PhysicalDamage: 4–6, 7–11",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 8 PhysicalDamage: 5–8, 9–14"
   },
   "Lesser Essence of Alacrity": {
-   "Foci, Wands": "suffix 15 IncreasedCastSpeed",
-   "Staves": "suffix 15 IncreasedCastSpeed"
+   "Foci, Wands": "suffix 15 IncreasedCastSpeed: 13–15",
+   "Staves": "suffix 15 IncreasedCastSpeed: 19–23"
   },
   "Lesser Essence of Battle": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "prefix 18 IncreasedAccuracy"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "prefix 18 IncreasedAccuracy: 61–84"
   },
   "Lesser Essence of Command": {
-   "Sceptres": "prefix 8 AllDamage"
+   "Sceptres": "prefix 8 AllDamage: 35–44"
   },
   "Lesser Essence of Electricity": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 8 LightningDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 8 LightningDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 8 LightningDamage: 1, 13–19",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 8 LightningDamage: 1–2, 17–25"
   },
   "Lesser Essence of Enhancement": {
    "Helmets, Body Armours, Gloves, Boots, Tower Shields, Bucklers, Foci, Targes, Crest Shields": [
-    "prefix 16 DefencesPercent",
-    "prefix 16 DefencesPercent",
-    "prefix 16 DefencesPercent",
-    "prefix 16 DefencesPercent",
-    "prefix 16 DefencesPercent",
-    "prefix 16 DefencesPercent"
+    "prefix 16 DefencesPercent: 27–42",
+    "prefix 16 DefencesPercent: 27–42",
+    "prefix 16 DefencesPercent: 27–42",
+    "prefix 16 DefencesPercent: 27–42",
+    "prefix 16 DefencesPercent: 27–42",
+    "prefix 16 DefencesPercent: 27–42"
    ]
   },
   "Lesser Essence of Flames": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 8 FireDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 8 FireDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 8 FireDamage: 4–6, 7–10",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 8 FireDamage: 5–9, 9–15"
   },
   "Lesser Essence of Grounding": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 13 LightningResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 13 LightningResistance: 11–15"
   },
   "Lesser Essence of Haste": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Quarterstaves, Daggers, Flails, Talismans": "suffix 22 IncreasedAttackSpeed",
-   "Bows, Crossbows, Traps": "suffix 11 IncreasedAttackSpeed"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Quarterstaves, Daggers, Flails, Talismans": "suffix 22 IncreasedAttackSpeed: 11–13",
+   "Bows, Crossbows, Traps": "suffix 11 IncreasedAttackSpeed: 8–10"
   },
   "Lesser Essence of Ice": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 8 ColdDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 8 ColdDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 8 ColdDamage: 3–5, 6–9",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 8 ColdDamage: 5–8, 8–13"
   },
   "Lesser Essence of Insulation": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 12 FireResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 12 FireResistance: 11–15"
   },
   "Lesser Essence of Opulence": {
-   "Helmets, Rings, Amulets, Boots, Gloves": "suffix 3 ItemFoundRarityIncrease"
+   "Helmets, Rings, Amulets, Boots, Gloves": "suffix 3 ItemFoundRarityIncrease: 6–10"
   },
   "Lesser Essence of Ruin": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 16 ChaosResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 16 ChaosResistance: 4–7"
   },
   "Lesser Essence of Seeking": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 20 CriticalStrikeChanceIncrease",
-   "Foci, Wands": "suffix 21 SpellCriticalStrikeChanceIncrease",
-   "Staves": "suffix 21 SpellCriticalStrikeChanceIncrease"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 20 CriticalStrikeChanceIncrease: 17–26",
+   "Foci, Wands": "suffix 21 SpellCriticalStrikeChanceIncrease: 34–39",
+   "Staves": "suffix 21 SpellCriticalStrikeChanceIncrease: 50–59"
   },
   "Lesser Essence of Sorcery": {
-   "Wands": "prefix 8 WeaponCasterDamagePrefix",
-   "Foci": "prefix 12 WeaponCasterDamagePrefix",
-   "Staves": "prefix 8 WeaponCasterDamagePrefix"
+   "Wands": "prefix 8 WeaponCasterDamagePrefix: 24–26",
+   "Foci": "prefix 12 WeaponCasterDamagePrefix: 13–15",
+   "Staves": "prefix 8 WeaponCasterDamagePrefix: 38–43"
   },
   "Lesser Essence of Thawing": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 14 ColdResistance"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Rings, Amulets, Belts, Bucklers, Foci, Targes, Crest Shields": "suffix 14 ColdResistance: 11–15"
   },
   "Lesser Essence of the Body": {
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Belts, Bucklers, Foci, Targes, Crest Shields": "prefix 16 IncreasedLife",
-   "Rings, Amulets": "prefix 6 IncreasedLife"
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Belts, Bucklers, Foci, Targes, Crest Shields": "prefix 16 IncreasedLife: 30–39",
+   "Rings, Amulets": "prefix 6 IncreasedLife: 20–29"
   },
   "Lesser Essence of the Infinite": {
    "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Helmets, Body Armours, Gloves, Boots, Tower Shields, Staves, Wands, Sceptres, Rings, Amulets, Belts, Quivers, Crossbows, Flails, Talismans, Foci, Bucklers, Targes, Crest Shields": [
-    "suffix 11 Strength",
-    "suffix 11 Dexterity",
-    "suffix 11 Intelligence"
+    "suffix 11 Strength: 9–12",
+    "suffix 11 Dexterity: 9–12",
+    "suffix 11 Intelligence: 9–12"
    ]
   },
   "Lesser Essence of the Mind": {
-   "Belts, Boots, Gloves, Helmets, Amulets, Rings": "prefix 16 IncreasedMana"
+   "Belts, Boots, Gloves, Helmets, Amulets, Rings": "prefix 16 IncreasedMana: 25–34"
   },
   "Mystic Alloy": {
-   "Helmets": "suffix 45 SpellAreaOfEffect",
-   "Gloves": "suffix 45 IncreasedAttackAreaOfEffect",
-   "Boots": "suffix 45 BaseSpirit",
-   "Quivers": "suffix 45 Chain",
-   "Staves, Wands, Sceptres": "suffix 45 ElementalInfusion"
+   "Helmets": "suffix 45 SpellAreaOfEffect: 10–15",
+   "Gloves": "suffix 45 IncreasedAttackAreaOfEffect: 10–15",
+   "Boots": "suffix 45 BaseSpirit: 10–15",
+   "Quivers": "suffix 45 Chain: 25–35",
+   "Staves, Wands, Sceptres": "suffix 45 ElementalInfusion: 1"
   },
   "Perfect Essence of Abrasion": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 72 MartialWeaponGainedDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 72 MartialWeaponGainedDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 72 MartialWeaponGainedDamage: 15–20",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 72 MartialWeaponGainedDamage: 25–33"
   },
   "Perfect Essence of Alacrity": {
-   "Foci, Wands": "suffix 72 ManaCostEfficiency",
-   "Staves": "suffix 72 ManaCostEfficiency"
+   "Foci, Wands": "suffix 72 ManaCostEfficiency: 18–20",
+   "Staves": "suffix 72 ManaCostEfficiency: 28–32"
   },
   "Perfect Essence of Battle": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "suffix 72 IncreaseSocketedGemLevel",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "suffix 72 IncreaseSocketedGemLevel"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "suffix 72 IncreaseSocketedGemLevel: 2",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "suffix 72 IncreaseSocketedGemLevel: 3"
   },
   "Perfect Essence of Command": {
-   "Sceptres": "suffix 72 AuraEffect"
+   "Sceptres": "suffix 72 AuraEffect: 15–20"
   },
   "Perfect Essence of Electricity": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 72 MartialWeaponGainedDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 72 MartialWeaponGainedDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 72 MartialWeaponGainedDamage: 15–20",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 72 MartialWeaponGainedDamage: 25–33"
   },
   "Perfect Essence of Enhancement": {
-   "Amulets": "prefix 72 AllDefences"
+   "Amulets": "prefix 72 AllDefences: 20–30"
   },
   "Perfect Essence of Flames": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 72 MartialWeaponGainedDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 72 MartialWeaponGainedDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 72 MartialWeaponGainedDamage: 15–20",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 72 MartialWeaponGainedDamage: 25–33"
   },
   "Perfect Essence of Grounding": {
-   "Gloves": "suffix 72 LightningDamageTakenRecoupedAsLife"
+   "Gloves": "suffix 72 LightningDamageTakenRecoupedAsLife: 26–30"
   },
   "Perfect Essence of Haste": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 72 Onslaught"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 72 Onslaught: 20–25"
   },
   "Perfect Essence of Ice": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 72 MartialWeaponGainedDamage",
-   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 72 MartialWeaponGainedDamage"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "prefix 72 MartialWeaponGainedDamage: 15–20",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "prefix 72 MartialWeaponGainedDamage: 25–33"
   },
   "Perfect Essence of Insulation": {
-   "Belts": "suffix 72 FireDamageTakenRecoupedAsLife"
+   "Belts": "suffix 72 FireDamageTakenRecoupedAsLife: 26–30"
   },
   "Perfect Essence of Opulence": {
-   "Gloves": "suffix 72 EssenceGoldDropped"
+   "Gloves": "suffix 72 EssenceGoldDropped: 10–15"
   },
   "Perfect Essence of Ruin": {
-   "Body Armours": "prefix 72 PhysicalDamageTakenAsChaos"
+   "Body Armours": "prefix 72 PhysicalDamageTakenAsChaos: 10–15"
   },
   "Perfect Essence of Seeking": {
-   "Body Armours": "suffix 72 ReducedCriticalStrikeDamageTaken"
+   "Body Armours": "suffix 72 ReducedCriticalStrikeDamageTaken: 40–50"
   },
   "Perfect Essence of Sorcery": {
-   "Wands": "prefix 72 IncreaseSocketedGemLevel",
-   "Staves": "prefix 72 IncreaseSocketedGemLevel"
+   "Wands": "prefix 72 IncreaseSocketedGemLevel: 2",
+   "Staves": "prefix 72 IncreaseSocketedGemLevel: 3"
   },
   "Perfect Essence of Thawing": {
-   "Helmets": "suffix 72 ColdDamageTakenRecoupedAsLife"
+   "Helmets": "suffix 72 ColdDamageTakenRecoupedAsLife: 26–30"
   },
   "Perfect Essence of the Body": {
-   "Body Armours": "prefix 72 MaximumLifeIncreasePercent"
+   "Body Armours": "prefix 72 MaximumLifeIncreasePercent: 8–10"
   },
   "Perfect Essence of the Infinite": {
    "Amulets": [
-    "suffix 72 PercentageStrength",
-    "suffix 72 PercentageDexterity",
-    "suffix 72 PercentageIntelligence"
+    "suffix 72 PercentageStrength: 7–10",
+    "suffix 72 PercentageDexterity: 7–10",
+    "suffix 72 PercentageIntelligence: 7–10"
    ]
   },
   "Perfect Essence of the Mind": {
-   "Rings": "prefix 72 MaximumManaIncreasePercent"
+   "Rings": "prefix 72 MaximumManaIncreasePercent: 4–6"
   },
   "Prismatic Alloy": {
-   "Gloves": "prefix 45 ElementalPenetration",
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 45 AilmentEffect",
-   "Staves, Wands, Foci": "suffix 45 ExposureEffect",
-   "Sceptres": "suffix 45 MinionDamagingAilments"
+   "Gloves": "prefix 45 ElementalPenetration: 9–15",
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 45 AilmentEffect: 20–30",
+   "Staves, Wands, Foci": "suffix 45 ExposureEffect: 40–50",
+   "Sceptres": "suffix 45 MinionDamagingAilments: 40–49"
   },
   "Protective Alloy": {
-   "Belts": "prefix 25 RecoverRunicWardOnCharmUse",
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Sceptres, Staves, Wands, Traps": "suffix 25 BaseRunicWard",
-   "Tower Shields, Bucklers, Targes, Crest Shields": "suffix 13 GainFlatLifeOnBlock"
+   "Belts": "prefix 25 RecoverRunicWardOnCharmUse: 32–45",
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Sceptres, Staves, Wands, Traps": "suffix 25 BaseRunicWard: 51–74",
+   "Tower Shields, Bucklers, Targes, Crest Shields": "suffix 13 GainFlatLifeOnBlock: 10–15"
   },
   "Runic Alloy": {
-   "Rings": "prefix 13 BaseRunicWard",
-   "Amulets": "prefix 13 RunicWardPercent",
-   "Belts": "prefix 13 WardRegenerationRate"
+   "Rings": "prefix 13 BaseRunicWard: 37–49",
+   "Amulets": "prefix 13 RunicWardPercent: 6–10",
+   "Belts": "prefix 13 WardRegenerationRate: 15–20"
   },
   "Sovereign Alloy": {
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Sceptres, Staves, Wands, Traps": "suffix 65 SoulCore",
-   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Bucklers, Foci, Targes, Crest Shields": "prefix 25 LocalRunicWardPercent",
-   "Rings, Amulets, Belts": "prefix 65 EnchantmentHeistArmour"
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Sceptres, Staves, Wands, Traps": "suffix 65 SoulCore: 20–30",
+   "Helmets, Body Armours, Gloves, Boots, Tower Shields, Bucklers, Foci, Targes, Crest Shields": "prefix 25 LocalRunicWardPercent: 24–30",
+   "Rings, Amulets, Belts": "prefix 65 EnchantmentHeistArmour: 20–30"
   },
   "Swift Alloy": {
-   "Gloves": "suffix 45 IncreasedCastSpeed + IncreasedAttackSpeed",
-   "Rings": "suffix 45 IncreasedCastSpeed + IncreasedAttackSpeed",
-   "Tower Shields, Bucklers, Targes, Crest Shields, Foci": "suffix 45 SummonTotemCastSpeed"
+   "Gloves": "suffix 45 IncreasedCastSpeed + IncreasedAttackSpeed: 9–12",
+   "Rings": "suffix 45 IncreasedCastSpeed + IncreasedAttackSpeed: 7–9",
+   "Tower Shields, Bucklers, Targes, Crest Shields, Foci": "suffix 45 SummonTotemCastSpeed: 30–49"
   },
   "The Runebinder's Alloy": {
-   "Staves": "suffix 65 ChanceToGainNaturesArchon",
-   "Wands": "suffix 65 ElementalSkillLimit",
-   "Sceptres": "suffix 65 MaximumPuppeteerStacks",
-   "Crossbows": "suffix 65 AdditionalBallistaTotem",
-   "Bows": "suffix 65 CurseEffectiveness"
+   "Staves": "suffix 65 ChanceToGainNaturesArchon: 25–50",
+   "Wands": "suffix 65 ElementalSkillLimit: 1",
+   "Sceptres": "suffix 65 MaximumPuppeteerStacks: 3–4",
+   "Crossbows": "suffix 65 AdditionalBallistaTotem: 2",
+   "Bows": "suffix 65 CurseEffectiveness: 40–50"
   },
   "The Runefather's Alloy": {
-   "One Hand Maces, Two Hand Maces": "suffix 65 GloryChanceToNotConsume",
-   "Quarterstaves": "suffix 65 BellHitLimit",
-   "Spears": "suffix 65 MeleeWeaponAndUnarmedRange",
-   "Talismans": "suffix 65 LightningDamageCanIgnite"
+   "One Hand Maces, Two Hand Maces": "suffix 65 GloryChanceToNotConsume: 60–75",
+   "Quarterstaves": "suffix 65 BellHitLimit: 4–5",
+   "Spears": "suffix 65 MeleeWeaponAndUnarmedRange: 8–10",
+   "Talismans": "suffix 65 LightningDamageCanIgnite: 1"
   },
   "Transcendent Alloy": {
-   "Staves": "suffix 65 IncreasedCastSpeed",
-   "Foci, Wands": "suffix 65 IncreasedCastSpeed",
-   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 65 Strength + Dexterity + Intelligence"
+   "Staves": "suffix 65 IncreasedCastSpeed: 39–47, 11–16",
+   "Foci, Wands": "suffix 65 IncreasedCastSpeed: 26–31, 7–11",
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "suffix 65 Strength + Dexterity + Intelligence: 7–10, 15–20"
   }
  }
 };

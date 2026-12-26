@@ -88,6 +88,7 @@ function labels(item, unit) {
   if (act === 'exalt' && step.tools.includes('Omen of Greater Exaltation')) set.add('two-at-once');
   if (act === 'annul' && step.tools.includes('Omen of Light')) set.add('light');
   if (step.tools.includes('Essence of the Abyss')) set.add('lords-mark');
+  if (act === 'desecrate' && item.mods.some(m => rules.isLordsMark(item, m))) set.add('bone-on-the-mark');
   if (step.tools.includes("Serle's Triumph")) set.add('rune-for-a-suffix');
   if (step.tools.includes("Astrid's Creativity")) set.add('rune-for-a-crafted');
   set.add('any-step');                               // what every step is; for the entries about an item that is replaced
@@ -134,6 +135,7 @@ const PRECEDENCE = [
   {id: 'DE7', first: 'reveal', later: 'removes', relation: 'undo', text: 'A random removal can take the desecrated modifier, revealed or not; which of the two it takes depends on whether the reveal came first.', source: 'item texts; player reports'},
   {id: 'DE8', first: 'lords-mark', later: 'bone', relation: 'first', text: 'A bone takes the place of the Mark of the Abyssal Lord, whatever else is on the item; without the Mark it needs an open slot and a Necromancy omen. So the essence that gives the Mark comes before the bone.', source: 'glossary: Mark of the Abyssal Lord'},
   {id: 'DE9', first: 'bone', later: 'lords-mark', relation: 'closes', text: 'On an item with a desecrated modifier no bone can turn the Mark any more, so the essence is of no use after the bone.', source: 'glossary: Desecrated Modifiers; a wiki; one player report'},
+  {id: 'DE10', first: 'bone-on-the-mark', later: 'fracturing-orb', relation: 'closes', text: 'The bone takes the Mark off the item, which counts for the four fracturable modifiers that a Fracturing Orb needs, and the desecrated modifier it leaves does not count. With only four the Fracturing Orb comes before the bone.', source: 'item text; glossary: Desecrated Modifiers; that the Mark counts like any crafted modifier is an assumption'},
   {id: 'DE14', first: 'adds', later: 'reveal', relation: 'changes', text: 'A modifier of the wanted desecrated modifier\'s group on the item keeps that modifier out of the reveal.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE15', first: 'removes', later: 'reveal', relation: 'changes', text: 'Removing a modifier of the wanted desecrated modifier\'s group lets the reveal offer it.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE16', first: 'reveal', later: 'adds', relation: 'changes', text: 'A revealed modifier takes its group out of the pool for later adds; an unrevealed one takes none.', source: 'game message "This item already has a mod of this type"'},

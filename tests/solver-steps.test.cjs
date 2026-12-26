@@ -3,7 +3,7 @@
 // 9. Omen of Greater Exaltation.  10. Starting from a bought item.  11. Desecration.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
+const {foreseen, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const near = (a, b, why, within = 1e-9) => assert.ok(Math.abs(a - b) < within * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`);
 
@@ -573,16 +573,41 @@ test('before the reveal every step is the rules\' own; the reveal waits where th
   // And with two of them, whatever the bone gives has to go again: 2 + 6 + 14 + y.
   const z = (7 + 0.4 * 14) / 0.6, one = 2 + 0.5 * (6 + 14 + z) + 0.5 * (6 + 0.4 * (14 + z)); near(y.plan.expected, 2 + 6 + 14 + one); const full = onFullItems(y.E, y.C, y.plan); assert.deepEqual(full.endless, []); near(full.cost, y.plan.expected, 'on full items', 1e-6); assert.ok(y.sparing() > 1.01 * y.plan.expected, `${y.sparing()} ex when the reveal comes at once and the wanted modifier is spared`);
   // Where nothing is gained by waiting the plan reveals at once and says nothing of the kind: a ring, and a quiver on which another order
-  // costs exactly the same.
+  // costs exactly the same. (On the quiver the bone can also give a prefix, which cannot be the wanted one and is not revealed.)
   const F = engineFor('LIVE_LIKE'), quiver = Object.values(F.BASES).find(b => b.name === 'Quiver'), pick = (text, tier) => quiver.mods.filter(m => !m.essOnly && m.tiers[tier]).map(m => F.flatten(m, tier)).find(m => m.name === text);
   const wanted = [pick('Bow Attacks have +25–40% Surpassing chance to fire an additional Projectile', 1), pick('Adds 1–2 to 41–47 Lightning damage to Attacks', 1), F.flatten(quiver.mods.find(m => m.des && m.name === '#% increased Mana Cost Efficiency'), 0)]; assert.ok(wanted.every(Boolean));
-  for (const usual of [desRing(F, {desChance: 0.4, basePrice: 5}).C, Object.assign(F.planContext(quiver, [], [], wanted, 82, 'normal', 'custom', {desChance: 0.6, basePrice: 1, leftovers: false}), {league: 'challenge'})]) { const p = F.solvePlan(usual); assert.equal(p.ok, true, p.reason); assert.ok(!p.caveats.some(c => /before it reveals/.test(c))); assert.ok([...p.steps].some(s => s.kind === 'reveal')); assert.ok(p.steps.every(s => !(s.unconfirmed || []).includes('before_reveal'))); }
+  for (const usual of [desRing(F, {desChance: 0.4, basePrice: 5}).C, Object.assign(F.planContext(quiver, [], [], wanted, 82, 'normal', 'custom', {desChance: 0.6, basePrice: 1, leftovers: false}), {league: 'challenge'})]) { const p = F.solvePlan(usual); assert.equal(p.ok, true, p.reason); const early = [...p.steps].filter(s => (s.unconfirmed || []).includes('before_reveal')); assert.ok(early.every(s => s.position.unrevealedSide === 'prefix' && !s.position.unrevealedWanted)); assert.equal(p.caveats.some(c => /before it reveals/.test(c)), early.length > 0); assert.equal(early.length > 0, usual.base === quiver); assert.ok([...p.steps].some(s => s.kind === 'reveal')); }
 });
 
-test('on random crafts that are after a desecrated modifier, with a chance for the reveal (until 30 have a plan), the plan plays out cleanly and lists what the rules give', t => {
+test('an Unrevealed Desecrated modifier on the side where the wanted one cannot be: the item says so, and the step that takes it away is marked like any other before the reveal', () => {
+  // Gloves after a desecrated suffix. The Mark comes on either side; as a prefix the bone makes it a modifier that is of no use, and the plan
+  // takes it away with Omen of Light, without revealing it.
+  const {E, C, G, plan} = desCraft('Gloves (STR)', {'Essence of the Abyss': 1, 'Omen of Sinistral Crystallisation': 10, 'Omen of Dextral Crystallisation': 1, 'Preserved Rib': 6, 'Omen of Sinistral Necromancy': 25, 'Omen of Dextral Necromancy': 1, 'Omen of Light': 2, 'Orb of Annulment': 12, 'Chaos Orb': 40}, ['D'], {desChance: 0.6, leftovers: false, startPrice: 5});
+  const steps = [...plan.steps].filter(s => s.step), hidden = steps.filter(s => s.position.unrevealed), wrong = hidden.filter(s => !s.position.unrevealedWanted), light = steps.filter(s => /Omen of Light/.test(s.step)); assert.ok(wrong.length > 0 && hidden.length > wrong.length && light.length > wrong.length);
+  for (const s of wrong) { assert.deepEqual([s.position.unrevealedSide, s.position.others.prefix.desecrated, s.step, [...s.unconfirmed]], ['prefix', 0, 'Orb of Annulment with Omen of Light', ['before_reveal']]); assert.match(s.item, /an Unrevealed Desecrated prefix that cannot be the wanted modifier/); assert.doesNotMatch(s.item, /one desecrated/); }
+  for (const s of hidden) if (s.position.unrevealedWanted) { assert.equal(s.position.unrevealedSide, 'suffix'); assert.equal(s.kind, 'reveal'); }
+  for (const s of steps) if (!s.position.unrevealed) { assert.ok(!(s.unconfirmed || []).includes('before_reveal'), s.item); assert.deepEqual([s.position.unrevealedSide, s.position.unrevealedWanted], [undefined, undefined]); }
+  assert.equal([...plan.caveats].filter(c => /before it reveals the desecrated modifier, or takes one away without revealing it/.test(c)).length, 1); foreseen(assert, E, C, plan, {steps: 60, what: 'the gloves'});
+  // The step that puts it there says what it is; revealed, or taken away, it is an item like any other again.
+  const M = G.M, mark = G.states.find(s => s !== 'dead' && s.am === 'prefix'), bone = [...G.menu].find(a => a.kind === 'desecrate' && a.side === 'mark'), [[, there, why]] = E.solverOutcomes(M, mark, bone); assert.deepEqual([there.u, there.hd, there.jd.prefix, there.am], [0, 1, 1, '']); assert.match(why, /an Unrevealed Desecrated prefix that was not asked for in place of the Mark/);
+  for (const a of G.menu) for (const [p, u] of E.solverOutcomes(M, there, a) || []) if (u !== 'dead' && !['restart', 'rebuy'].includes(a.kind)) { assert.ok(p > 0); assert.equal(u.hd, u.jd.prefix + u.jd.suffix, `${E.solverStepText(a)}: gone with it`); }
+  // A revealed desecrated prefix in its place makes another item, and the search keeps them apart.
+  const shown = E.context.solverClone(there); shown.hd = 0; assert.notEqual(E.solverKey(shown), E.solverKey(there));
+});
+
+test('every step that changes an item before the reveal is marked as not confirmed, and no other', () => {
+  const {E, G} = desCraft('Gloves (STR)', {'Essence of the Abyss': 1, 'Omen of Light': 2, 'Orb of Annulment': 2, 'Chaos Orb': 1, 'Fracturing Orb': 3, 'Preserved Rib': 6, 'Omen of Sinistral Necromancy': 25, 'Omen of Abyssal Echoes': 5, 'Perfect Essence of Haste': 2}, ['D'], {desChance: 0.6, leftovers: true, startPrice: 5, basePrice: 1}), M = G.M, X = E.context, codes = (s, a) => [...X.solverUnconfirmed(M, s, a, new Set())].includes('before_reveal'), kinds = {};
+  // (What the kind of a step does to the hidden modifier, by hand: true where the step changes the item it is on.)
+  const CHANGES = {exalt: true, chaos: true, annul: true, fracture: true, essence_replace: true, desecrate: true, transmute: true, augment: true, regal: true, alch: true, essence_upgrade: true, socket: true, mark: true, reveal: false, reforge: false, restart: false, rebuy: false, roll: false};
+  const plain = X.solverFresh(M); plain.r = 'rare'; plain.j.prefix = 1; const change = f => { const s = X.solverClone(plain); f(s); return s; }, hidden = [change(s => { s.u = 1; }), change(s => { s.hd = 1; s.jd.suffix = 1; })], shown = [plain, change(s => { s.jd.suffix = 1; }), change(s => { s.t[0] = 1; })];
+  for (const a of G.menu) { assert.ok(a.kind in CHANGES, a.kind); kinds[a.kind] = 1; for (const s of hidden) assert.equal(codes(s, a), CHANGES[a.kind], `${E.solverStepText(a)} beside a hidden modifier`); for (const s of shown) assert.equal(codes(s, a), false, `${E.solverStepText(a)} without one`); }
+  assert.ok(['exalt', 'chaos', 'annul', 'fracture', 'reveal', 'restart', 'rebuy'].every(k => kinds[k]), Object.keys(kinds).join(', '));
+});
+
+test('on random crafts that are after a desecrated modifier, with a chance for the reveal (until 30 have a plan and 20 steps with a bone, a reveal or Omen of Light were compared), the plan plays out cleanly and lists what the rules give', t => {
   // (About one random craft in sixteen has a desecrated modifier among its wanted ones; the others are passed over.)
   const E = engineFor('BUILTIN_LIKE'), tally = {}; let plans = 0, withBone = 0, exact = 0, desSteps = 0, drawn = 0;
-  for (let n = 0; n < 6000 && plans < 30; n++) {
+  for (let n = 0; n < 9000 && (plans < 30 || withBone < 15 || desSteps < 20); n++) {
     const seed = 9000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 17 + 3);
     if (!craft.targets.some(x => x.des) && !craft.keepers.some(x => x.des)) continue;
     drawn++;
@@ -812,4 +837,22 @@ test('a wanted modifier with two groups can have two blockers on the item at onc
   // And the craft plays out.
   const sim = E.solverSimulate(C, S, 400, 13, GUARD);
   assert.equal(sim.allFinished, true, JSON.stringify(sim.reasons)); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
+});
+
+test('a crafted modifier of the starting item that has to go is none of the others a roll gives: with it on the item the last of them still comes, and what is of its group does not', () => {
+  // It was counted among the others, as if it had taken one of them out of the pool. With two others left and one of them on the item the
+  // search then knew no item with both, and a plan had no step for a real one: a shield of item level 52, one plan of 680.
+  const craft = more => { const E = createEngine(), base = madeUpBase('Ring', [['p0', 'prefix', [[20, 100]]], ['p1', 'prefix', [[30, 100]]], ['p2', 'prefix', [[40, 100]]], ...more, ['s0', 'suffix', [[14, 100]]], ['s1', 'suffix', [[25, 100]]], ['W', 'prefix', [[60, 80]]], ['V', 'suffix', [[50, 60]]]]), flat = (id, x) => Object.assign(E.flatten(base.mods.find(m => m.id === id), 0), x || {});
+    setPrices(E, {'Exalted Orb': 1, 'Chaos Orb': 2, 'Orb of Annulment': 5, 'Omen of Sinistral Annulment': 3, 'Omen of Whittling': 2, 'Fracturing Orb': 60}, {}); const C = Object.assign(E.planContext(base, [flat('V')], [flat('p0', {crafted: true}), flat('s0')], [flat('W')], 82, 'rare', 'finish', {leftovers: true, startPrice: 40}), {league: 'challenge'}); return {E, base, C, G: E.solverGraph(C)}; };
+  const {E, base, C, G} = craft([]), at = (id, x) => E.sMod(base.mods.find(m => m.id === id), 0, x), rare = mods => ({rarity: 'rare', mods, corrupted: false, sanctified: false, mirrored: false}), made = at('p0', {crafted: true}), all = ['p1', 'p2', 's0', 's1', 'V', 'W'].map(id => at(id)); let steps = 0, last = 0;
+  for (let mask = 0; mask < 64; mask++) for (const crafted of [true, false]) { const mods = [...(crafted ? [made] : []), ...all.filter((m, i) => mask >> i & 1)], st = rare(mods); if (E.simStateError(st, C.cap) || E.solverPosition(G.M, st) === 'dead') continue;
+    for (const a of G.menu) if (['exalt', 'chaos', 'annul'].includes(a.kind) && a.removal !== 'whittle' && !a.two && stepAgainstRules(assert, E, C, G, st, a)) { steps++; if (crafted && a.kind === 'exalt' && mask % 4 === 1) last++; } }
+  assert.ok(steps > 250 && last > 5, `${steps} steps, ${last} of them with the crafted one and one of the two others on the ring`);
+  // An ordinary modifier of the crafted one's group (p3), and the same modifier as an ordinary one: neither comes while it is there.
+  const x = craft([['p3', 'prefix', [[45, 100]], {groups: ['gp0']}]]), can = mods => { const s = x.E.solverPosition(x.G.M, rare(mods.map(([id, y]) => x.E.sMod(x.base.mods.find(m => m.id === id), 0, y)))), a = [...x.G.menu].find(y => y.kind === 'exalt' && y.side === 'any' && !y.minLvl && !y.two); return Object.fromEntries(x.E.solverOutcomes(x.G.M, s, a).map(([p, , why]) => [why, p])); };
+  const beside = can([['p0', {crafted: true}], ['V']]), free = can([['V']]), key = Object.keys(free).find(k => /brings back mod p0/.test(k)); assert.ok(key && !(key in beside), JSON.stringify(beside)); assert.ok(Math.abs(beside['another prefix'] / beside['hits W T1'] - 200 / 80) < 1e-9, 'p1 and p2, not p3'); assert.ok(Math.abs(free['another prefix'] / free['hits W T1'] - 300 / 80) < 1e-9);
+  // The shield itself: every result on real items is one that the plan foresees.
+  const F = engineFor('LIVE_LIKE'), shield = Object.values(F.BASES).find(b => b.name === 'Shield (STR)'), of = (name, level, y) => { const m = shield.mods.find(z => z.name === name && !z.des && !z.essOnly && z.tiers.some(t => t.ilvl === level)); return Object.assign(F.flatten(m, m.tiers.findIndex(t => t.ilvl === level)), y || {}); };
+  const D = Object.assign(F.planContext(shield, [of('+#% to Lightning Resistance', 37), of('+#% to Chaos Resistance', 30)], [of('#% increased Armour', 35, {crafted: true}), of('#% additional Physical Damage Reduction', 32)], [of('+# to Armour', 46), of('+# to maximum Life', 16)], 52, 'rare', 'finish', {leftovers: true, startPrice: 100}), {league: 'challenge'}), plan = F.solvePlan(D, {levels: false}); assert.equal(plan.ok, true, plan.reason);
+  const seen = foreseen(assert, F, D, plan, {steps: 400, what: 'the shield'}); assert.ok(seen.items > 100, JSON.stringify(seen));
 });

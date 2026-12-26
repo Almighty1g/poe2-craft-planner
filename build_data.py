@@ -284,28 +284,36 @@ def client_classes(name):
     return [name + "s"]
 
 def client_outcomes(essences, essence, name):
-    """What this essence or alloy adds to this base, by the client: a set of (side, modifier level, families)."""
+    """What this essence or alloy adds to this base, by the client: a set of (side, modifier level, families, ranges of its values)."""
     out = set()
     for classes, adds in essences.get(essence, {}).items():
         if not set(client_classes(name)) & set(classes.split(", ")): continue
         for a in ([adds] if isinstance(adds, str) else adds):
-            side, level, families = a.split(" ", 2)
-            out.add((side, int(level), frozenset(families.split(" + "))))
+            side, level, rest = a.split(" ", 2)
+            families, values = rest.split(": ")
+            out.add((side, int(level), frozenset(families.split(" + ")), tuple(values.split(", "))))
     return out
 
+def values_in(name, text):
+    """The numbers of a modifier's text, one for each # of its name: "26–31" and "7–11"."""
+    found = re.fullmatch("(.+?)".join(re.escape(part) for part in name.split("#")), text)
+    if not found: raise SystemExit(f"the text {text!r} is not one of {name!r}")
+    return found.groups()
+
 def fix_essences(data):
-    """What only an essence or alloy gives, as the client's table has it: the side and the families are taken from there, and an
-    outcome it does not have is left out. Craft of Exile's file still has three from before patch 1.0: the modifier of Perfect
-    Essence of Sorcery as a suffix (it is a prefix), that of Swift Alloy on a ring without its second family, and one for Swift
-    Alloy on a belt (the client has none)."""
+    """What only an essence or alloy gives, as the client's table has it: the side, the families and the values are taken from there,
+    and an outcome it does not have is left out. Craft of Exile's file still has some from before patch 1.0: the modifier of Perfect
+    Essence of Sorcery as a suffix (it is a prefix), that of Swift Alloy on a ring without its second family, one for Swift Alloy on a
+    belt (the client has none), and other values for Perfect Essence of Sorcery, Transcendent Alloy (wands and foci), Essence of
+    Horror and The Runebinder's Alloy (sceptres)."""
     essences = client_facts()["essences"]
     for b in data.values():
         if b.get("jewel"): continue                                 # (what a Liquid Emotion adds: add_emotions)
         keep = []
         for m in b["mods"]:
             if not m.get("essOnly"): keep.append(m); continue
-            found = {(side, families) for e in m.get("ess", []) for side, level, families in client_outcomes(essences, e["n"], b["name"])
-                     if any(t["ilvl"] == level for t in m["tiers"])}
+            outcomes = {o for e in m.get("ess", []) for o in client_outcomes(essences, e["n"], b["name"])}
+            found = {(side, families) for side, level, families, values in outcomes if any(t["ilvl"] == level for t in m["tiers"])}
             # (One of several outcomes, or one for each side as the Mark of the Abyssal Lord: the one that fits as it is.)
             found = {o for o in found if o == (m["type"], frozenset(m["groups"]))} or found
             if not found: print(f"  left out, not in the client's table: {m['name']} on {b['name']}"); continue
@@ -313,6 +321,14 @@ def fix_essences(data):
             (side, families), = found
             if side != m["type"]: print(f"  side from the client: {m['name']} on {b['name']}: {side}, not {m['type']}"); m["type"] = side
             if families != frozenset(m["groups"]): print(f"  families from the client: {m['name']} on {b['name']}: {sorted(families)}"); m["groups"] = sorted(families)
+            # (A modifier without a number in its text has a value that is only on or off, or none that the text tells.)
+            for t in m["tiers"] if "#" in m["name"] else []:
+                own = {values for s, level, f, values in outcomes if (s, level, f) == (side, t["ilvl"], families)}
+                if len(own) != 1 or m["name"].count("#") != len(min(own)): raise SystemExit(f"{m['name']} on {b['name']}, level {t['ilvl']}: the client's table does not have one range for each number of the text")
+                values, = own
+                if sorted(values_in(m["name"], t["val"])) == sorted(values): continue
+                old, new = t["val"], iter(values); t["val"] = re.sub("#", lambda _: next(new), m["name"])
+                print(f"  values from the client: {m['name']} on {b['name']}: {t['val']!r}, not {old!r}")
             keep.append(m)
         b["mods"] = sorted(keep, key=lambda x: (x["type"] != "prefix", -x["tiers"][0]["weight"]))
     return data

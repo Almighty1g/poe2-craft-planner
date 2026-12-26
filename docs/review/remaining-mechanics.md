@@ -10,7 +10,8 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | 4 | Essence of the Abyss | #34 | `8b09481` | built, planned in crafts with a desecrated modifier and a typed chance; labelled "not confirmed" in part; changed by the fixes below | does the desecrated modifier come on the Mark's side; does a lich omen work on that bone (one report says no); what does "of a higher tier" do to the reveal; can an orb or an essence be used before the reveal |
 | 5 | Adding a rune socket as a plan step | #35 | `34af5d3` | built; used where the goal needs it or the craft asks for it; changed by the fixes below | can both runes be in one item; should the plan use a rune unasked when that is cheaper |
 | 6 | Omen of Whittling in the search | #36 | `30703d2` | built, planned when the omen has a price; one part labelled "not confirmed"; the search with levels rebuilt by the fixes below | does a crafted or desecrated modifier count with its own level; is a fractured one passed over; what does the omen do together with an Erasure omen |
-| 4 to 6 | Fixes after the review of #34 to #36 (section 7) | branch `fix/review-of-runes-and-whittling`, on #36 | `078ade8` | sound plans with Forgemarks and the omen, "proven" only where it is, runes and sockets, essence data | what the page has to change (7.7) |
+| 4 to 6 | Fixes after the review of #34 to #36 (section 7) | branch `fix/review-of-runes-and-whittling`, on #36 | `078ade8` | sound plans with Forgemarks and the omen, "proven" only where it is, runes and sockets, essence data | what the page has to change (7.7, 8.8) |
+| 4 to 6 | Fixes after the second review (section 8) | the same branch | `8234ebe` | the number of a plan with the omen is held against the rules before it is given out; no impossible costs; the limit of time; values of four essences and alloys | what the page has to change (8.8) |
 
 A pull request cannot contain its own last commit hash. The table and the sections name the last commit that changes code or tests; the commit after it only touches this file.
 
@@ -342,7 +343,8 @@ The chance of the reveal is the one the user types (`desChance`), after the Mark
   - The two steps in `solverOutcomes`; `solverDesecrated`.
   - `opts.abyss: false` leaves the essence out. `solverPlanOf` does that by itself when the search grows past its limit, after it has tried fewer Forgemarks. `plan.abyss` says which it was.
   - `abyssNote`, code `abyss_mark`. The sentence about Necromancy omens is only said when the plan uses one.
-- `tests/checker/rules.cjs`, `order.cjs`: the essence, the bone on the Mark, order entries DE8 and DE9.
+- `tests/checker/rules.cjs`, `order.cjs`: the essence, the bone on the Mark, order entries DE8, DE9 and DE10 (section 8).
+- Position field `hd` (section 8): the bone on a Mark on the other side leaves an Unrevealed Desecrated modifier that cannot become the wanted one. The plan takes it away without revealing it; such a step has the code `before_reveal`.
 
 Tool keys: `ess:Essence of the Abyss`, the bones, the Crystallisation and lich omens; all of them had a price field already. For the page: `steps[].position.abyssalMark` is the Mark's side while it is on the item.
 
@@ -503,7 +505,7 @@ Not covered: bases with other limits or built-in sockets (29 base types, among t
 
 ## 6. Omen of Whittling in the search
 
-Pull request #36, branch `feat/whittling-search`, on `feat/rune-sockets` (#35). The search with levels was rebuilt after a review (section 7) on `fix/review-of-runes-and-whittling`; this section describes the code after that. Last code commit `078ade8`.
+Pull request #36, branch `feat/whittling-search`, on `feat/rune-sockets` (#35). The search with levels was rebuilt after a review (section 7) on `fix/review-of-runes-and-whittling`; this section describes the code after that and after the second review (section 8). Last code commit `8234ebe`.
 
 The rule functions, the checker and the tested strategies had the omen before. The search did not: its positions count the unwanted modifiers and do not say of which level they are.
 
@@ -541,7 +543,8 @@ All in `renderer/craft-solver.js` unless named.
   - two: the class of each;
   - three and more: the class of the lowest and which kinds have one in it, and for every line of the cut how many of each kind are below it. A *kind* is another prefix, another suffix, a modifier in the way of a wanted one, or one of the starting item's that is followed by name.
 - What a step makes of a note is worked out from every way the levels can lie behind it: `drop` (one of a kind goes), `add` (one comes), `move` (the cut changes, because a wanted modifier came or went), `lowest` (what the omen takes). So whatever real item follows, its note is among the results. Where the note does not give a level, the weights of the kind do.
-- `given` (in `solverLines`): the level of a new modifier depends on what the note says is on the item. If the only suffix below level 40 is there already, the next one is not below 40.
+- `given` (in `solverLines`): the level of a new modifier depends on what the note says is on the item. If the only suffix below level 40 is there already, the next one is not below 40. And the chance that another modifier comes at all, against that of a wanted one, goes by the weight that is left of the others (`room`; `chances` in `solverLevelGraph`).
+- `prior` (in `solverLines`): how the levels lie that a note does not tell. From the orbs that the plan without the omen rolls with (`solverRolls`), and for one of the starting item's modifiers mostly the level it started with.
 
 **The omen's step.** It exists on a Rare item with at least one low unwanted modifier and with nothing on it whose level is not known or that the plan keeps apart: no Unrevealed Desecrated modifier, no Mark of the Abyssal Lord, no Forgemark, no crafted or desecrated modifier that nobody asked for. An unwanted modifier goes for certain. Which one it is can be open, when several kinds have one in the lowest class; every one of them is then a result with its chance.
 
@@ -549,16 +552,18 @@ All in `renderer/craft-solver.js` unless named.
 
 - `solverWhittleBound`: the lower limit. What would the craft cost if the omen always took the modifier the plan would like to lose, a wanted one included? Worked out on the items of the first search. It decides whether the second search is made (one per cent, `SOLVER_WHITTLE_WORTH`), and it is `whittling.atBest`.
 - `solverSolve` works on flat arrays for both graphs. Large sets of equations are solved by passes with an accelerator (`solverPasses`, GMRES) and fall back to elimination.
-- `solverEnds`: does a craft that follows the plan end, *whatever* the things are that the plan does not know? Some of them stay as they are however often a step is taken (6.3). `solverWithOmen` leaves out the steps that fail this and solves again, up to four times; what is left after that keeps to the plan without the omen, which ends from every item.
+- `solverEnds`: does a craft that follows the plan end, *whatever* the things are that the plan does not know? Some of them stay as they are however often a step is taken (6.3). Whether a new modifier of a useful level is certain to come is asked of all useful levels together (`comesFor`, 8.2). `solverWithOmen` leaves out the steps that fail this and solves again, up to four times; what is left after that keeps to the plan without the omen, which ends from every item. No item loses its last step.
+- `solverWeigh`: how far the plan's number is from what the plan costs on full items, by the rule functions (8.1).
 - `solverWithOmen` is one function for `solvePlan`, `solverSensitivity` and `solverCompare` (`solverBest`), so other prices are planned like the craft's own.
 
 **What a plan says.**
 
 - `plan.converged`: the search came to its end by itself. `plan.provenCheapest`: that, nothing was left out (Forgemarks, Essence of the Abyss, runes, the omen), and the plan costs no more than `whittling.atBest`.
-- `plan.whittling`: `null` (no price, or no step of this craft) or `{searched, atBest, lines, linesOf?, tooLarge?}`. `linesOf` is there when fewer lines were kept than there are. `narrow` is gone, and the narrow search with it.
+- `plan.expected` is the number to give to a person: the plan's own calculation (`plan.calculated`), or the higher one that `solverWeigh` found (`plan.weighed`).
+- `plan.whittling`: `null` (no price, or no step of this craft: a jewel's modifiers all have one level) or `{searched, atBest, lines, linesOf?, tooLarge?, refused?}`. `atBest` is null when something was left out for size, or when the plan comes out a little lower than the limit. `linesOf` is there when fewer lines were kept than there are. `narrow` is gone, and the narrow search with it.
 - `solverSensitivity(R, {maxMs})`: 20 seconds unless told otherwise; `left` names the tools there was no time for. Rows of both functions carry `whittling`.
 - `engine.cjs`: `solver.searchFinished`, `solver.provenCheapest`, `solver.sensitivityMs`, `solver.sensitivityLeftOut`.
-- For the page: `steps[].position.levels`, the note in words (`text`) and as data: `lowest`, what the omen takes, more than one entry where the plan cannot tell which; `range`, its level; `mods` for one or two unwanted modifiers, `counts` for more. `unwantedLevel` and `unwantedLevels` are still there; an entry of the second can be open at both ends.
+- For the page: `steps[].position.levels`, the note in words (`text`) and as data: `lowest`, what the omen takes, more than one entry where the plan cannot tell which; `range`, its level; `mods` for one or two unwanted modifiers, `counts` for more, by kind in `by`. `steps[].unlike`: at which levels the same item needs another step. `unwantedLevel` and `unwantedLevels` are still there; an entry of the second can be open at both ends.
 - `solverMarkTarget`: where a Forgemark can go on one of several modifiers that are alike to the plan, it goes on the one with the highest level, and the plan says so. What stays is then of more use to the omen.
 
 No new action kind or key: `chaos` with `removal: "whittle"` and `omen:whittle` exist since the common orbs.
@@ -573,7 +578,7 @@ No new action kind or key: `chaos` with `removal: "whittle"` and `omen:whittle` 
   4. *How many are low, without their kinds.* On a bow 4 of 300 tries went round for ever.
   5. *Counting the low ones only up to two or three.* 5 and 1.4 per cent dearer on a quiver.
   6. *How many of each kind are in every class*, for three and more. Counted for five real crafts, that would be two to four times the items of the present notes.
-- **Why a plan needs `solverEnds`.** By the chances of the search every plan ends. But some things behind the chances do not change from one try to the next: how the levels lie behind a note, which of two modifiers in the lowest class is the lower one, and which modifiers cannot come because they are on the item. A plan that hangs on one of them can go round for ever on some real items. Of the plans for 192 small made-up rings the check turns 21 down, and one of these does go round for ever, on nine real rings (there is a test of it). The check takes one to three per cent of the time.
+- **Why a plan needs `solverEnds`.** By the chances of the search every plan ends. But some things behind the chances do not change from one try to the next: how the levels lie behind a note, which of two modifiers in the lowest class is the lower one, and which modifiers cannot come because they are on the item. A plan that hangs on one of them can go round for ever on some real items. Of the plans for 192 small made-up rings the check of section 7 turned 21 down, and one of these did go round for ever, on nine real rings (there is a test of it). As it is now it turns one down in about a hundred (8.2). The check takes one to three per cent of the time.
 - **All the lines.** On 12 real crafts, against five lines: one line is 10.6 per cent dearer on average, two are 1.05, three 0.81 (7.9 at worst). More lines than the wanted modifiers have levels gain 0.2 per cent on 120 small real crafts for three to four times the time, so real bases do not get them.
 - **Fewer lines before none.** Without room or time for all of them the search is made with three, then with one, and the plan says so. A line that is missing makes the omen be used too rarely, never wrongly.
 - **Leaving steps out by bounds** was tried to save time: 98.5 to 99.9 per cent of the steps stay.
@@ -603,13 +608,13 @@ V = w + (1 - p - h) V + h (5,000 + V), so V = (3,161.5 + 0.024213 x 5,000) / 0.0
 
 ### 6.6 Tests
 
-`tests/whittling-search.test.cjs`, 25 tests:
+`tests/whittling-search.test.cjs`, 38 tests (those of section 8 are named there):
 
 - *an item says how the levels compare*; *all the levels are lines*: classes, limit and notes of real items; which line goes when fewer are kept; every level a line where there are few.
 - *what a step makes of a note is what the levels behind it make of it*: 60 lists of one to four modifiers, every way their levels can lie counted out by brute force, against `drop`, `add`, `move` and `lowest`; and that nothing an item has shown is lost.
 - *the omen is a step where the rules take an unwanted modifier for certain*: 6,000 rings with the wanted modifiers on, off or fractured and one to five unwanted ones, against the rule functions, with every result.
 - *one unwanted modifier of a low level on a full ring*: the worked example to 1e-9; the spread of its cost; the page data; the note; 1,500 crafts played out.
-- *where a note tells the modifiers apart, every step has exactly the chances of the rules*: a small ring on which each modifier has a level of its own; every item with at most two unwanted ones; orbs, omens, Forgemarks and the Fracturing Orb.
+- *where a note tells the modifiers apart, every step has exactly the chances of the rules*: a small ring on which each modifier has a level and a weight of its own; every item with at most two unwanted ones; orbs, omens, Forgemarks and the Fracturing Orb.
 - *a new modifier is none that the ring keeps away*: one of a group that is on the ring, on either side, does not come; and which levels a plan may count on.
 - *several unwanted modifiers*: the bow of the review below 15,000 ex, 2,500 crafts played out.
 - *a Forgemark together with the omen*: the quiver of the review; every result of every step on 500 real items is one the plan foresees; 400 of 400 tries end; the mark goes on the highest one.
@@ -617,7 +622,7 @@ V = w + (1 - p - h) V + h (5,000 + V), so V = (3,161.5 + 0.024213 x 5,000) / 0.0
 - *four crafts on which an earlier model went round for ever*: every try ends and the number is right.
 - *what a ring has shown is not forgotten*: a small ring on which the first version of the rebuilt search said 36 ex and cost 140.
 - *does a plan end whatever is hidden*: the check by itself, on a graph of three places; *a plan that would go round for ever on some real rings is found, and another one is given out*.
-- *small made-up rings, every item listed*: 40 rings; the plan ends from every real item, and its cost over all of them, solved exactly, is that of the plan (0.02 per cent off on average, 0.4 at worst).
+- *small made-up rings, every item listed*: 60 rings; the plan ends from every real item, and its cost over all of them, solved exactly, is that of the plan (0.01 per cent off on average, 0.5 at worst).
 - *similar rings where the omen is not used*; *a wanted modifier of a low level*; *what nobody confirms is marked*.
 - *little room or little time*: all lines, fewer, or none, as the rule says; wherever the time ends the plan says which.
 - *"proven the cheapest"*: said only where nothing was left out and no use of the omen could cost less, the omen on a wanted modifier included (that limit worked out by hand).
@@ -651,8 +656,8 @@ Not covered: jewels with the omen; bases without known weights, where the classe
 
 - **Crafted, desecrated and fractured modifiers.** The plan is only as good as the assumptions in 6.1. Holding the orb over the item with the omen active answers them in game: which modifier is marked on an item whose lowest modifier is fractured, and on one whose lowest is an essence's modifier of a middle level.
 - **The plan is the cheapest of those that go by the notes**, not of all a player could think of. `atBest` is a lower limit for all of them, and a loose one.
-- **The number is right on average, not exact.** With three and more unwanted modifiers a note does not say which of the higher ones has which level, and it does not know that the ones that stay while the omen takes the lowest again and again are the higher ones of their class. On small made-up bases, where a side has two to four modifiers, a single plan was off by up to 8 per cent.
-- **Time.** Where the omen can pay, planning takes four to ten times as long as without it (table above), within the time allowed. On the page (6 seconds) a craft whose first search takes more than about two and a half seconds gets fewer lines, and one that takes more than about three gets no omen. The limit is for the search: on the largest crafts the plan is there up to 2.8 seconds after it (#36: 4.3).
+- **The number is right on average, not exact.** With three and more unwanted modifiers a note does not say which of the higher ones has which level, and it does not know that the ones that stay while the omen takes the lowest again and again are the higher ones of their class. So the plan's own calculation can be off by ten per cent (8.1). What is given out is held against the rules first; an error that sits in a rare and very dear turn can still go unseen.
+- **Time.** Where the omen can pay, planning takes four to ten times as long as without it (table above), within the time allowed. On the page (6 seconds) a craft whose first search takes more than about two and a half seconds gets fewer lines, and one that takes more than about three gets no omen. The limit is no hard one: 8.3 has the times.
 - **Try to break:** a goal of any three out of five, where a wanted modifier's level holds the limit down although the plan could do without it; a Forgemark on one of three unwanted modifiers when two of them are of one kind; an item whose unwanted modifiers all lie in one class.
 
 ---
@@ -696,7 +701,7 @@ Two faults are possible in principle with any such model: a real item that the p
 
 `provenCheapest` is true when the search came to its end by itself, no Forgemark, Essence of the Abyss, rune or omen was left out, for size or on request, and the plan costs no more than the lower limit for any use of the omen.
 
-- With the omen in the plan this is almost never so, because the limit is loose. Then the plan says that a cheaper one may exist, and below which cost there is none.
+- With the omen in the plan this is almost never so, because the limit is loose. Then the plan says that a cheaper one may exist, and below which cost there is none. (Not where something was left out for size, and by the planner's averages: section 8.)
 - While this was tested the limit itself turned out to claim too much. It left out the use of the omen on a *wanted* modifier, which can pay when more are wanted than needed. On a small ring the planner said "proven" at 146.04 ex where that use costs 120. The limit now allows for it, and the test has the sum.
 - The sentence "keeping all of them saved 0.2 per cent at most" of the first version rested on two rings and was wrong in general. The numbers that replace it are in 6.3.
 
@@ -745,3 +750,165 @@ The page is on another branch and reads these fields.
 - New code `before_reveal`. It gets the general line until it has one of its own.
 - With these files put into a copy of the page branch, two of its tests fail and no other: the one that lists every code, and the one on the omen's card, which expects "mod level 75 or higher" where the item now says 75 to 80.
 - Saved crafts with the modifier of Perfect Essence of Sorcery on a wand or staff hold it as a suffix; it is a prefix now.
+
+---
+
+## 8. After the second review
+
+A second independent review went over the fixes of section 7. It found no unsound plan on real bases in about 1,100, all data right apart from four old values, and the points below; a campaign of this round found one unsound plan (point 12). Same branch. Last code commit `8234ebe`. Sections 4 to 7 are left as they were written unless a sentence was no longer true.
+
+| # | Finding | Before | Now | Test |
+|---|---|---|---|---|
+| 1 | The stated cost is too low on some real crafts with the omen | a sceptre: 3,799 ex stated, 4,603 played out; a staff: 727 and 799 | 4,171 ex and 4,131 for the sceptre, whose plan is another and a cheaper one; 814 and 796 for the staff; on 209 crafts of the review's own campaign the number given out is off by 0.9 per cent (root mean square; 2.3 before) | *the sceptre and the staff of the second review*, *a plan held against the rules step by step*, *where a plan surely costs more than its number* |
+| 2 | An impossible cost, "proven" | a small ring at 3.52 ex under its own lower limit of 12.87; 26 of 1,000 small rings | 13.03 ex, the plan without the omen; none of 3,000 | *no plan costs less than it can*, *small made-up rings from a fresh base* |
+| 3 | The limit of time with Forgemarks, runes and a bone priced | each smaller search got the full time again; a staff at 132,138 ex after 11 s, boots at 1,085,974 after 25 | the staff at 3,229 ex after 3.2 s, the boots at 22,434 after 7.4; 8.3 has the times | *the time for one craft is shared*, *what goes first when the search grows too large*, *the rounds after the first plan are quick* |
+| 4 | "None below X" is said although Forgemarks, runes or the Essence of the Abyss were left out for size | a body armour: "none below 406 ex", 304 ex with a mark | no limit is stated then | *a lower limit is stated only where nothing was left out for size* |
+| 5 | `before_reveal` is missing when the hidden modifier is on the side where the wanted one cannot be | no code, `position.unrevealed` false | both; `unrevealedSide`, `unrevealedWanted` | *an Unrevealed Desecrated modifier on the side where the wanted one cannot be* |
+| 6 | Four values of essences and alloys are older than the client's | 32 modifiers on 27 bases | the client's, through `build_data.py` | *every modifier that an essence or alloy gives … has its values* |
+| 7 | "Proven" and "none below" hold only by the planner's averages; the omen costs jewels the word "proven" for nothing | not said; 71 of 140 jewel plans | every plan says it; the omen is no step where all levels are equal | *"proven" and "none below" hold by the averages*, *on a jewel every modifier has the same level* |
+| 8 | A plan that never ends on a made-up mace, not seen by the check | six real items without an end | seen, and another plan given out | *a modifier to be removed cannot come back* |
+| 9 | An entry is missing in the order table | seeds 105 and 4711 fail | DE10 | *DE10* |
+| 10 | Two different items can read the same with three and more unwanted modifiers | the page worked `unlike` out by itself | `levels.counts[].by`, and `steps[].unlike` | *an item says how the levels of its unwanted modifiers compare*, *steps[].unlike* |
+| 11 | Planted mistakes that no test caught | nine | caught | 8.6 |
+| 12 | Found here, not by the review: a plan can come to a real item that it does not know, also without the omen | one plan of 680, a shield of item level 52 with a crafted modifier to remove | none | *a crafted modifier of the starting item that has to go is none of the others a roll gives* |
+
+### 8.1 Is the number right? What was wrong, and what is left
+
+With one or two unwanted modifiers a note has the level of each. From three on it does not, and the rest has to be guessed. Three things were wrong with the guess.
+
+- **It took hidden levels to be those that a plain orb gives.** The sceptre's plan rolls with Greater orbs, whose modifiers start at level 35. So the omen was thought to find a low one far more often than it does. Now the guess goes by the orbs that the plan without the omen rolls with (`solverRolls`; a tenth is taken to be drawn without a minimum, so that no level is held to be impossible). It is still a guess: the plan with the omen can use other orbs.
+- **It took the chance of a wanted modifier to be the average**, whatever the note says is on the item. On the staff that was 11.3 per cent where the rules give 7.6. Now the weight of the others that is left is worked out from the note, like their levels were already (`given`, `fresh`, `chances`; `room` is that weight against the average).
+- **It does not know that the ones that stay are the higher ones**, when the omen has taken the lowest again and again, nor that a modifier which was removed and came back has another level than at the start. This is not put right. It would take more of the past in every note, two to four times the items (6.3, sixth point), and the task was not to rebuild the model again.
+
+On the 209 crafts with the omen that the review had measured, with the review's own rules:
+
+| | Root mean square of the error | Surely too low by over 2 per cent |
+|---|---|---|
+| Section 7 | 2.27 per cent | 10 |
+| with the chance of a wanted modifier by the note | 2.09 | 5 |
+| and the guess by the plan's orbs | 1.53 | 5 |
+| the number that is given out (next point) | 0.85 per cent | 1 |
+
+**So the number is held against the rules before it is given out** (`solverWeigh`). The plan is played out on full items. At every step, the price and what all its results cost from there on by the plan, each with its exact chance on the real item, are compared with what the plan says of that item. Along a craft these differences add up to the error of the number, on average, because everything else cancels out. They vary far less than the costs do. One second gives the error to one part in a hundred on most crafts; the costs of the same tries would tell it to five or ten, and the 300 tries of the page to 25.
+
+- Where the plan surely costs more than its number (two standard errors, and at least one part in a hundred), the higher number is `plan.expected`. `toGo` and `expectedCounts` go with it, a note says so, and the plan is not "proven". `plan.calculated` has the plan's own number, `plan.weighed` what was found.
+- It is never lowered. A number that is too high does no harm, and the lower limit stays below it.
+- A plan that surely costs more than the one without the omen is not used, also where the difference is less than one part in a hundred. The ring of point 2 is such a case: 12.99 ex by the number, 13.08 really, and 13.03 without the omen.
+- Only plans that go by levels are weighed. The others have the average of the pool as their only guess.
+- It takes half a second to a second on the page. It takes up to two and a half for a craft of thousands of steps, which needs that long for its first 12 tries, and where the number seems too low but chance could still be why.
+
+What it cannot do: find an error that sits in a rare and very dear turn which none of its tries took. The ten largest differences that are left are in 8.6.
+
+### 8.2 Impossible costs, and plans that never end
+
+`solverEnds` asks whether a plan ends whatever is hidden. For a modifier that is only counted it asked of every level by itself whether one *must* come. On the ring two prefixes are left, and one of them is on the item: neither is certain, but one of the two is. So the check complained about items with a single step, the loop took that step away, and an item without a step passed for a finished one, at no cost.
+
+- The question is now asked of all useful levels together: are there more groups with such a modifier than can be on the item (`comesFor`)? Almost all complaints were of that kind: before, the check turned down one plan in nine on small made-up rings, now one of 138, and that one does go round for ever.
+- It also knows two things it did not: a modifier followed by name cannot come back while another of its group is on the item (the mace of the review), and after a wanted modifier has come the levels behind the note are as they are.
+- An item keeps its last step, whatever the check says. An item without a step has no cost, and nothing is planned from it.
+- A plan that costs over a tenth less than the lower limit is not used (`whittling.refused`). A little less is possible: the limit goes by the average of the pool, the notes say more. Then the limit is none, and is not stated. That happens on small made-up bases only: on none of the 209 real crafts, on 31 of 261 small rings.
+
+**A real item the plan did not know** (point 12). The first campaign for this section had one unsound plan in 680, and the fault is as old as the solver. A crafted modifier of the starting item that has to go was counted among the others that a roll gives, as if it had taken one of them out of the pool. On that shield only two other prefixes can roll at item level 52. With one of them and the crafted one on it, the search took the pool to be empty, and knew no item with both. The craft makes no crafted modifiers of its own that nobody asked for, so it is known which they are (`M.crafts`): they take nothing out of the pool but what shares a group with them, and that for certain. It is seldom: of 853 small crafts at item levels 12 to 60, a third of them with such a modifier, two had the fault; of 977 such crafts now none has.
+
+### 8.3 Room and time
+
+- **Order.** Too large, a search is made again with one Forgemark per item in place of two, then without a rune that the goal can do without, then without Forgemarks, then without Essence of the Abyss. The runes went last before. They multiply the items by 3.4 to 6.1 and are seldom used. Of 24 crafts that are too large with everything, 8 are too large with one mark and the runes as well. On three of these the runes without a mark are too large too; on three the plan with a mark and no rune costs less (up to 2.2 times); and on two it costs the same.
+- **Time.** All searches share the one limit. One that can still be made smaller gets 45 in 100 of what is left. In a hurry the runes go first and come back when there is time; where the time ran out on one search the next is the smallest, which gets three tenths of the whole at least.
+- **The first plan is a poor one** (132,138 ex on that staff, 41 times the best), and takes nearly all of the solving time. The rounds after it are quick, so it always gets some (`grace`).
+- Steps that do the same are told apart by a number first, no longer by a text of all their results. That takes a second off the largest crafts.
+
+At the page's limit of six seconds, on a quiet machine (others used at most four of its ten cores):
+
+| Craft | Section 7 | Now |
+|---|---|---|
+| Staff of the review: Forgemarks, runes, a bone, the Abyss | 132,138 ex, 11.2 s | 3,229 ex, 3.2 s (one mark, no runes) |
+| Boots of the review | 1,085,974 ex, 24.6 s; or none, 16.7 s | 22,434 ex, 7.4 s (no mark, no runes, no Abyss) |
+| Amulet of the review | 427,818 ex, 20.2 s | 11,268 ex, 9.0 s (no mark, no Abyss) |
+| Ring, four T2 from a fresh base | 26,608 ex, 1.0 s | 26,605 ex, 1.9 s |
+| Ring to finish, another one 4,000 ex | 27,778 ex, 4.4 s | 27,536 ex, 4.7 s |
+| The same ring, no other one to buy | 43,954 ex, 5.7 s | 43,912 ex, 6.1 s |
+| Two-hand mace, not finished | 531,131 ex, 6.7 s | 529,320 ex, 7.1 s |
+| Ring, five wanted | 40,590 ex, 6.1 s | 40,595 ex, 6.1 s |
+| Quiver with a Forgemark, not finished | 3,377 ex, 8.8 to 9.2 s | 3,377 ex, 9.4 s |
+
+(The first three "before" are the review's measurements, on a busier machine.) 85 crafts with every tool priced, the review's 45 and 40 new ones: 3.4 s in the middle, nine in ten at most 6.5, the longest 9.2; before that 3.8, 16.1 and 35.2. For 26 of them the plan is cheaper now. For one it is 7 per cent dearer: the old one used a rune, and in a hurry the runes go first. For another the plan is the same and its number higher (8.1). One has no plan any more: a crossbow that took 35 s for a plan of 31 million ex. Its smallest search takes four seconds to list, and the page offers a longer one. The amulet is near that edge: at a moment when the machine was busy it got no plan either, after 6.1 s.
+
+The second search and the weighing are what is left of the overrun. The quiver's second search has 130,725 items; it is begun when four seconds are left, and its first round of solving takes three by itself.
+
+### 8.4 Data
+
+`client-facts.js` has the range of every value of what an essence or alloy adds. `fix_essences` takes it from there, and the test compares every text with it (1,943 pairs of a base and an outcome, 1,817 with numbers).
+
+| Essence | On | Was | Is |
+|---|---|---|---|
+| Perfect Essence of Sorcery | wands | +3 to Level of all Spell Skills | +2 |
+| | staves | +5 | +3 |
+| Transcendent Alloy | wands, foci | 39–47% increased Cast Speed, 11–16% of Elemental Damage as Extra Cold Damage | 26–31%, 7–11% |
+| Essence of Horror | gloves, boots | 100% increased effect of Socketed Items | 60% |
+| The Runebinder's Alloy | sceptres | +4–5 maximum stacks of Puppet Master | +3–4 |
+
+### 8.5 Done differently from the review
+
+- **Item 1:** its trial patch takes levels from Greater orbs or from plain ones, by a switch. Here the shares are those of the plan. And the number that is given out is measured.
+- **Item 2:** its trial patch keeps the last step. Here the false complaint is gone as well. Asked for was to refuse any plan below its own lower limit. That would lose good plans on small bases: 31 of 261 small rings came out a little under it, and without them the ring cost up to 2.8 times as much. So up to a tenth under the limit it is the limit that goes. Beyond that the plan does, and at times it was a good one: on 4 of 2,000 made-up rings from a fresh base.
+- **Item 3:** more than asked for in one point: the runes go before the last Forgemark, also without a limit of time.
+- **Item 11:** a tenth mistake of the list, a mark on the highest of several blockers of one kind, cannot change a plan: there is never more than one of a kind on an item.
+
+### 8.6 Verification
+
+**A fresh campaign on the final code** (after it only comments and the wording of a note were changed). 336 plans on real bases from four new seeds, half of them with the omen in the plan. The generator of the crafts and the rules they are measured with are the review's, not the planner's. No plan came to an item that it does not know, none ended badly, and none costs less than its own lower limit. 334 are measured to one part in a hundred or better:
+
+| Plans | | Real cost against the number given out, on average | Root mean square | The same for the plan's own calculation | Surely over 2 % too low | Surely over 2 % too high |
+|---|---|---|---|---|---|---|
+| with the omen | 166 | −0.3 % | 1.3 % | 1.4 % | 1 | 5 |
+| without it | 168 | −0.2 % | 1.1 % | 1.1 % | 0 | 2 |
+
+The ten largest differences that are left:
+
+| Real against given | Given, ex | Really, ex | Omen | Craft |
+|---|---|---|---|---|
+| −13.3 ± 0.9 % | 16,837 | 14,601 | no | Chaos Wand, item level 70: 2 to keep, 3 to remove, 2 to add |
+| −9.9 ± 0.9 % | 7,923 | 7,139 | yes | Helmet (DEX), item level 86: 1 to keep, 3 to remove, 2 to add |
+| −5.6 ± 0.7 % | 12,908 | 12,183 | yes | Physical Wand, item level 82: 2 to keep, 3 to remove, 1 to add |
+| +5.5 ± 0.7 % | 3,051 | 3,218 | yes | Boots (DEX), item level 86: 2 to keep, 4 to remove, 2 to add |
+| −4.3 ± 0.7 % | 1,318 | 1,262 | yes | Bow, item level 86: 2 to keep, 3 to remove, 1 to add |
+| −4.0 ± 0.7 % | 1,336 | 1,283 | yes | Staff, item level 36: 2 to keep, 3 to remove, 0 to add |
+| −3.7 ± 0.9 % | 1,067 | 1,027 | yes | Fire Staff, item level 45: 1 to keep, 3 to remove, 0 to add |
+| −3.5 ± 0.7 % | 1,943 | 1,876 | yes | Fire Wand, item level 82: 1 to keep, 0 to remove, 3 to add |
+| −2.9 ± 0.4 % | 1,316 | 1,277 | no | Lightning Wand, item level 60: 0 to keep, 2 to remove, 2 to add |
+| −2.7 ± 0.6 % | 112 | 109 | yes | Body Armour (STR/INT), item level 83: 1 to keep, 4 to remove, 0 to add |
+
+Nine of the ten are too high. The one that is too low, the boots, shows what the weighing cannot promise: 212 tries said 0.5 ± 1.5 per cent, and it takes a few thousand to find the 5.5 (both sets of rules then agree on it). 14 numbers were raised, three of them for nothing or by too much (by 1, 1 and 14 per cent; really 0, 0 and 3). The two campaigns before this one, on versions that differ in small things, had 330 and 336 plans, and no number that was surely over 2 per cent too low. In all there were 2,012 plans for this section, and the one unsound plan of point 12 was among them.
+
+**Small made-up bases, everything worked out exactly** (the review's script, seven kinds of base, 40 crafts each, a new seed): the real cost is at most 4.4 per cent above the number given out. For three of the kinds the same crafts were run on the code of section 7: there it was up to 33 per cent. One plan of the 280 has no end, one without the omen (8.7). 80 are called proven; for 7 of them a player who sees the very modifiers can do better by over a tenth of a per cent, once by a lot. That is what the note on the averages is about.
+
+**Planted mistakes.** 77 were planted one by one in the changed code, the nine that survived the review among them. The tests find all of them. Eleven were found only after a test had been added or sharpened for them: *what the check counts on is so on every real item* came out of that.
+
+**The scripts of the review**, on the final code: the sceptre is stated at 4,171 ex and costs 4,131 ± 139 (4,000 tries, two standard errors), the staff 814 and 796 ± 24. The ring of the impossible cost: 13.03 ex, not proven, limit 12.87. Of 3,000 random small rings (three seeds) none costs less than its limit or lacks a first step. The mace that never ended: all of 2,000 tries end. The gloves with the hidden prefix: code, `unrevealed` and sentence are there. A jewel is proven with the omen priced. Plans cut short at any moment: 159, all sound in 6,360 tries.
+
+**The suite**: 457 tests on the final tree, held against the client's export too. With the default seed and with 105 none fails (one is marked as a known defect: 15 bases without real weights). With 4711 and 7701 one ran out of its minute, *on 30 random crafts in three markets*: it plays a shield that takes 28,000 steps a try 250 times, and the machine was busy. By itself it passes with both. One older test that hung on a lucky seed no longer does: *on random crafts that are after a desecrated modifier, with a chance for the reveal* goes on until it has seen enough.
+
+**Data**: 1,943 pairs of a base and an outcome held against the client's table, 1,817 of them with numbers.
+
+### 8.7 What is still open
+
+- **What the omen leaves behind** (8.1, third point) is not in the model. The number is measured instead of made right.
+- **A number that is too high stays so.** Without the omen a plan is not weighed at all; its number goes by the averages of the pool.
+- **An error that sits in a rare and very dear turn** can go unseen, and so can one that the time does not suffice for: then the weighing says that it may be chance.
+- **The limit of time is no hard one** (8.3).
+- **A plan without the omen is not checked as `solverEnds` checks one with it.** On a made-up ring with three other prefixes, one of them of a suffix's group, such a plan comes to items on which its step can do nothing, because no prefix is left that could come. On the bases of the game only jewels have a group on both sides, and there the pools are large; none of about 3,000 plans on them had it.
+- **A modifier of the starting item that the data does not know** is counted among the others that can roll, except by the notes of the levels.
+
+### 8.8 What the page has to change
+
+Nothing for the cost: `plan.expected` is the number to give to a person. The rest, by weight:
+
+1. **The items' own numbers.** `steps[].toGo` and `expectedCounts` already go with a raised cost. Whatever the page takes from `plan.solution` by itself (`V`) does not: times `plan.expected / plan.calculated`.
+2. **No "none below" for a plan that was worked out with less.** The engine sets `whittling.atBest` to null when it left something out for size. When the page itself searches without the runes and hands that plan on for want of time, the limit is one for a craft without runes: it has to go there too. The page's own exception for `marksPerItem`, `abyss` and `runesDropped` is no longer needed.
+3. **The hidden modifier on the wrong side.** `position.unrevealed` is now true there as well, with `unrevealedSide`, and `unrevealedWanted: false`. "Don't reveal it yet" is not the point then: there is no need to reveal it, for it cannot become the wanted one. (`unrevealedWanted: true`: as before.)
+4. **`steps[].unlike` comes from the engine**: `[{step, range, lowest, mods | counts}]`. The page's own loop over the solution can go. As long as it is there it does no harm, for it adds only what is not in the list; one test takes it for granted that the engine sets none.
+5. **`levels.counts[].by`**: `[{side, what, of, count}]`, of each kind how many are below the level: another prefix or suffix, a modifier in the way, one marked for removal. With three and more unwanted modifiers two different items could read the same without it.
+6. **`whittling.refused`**: the search with the omen came to no plan that is sure to end, or to one that costs less than it can. The words for "a cheaper plan may exist" fit.
+7. **A note is in `caveats`** where the cost was raised. `plan.calculated` and `plan.weighed` are there to show more of it.
+8. **The new values** (8.4) in pasted items: Perfect Essence of Sorcery gives a wand +2, no longer +3. One test of the page pastes the old line.
+9. **Time.** At a limit of six seconds the answer can take up to 9.7 s on this machine, and playing it out comes on top.

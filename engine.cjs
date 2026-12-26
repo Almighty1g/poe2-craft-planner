@@ -206,7 +206,7 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
   // Which prices decide the plan. That solves the craft again for every tool, so it has a time limit of its own (sensitivityMs, 0 for
   // none); sensitivityLeftOut names the tools there was no time for.
   const moved = sensitivity ? E.solverSensitivity(plan.solution, {maxMs: sensitivityMs, ...(maxStates ? {maxStates} : {})}) : null;
-  return {ok: true, expectedExalted: plan.expected, positions: plan.positions, conditional: plan.conditional,
+  return {ok: true, expectedExalted: plan.expected, calculatedExalted: plan.calculated, weighed: plan.weighed, positions: plan.positions, conditional: plan.conditional,
     simulated: sim && {asked: sim.asked, trials: sim.trials, completed: sim.completed, cut: sim.cut, allFinished: sim.allFinished,
       meanExalted: sim.mean, standardErrorExalted: sim.standardError, marginExalted: check.margin, reasons: sim.reasons, counts: sim.counts,
       agrees: check.agrees, verdict: check.verdict, note: check.note},
