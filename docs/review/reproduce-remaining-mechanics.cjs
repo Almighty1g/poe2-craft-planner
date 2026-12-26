@@ -55,6 +55,20 @@ const EXAMPLES = {
       `   cost V = orb + l x (fresh amulet + V) + (1 - h - l) x essence, so V = (${orb} + l x ${base} + (1 - h - l) x ${greater}) / (1 - l)`);
     show(E, C, E.solvePlan(C), (orb + low * base + (1 - hit - low) * greater) / (1 - low));
   },
+  'emotion-order'() {
+    // A Rare Ruby with two prefixes to keep and one suffix that may stay or go; it wants Life Regeneration, a suffix.
+    const orb = 1, price = 20.33, E = engine({'Liquid Disgust': price}), ruby = baseNamed(E, 'Ruby'), want = modNamed(ruby, '#% increased Life Regeneration rate'), taken = new Set(want.groups);
+    const pick = (side, n) => ruby.mods.filter(m => !m.des && !m.essOnly && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n);
+    const prefixes = pick('prefix', 2), [other] = pick('suffix', 1), flat = (m, more) => Object.assign(E.flatten(m, 0), more || {});
+    const C = context(E, ruby, {keep: prefixes.map(m => flat(m)).concat([flat(other, {must: false})]), want: [flat(want, {must: true})], rarity: 'rare', leftovers: true, atLeast: 3});
+    const on = new Set([...prefixes, other].flatMap(m => m.groups)), pool = ruby.mods.filter(m => !m.des && !m.essOnly && m.type === 'suffix' && !m.groups.some(g => on.has(g))), h = 1 / pool.length;
+    say('A Liquid Emotion on a jewel, and why something comes before it: a Rare Ruby with two prefixes to keep, one other suffix, Life Regeneration (a suffix) wanted.',
+      `   Liquid Disgust at once takes any of the three modifiers: a kept prefix two times in three.`,
+      `   An Exalted Orb first can only land on the suffix side. It gives one of ${pool.length} suffixes, all of the same weight here, so the wanted one with h = 1/${pool.length} (finished).`,
+      '   Otherwise the suffix side is full, the emotion can only take a suffix, and the jewel is finished for certain.',
+      `   cost = orb + (1 - h) x emotion = ${orb} + ${(1 - h).toFixed(6)} x ${price}`);
+    const plan = E.solvePlan(C); show(E, C, plan, orb + (1 - h) * price);
+  },
 };
 
 const asked = process.argv.slice(2), unknown = asked.filter(n => !EXAMPLES[n]);

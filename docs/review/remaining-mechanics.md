@@ -5,7 +5,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | # | Mechanic | PR | Last code commit | Status | Open questions |
 |---|---|---|---|---|---|
 | 1 | Essences below the level of their modifier | #31 | `0a931a4` | built, planned by default, labelled "not confirmed" | does it hold in 1.0, and for Perfect Essences and alloys? |
-| 2 | Emotions on jewels | | | next | |
+| 2 | Emotions on jewels | #32 | `aa9f233` | built, planned by default; one part labelled "not confirmed" | on a full side, does the removal come from the emotion's side; what decides between the two modifiers of Potent Liquid Ferocity; do Crystallisation omens act on emotions |
 | 3 | Forgemark upgrades (Upgrading Forgemarks) | | | to do | |
 | 4 | Essence of the Abyss | | | to do | |
 | 5 | Adding a rune socket as a plan step | | | to do | |
@@ -129,3 +129,82 @@ Not covered: whether the game really does this in 1.0.
 - **The evidence is one report.** It is from 0.5, for one Greater Essence, and does not state the item's level (only "Act 2"). Two minutes in game settle it: a Greater Essence on any low-level Magic item.
 - **Perfect Essences and alloys** are carried along by analogy. A guide that says "item level 72" may have read a data column; it may also be right.
 - **Try to break:** a crafted modifier above the item's level on a starting item that is then lost (it should be put back by the essence); a target that both rolls at a low tier and needs the essence for the wanted one, on a full item; two targets that each need an essence on a low-level item (one crafted slot, so there must be no plan without Astrid's Creativity).
+
+---
+
+## 2. Liquid Emotions on jewels
+
+Pull request #32, branch `feat/jewel-emotions`, on `feat/essences-below-level` (#31). Last code commit `aa9f233`.
+
+### 2.1 The rule
+
+| Claim | Mark | Where to check |
+|---|---|---|
+| "Removes a random modifer and Augments a Rare Basic Jewel with a new guaranteed Crafted modifier"; the Ancient ones the same on "a Rare Time-Lost Jewel". | [game text] | Item text of any Liquid Emotion (the typo is the game's). |
+| Each emotion adds one fixed modifier per jewel colour, a prefix or a suffix. Potent Liquid Ferocity and the two Contempts have one of each. | [game text] | The client's table of emotion outcomes; its sides and families are in `renderer/client-facts.js`. |
+| One crafted modifier per item, so a second emotion is refused. | [game text] | Glossary, *Crafted Modifiers*; message "This item already has a crafted Mod". |
+| A modifier goes even when a slot is open. | [game text] by its wording, [players] for one worked example | Item text; a guide from patch 0.5. |
+| With two prefixes and two suffixes on the jewel, a suffix emotion removes a suffix. | [players] | A guide for patch 1.0 says so for Liquid Disgust on a Sapphire. The same is reported for essences. Code `emotion_side`. |
+| Which modifier goes is equally likely among those it can remove. | [assumed] | As for essences and Chaos Orbs. |
+| A modifier of the same family on the jewel makes the game refuse the emotion. | [assumed] from the essences | Message "This item already has a mod of this type". |
+| The Crystallisation omens do not act on emotions. | not known, so not used | Their text names "Alloy, Perfect or Corrupted Essence". |
+
+### 2.2 What changed
+
+- **Data.** `build_client_facts.py` derives `CLIENT_FACTS.emotions` from the client's table: for every emotion the kind of jewel, and per colour the side and the modifier families. `build_data.py` (`add_emotions`) finds the jewel's own modifier with that side and family and notes the emotion on it, as an entry of `ess` with `kind: "r"` and `emotion: true`. Where that does not settle it, `EMOTION_TEXT` has the text the game shows: 12 modifiers the jewel cannot roll (new entries, `essOnly`, weight 0, ids `emotion_...`) and the larger radius of the four Time-Lost jewels. 71 outcomes in all. The rest of `data.js` is byte for byte what it was.
+- `craft-engine.js`: in the menu an emotion is one `essence_replace` step with `emotion: true`, `side: "any"`, and no omen. In `craftSpec` a full side takes the removal from that side for an emotion (an essence is still refused there without its omen). `simEssenceRecipe` skips emotions, so the tested strategies never use one; `targetReachable` counts them. `EMOTION_NOTE`.
+- `craft-solver.js`: the same rule in `solverOutcomes`; the code `emotion_side`, given only where the side is full, so `solverUnconfirmed` now takes the position; its note.
+- `tests/checker/rules.cjs`: which jewel an emotion is for, by name; an omen with an emotion is "not settled"; the removal from a full side is named as an assumption.
+
+Price keys: the 23 emotions that are planned, under the kind `ess` ("ess:Liquid Disgust"). They come with the price book's names because it reads them from the data; the live price source already asks for that category. No new action kind and no new state field.
+
+### 2.3 Design choices
+
+- **The essence step again, or a kind of its own?** The essence step. The rule differs in two points (no omen, the full side), and both fit in one flag. A page that shows Perfect Essences shows emotions without a change.
+- **The full side: refuse, as for essences without an omen, or rely on the report?** Rely on it, labelled. For essences the planner can name the side with an omen, so refusing costs nothing. For emotions there is no omen, and a full jewel with good modifiers on one side is what emotions are used for.
+- **Typed text or the client's families?** Families, wherever they point to one modifier, because a typed list goes stale unseen. A test holds the data against the client facts for all 26 emotions and 7 jewels.
+- **Ferocity and Contempt are left out.** Both add one of two modifiers. For Ferocity players report (three times, patch 0.5) that the new modifier takes the side of the removed one, which would decide the odds; nobody confirms it for 1.0. Contempt also changes how many modifiers fit.
+- **Dropped:** a separate caveat about jewel weights for emotions. Every plan on a jewel already says that its odds are not real; what an emotion *adds* is certain, and the note keeps the two apart.
+
+### 2.4 Order of operations
+
+- Needs: a Rare jewel, the crafted slot free, no modifier of the same family, something that can be removed.
+- **Before it: whatever fills its side.** With an open slot on its side the emotion can take a modifier of the other side; with the side full it cannot. So an Exalted Orb, which can only land on the open side, often comes first. This is entry SL7 of the order table.
+- After it: the crafted slot is taken for good unless that modifier is removed. A Fracturing Orb can still lock it.
+- In the state: nothing new. The position's counts per side decide what the step can remove, `solverCrafted` holds the crafted slot, blockers of the family close the step.
+
+### 2.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs emotion-order`
+
+A Rare Ruby: two prefixes to keep, one suffix that may stay or go, Life Regeneration (a suffix) wanted. Liquid Disgust 20.33 ex, Exalted Orb 1 ex, others may stay.
+
+- The emotion at once removes any of three modifiers: a kept prefix two times in three.
+- The Exalted Orb first: the prefix side is full, so it adds one of 23 suffixes (equal weights on jewels). With h = 1/23 that is Life Regeneration itself: finished.
+- Otherwise the suffix side is full, the emotion removes a suffix (50/50 which) and the Ruby is finished. This step carries `emotion_side`.
+
+Cost = 1 + (22/23) x 20.33 = **20.4461 ex**. Solver: 20.4461. Played out 20,000 times: 20.440, standard error 0.029.
+
+### 2.6 Tests
+
+`tests/jewel-emotions.test.cjs`, eight tests; all fail on #31:
+
+- *each jewel modifier ... names it*: all 26 emotions on all 7 jewels against the client facts, four outcomes named in the 1.0.0 patch notes checked by hand, the two-outcome ones left out.
+- *an emotion on a Rare jewel*: what goes and with which chances (slots open, side full, a fractured modifier), every refusal, no omen in any step, no essence on any jewel; and the checker's own answers.
+- *on 420 random walks over the seven jewels*: engine and checker agree on every step.
+- *the search's summary*: against the rule functions on eleven hand-made jewels.
+- *the order matters*: the worked example to 1e-9; using the emotion at once costs more than three times as much; the marks and notes; 3,000 crafts played out.
+- *a similar jewel where the emotion is not used*: at 2,000 ex the plan rolls instead; without a price the emotion is named as left out.
+- *a modifier that only an emotion gives*: planned, also through `planItem`; the tested strategies say they have no plan; two of them on one jewel are impossible.
+- *on random jewels*: 16 plans or more agree with the plan played out, basic and Time-Lost.
+
+Not covered: Diamonds (the planner has no such base), the five emotion outcomes that exist only for them, instilling amulets.
+
+Verification: whole suite with seeds 211, 212 and 213, the last on `5819296` (373 tests, 372 pass, the other is the known defect of the bases without weights). The commit after that only corrects a check in the last test, which took the note on emotions for a fault when the plan used a second emotion (seen with seed 313); that file passes with seeds 300 to 330. Against the engine of #31, 199 of 200 random crafts and all 6,000 scripts are identical; the one that differs is a Time-Lost Ruby, where the older engine takes the emotions in today's data for essences and offers them with an omen. 15 planted mistakes, all caught (two after a test or a check was improved).
+
+### 2.7 Weak points
+
+- **`emotion_side` decides the best orders.** If the game instead refuses a full jewel until the random pick lands on the right side, the outcome is the same; if it can remove from the other side and then fail, the "fill first" order is worth less. One try on a jewel with 2 + 2 settles it.
+- **Jewel weights are unknown**, so every number that contains a roll is only as good as "all equally likely". The order "fill, then emotion" does not depend on them; its price does a little.
+- **Time-Lost jewels** come from a different data source than the others and are assumed to hold two and two.
+- **Try to break:** `add_emotions` on a refreshed data file (it stops with a message when a family no longer points to one modifier); an emotion whose family is on the jewel as a *desecrated* modifier; a kept crafted modifier together with a wanted emotion modifier.
