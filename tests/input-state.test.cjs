@@ -325,3 +325,19 @@ test('saved crafts keep the new settings, and older ones load: a rune box was a 
   h.UI.applyCraft(old); h.UI.applyCraft(saved); assert.deepEqual([box('esslevel'), box('anyrune')], [false, true]);
   h.UI.applyCraft({...saved, mode: 'finish', runes: ['astrids', 'nonsense', 3], picks: []}); assert.deepEqual([box('hasserles'), box('hasastrids')], [false, true]);
 });
+
+test('a mod tagged as on the item asks for its tier, which the plan goes by; one to add starts on T1', () => {
+  const h = loadUI(), id = '5042', tier = () => h.row(id).tier.value; h.context.setMode('finish');
+  h.tag(id, 'junk'); assert.equal(tier(), '-1'); h.generate(); assert.match(h.element('#warn').textContent, /Choose an actual tier/); assert.equal(h.calls.length, 0);
+  h.tag(id, 'add'); assert.equal(tier(), '0'); h.tag(id, null, 3); h.tag(id, 'keep'); assert.equal(tier(), '3', 'a tier picked by hand stays');
+  h.import(['+135 to maximum Life']); const read = tier(); assert.notEqual(read, '-1'); h.tag(id, 'junk'); assert.equal(tier(), read, 'so does one read from the item');
+});
+
+test('have it, want it better: the mod that is there goes and the better tier is wanted', () => {
+  const h = loadUI(), life = byName('1', '+# to maximum Life'), mana = byName('1', '+# to maximum Mana'); h.element('#base').value = '1'; h.element('#ilvl').value = '30'; h.context.setMode('finish');
+  h.tag(life, 'up', 4); assert.equal(h.row(life).up.value, '3', 'one tier better to begin with'); h.tag(mana, 'junk', 8);
+  assert.deepEqual([...h.UI.selectedFinish().map(m => `${m.id} ${m.role} ${m.tierIdx}`)].sort(), [`${life} junk 4`, `${life} add 3`, `${mana} junk 8`].sort());
+  h.generate(); assert.equal(h.element('#warn').textContent, ''); const C = h.calls[0]; assert.equal(C.start.mods.find(m => m.id === life).ti, 4); assert.equal(C.targets.find(t => t.id === life).tierIdx, 3); assert.equal(C.targets.length, 1);
+  h.shareReload(); assert.deepEqual([h.row(life).role.value, h.row(life).tier.value, h.row(life).up.value], ['up', '4', '3']);
+  h.row(life).up.value = '4'; h.generate(); assert.match(h.element('#warn').textContent, /pick a better tier than the one you have, or tag it “keep”/);
+});

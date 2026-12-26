@@ -37,8 +37,9 @@
   .modbody{display:flex;flex-direction:column;gap:4px;min-width:0}
   select.tiersel{background:#120d07;color:var(--gold2);border:1px solid var(--line);border-radius:6px;
     padding:3px 6px;font-size:11.5px;max-width:100%}
-  .finishrow{display:flex;gap:6px;flex-wrap:wrap}
-  select.rolesel{background:#120d07;color:var(--txt);border:1px solid var(--line);border-radius:6px;
+  .finishrow{display:flex;gap:6px;flex-wrap:wrap} .finishrow select.tiersel:has(option[value="-1"]:checked){border-color:var(--gold)}
+  .uplab{display:none;font-size:12px;color:var(--gold2)} .finishrow:has(option[value="up"]:checked) .uplab{display:inline-block}
+  select.rolesel,select.uptier{width:auto;background:#120d07;color:var(--txt);border:1px solid var(--line);border-radius:6px;
     padding:3px 6px;font-size:11.5px}
   .badge-keep{color:var(--green)} .badge-junk{color:var(--red)}
   .pill{display:inline-block;font-size:10.5px;color:#0e0b07;background:var(--gold);border-radius:20px;padding:1px 7px;margin-left:6px;vertical-align:middle}
@@ -333,8 +334,10 @@ function renderMods(){
             <option value="none">— not on item</option>
             <option value="keep">✓ have it · keep</option>
             <option value="junk">✕ have it · remove</option>
+            <option value="up">⬆ have it · want it better</option>
             <option value="add">＋ want to add</option>
           </select>${tierSelHtml(m,"actual tier for existing mods, minimum accepted tier for targets")}
+          <label class="uplab">I want <select class="uptier" data-id="${m.id}" title="the lowest tier you'll accept">${m.tiers.map((t,i)=>`<option value="${i}">${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select></label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="crafted"> Crafted</label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="fractured"> Fractured</label>
           ${mustBox(m)}
@@ -349,7 +352,7 @@ function renderMods(){
         ${mustBox(m)}
       </div></div>`;
   };
-  const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each: keep / remove / add)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier)";
+  const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each mod, then pick the tier it has)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier)";
   const sufHint=canSocketAugment(b)?hint.replace("max 3","max 3, or 4 with Serle's Triumph"):hint;
   const col=(title,arr,h=hint)=>`<div class="modcol"><h3>${title} <span style="color:var(--muted);font-weight:400">${h}</span></h3>`+
     arr.map(row).join("")+`</div>`;
@@ -525,7 +528,7 @@ function selectImportedMod(m,line,flags){
   if(mode==="finish" && rs) rs.value="keep";
   else if(cb) cb.checked=true;
   const ts=modcols.querySelector(`select.tiersel[data-id="${m.id}"]`);
-  if(ts) ts.value=String(ti); // -1 is an explicit unresolved option, never a T1 fallback.
+  if(ts){ ts.value=String(ti); ts.dataset.chosen="1"; } // -1 is an explicit unresolved option, never a T1 fallback.
   setModFlags(m.id,flags||{});
   return ti;
 }
@@ -572,7 +575,7 @@ function importItemText(text){
   if(mode==="finish") $("#rarity").value=["magic","rare"].includes(rarity)?rarity:"unknown";
   modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{cb.checked=false;});
   modcols.querySelectorAll('select.rolesel').forEach(rs=>{rs.value="none";});
-  modcols.querySelectorAll('select.tiersel').forEach(ts=>{ts.value="0";});
+  modcols.querySelectorAll('select.tiersel').forEach(ts=>{ts.value="0"; delete ts.dataset.chosen;});
   const metadata=/^(?:Item Class:|Rarity:|Item Level:|Requirements:?$|Level:|Str:|Dex:|Int:|Strength:|Dexterity:|Intelligence:|Quality:|Armour:|Evasion Rating:|Energy Shield:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Sockets:|Rune Sockets:|Stack Size:|Corrupted$|Sanctified$|Mirrored$|Unidentified$|Note:|Right click|Shift click|Place into)/i;
   // Full item headers precede Item Level. A fragment without headers is treated as explicit lines.
   const from=ilIndex>=0?ilIndex+1:rarityIndex>=0?rarityIndex+3:0;
@@ -608,7 +611,16 @@ $("#ilvl").addEventListener("input",()=>{ if(typeof cancelPendingSimulation==="f
 $("#rarity").addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); });
 modcols.addEventListener("change",event=>{
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
-  const id=event.target?.dataset?.id;
+  const id=event.target?.dataset?.id, list=event.target?.classList;
+  // A mod that is on the item has the tier it has, and the plan goes by it: by its level, for Omen of Whittling. So a tag
+  // set by hand asks for the tier; only a mod to add starts on T1.
+  if(list?.contains("tiersel")) event.target.dataset.chosen="1";
+  if(list?.contains("rolesel")){
+    const tier=modcols.querySelector(`select.tiersel[data-id="${id}"]`), have=["keep","junk","up"].includes(event.target.value);
+    if(tier&&!tier.dataset.chosen) tier.value=have?"-1":"0";
+  }
+  // "Want it better" starts one tier above the one that is there.
+  if(list?.contains("tiersel")||list?.contains("rolesel")){ const up=modcols.querySelector(`select.uptier[data-id="${id}"]`), has=modcols.querySelector(`select.tiersel[data-id="${id}"]`); if(up) up.value=String(Math.max(0,+has.value-1)); }
   if(id && event.target.classList?.contains("modflag")) importFlags[id]=readModFlags(id);
   renderImportReview();
 });
@@ -664,6 +676,11 @@ function selectedFinish(){
     const id=rs.dataset.id, mod=b.mods.find(m=>m.id===id);
     const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
     const f=flatten(mod, ts&&ts.value!==""?+ts.value:-1); f.role=rs.value;
+    // "Have it, want it better" is a mod to remove and the better tier to add, for the planner as for the item.
+    if(rs.value==="up"){
+      const better=flatten(mod,+modcols.querySelector(`select.uptier[data-id="${id}"]`).value);
+      rows.push(Object.assign(f,readModFlags(id),{role:"junk",up:true}),Object.assign(better,readMust(id),{role:"add"})); return;
+    }
     Object.assign(f,readModFlags(id),rs.value==="add"?readMust(id):{});   // a kept mod is always a must
     rows.push(f);
   });
@@ -702,6 +719,8 @@ $("#go").addEventListener("click",()=>{
     const rows=selectedFinish();
     const keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"), targets=rows.filter(r=>r.role==="add");
     if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
+    const same=junk.find(j=>j.up&&targets.some(t=>t.id===j.id&&t.tierIdx>=j.tierIdx));
+    if(same){warn.textContent=`“${same.name}” (${same.tierLabel}): pick a better tier than the one you have, or tag it “keep”.`;return;}
     const rarity=$("#rarity").value;
     const goal=goalOptions(keepers.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
     const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast}));
@@ -753,7 +772,7 @@ function captureCraft(){
     modcols.querySelectorAll("select.rolesel").forEach(rs=>{
       if(rs.value==="none")return;
       const id=rs.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-      picks.push({id,role:rs.value,ti:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id),...readMust(id)});
+      picks.push({id,role:rs.value,ti:ts&&ts.value!==""?+ts.value:-1,...(rs.value==="up"?{want:+modcols.querySelector(`select.uptier[data-id="${id}"]`).value}:{}),...readModFlags(id),...readMust(id)});
     });
   } else {
     modcols.querySelectorAll("input[type=checkbox]:checked:not(.modflag)").forEach(cb=>{
@@ -797,18 +816,19 @@ function applyCraft(c){
   const seen=new Set();
   c.picks.forEach(p=>{
     const m=b.mods.find(m=>m.id===p.id);
-    if(!m||seen.has(p.id)||nextMode==="finish"&&!["keep","junk","add"].includes(p.role)){
+    if(!m||seen.has(p.id)||nextMode==="finish"&&!["keep","junk","add","up"].includes(p.role)){
       importIssues.push({key:importIssues.length,line:`Saved modifier ${String(p.id)} needs review.`,candidates:m?[m.id]:[],flags:{},resolution:null});return;
     }
     seen.add(p.id);
     const mustEl=modcols.querySelector(`input.modflag[data-id="${p.id}"][data-flag="must"]`); if(mustEl) mustEl.checked=p.must===true;
     if(nextMode==="finish"){
       const rs=modcols.querySelector(`select.rolesel[data-id="${p.id}"]`); if(rs)rs.value=p.role;
+      if(p.role==="up"){ const up=modcols.querySelector(`select.uptier[data-id="${p.id}"]`); if(up) up.value=m.tiers[p.want]?String(p.want):"0"; }
     } else {
       const cb=modcols.querySelector(`input[type=checkbox][data-id="${p.id}"]`); if(cb)cb.checked=true;
     }
     const ts=modcols.querySelector(`select.tiersel[data-id="${p.id}"]`);
-    if(ts) ts.value=Number.isInteger(p.ti)&&m.tiers[p.ti]?String(p.ti):"-1";
+    if(ts){ ts.value=Number.isInteger(p.ti)&&m.tiers[p.ti]?String(p.ti):"-1"; ts.dataset.chosen="1"; }
     setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true});
   });
   updateConflicts(); renderImportReview();
