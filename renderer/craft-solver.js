@@ -148,7 +148,7 @@ function solverModel(C,opts){
   // ends on a Rare item that has a slot open for it on its side (reserve) and no desecrated modifier in the way.
   const pending=C.desChance==null?craftDesToAdd(C):null;
   const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,lines:null,named:[...mustGo.values()],hits,
-    des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?augmentSockets(base):0};
+    des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?augmentSockets(base):0,runesFixed:C.runeSteps?solverRuneBits(C.runesFixed):0};
   // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
   // before solving. They were not asked for, so they have to go.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d","",groupKey(m)); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
@@ -629,7 +629,8 @@ function solverOutcomes(M,s,a){
     }
     case "socket": {
       // A rune in a new socket: each once, as many as the item has room for. The item's limits are wider from then on.
-      const bit=1<<SOLVER_RUNES.indexOf(a.rune); if(s.rn&bit || solverRunes(s).length>=M.sockets) return null;
+      // (One that the craft takes to be in every item fills a socket as well.)
+      const bit=1<<SOLVER_RUNES.indexOf(a.rune), full=s.rn|M.runesFixed; if(full&bit || (full&1)+(full>>1)>=M.sockets) return null;
       const u=solverClone(s); u.rn|=bit; return [[1,u,AUGMENT_RUNES[a.rune]+" in a new socket"]];
     }
     case "fracture": {
@@ -1474,7 +1475,7 @@ function solverUnconfirmed(M,s,a,locks){
   // (The Reforge turns one mark after another: this step is about the first of those on the item.)
   const lifted=!live?-1:a.kind==="mark"&&solverLifts(a)?(a.cls.up!=null?a.cls.up:a.cls.lock):a.kind==="reforge"&&s.up?solverNextUpgrade(M,s):-1;
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
-  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && solverRunes(s).length?"two_runes":null,
+  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null].filter(Boolean);
 }
@@ -1599,11 +1600,13 @@ function solverCaveats(C,R){
   }
   if(menu.some(a=>a.two)) out.push(GREATER_EXALTATION_NOTE);
   if(menu.some(a=>a.minLvl>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
-  const sockets=menu.filter(a=>a.kind==="socket"), free=[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(r=>r && !(C.runeSteps||[]).includes(r));
+  const sockets=menu.filter(a=>a.kind==="socket"), free=C.runeSteps?C.runesFixed||[]:[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean);
   if(sockets.length) out.push(runeNote(C,sockets.map(a=>a.rune)));
   // (A rune the craft asks for that is no step of the plan: it has no price, or runes were not to be steps.)
   if(free.length) out.push(`The plan takes ${free.map(r=>AUGMENT_RUNES[r]).join(" and ")} to be in every item from the start, a fresh base too, and leaves the cost out.`);
-  if(R.M.capOf.length>3 && R.states.some(s=>s!==SOLVER_DEAD && s.rn===3) && solverHolds(R,s=>s.rn===3) || C.extraSuffix && C.extraCrafted && free.length===2) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
+  for(const r of C.runesLeft||[]) out.push(`${AUGMENT_RUNES[r]} is left out of the plan: this item has a socket for one rune only${priceSource(AUGMENT_RUNES[r])==="guess"?", and it has no price":""}.`);
+  // (Both in one item, whether the plan sockets them, the item had them, or the craft takes one to be there.)
+  const fixed=solverRuneBits(free); if(fixed===3 || solverHolds(R,s=>s!==SOLVER_DEAD && (s.rn|fixed)===3)) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
   out.push("Modifiers that are neither wanted nor in a wanted modifier's way are counted, not named. For the part of the pool they take out of a roll the plan uses the average, so its cost can differ a little from the same plan played out on full items.");
   return out;
 }
@@ -1738,7 +1741,7 @@ function solverPlanOf(asked,opts){
   const passing=solverPassing(R);
   return {ok:true,expected:R.expected,positions:R.positions,converged:R.converged,
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
-    leftOut:G.leftOut,builtinPrices:dated,
+    leftOut:[...new Set(G.leftOut.concat((C.runesLeft||[]).map(r=>AUGMENT_RUNES[r]).filter(n=>priceSource(n)==="guess")))].sort(),builtinPrices:dated,
     // Forgemarks: how many per item the search considered (two unless that made it too large; 0: left out for size;
     // null: not a step of this craft, or without a price).
     marksPerItem:G.marksPerItem,

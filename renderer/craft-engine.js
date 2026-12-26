@@ -507,27 +507,35 @@ function runeLimits(C,runes){
 }
 // The limits of this item: those of the craft, or, when runes are steps, those its own sockets give.
 function itemCap(C,st){ return C.runeSteps?runeLimits(C,st&&st.runes):C.cap; }
+// The runes in an item of such a craft: those it keeps, and those that the craft takes to be in every item (runesFixed).
+// Each fills a socket, whether the plan pays for it or not.
+const runesIn=(C,runes)=>runeKeysOf([...(runes||[]),...(C.runesFixed||[])]);
 // Every set of runes an item of this craft can end up with, smallest first.
 function runeSets(C){
-  const own=startRunesOf(C), every=runeKeysOf(C.runeSteps.concat(own)), room=Math.max(own.length,augmentSockets(C.base));
-  return [[],...every.map(r=>[r]),every].filter((x,i,list)=>x.length<=room && list.findIndex(y=>y.join()===x.join())===i);
+  const own=startRunesOf(C), every=runeKeysOf(C.runeSteps.concat(own)), room=Math.max(runesIn(C,own).length,augmentSockets(C.base));
+  return [[],...every.map(r=>[r]),every].filter((x,i,list)=>runesIn(C,x).length<=room && list.findIndex(y=>y.join()===x.join())===i);
 }
 // The same craft with the runes as steps, or the craft itself when no rune is one. Which runes: those the craft asks for
 // (its options), those it cannot do without, or both (C.runes: true). usable(rune): has a price and is in the league. A
-// rune the craft asks for that is not usable stays what it was: on every item from the start, and not paid for.
+// rune the craft asks for that is not usable stays what it was: on every item from the start, and not paid for (runesFixed).
+// It fills a socket all the same. Where that leaves no room for another rune, on an item with one socket, the craft gets one of
+// them: the ones it can pay for if they do, else the first of the others that makes the goal an item. What it asked for and
+// does not get is named (runesLeft).
 function runeContext(C,usable){
   if(C.runeSteps || !canSocketAugment(C.base)) return C;
-  const asked=[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean), can=C.runes===false?[]:runeKeysOf(Object.keys(AUGMENT_RUNES).filter(usable));
-  const view=steps=>{ const fixed=asked.filter(r=>!steps.includes(r));
-    return Object.assign({},C,{runeSteps:runeKeysOf(steps),runesFixed:fixed,runeCaps:null,menu:null,startLegal:null,againItem:null,cap:limitsWith(C.base,fixed.includes("serles"),fixed.includes("astrids"))}); };
-  let steps=C.runes===true?can:asked.filter(r=>can.includes(r));
-  // Can the goal be an item that holds some of these runes, as many as fit into its sockets? (Whatever is in the starting
-  // item: a fresh base has none.)
-  const goalFits=runes=>[[],...runes.map(r=>[r]),runes].some(set=>{ const has=r=>set.includes(r) || asked.includes(r) && !runes.includes(r);
-    return set.length<=augmentSockets(C.base) && !craftGoalError(Object.assign({},C,{runeSteps:null,cap:limitsWith(C.base,has("serles"),has("astrids"))})); });
+  const asked=[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean), can=C.runes===false?[]:runeKeysOf(Object.keys(AUGMENT_RUNES).filter(usable)), sockets=augmentSockets(C.base), own=startRunesOf(C);
+  let steps=C.runes===true?can:asked.filter(r=>can.includes(r)), fixed=asked.filter(r=>!can.includes(r));
+  // Can the goal be an item that holds some of these runes next to the fixed ones, as many as fit into its sockets? (Whatever is
+  // in the starting item: a fresh base has none.)
+  const goalFits=(runes,fixed)=>[[],...runes.map(r=>[r]),runes].some(set=>{ const has=runeKeysOf(set.concat(fixed));
+    return has.length<=sockets && !craftGoalError(Object.assign({},C,{runeSteps:null,cap:limitsWith(C.base,has.includes("serles"),has.includes("astrids"))})); });
+  if(runeKeysOf(steps.concat(fixed)).length>sockets && fixed.length){
+    const ways=[...(steps.length?[[steps,[]]]:[]),...fixed.map(r=>[[],[r]])]; [steps,fixed]=ways.find(([s,f])=>goalFits(s,f))||ways[ways.length-1];
+  }
   // It cannot: with a rune that was not asked for? The fewest that make it an item.
-  if(C.runes==null && !goalFits(steps)) steps=[["serles"],["astrids"],["serles","astrids"]].map(x=>runeKeysOf(x.concat(steps))).find(x=>x.length>steps.length && x.every(r=>can.includes(r)) && goalFits(x))||steps;
-  return steps.length || startRunesOf(C).length?view(steps):C;
+  if(C.runes==null && !goalFits(steps,fixed)) steps=[["serles"],["astrids"],["serles","astrids"]].map(x=>runeKeysOf(x.concat(steps))).find(x=>x.length>steps.length && x.every(r=>can.includes(r)) && goalFits(x,fixed))||steps;
+  const left=asked.filter(r=>!steps.includes(r) && !fixed.includes(r) && !own.includes(r));
+  return !steps.length && !own.length && !left.length?C:Object.assign({},C,{runeSteps:runeKeysOf(steps),runesFixed:fixed,runesLeft:left,runeCaps:null,menu:null,startLegal:null,againItem:null,cap:limitsWith(C.base,fixed.includes("serles"),fixed.includes("astrids"))});
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
@@ -872,7 +880,7 @@ function craftSpec(C,st,a,keep){
       // text names a rarity; the glossary's example for the suffix has a Magic and a Rare item.
       if(!C.runeSteps || !C.runeSteps.includes(a.rune)) return {refusal:"unknown_policy_action"};
       if(st.runes.includes(a.rune)) return {refusal:"rune_already_socketed"};            // "Limited to 1"
-      if(st.runes.length>=augmentSockets(C.base)) return {refusal:"no_room_for_a_socket"};
+      if(runesIn(C,st.runes).length>=augmentSockets(C.base)) return {refusal:"no_room_for_a_socket"};
       return {rarity:st.rarity,socket:a.rune};
     }
     case "fracture": {
@@ -1201,9 +1209,11 @@ function craftGoalError(C){
   if(C.runeSteps){ let first=null; for(const set of runeSets(C)){ const e=craftGoalError(Object.assign({},C,{runeSteps:null,cap:runeLimits(C,set)})); if(!e) return null; first=first||e; } return first; }
   const policy=compileCraftPolicy(C,{}), g=craftGoal(C);
   // A wanted modifier that only an essence or alloy gives comes as the crafted modifier, and an item holds one (two
-  // with Astrid's Creativity). The check of the tested strategies does not know that; this one does.
+  // with Astrid's Creativity). That is also so for one whose wanted tier lies above this item's level: no orb gives it there.
+  // The check of the tested strategies does not know that; this one does.
   const wanted=policy.all.concat(policy.desTargets), must=m=>m.des?m.must!==false:(m.must!=null?!!m.must:!!m.isKeeper);
-  const onItem=t=>sMod(t,simTier(t),!t.des && !t.crafted && (C.base.mods.find(x=>x.id===t.id && !x.des)||{}).essOnly?{crafted:true}:undefined);
+  const byEssence=t=>(C.base.mods.find(x=>x.id===t.id && !x.des)||{}).essOnly || (!t.isKeeper && !targetRollable(C,t) && !targetUpgradable(C,t) && targetReachable(C,t));
+  const onItem=t=>sMod(t,simTier(t),!t.des && !t.crafted && byEssence(t)?{crafted:true}:undefined);
   const together=!simStateError({rarity:"rare",mods:wanted.map(onItem)},C.cap);
   // The bone that brings the desecrated modifier always takes the Mark of the Abyssal Lord away.
   if(craftDesToAdd(C) && wanted.some(isAbyssMark)) return "abyssal_mark_next_to_a_desecrated_modifier";

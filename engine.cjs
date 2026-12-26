@@ -146,13 +146,19 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
     message: stuck.map(t => t.ilvl > itemLevel
       ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence${essencesBelowLevel ? '' : ' within its level'}${E.markToolsFor(base).upgrading && itemLevel <= E.MARK_GRADES.upgrading.maxItemLvl ? ' or Upgrading Forgemark' : ''} gives it.`
       : `${t.name} (${t.tierLabel}) cannot roll on a ${base.name}, and no modelled tool adds it.`).join(' ')};
-  // A last check of the starting item against the rule functions themselves.
-  if (start && E.simStateError(C.start, C.cap))
+  // A last check of the starting item against the rule functions themselves, with the limits that its own runes give: those named
+  // in start.runes, and any it must have to hold what it holds.
+  const own = E.context.startRunesOf(C), has = r => own.includes(r);
+  if (start && E.simStateError(C.start, E.context.limitsWith(base, has('serles') || serlesTriumph, has('astrids') || astridsCreativity)))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
   const solved = solver === false ? undefined : solverAnswer(E, C, seed, solver || {});
-  const result = E.autoSimulate(C, {seed, ...search});
+  // The tested strategies know no sockets: they take a rune to be on every item or on none. For an item that has one they take it
+  // to be there. (They work on that one item and never start over, so a fresh base, which has none, does not come up.)
+  const more = (has('serles') && !serlesTriumph) || (has('astrids') && !astridsCreativity);
+  const CS = !more ? C : Object.assign(E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, {...runes, extraSuffix: serlesTriumph || has('serles'), extraCrafted: astridsCreativity || has('astrids')}), {league});
+  const result = E.autoSimulate(CS, {seed, ...search});
   const choice = result.best || result.bestConditional || null;
-  const recipeHtml = E.buildPolicyPlan(C, choice);
+  const recipeHtml = E.buildPolicyPlan(CS, choice);
   const summary = choice && {label: choice.S && choice.S.label, qualified: !!choice.qualified,
     conditional: !result.best, successRate: choice.rate, meanCostExalted: choice.mean,
     completedTrials: choice.completedTrials, counts: choice.counts,
