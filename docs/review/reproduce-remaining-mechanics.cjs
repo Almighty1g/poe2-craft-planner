@@ -23,9 +23,14 @@ const context = (E, base, {keep = [], remove = [], want = [], level = 82, rarity
   Object.assign(E.planContext(base, keep, remove, want, level, rarity, rarity === 'normal' ? 'custom' : 'finish', opts), {league: 'challenge'});
 const say = (...lines) => lines.forEach(l => console.log(l));
 const ex = x => `${Number(x.toFixed(4))} ex`;
+// Results that read the same (the new modifier's level makes the difference, or its group) as one, with their chances together.
+function together(results) {
+  const by = new Map(); for (const r of results || []) by.set(r.what, (by.get(r.what) || 0) + r.chance);
+  return [...by].map(([what, chance]) => ({what, chance}));
+}
 // The plan, item by item, then the solver's number, the hand-worked one, and the plan played out.
 function show(E, C, plan, byHand, trials = 20000) {
-  for (const s of plan.steps) say(`   ${s.item}` + (s.done ? '   [finished]' : `\n      -> ${s.step}, ${ex(s.price)}${s.unconfirmed ? '   (not confirmed: ' + s.unconfirmed.join(', ') + ')' : ''}`), ...(s.results || []).map(r => `         ${(100 * r.chance).toFixed(4)} %  ${r.what}`));
+  for (const s of plan.steps) say(`   ${s.item}` + (s.done ? '   [finished]' : `\n      -> ${s.step}, ${ex(s.price)}${s.unconfirmed ? '   (not confirmed: ' + s.unconfirmed.join(', ') + ')' : ''}`), ...together(s.results).map(r => `         ${(100 * r.chance).toFixed(4)} %  ${r.what}`));
   const sim = E.solverSimulate(C, plan.solution, trials, 12345, {});
   say(`   by hand     ${ex(byHand)}`, `   solver      ${ex(plan.expected)}`, `   played out  ${ex(sim.mean)} on average over ${sim.completed} of ${sim.trials} crafts (standard error ${sim.standardError.toFixed(4)})`);
   if (Math.abs(plan.expected - byHand) > 1e-6) { say('   DIFFERENT'); process.exitCode = 1; }
@@ -133,7 +138,7 @@ const EXAMPLES = {
       `   Modifiers of level ${line} or higher weigh ${high}: h = ${h.toFixed(6)}. The omen might take a kept one then, so the ring is bought again for ${again} ex.`,
       `   Any other has a lower level than the kept ones, and the next orb takes it. V = w + (1 - p - h) V + h (${again} + V), so V = (${omen} + ${orb} + h x ${again}) / p`);
     const plan = E.solvePlan(C); show(E, C, plan, (w + h * again) / p, 5000);
-    say(`   Without the omen: ${ex(E.solvePlan(C, {levels: false}).expected)}. The bound worked out first: with the omen, used on a single unwanted modifier, no plan costs less than ${ex(plan.whittling.atBest)}.`);
+    say(`   Without the omen: ${ex(E.solvePlan(C, {levels: false}).expected)}. The lower limit worked out first: however the omen is used, no plan costs less than ${ex(plan.whittling.atBest)}.`);
   },
 };
 
