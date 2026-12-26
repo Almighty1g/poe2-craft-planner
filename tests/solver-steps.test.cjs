@@ -3,7 +3,9 @@
 // 9. Omen of Greater Exaltation.  10. Starting from a bought item.  11. Desecration.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing} = require('./support/solver-kit.cjs');
+const {createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
+const {setPrices} = require('./support/fixed-prices.cjs');
+const near = (a, b, why, within = 1e-9) => assert.ok(Math.abs(a - b) < within * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`);
 
 // ---------- 9. Omen of Greater Exaltation in the search ----------
 
@@ -515,8 +517,8 @@ test('the solver offers a bone exactly when the rules allow it and it can give t
           assert.equal(!!model, !refused && fits, `${what}: rules ${refused || 'allow'}, the bone ${fits ? 'fits' : 'does not fit'} the wanted modifier`);
           if (model) bonesOffered++; else bonesRefused++;
         } else if (a.kind === 'reveal') { assert.equal(!!model, !refused && s.u === 1, what); if (model) reveals++; }
-        // Omen of Light: on a desecrated modifier that has to go, never on the wanted one or on one that can still become it.
-        else { assert.equal(!!model, !refused && !st.mods.some(m => E.simSatisfies(m, wanted)) && s.u === 0, what); if (model) lights++; }
+        // Omen of Light: on whatever desecrated modifier there is, revealed or not.
+        else { assert.equal(!!model, !refused, what); if (model) lights++; }
         if (!model) continue;
         const real = new Map(), mine = new Map();
         for (const o of E.craftOutcomes(C, st, a)) { const k = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(k, (real.get(k) || 0) + o.p); }
@@ -531,6 +533,50 @@ test('the solver offers a bone exactly when the rules allow it and it can give t
     }
   }
   assert.ok(bonesOffered > 60 && bonesRefused > 200 && reveals > 60 && lights > 20, `${bonesOffered} bones offered, ${bonesRefused} not, ${reveals} reveals, ${lights} uses of Omen of Light`);
+});
+
+// A small made-up base with a desecrated suffix D, a suffix X that only an essence gives, and the Mark of the Abyssal Lord on both sides.
+function desBase(name) {
+  const mark = side => ['mark' + side, side, [[1, 0]], {groups: ['EssenceAbyss'], essOnly: true, ess: [{n: 'Essence of the Abyss', lvl: 1, kind: 'r', alt: true, ti: 0}]}];
+  return madeUpBase(name, [...['p0', 'p1', 'p2'].map(id => [id, 'prefix', [[1, 100]]]), ...['s0', 's1'].map(id => [id, 'suffix', [[1, 100]]]), ['D', 'suffix', [[65, 1]], {des: true, faction: null}], ['X', 'suffix', [[1, 0]], {essOnly: true, ess: [{n: 'Perfect Essence of Haste', lvl: 1, kind: 'r', alt: false, ti: 0}]}], mark('prefix'), mark('suffix')]);
+}
+// Two prefixes to keep, two suffixes to remove; D wanted, and what else is named.
+function desCraft(name, prices, wanted, opts) {
+  const E = createEngine(), base = desBase(name), flat = id => E.flatten(base.mods.find(m => m.id === id), 0); setPrices(E, {'Exalted Orb': 1, 'Fracturing Orb': 60, ...prices}, {}); const C = Object.assign(E.planContext(base, ['p0', 'p1'].map(flat), ['s0', 's1'].map(flat), wanted.map(flat), 82, 'rare', 'finish', opts), {league: 'challenge'}), G = E.solverGraph(C), D = G.M.des.i;
+  // What the craft costs when some steps are not to be used: allowed(item, step).
+  const without = allowed => E.solverSolve(Object.assign({}, G, {acts: G.acts.map((list, i) => list.filter(a => G.states[i] === 'dead' || allowed(G.states[i], G.menu[a.m])))}), null, {}).expected;
+  return {E, C, G, base, plan: E.solvePlan(C), atOnce: () => without((s, a) => !s.u || a.kind === 'reveal'), sparing: () => without((s, a) => (!s.u || a.kind === 'reveal') && !(s.t[D] && a.kind === 'annul' && a.side === 'des'))};
+}
+
+test('before the reveal every step is the rules\' own; the reveal waits where that is cheaper, worked out by hand, and the plan says so', () => {
+  const x = desCraft('Ring', {'Essence of the Abyss': 1, 'Omen of Dextral Crystallisation': 1, 'Preserved Collarbone': 1, 'Omen of Dextral Necromancy': 10, 'Omen of Abyssal Echoes': 5, 'Omen of Light': 2, 'Orb of Annulment': 12, 'Omen of Dextral Annulment': 4, 'Chaos Orb': 4, 'Perfect Essence of Haste': 2}, ['D', 'X'], {desChance: 0.5, leftovers: true, startPrice: 5}), {E, C, G, base, plan} = x;
+  // Items with an unrevealed modifier, made by the rules: every step of the search there against them.
+  const bone = E.craftMenu(C).find(a => a.kind === 'desecrate' && a.bone === 'Preserved Collarbone' && a.side === 'suffix'), low = id => E.sMod(base.mods.find(m => m.id === id), 0), kinds = {};
+  for (let mask = 0; mask < 8; mask++) {
+    const st = {rarity: 'rare', mods: ['p0', 'p1', 's0'].filter((m, i) => mask >> i & 1).map(low), corrupted: false, sanctified: false, mirrored: false}, out = E.craftOutcomes(C, st, bone), hidden = E.craftResultState(st, out[0]); assert.equal(E.solverPosition(G.M, hidden).u, 1);
+    for (const a of G.menu) if (!['restart', 'rebuy', 'roll', 'mark', 'reforge'].includes(a.kind) && !a.two && stepAgainstRules(assert, E, C, G, hidden, a)) kinds[a.kind] = (kinds[a.kind] || 0) + 1;
+  }
+  assert.ok(['reveal', 'exalt', 'chaos', 'annul', 'essence_replace'].every(k => kinds[k] >= 4), JSON.stringify(kinds));
+  // By hand. An Exalted Orb fills the prefixes, so that the Mark can only be a suffix (1); the Abyss takes one of the two suffixes (2), the
+  // bone turns the Mark (1). Then the other suffix has to make room for X: the essence takes it or the unrevealed modifier (3). It comes
+  // before the reveal, because half the time there is nothing left to reveal, and the reveal with its omen (5) brings D three times in four.
+  near(plan.expected, (1 + 2 + 1 + 3 + 0.5 * 5 + 0.5 * (5 + 0.25 * 5)) / (1 - 0.5 - 0.5 * 0.25), 'V = 7 + (5 + V) / 2 + (5 + (5 + V) / 4) / 2');
+  // At once: a reveal without the omen (half the time D), and then the essence takes D half the time.
+  near(x.atOnce(), (4 + 0.5 * 5 + 0.5 * (3 + 0.5 * 5)) / (1 - 0.5 - 0.25), 'V = 4 + (5 + V) / 2 + (3 + (5 + V) / 2) / 2');
+  const real = onFullItems(E, C, plan); assert.deepEqual(real.endless, []); near(real.cost, plan.expected, 'on full items', 1e-6);
+  const waits = [...plan.steps].filter(s => s.position.unrevealed && s.step && s.kind !== 'reveal'); assert.ok(waits.length > 0 && waits.every(s => /^Perfect Essence of Haste/.test(s.step) && [...(s.unconfirmed || [])].includes('before_reveal'))); assert.ok(plan.steps.every(s => s.position.unrevealed || !(s.unconfirmed || []).includes('before_reveal'))); assert.equal([...plan.caveats].filter(c => /before it reveals the desecrated modifier/.test(c)).length, 1);
+  // Omen of Light also takes a wanted desecrated modifier, where that is the way to go on: D has come while another suffix still has to
+  // go, and an Annulment could take either of the two prefixes, D or that suffix.
+  const y = desCraft('Gloves (STR)', {'Essence of the Abyss': 1, 'Omen of Sinistral Crystallisation': 10, 'Omen of Dextral Crystallisation': 1, 'Preserved Rib': 6, 'Omen of Sinistral Necromancy': 25, 'Omen of Dextral Necromancy': 1, 'Omen of Light': 2, 'Orb of Annulment': 12, 'Chaos Orb': 40}, ['D'], {desChance: 0.6, leftovers: false, startPrice: 5});
+  // By hand: z, both prefixes and nothing else: the bone (7), and for every miss Omen of Light (14). y, with one suffix to remove: the Abyss
+  // takes that (2), its Mark is on either side: on the wrong one the bone's modifier has to go again (6 + 14), on the right one it can be D.
+  // And with two of them, whatever the bone gives has to go again: 2 + 6 + 14 + y.
+  const z = (7 + 0.4 * 14) / 0.6, one = 2 + 0.5 * (6 + 14 + z) + 0.5 * (6 + 0.4 * (14 + z)); near(y.plan.expected, 2 + 6 + 14 + one); const full = onFullItems(y.E, y.C, y.plan); assert.deepEqual(full.endless, []); near(full.cost, y.plan.expected, 'on full items', 1e-6); assert.ok(y.sparing() > 1.01 * y.plan.expected, `${y.sparing()} ex when the reveal comes at once and the wanted modifier is spared`);
+  // Where nothing is gained by waiting the plan reveals at once and says nothing of the kind: a ring, and a quiver on which another order
+  // costs exactly the same.
+  const F = engineFor('LIVE_LIKE'), quiver = Object.values(F.BASES).find(b => b.name === 'Quiver'), pick = (text, tier) => quiver.mods.filter(m => !m.essOnly && m.tiers[tier]).map(m => F.flatten(m, tier)).find(m => m.name === text);
+  const wanted = [pick('Bow Attacks have +25–40% Surpassing chance to fire an additional Projectile', 1), pick('Adds 1–2 to 41–47 Lightning damage to Attacks', 1), F.flatten(quiver.mods.find(m => m.des && m.name === '#% increased Mana Cost Efficiency'), 0)]; assert.ok(wanted.every(Boolean));
+  for (const usual of [desRing(F, {desChance: 0.4, basePrice: 5}).C, Object.assign(F.planContext(quiver, [], [], wanted, 82, 'normal', 'custom', {desChance: 0.6, basePrice: 1, leftovers: false}), {league: 'challenge'})]) { const p = F.solvePlan(usual); assert.equal(p.ok, true, p.reason); assert.ok(!p.caveats.some(c => /before it reveals/.test(c))); assert.ok([...p.steps].some(s => s.kind === 'reveal')); assert.ok(p.steps.every(s => !(s.unconfirmed || []).includes('before_reveal'))); }
 });
 
 test('on random crafts that are after a desecrated modifier, with a chance for the reveal (until 30 have a plan), the plan plays out cleanly and lists what the rules give', t => {

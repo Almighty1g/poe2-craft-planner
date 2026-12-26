@@ -15,7 +15,6 @@
 // Levels a roll can be asked for (0 = no minimum). Only those of orbs the item's level allows are used.
 function solverLevels(C){ return [...new Set(Object.values(ORB_MIN_LVL))].filter(L=>L<=C.itemLvl).sort((a,b)=>a-b); }
 // opts.lifts: false for a search in which no Upgrading Forgemark is a step (it has no price, or marks are left out).
-// opts.levels: true for a search with Omen of Whittling (see "levels" below).
 function solverModel(C,opts){
   const base=C.base, ilvl=C.itemLvl, levels=solverLevels(C), sides=["prefix","suffix"];
   // The wanted modifiers: the ordinary targets and keepers, and desecrated keepers (which can only stay).
@@ -77,7 +76,8 @@ function solverModel(C,opts){
   // (One of them on the starting item that is to be removed: like any modifier marked for removal it has to go again in
   // whatever tier it comes back, so both kinds have to go.)
   for(const m of C.start.mods){ const i=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type); if(i>=0 && !m.crafted && !simSatisfies(m,T[i].flat)) for(const k of [T[i].lowType,T[i].nextType]) if(k!=null) btypes[k].go=true; }
-  const others=[];
+  const others=[], kindMods=[];                                        // (kindMods: the modifiers of each kind of blocker, with the tiers that count)
+  const ofKind=(k,m,keep)=>{ (kindMods[k]=kindMods[k]||[]).push([m,keep]); };
   levels.forEach(L=>{ junk[L]=W(); T.forEach((t,i)=>{ hit[i][L]=0; low[i][L]=0; }); });
   const weightAt=(m,L)=>eligibleTiers(m,L,ilvl).reduce((s,x)=>s+(x.t.weight>0?x.t.weight:0),0);
   for(const m of base.mods){
@@ -87,11 +87,12 @@ function solverModel(C,opts){
       // A target that must be crafted or fractured is never satisfied by a roll: every tier of it then only blocks.
       const rollable=!T[ti].needsCrafted && !T[ti].needsFractured && !T[ti].source;
       levels.forEach(L=>eligibleTiers(m,L,ilvl).forEach(({t,i})=>{ if(!(t.weight>0)) return; if(rollable && i<=T[ti].tier) hit[ti][L]+=t.weight; else if(T[ti].nextType!=null && i===T[ti].tier+1) bw[T[ti].nextType][L]=(bw[T[ti].nextType][L]||0)+t.weight; else low[ti][L]+=t.weight; }));
+      if(T[ti].nextType!=null) ofKind(T[ti].nextType,m,i=>i===T[ti].tier+1);
       continue;
     }
     const mask=T.map((t,i)=>(m.groups||[]).some(g=>t.groups.includes(g))?i:-1).filter(i=>i>=0);
-    if(mustGo.has(m.id)){ const b=blockerType(m.type,mask,"u"+m.id,m.name,groupKey(m)); btypes[b].go=true; mustGo.set(m.id,b); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
-    else if(mask.length){ const b=blockerType(m.type,mask,"","",groupKey(m)); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
+    if(mustGo.has(m.id)){ const b=blockerType(m.type,mask,"u"+m.id,m.name,groupKey(m)); btypes[b].go=true; mustGo.set(m.id,b); ofKind(b,m); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
+    else if(mask.length){ const b=blockerType(m.type,mask,"","",groupKey(m)); ofKind(b,m); levels.forEach(L=>{ bw[b][L]=(bw[b][L]||0)+weightAt(m,L); }); }
     // A modifier that never rolls on this item (one that only an essence or alloy gives; one whose every tier is
     // above the item's level) is not one of the others: no roll puts it on the item, and counted among them it
     // would tie together the clusters of every group it has.
@@ -147,127 +148,286 @@ function solverModel(C,opts){
   // Without a chance for the reveal a desecrated modifier still to be added is not part of the search; the plan then
   // ends on a Rare item that has a slot open for it on its side (reserve) and no desecrated modifier in the way.
   const pending=C.desChance==null?craftDesToAdd(C):null;
-  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,lines:null,named:[...mustGo.values()],hits,
-    des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?augmentSockets(base):0};
+  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,
+    // (lines, notes: only in a search with levels, solverLines; track: the steps note which unwanted modifier leaves or comes.)
+    lines:null,notes:null,track:false,pool:{others,find,roots},kindMods,
+    des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?augmentSockets(base):0,runesFixed:C.runeSteps?solverRuneBits(C.runesFixed):0};
   // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
   // before solving. They were not asked for, so they have to go.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d","",groupKey(m)); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
   // Which kinds of blocker cannot be on the item together: those that share a group (a kind with itself, always).
   M.clash=btypes.map((b,k)=>btypes.map((x,q)=>q).filter(q=>q===k || btypes[q].groups.some(g=>b.groups.includes(g))));
-  if(opts&&opts.levels) solverLines(M,{others,find,roots});
+  M.btypes.forEach((b,k)=>{ if(!kindMods[k]) kindMods[k]=[]; });
   M.freshKey=solverKey(solverFresh(M));
   // The item the craft starts from, for the step that buys another one like it.
   M.startPosition=solverPosition(M,craftStart(C)); M.startKey=solverKey(M.startPosition);
   return M;
 }
-// ---------- levels, in a search with Omen of Whittling ----------
-// The omen: "your next Chaos Orb will remove the lowest level modifier". The search uses it on an item with a single
-// unwanted modifier whose level is below that of every wanted one that can be removed: that modifier goes for certain. So
-// a position has to say how the level of an unwanted modifier compares with the wanted ones on the item. The lines
-// (M.lines) are the levels of the wanted modifiers, each at its worst tier that is good enough, lowest first; class c
-// (from 1) is a level below line c and not below line c - 1, and the last class is on or above every line. The limit of an
-// item is the last class that lies below all its wanted modifiers that can be removed: what is within it, the omen takes.
-// A position holds a class for each side (hp for the prefixes, hs for the suffixes; 0: no unwanted modifier there):
-//   one unwanted modifier on the side: its own class;
-//   two or more: 1 when all of them are below the lowest line, the last class when one is not.
-// The omen needs no more than the first. The rest is there because a plan that forgot a level could hope for better at every
-// turn: put a modifier on, take one off, and count the one that stayed as low this time; or lose a wanted modifier and bring
-// it back. Such a plan costs more than its number says, and can go round for ever. So the level of a modifier that is alone
-// on its side is never lost sight of, and among several a high one is only rid of when a removal has hit it
-// (solverHighestLeft).
-// M.byClass: how the weight of what can be added is spread over the classes: others[x][L][kx][ky] (as M.free), kinds[k][L]
-// and worse[i][L] (the tiers of a target that are too low); each {share, upTo}: the share of every class, and of the classes
-// up to it. M.within[category][c]: the share of a category's weight, at any level, in the classes up to c; a category is a
-// side (one of the others there) or a kind of blocker. M.known[kind]: the class of a modifier of the starting item that is to
-// be removed.
-const SOLVER_LINES=2;
-function solverLines(M,{others,find,roots}){
-  const {C,T,ilvl,levels,sides,btypes,most,taken}=M;
+// ---------- what an item says of the levels, in a search with Omen of Whittling ----------
+// The omen: "your next Chaos Orb will remove the lowest level modifier". It is of use where the lowest of the modifiers that
+// can be removed is an unwanted one, for certain. So the search with levels adds a note to every item that has unwanted
+// modifiers. The lines (M.lines) are the levels of the wanted modifiers, each at its worst tier that is good enough, lowest
+// first; class c (from 1) is a level below line c and not below line c - 1, and the last class (top) is on or above every line.
+// The limit of an item is the last class that lies below all its wanted modifiers that can be removed (top when it has none):
+// the omen takes an unwanted modifier within it before every wanted one. A note says:
+//   one unwanted modifier    its class
+//   two                      the class of each
+//   three and more           the class of the lowest, and of which kinds there are any in it; and for every wanted modifier on the
+//                            item that can be removed how many of each kind are below it (solverCut)
+// So the plan knows what the omen would take, or, where two kinds share the lowest class, that it is one of them. It does not
+// go by which of two in one class is the lower one, although a player can see it: such a plan could wait for ever for a new
+// modifier to come out lower than one that is already as low as can be.
+// A note must not lose what an item has shown. A plan that can forget a level hopes again: it would put a low wanted modifier on
+// the item, so that all others are "higher", take it off again and count on one of them to be low. That is why the classes do not
+// depend on the limit, and why with three and more the numbers for the wanted modifiers that stay are kept when one of them goes.
+// What a step makes of a note is worked out from every way the levels can lie behind it (solverNotes). So a note always comes
+// with every note that can follow it. Where a note does not say which modifier has which level, the weights of their kinds
+// do (M.lv.prior).
+const SOLVER_LINES=7, SOLVER_FEW_LEVELS=16;
+// The lines, and how the weight of a new modifier is spread over the classes and, inside a class, over the levels. key: which draw
+// (solverAdd): others of side x at minimum level number l with kx and ky others on the two sides; the tiers of target i that are
+// too low; kind k.
+const SOLVER_DRAW_LOW=1e6, SOLVER_DRAW_KIND=2e6;
+function solverDrawKey(M,x,l,kx,ky){ return (((x==="prefix"?0:1)*M.levels.length+l)*(M.most+1)+kx)*(M.most+1)+ky; }
+function solverLines(M,most){
+  const {C,T,ilvl,levels,taken}=M, {others,find,roots}=M.pool, start=craftStart(C).mods, nL=levels.length, K=M.most+1;
   const lineOf=t=>t.des?desWantedLevel(C,t.flat):modLevel(C,{id:t.id,ti:t.tier});
-  // Two lines are kept (SOLVER_LINES): more make many more items and save next to nothing. Of two neighbours with the least
-  // weight between them the higher one goes, and its modifiers are held to the lower one: the omen is then used too rarely
-  // rather than wrongly.
-  const between=(a,b)=>M.base.mods.reduce((n,m)=>m.des||m.crafted?n:n+eligibleTiers(m,0,ilvl).reduce((q,{t})=>t.ilvl>=a && t.ilvl<b?q+t.weight:q,0),0);
   // A wanted modifier that is fractured on the starting item has no line: the omen passes over it. (Should a fresh base have to
   // get it unfractured, it is held to a line that is too low, or to none, and then the omen is not used beside it.)
-  const held=t=>craftStart(C).mods.some(m=>m.fractured && simSatisfies(m,t.flat));
-  M.lines=[...new Set(T.filter(t=>!held(t)).map(lineOf))].sort((a,b)=>a-b);
-  while(M.lines.length>SOLVER_LINES){ let at=1; for(let k=2;k<M.lines.length;k++) if(between(M.lines[k-1],M.lines[k])<between(M.lines[at-1],M.lines[at])) at=k; M.lines.splice(at,1); }
-  T.forEach(t=>{ t.level=lineOf(t); t.line=M.lines.filter(l=>l<=t.level).length; });
-  const size=M.lines.length+2, empty=()=>new Float64Array(size), add=(to,m,L,keep)=>eligibleTiers(m,L,ilvl).forEach(({t,i})=>{ if(t.weight>0 && (!keep || keep(i))) to[solverClass(M,t.ilvl)]+=t.weight; });
-  const inCluster=roots.map(()=>({prefix:{},suffix:{}})); roots.forEach((r,c)=>sides.forEach(x=>levels.forEach(L=>{ const w=inCluster[c][x][L]=empty(); others.forEach(m=>{ if(m.type===x && find(m)===r) add(w,m,L); }); })));
-  const byClass={cluster:inCluster,others:{},kinds:btypes.map(()=>({})),worse:T.map(()=>({}))};
-  sides.forEach((x,xi)=>{ const y=sides[1-xi]; byClass.others[x]={}; levels.forEach(L=>{ byClass.others[x][L]=[...Array(most+1)].map((_,kx)=>[...Array(most+1)].map((_,ky)=>{
-    const w=empty(); inCluster.forEach((u,c)=>{ const free=(1-taken[x][kx][c])*(1-taken[y][ky][c]); u[x][L].forEach((v,q)=>{ w[q]+=v*free; }); }); return w; })); }); });
-  levels.forEach(L=>{ btypes.forEach((b,k)=>{ byClass.kinds[k][L]=empty(); }); T.forEach((t,i)=>{ byClass.worse[i][L]=empty(); }); });
-  for(const m of M.base.mods){
-    if(m.des || m.crafted) continue;
-    const ti=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type);
-    if(ti>=0){ const t=T[ti], rolls=!t.needsCrafted && !t.needsFractured && !t.source;
-      levels.forEach(L=>{ add(byClass.worse[ti][L],m,L,i=>!(rolls && i<=t.tier) && !(t.nextType!=null && i===t.tier+1)); if(t.nextType!=null) add(byClass.kinds[t.nextType][L],m,L,i=>i===t.tier+1); }); continue; }
-    const k=M.mustGo.has(m.id)?M.mustGo.get(m.id):-1, mask=solverMask(M,m), kind=k>=0?k:mask?solverBlockerKind(M,m,mask):-1;
-    if(kind>=0) levels.forEach(L=>add(byClass.kinds[kind][L],m,L));
-  }
-  const spread=w=>{ const total=w.reduce((n,v)=>n+v,0); let sum=0; const share=Array.from(w,v=>total>0?v/total:0); return {share,upTo:share.map(v=>total>0?Math.min(1,sum+=v):1)}; };
-  M.within={}; sides.forEach(x=>{ M.within[x]=spread(byClass.others[x][0][0][0]).upTo; });
-  btypes.forEach((b,k)=>{ const i=T.findIndex(t=>t.lowType===k); M.within[k]=spread(byClass.kinds[k][0].map((v,q)=>v+(i>=0?byClass.worse[i][0][q]:0))).upTo; });
-  // A modifier of the starting item that is to be removed is known by name, and its level with it. (One of its kind that an orb
-  // brings back later can be of another level; it is taken to be the same.)
-  M.known={}; for(const m of craftStart(C).mods){ const k=M.mustGo.get(m.id); if(k==null || m.crafted || m.des || m.fractured) continue; const c=M.known[k]=solverClass(M,modLevel(C,m)); M.within[k]=Array.from(empty(),(v,q)=>q>=c?1:0); }
-  const every=o=>{ for(const L of levels) o[L]=spread(o[L]); return o; }; byClass.kinds.forEach(every); byClass.worse.forEach(every);
-  sides.forEach(x=>levels.forEach(L=>{ byClass.others[x][L]=byClass.others[x][L].map(row=>row.map(spread)); }));
-  M.byClass={others:byClass.others,kinds:byClass.kinds,worse:byClass.worse};
+  const held=t=>start.some(m=>m.fractured && simSatisfies(m,t.flat));
+  const between=(a,b)=>M.base.mods.reduce((n,m)=>m.des||m.crafted?n:n+eligibleTiers(m,0,ilvl).reduce((q,{t})=>t.ilvl>=a && t.ilvl<b?q+t.weight:q,0),0);
+  const lines=[...new Set(T.filter(t=>!held(t)).map(lineOf))].sort((a,b)=>a-b), all=lines.length;
+  // More lines than asked for: of two neighbours with the least weight between them the higher one goes, and its modifiers are
+  // held to the lower one. The omen is then used too rarely, never wrongly, and the plan says that it was cut down.
+  while(lines.length>(most||SOLVER_LINES)){ let at=1; for(let k=2;k<lines.length;k++) if(between(lines[k-1],lines[k])<between(lines[at-1],lines[at])) at=k; lines.splice(at,1); }
+  // Where the modifiers of the base have only a few different levels (a low item level), each of these is a line as well. The notes then
+  // know every level as it is.
+  const steps=[...new Set(M.base.mods.filter(m=>!m.des && !m.crafted).flatMap(m=>eligibleTiers(m,0,ilvl).filter(({t})=>t.weight>0).map(({t})=>t.ilvl)))];
+  if(lines.length===all && steps.length<=SOLVER_FEW_LEVELS){ for(const l of steps) if(!lines.includes(l)) lines.push(l); lines.sort((a,b)=>a-b); }
+  const L=Object.assign({},M,{lines,allLines:all,wanted:Math.min(all,most||SOLVER_LINES),T:T.map(t=>{ const level=lineOf(t); return Object.assign({},t,{level,line:lines.filter(l=>l<=level).length}); })});
+  const top=lines.length+1, classOf=level=>{ let c=1; while(c<top && level>=lines[c-1]) c++; return c; };
+  // Every modifier a draw can give, as [level, weight], for each number of others on the item.
+  const draws=(key)=>{
+    const out=[], add=(m,l,keep,part)=>eligibleTiers(m,levels[l],ilvl).forEach(({t,i})=>{ if(t.weight>0 && (!keep || keep(i))) out.push([t.ilvl,t.weight*(part==null?1:part)]); });
+    if(key>=SOLVER_DRAW_KIND){ const k=Math.floor((key-SOLVER_DRAW_KIND)/nL), l=(key-SOLVER_DRAW_KIND)%nL; M.kindMods[k].forEach(([m,keep])=>add(m,l,keep)); }
+    else if(key>=SOLVER_DRAW_LOW){ const i=Math.floor((key-SOLVER_DRAW_LOW)/nL), l=(key-SOLVER_DRAW_LOW)%nL, t=T[i], rolls=!t.needsCrafted && !t.needsFractured && !t.source;
+      M.base.mods.forEach(m=>{ if(!m.des && !m.crafted && m.id===t.id && m.type===t.side) add(m,l,j=>!(rolls && j<=t.tier) && !(t.nextType!=null && j===t.tier+1)); }); }
+    else { const ky=key%K, r=Math.floor(key/K), kx=r%K, q=Math.floor(r/K), l=q%nL, x=Math.floor(q/nL)?"suffix":"prefix", y=x==="prefix"?"suffix":"prefix";
+      others.forEach(m=>{ if(m.type===x){ const c=roots.indexOf(find(m)); add(m,l,null,(1-taken[x][kx][c])*(1-taken[y][ky][c])); } }); }
+    return out;
+  };
+  // One distribution: cls[c] the chance of class c, at[c] the levels in it as [level, chance within the class], lowest first.
+  const spread=list=>{
+    const total=list.reduce((n,x)=>n+x[1],0), cls=new Float64Array(top+1), by=Array.from({length:top+1},()=>new Map());
+    for(const [level,w] of list){ const c=classOf(level); cls[c]+=w/total; by[c].set(level,(by[c].get(level)||0)+w); }
+    return {cls,at:by.map(m=>{ const n=[...m.values()].reduce((a,b)=>a+b,0); return [...m].sort((a,b)=>a[0]-b[0]).map(([l,w])=>[l,w/n]); })};
+  };
+  // Which classes a draw can give for certain, whatever the others on the item are: for the others of a side those that more groups
+  // of modifiers have than others are on the item. (sure; a craft must not hang on any other class, see solverEnds.)
+  const surely=(key,cls)=>{
+    if(key>=SOLVER_DRAW_LOW) return Array.from(cls,p=>p>0);
+    const ky=key%K, r=Math.floor(key/K), kx=r%K, q=Math.floor(r/K), l=q%nL, x=Math.floor(q/nL)?"suffix":"prefix", y=x==="prefix"?"suffix":"prefix", own=Array.from(cls,()=>new Set()), both=Array.from(cls,()=>new Set());
+    others.forEach(m=>{ if(m.type===x){ const c=roots.indexOf(find(m)); eligibleTiers(m,levels[l],ilvl).forEach(({t})=>{ if(t.weight>0) (M.cw[c][y][0]>0?both:own)[classOf(t.ilvl)].add(c); }); } });
+    return own.map((a,c)=>cls[c]>0 && a.size+both[c].size-kx-Math.min(ky,both[c].size)>0);
+  };
+  const memo=new Map(), draw=key=>{ let d=memo.get(key); if(!d){ memo.set(key,d=spread(draws(key))); d.sure=surely(key,d.cls); } return d; };
+  // What is known of a modifier that is on the item already, by its category (0 and 1: the others of a side, 2 + k: kind k).
+  // One of the starting item's modifiers that are to be removed is most likely the very one it started with; one of its kind
+  // that an orb brought back can be of any level.
+  const known=[], priors=[], spare=[[],[]];
+  const kindOf=m=>{ const mask=solverMask(M,m), named=M.mustGo.get(m.id); return named!=null?named:mask?solverBlockerKind(M,m,mask):-1; };
+  for(const m of start){ if(m.crafted || m.des || m.fractured || m.mark || T.some(t=>simSatisfies(m,t.flat))) continue; const k=kindOf(m); if(k>=0) known[k+2]=modLevel(C,m); else spare[m.type==="prefix"?0:1].push(modLevel(C,m)); }
+  const prior=g=>{
+    if(priors[g]) return priors[g];
+    let list=g<2?draws(solverDrawKey(M,g?"suffix":"prefix",0,0,0)):draws(SOLVER_DRAW_KIND+(g-2)*nL); const i=g<2?-1:T.findIndex(t=>t.lowType===g-2); if(i>=0) list=list.concat(draws(SOLVER_DRAW_LOW+i*nL));
+    const n=list.reduce((a,x)=>a+x[1],0); if(known[g]!=null) list=list.map(([l,w])=>[l,0.1*w/n]).concat([[known[g],n>0?0.9:1]]);
+    // (One of the starting item's that this base does not roll is among the others: it has to be possible as well.)
+    if(g<2 && spare[g].length) list=list.concat(spare[g].map(l=>[l,n>0?0.1*n:1]));
+    if(!list.length) list=[[lines.length?lines[lines.length-1]:1,1]];
+    return priors[g]=spread(list);
+  };
+  // The classes of a new modifier among the others of a side, as draw has them, but with what the note says of those that are on the
+  // item: a modifier (or one of its group) that is there cannot come again. known: for each side [[lo, hi, n], ...]: n of its others
+  // have a class above lo up to hi; gone: clusters that a modifier followed by name takes out; name: the two in one text.
+  // Which clusters the n are: of those with such a class, drawn by weight one after another. The chance that a cluster is spared is
+  // then close to exp(-a w), with one a for all of them that makes the numbers add up.
+  const weights=(x,l)=>{ const by=roots.map(()=>new Float64Array(top+1)); others.forEach(m=>{ if(m.type===x){ const c=roots.indexOf(find(m)); eligibleTiers(m,levels[l],ilvl).forEach(({t})=>{ if(t.weight>0) by[c][classOf(t.ilvl)]+=t.weight; }); } }); return by; }, table={}, tableOf=(x,l)=>table[x+l]||(table[x+l]=weights(x,l));
+  const shares=new Map(), spared=(x,lo,hi,n)=>{
+    const key=x+lo+","+hi+","+n; let out=shares.get(key); if(out) return out; const w=tableOf(x,0).map(by=>{ let sum=0; for(let c=lo+1;c<=hi;c++) sum+=by[c]; return sum; }), on=w.filter(v=>v>0).length;
+    if(on<=n) out=w.map(v=>v>0?0:1); else { const most=Math.max(...w); let a=0, b=1; const taken=a=>w.reduce((sum,v)=>sum+1-Math.exp(-a*v/most),0); while(taken(b)<n) b*=2; for(let k=0;k<50;k++){ const mid=(a+b)/2; if(taken(mid)<n) a=mid; else b=mid; } out=w.map(v=>Math.exp(-b*v/most)); }
+    shares.set(key,out); return out;
+  };
+  const givens=new Map(), given=(key,{known,gone,name})=>{
+    const id=key+"|"+name; let cls=givens.get(id); if(cls) return cls; givens.set(id,cls=new Float64Array(top+1));
+    const d=draw(key), ky=key%K, r=Math.floor(key/K), kx=r%K, q=Math.floor(r/K), l=q%nL, x=Math.floor(q/nL)?1:0, count=[0,0], free=new Float64Array(roots.length).fill(1), sides=["prefix","suffix"];
+    known.forEach((list,z)=>{ for(const [lo,hi,n] of list){ count[z]+=n; const f=spared(sides[z],lo,hi,n); for(let c=0;c<free.length;c++) free[c]*=f[c]; } });
+    // (Crafted and fractured ones take groups out as well; their levels are not known.)
+    [x,1-x].forEach((z,i)=>{ const more=(i?ky:kx)-count[z]; if(more>0){ const f=spared(sides[z],0,top,more); for(let c=0;c<free.length;c++) free[c]*=f[c]; } }); for(const c of gone) free[c]=0;
+    const by=tableOf(sides[x],l); let sum=0; for(let c=0;c<free.length;c++) if(free[c]>0) for(let k=1;k<=top;k++){ const v=by[c][k]*free[c]; cls[k]+=v; sum+=v; }
+    // (Nothing that can come by its weight is left out, however unlikely: groups that go through a third are not told apart.)
+    for(let k=1;k<=top;k++) cls[k]=sum>0?Math.max(cls[k]/sum,1e-9*d.cls[k]):d.cls[k]; return cls;
+  };
+  L.lv={top,classOf,draw,prior,given}; L.notes=solverNotes(L);
+  return L;
 }
-const solverClass=(M,level)=>{ let c=1; while(c<=M.lines.length && level>=M.lines[c-1]) c++; return c; };
-// The plain modifiers on the item that nobody asked for (crafted, desecrated and fractured ones not counted), as a list of
-// their categories.
-function solverUnwanted(M,s){
-  const list=[]; for(const x of M.sides) for(let n=0;n<s.j[x];n++) list.push(x);
-  for(let k=0;k<s.b.length;k++) if(s.b[k] && M.btypes[k].flag!=="c" && M.btypes[k].flag!=="d") for(let n=0;n<s.b[k];n++) list.push(k);
+// The notes and what a step makes of them. A list is the kinds of the unwanted modifiers on an item, sorted (solverKinds);
+// sorts are the different ones among them, many how many there are of each. cut is the item's cut of the classes (solverCut):
+// its parts lie between the levels of the wanted modifiers on it that can be removed. A note is a number: one: the class; two:
+// first + B second; three and more: a number of the list's own for (how many of each sort in each part, lowest class, sorts in it).
+// The functions return [[note, chance, sure], ...], and work from all the ways the modifiers can lie, each with the chance that the
+// weights of their kinds give it. (sure: false for a new modifier of a class that may not come, see solverLines.)
+function solverNotes(M){
+  const {top,classOf,draw,prior,given}=M.lv, B=top+1, lists=[], byKey=new Map(), drawId=new Map(), picks=new Map(), cuts=[], cutAt=new Map();
+  // The cut of the classes 1 to top behind each of the lines ends (class numbers, lowest first): part b holds the classes lo[b] + 1 to hi[b].
+  const cutOf=ends=>{ const key=ends.join(); let q=cutAt.get(key); if(!q){ const hi=[...ends,top], lo=[0,...ends], of=[]; for(let c=1;c<=top;c++) of[c]=hi.findIndex(h=>c<=h); q={id:cuts.length,parts:hi.length,lo,hi,of,limit:hi[0]}; cuts.push(q); cutAt.set(key,q); } return q; };
+  const listOf=kinds=>{ const key=kinds.join(); let s=byKey.get(key); if(!s){ const sorts=[...new Set(kinds)]; s={id:lists.length,kinds,n:kinds.length,side:kinds.map(g=>g<2?g:M.btypes[g-2].side==="prefix"?0:1),sorts,many:sorts.map(g=>kinds.filter(k=>k===g).length),less:[],plus:[],code:new Map(),notes:[],memo:[new Map(),new Map(),new Map(),new Map(),new Map(),new Map()]}; lists.push(s); byKey.set(key,s); } return s; };
+  const without=(s,g)=>s.less[g]||(s.less[g]=(()=>{ const k=s.kinds.slice(); k.splice(k.indexOf(g),1); return listOf(k); })());
+  const withOne=(s,g)=>s.plus[g]||(s.plus[g]=listOf(s.kinds.concat([g]).sort((a,b)=>a-b)));
+  // (memo: 0 move, 1 drop, 2 add, 3 lowest, 4 the ways, 5 what they say of the others)
+  const N=2**20, kept=(memo,key,make)=>{ let v=memo.get(key); if(!v){ const m=new Map(); make((note,p,weak)=>{ if(!(p>0)) return; const e=m.get(note); if(e){ e[0]+=p; if(!weak) e[1]=true; } else m.set(note,[p,!weak]); }); let sum=0; for(const [p] of m.values()) sum+=p; v=[...m].map(([note,[p,sure]])=>[note,p/sum,sure]); memo.set(key,v); } return v; };
+  const two=(a,b)=>a+B*b, pairOf=note=>[note%B,Math.floor(note/B)];
+  // The number of a note of three and more. at: for each sort how many are in each part of the cut q; c: the lowest class; mask: the sorts in it.
+  const some=(s,q,at,c,mask)=>{ const key=q.id+"|"+at.join(";")+"|"+c+"|"+mask; let id=s.code.get(key); if(id==null){ id=s.notes.length; s.code.set(key,id); s.notes.push({q,at:at.map(r=>r.slice()),c,mask}); } return id; };
+  // The sorts of list s in mask, and rows by sort, as those of list t (one that has gone altogether: left out; a new one: none).
+  const over=(s,t,mask)=>{ if(s===t) return mask; let out=0; for(let x=0;x<s.sorts.length;x++) if(mask>>x&1){ const y=t.sorts.indexOf(s.sorts[x]); if(y>=0) out|=1<<y; } return out; };
+  const rows=(s,t,at,q)=>t.sorts.map(g=>{ const x=s.sorts.indexOf(g); return x<0?new Array(q.parts).fill(0):at[x].slice(); });
+  // Of a kind: the chance of a class above lo up to hi.
+  const part=(g,lo,hi)=>{ const q=prior(g).cls; let s=0; for(let k=lo+1;k<=hi;k++) s+=q[k]; return s; };
+  // The classes above lo up to hi of a kind as [class, chance], in all 1. (Where the kind has none of them every one counts the same.)
+  const classes=(g,lo,hi)=>{ const q=prior(g).cls, n=part(g,lo,hi), out=[]; for(let k=lo+1;k<=hi;k++) if(n>0?q[k]>0:true) out.push([k,n>0?q[k]/n:1/(hi-lo)]); return out; };
+  const power=(x,n)=>n?x**n:1, choose=(n,k)=>{ let v=1; for(let i=0;i<k;i++) v=v*(n-i)/(i+1); return v; };
+  // Every way the modifiers of a list of three or more can lie in the part of the lowest one: for each sort how many are in the lowest
+  // class (e) and how many above it (r), with its chance. The other parts are as the note has them.
+  const waysOf=(s,note)=>{
+    let out=s.memo[4].get(note); if(out) return out; const {q,at,c,mask}=s.notes[note], b=q.of[c], hi=q.hi[b]; out=[{e:[],p:1}];
+    s.sorts.forEach((g,x)=>{ const l=at[x][b], a=part(g,c-1,c), z=part(g,c,hi), from=mask>>x&1?1:0, most=from?l:0; let sum=0; const each=[];
+      for(let n=from;n<=most;n++){ const w=choose(l,n)*(a+z>0?power(a/(a+z),n)*power(z/(a+z),l-n):1); if(w>0 || most===from){ sum+=w; each.push([n,w]); } }
+      // (Levels that no orb gives these modifiers: every way counts the same.)
+      out=out.flatMap(w=>(sum>0?each.map(([n,v])=>[n,v/sum]):Array.from({length:most-from+1},(_,n)=>[from+n,1/(most-from+1)])).map(([n,v])=>({e:w.e.concat([n]),p:w.p*v}))); });
+    out=out.filter(w=>w.p>0).map(w=>({e:w.e,r:at.map((row,x)=>row[b]-w.e[x]),p:w.p}));
+    s.memo[4].set(note,out); return out;
+  };
+  // Of modifiers of these sorts (r of each) with classes above lo up to hi: the lowest class and the sorts in it. put(class, mask, p).
+  const settle=(s,r,lo,hi,p,put)=>{
+    const on=r.map((n,x)=>n?x:-1).filter(x=>x>=0), none=x=>!(part(s.sorts[x],lo,hi)>0), share=(x,from)=>none(x)?(hi-from)/(hi-lo):part(s.sorts[x],from,hi)/part(s.sorts[x],lo,hi); let sum=0; const out=[];
+    for(let c=lo+1;c<=hi;c++){
+      const from=on.map(x=>share(x,c-1)), above=on.map(x=>share(x,c));
+      for(let bits=1;bits<1<<on.length;bits++){ let v=p, mask=0; for(let i=0;i<on.length;i++){ const n=r[on[i]]; if(bits>>i&1){ v*=power(from[i],n)-power(above[i],n); mask|=1<<on[i]; } else v*=power(above[i],n); } if(v>1e-300){ sum+=v; out.push([c,mask,v]); } }
+    }
+    for(const [c,mask,v] of out) put(c,mask,v*p/sum);
+  };
+  // Which sort the lowest one is of, among e of each sort in class c (of those with the same level any). An array by sort.
+  const pick=(s,e,c)=>{
+    const key=s.sorts.map((g,x)=>e[x]?g+"x"+e[x]:"").join()+"|"+c; let v=picks.get(key); if(v) return v; const at=s.sorts.map((g,x)=>e[x]?(prior(g).at[c].length?prior(g).at[c]:[[c>1?M.lines[c-2]:0,1]]):null);
+    v=at.map((a,x)=>{ if(!a) return 0; let sum=0;
+      for(const [l,p] of a){ let poly=[1]; at.forEach((b,y)=>{ const n=e[y]-(x===y?1:0); if(!b || !n) return; let gt=0, eq=0; for(const [m,q] of b){ if(m>l) gt+=q; else if(m===l) eq+=q; } for(let i=0;i<n;i++){ const next=new Array(poly.length+1).fill(0); poly.forEach((w,j)=>{ next[j]+=w*gt; next[j+1]+=w*eq; }); poly=next; } }); poly.forEach((w,j)=>{ sum+=p*w/(j+1); }); }
+      return sum*e[x]; });
+    const n=v.reduce((a,b)=>a+b,0); v=v.map(x=>x/n); picks.set(key,v); return v;
+  };
+  // The note of what is left of a list s of three or more when one of sort x has gone. at: what is left of each sort in each part of the
+  // cut q; e and r: the same for the part of the lowest class c, those in that class and those above it. low: the part that the one
+  // which has gone was in, when it was the highest of its sort there (else -1).
+  const leaves=(put,s,x,q,at,e,r,c,p,low)=>{
+    const t=without(s,s.sorts[x]), b=q.of[c];
+    if(t.n===2){
+      const left=[], one=(g,y,b2,lo,hi)=>{ const all=classes(g,lo,hi); left.push([g,y===x && b2===low?all.map(([k,v],n)=>{ const up=all.slice(n+1).reduce((a,z)=>a+z[1],0); return [k,(v+up)**2-up**2]; }):all]); };
+      s.sorts.forEach((g,y)=>{ for(let i=0;i<e[y];i++) left.push([g,[[c,1]]]); for(let i=0;i<r[y];i++) one(g,y,b,c,q.hi[b]); at[y].forEach((n,b2)=>{ if(b2!==b) for(let i=0;i<n;i++) one(g,y,b2,q.lo[b2],q.hi[b2]); }); });
+      for(const [a,pa] of left[0][1]) for(const [z,pz] of left[1][1]) put(left[0][0]===left[1][0] && a>z?two(z,a):two(a,z),p*pa*pz); return;
+    }
+    const now=rows(s,t,at,q), say=(c2,mask,v)=>put(some(t,q,now,c2,over(s,t,mask)),v);
+    if(e.some(Boolean)) return say(c,e.reduce((m,v,y)=>v?m|1<<y:m,0),p);
+    if(r.some(Boolean)) return settle(s,r,c,q.hi[b],p,say);
+    for(let b2=b+1;b2<q.parts;b2++) if(at.some(row=>row[b2])) return settle(s,at.map(row=>row[b2]),q.lo[b2],q.hi[b2],p,say);
+  };
+  const lessOne=(a,x)=>{ const b=a.slice(); b[x]--; return b; }, lessAt=(at,x,b)=>at.map((row,y)=>y===x?lessOne(row,b):row);
+  // The note of an item whose cut goes from q to q2 (a wanted modifier has come or gone). One and two unwanted modifiers have their classes;
+  // with more of them a part that is cut up is shared out by the weights.
+  const move=(s,note,q,q2)=>{ if(!s.n) return SOLVER_NO_NOTE; if(q===q2 || s.n<3) return [[note,1,true]]; return kept(s.memo[0],note+N*q2.id,put=>{
+    const {c,mask}=s.notes[note], b=q.of[c];
+    // (n modifiers of a sort with classes above lo up to hi, over the parts of q2: [[row, chance], ...])
+    const share=(g,n,lo,hi)=>{ const to=[], all=part(g,lo,hi); for(let k=0;k<q2.parts;k++){ const l=Math.max(lo,q2.lo[k]), h=Math.min(hi,q2.hi[k]); if(h>l){ const v=all>0?part(g,l,h)/all:(h-l)/(hi-lo); if(v>0) to.push([k,v]); } }
+      let out=[[new Array(q2.parts).fill(0),1,n]]; to.forEach(([k],i)=>{ const rest=to.slice(i).reduce((a,z)=>a+z[1],0), v=to[i][1]/rest; out=out.flatMap(([row,p,m])=>{ if(i===to.length-1){ const r2=row.slice(); r2[k]+=m; return [[r2,p,0]]; } const l=[]; for(let j=0;j<=m;j++){ const r2=row.slice(); r2[k]+=j; l.push([r2,p*choose(m,j)*power(v,j)*power(1-v,m-j),m-j]); } return l; }); }); return out; };
+    for(const w of waysOf(s,note)){
+      let all=[[[],w.p]];
+      s.sorts.forEach((g,x)=>{ let own=[[new Array(q2.parts).fill(0),1]]; own[0][0][q2.of[c]]+=w.e[x];
+        const more=(n,lo,hi)=>{ if(!n) return; const l=share(g,n,lo,hi), m=new Map(); for(const [row,p] of own) for(const [r2,v] of l){ const sum=row.map((z,k)=>z+r2[k]), key=sum.join(); const e=m.get(key); if(e) e[1]+=p*v; else m.set(key,[sum,p*v]); } own=[...m.values()]; };
+        more(w.r[x],c,q.hi[b]); s.notes[note].at[x].forEach((n,b2)=>{ if(b2!==b) more(n,q.lo[b2],q.hi[b2]); });
+        all=all.flatMap(([at,p])=>own.map(([row,v])=>[at.concat([row]),p*v])); });
+      for(const [at,p] of all) put(some(s,q2,at,c,mask),p);
+    }
+  }); };
+  // The ways one of sort x can go: [[chance, note of what is left, by put], ...]. best: the one with the highest level.
+  const goes=(s,note,x,best,f)=>{
+    const {q,at,c}=s.notes[note], b=q.of[c], m=s.many[x]; let high=-1; if(best) for(let k=q.parts-1;k>=0;k--) if(at[x][k]){ high=k; break; }
+    for(const w of waysOf(s,note)){
+      const from=best && high===b?(w.r[x]?"r":"e"):null;
+      if(best?from==="e":w.e[x]) f(w,best?1:w.e[x]/m,put=>leaves(put,s,x,q,lessAt(at,x,b),lessOne(w.e,x),w.r,c,1,-1));
+      if(best?from==="r":w.r[x]) f(w,best?1:w.r[x]/m,put=>leaves(put,s,x,q,lessAt(at,x,b),w.e,lessOne(w.r,x),c,1,best?b:-1));
+      for(let k=0;k<q.parts;k++) if(k!==b && at[x][k] && (!best || k===high)) f(w,best?1:at[x][k]/m,put=>leaves(put,s,x,q,lessAt(at,x,k),w.e,w.r,c,1,best?k:-1));
+    }
+  };
+  // One modifier of kind g goes, each of them as likely (best: the player picks the one with the highest level, for a Forgemark).
+  const drop=(s,note,g,best)=>kept(s.memo[1],note+N*(g*2+(best?1:0)),put=>{
+    if(s.n===1) return put(0,1);
+    if(s.n===2){ const c=pairOf(note); if(s.kinds[0]!==s.kinds[1]) put(c[s.kinds[0]===g?1:0],1); else { put(c[0],best?1:0.5); if(!best) put(c[1],0.5); } return; }
+    goes(s,note,s.sorts.indexOf(g),best,(w,p,left)=>left((n,v)=>put(n,w.p*p*v)));
+  });
+  // The same with the two kinds of chance apart: for every way the modifiers can lie (which is as it is) the notes that can follow
+  // for every modifier that can go (which is drawn): [[[note, ...], ...], ...].
+  const dropped=(s,note,g,best)=>{
+    if(s.n===1) return [[[0]]]; if(s.n===2){ const c=pairOf(note); return [s.kinds[0]!==s.kinds[1]?[[c[s.kinds[0]===g?1:0]]]:best?[[c[0]]]:[[c[0]],[c[1]]]]; }
+    const by=new Map(); goes(s,note,s.sorts.indexOf(g),best,(w,p,left)=>{ const l=new Set(); left((n,v)=>{ if(v>0) l.add(n); }); if(!by.has(w)) by.set(w,[]); by.get(w).push([...l]); }); return [...by.values()];
+  };
+  // What a note says of the others of each side, for every way the levels can lie: [{p, known, gone, name}, ...] (see given in solverLines).
+  const knownOf=(s,note)=>{
+    let out=s.memo[5].get(note); if(out) return out; const gone=s.sorts.flatMap(g=>g>1&&M.hits[g-2]||[]);
+    if(s.n<3){ const known=[[],[]]; (s.n===1?[note]:pairOf(note)).forEach((c,i)=>{ if(s.kinds[i]<2) known[s.kinds[i]].push([c-1,c,1]); }); if(s.n===2 && s.kinds[1]<2 && s.kinds[0]===s.kinds[1] && note%B===Math.floor(note/B)) known[s.kinds[0]]=[[note%B-1,note%B,2]]; out=[{p:1,known,gone}]; }
+    else { const {q,at,c}=s.notes[note], b=q.of[c]; out=waysOf(s,note).map(w=>{ const known=[[],[]]; s.sorts.forEach((g,x)=>{ if(g>1) return; if(w.e[x]) known[g].push([c-1,c,w.e[x]]); if(w.r[x]) known[g].push([c,q.hi[b],w.r[x]]); at[x].forEach((n,k)=>{ if(n && k!==b) known[g].push([q.lo[k],q.hi[k],n]); }); }); return {p:w.p,known,gone}; }); }
+    for(const w of out) w.name=w.known.map(l=>l.join(";")).join("/")+"/"+gone.join(); s.memo[5].set(note,out); return out;
+  };
+  // The classes of a new modifier, drawn as key says, on an item with this note.
+  const fresh=(s,note,key)=>{ const d=draw(key); if(key>=SOLVER_DRAW_LOW || !s.n) return d.cls; const cls=new Float64Array(top+1); for(const w of knownOf(s,note)){ const one=given(key,w); for(let c=1;c<=top;c++) cls[c]+=w.p*one[c]; } return cls; };
+  // One of kind g comes, drawn as key says, on an item with the cut q.
+  const add=(s,note,g,key,q)=>{ let id=drawId.get(key); if(id==null) drawId.set(key,id=drawId.size); return kept(s.memo[2],note+N*(q.id+256*(g+256*id)),put=>{
+    const d=draw(key), cls=fresh(s,note,key), t=withOne(s,g), come=[]; for(let c=1;c<=top;c++) if(d.cls[c]>0) come.push([c,cls[c],!d.sure[c]]);
+    if(s.n===0){ for(const [c,p,w] of come) put(c,p,w); return; }
+    if(s.n===1){ const h=s.kinds[0]; for(const [c,p,w] of come) put(g===h?two(Math.min(c,note),Math.max(c,note)):g<h?two(c,note):two(note,c),p,w); return; }
+    const mine=t.sorts.indexOf(g), own=1<<mine; let at, c, mask=0;
+    if(s.n===2){ const l=pairOf(note); at=t.sorts.map(()=>new Array(q.parts).fill(0)); c=Math.min(...l); l.forEach((v,i)=>{ const x=t.sorts.indexOf(s.kinds[i]); at[x][q.of[v]]++; if(v===c) mask|=1<<x; }); }
+    else { const n=s.notes[note]; at=rows(s,t,n.at,q); c=n.c; mask=over(s,t,n.mask); }
+    for(const [k,p,w] of come){ const then=at.map((row,x)=>x===mine?row.map((v,b)=>b===q.of[k]?v+1:v):row); put(some(t,q,then,Math.min(k,c),k<c?own:k===c?mask|own:mask),p,w); }
+  }); };
+  // What the omen takes, when it is an unwanted modifier for certain: [[chance, kind, note of the rest], ...], or null.
+  const lowest=(s,note,q)=>{
+    if(!s.n) return null; const memo=s.memo[3], key=note+N*q.id; if(memo.has(key)) return memo.get(key);
+    let out=null; const m=new Map(), put=(g,rest,p)=>{ if(p>0){ const k=rest+N*g; m.set(k,(m.get(k)||0)+p); } }, L=q.limit;
+    if(s.n===1){ if(note<=L) put(s.kinds[0],0,1); }
+    else if(s.n===2){ const [a,b]=pairOf(note), [g,h]=s.kinds; if(Math.min(a,b)<=L){ if(a!==b) (a<b?put(g,b,1):put(h,a,1)); else if(g===h) put(g,a,1); else { const v=pick(s,[1,1],a); put(g,a,v[0]); put(h,a,v[1]); } } }
+    else { const {at,c}=s.notes[note], b=q.of[c]; if(c<=L) for(const w of waysOf(s,note)) pick(s,w.e,c).forEach((v,x)=>{ if(v>0) leaves((rest,p)=>put(s.sorts[x],rest,p),s,x,q,lessAt(at,x,b),lessOne(w.e,x),w.r,c,w.p*v,-1); }); }
+    if(m.size){ let sum=0; for(const p of m.values()) sum+=p; out=[...m].map(([k,p])=>[p/sum,Math.floor(k/N),k%N]); }
+    memo.set(key,out); return out;
+  };
+  // The note for these classes of the modifiers of a list (in its order; of one kind the lowest first) on an item with the cut q.
+  const noteOf=(s,c,q)=>{
+    if(!s.n) return 0; if(s.n===1) return c[0]; if(s.n===2) return s.kinds[0]===s.kinds[1] && c[0]>c[1]?two(c[1],c[0]):two(c[0],c[1]);
+    const at=s.sorts.map(()=>new Array(q.parts).fill(0)), least=Math.min(...c); let mask=0; c.forEach((v,i)=>{ const x=s.sorts.indexOf(s.kinds[i]); at[x][q.of[v]]++; if(v===least) mask|=1<<x; }); return some(s,q,at,least,mask);
+  };
+  // The note of a real item: found is its unwanted modifiers as [kind, level], in any order.
+  const read=(found,q)=>{ const list=found.slice().sort((a,b)=>a[0]-b[0] || a[1]-b[1]), s=listOf(list.map(x=>x[0])); return {list:s,note:noteOf(s,list.map(x=>classOf(x[1])),q)}; };
+  // The lowest class on an item with this note.
+  const least=(s,note)=>s.n===1?note:s.n===2?Math.min(...pairOf(note)):s.notes[note].c;
+  return {cutOf,listOf,without,withOne,move,drop,dropped,fresh,add,lowest,read,noteOf,pick,least,lists,pairOf};
+}
+// The kinds of the unwanted modifiers of an item, sorted: 0 and 1 for the others of a side, 2 + k for kind k. (Plain ones only:
+// crafted, desecrated and fractured modifiers are not counted.)
+function solverKinds(M,s){
+  const list=[]; for(let n=0;n<s.j.prefix;n++) list.push(0); for(let n=0;n<s.j.suffix;n++) list.push(1);
+  for(let k=0;k<s.b.length;k++) if(s.b[k] && M.btypes[k].flag!=="c" && M.btypes[k].flag!=="d") for(let n=0;n<s.b[k];n++) list.push(k+2);
   return list;
 }
-function solverSideOf(M,category){ return typeof category==="string"?category:M.btypes[category].side; }
-// The last class below every wanted modifier on the item that can be removed.
-function solverLimit(M,s){ let c=M.lines.length+1; for(let i=0;i<M.n;i++) if(s.t[i] && !s.f[i] && M.T[i].line<c) c=M.T[i].line; return c; }
-// One modifier has gone from s, or has been locked: u is the item after that. What it says of the levels on each side, as
-// [[share, position], ...]. (A wanted modifier that goes changes nothing there; one that comes is solverAdd's business.)
-function solverSettle(M,s,u){
-  if(!M.lines || u===SOLVER_DEAD) return [[1,u]];
-  const had=solverUnwanted(M,s), left=solverUnwanted(M,u); if(left.length===had.length) return [[1,u]];
-  const went=had.find(k=>left.filter(q=>q===k).length<had.filter(q=>q===k).length), x=solverSideOf(M,went), field=x==="prefix"?"hp":"hs";
-  return solverHighestLeft(M,left.filter(k=>solverSideOf(M,k)===x),went,s[field]).map(([p,c])=>{ const z=solverClone(u); z[field]=c; return [p,z]; });
-}
-// One of several unwanted modifiers on a side has gone (went; stay: the others; all by category). m is what the position said
-// of them: 1 when all were below the lowest line, else the last class. What it says of the ones that are left, as [[share,
-// class], ...]: the class of a single one, 1 or the last class for more.
-// When not all of them were low, the high one is remembered as well as two values can: one of them is taken to be of the last
-// class, the more likely the more of its category's weight is not low, and the others are as their weights say. So a high one
-// is only rid of when a removal has hit it, and the plan does not hope that it was low after all.
-function solverHighestLeft(M,stay,went,m){
-  if(!stay.length) return [[1,0]];
-  if(m===1) return [[1,1]];
-  const top=M.lines.length+1, high=k=>1-M.within[k][1], all=high(went)+stay.reduce((n,k)=>n+high(k),0), hit=all>0?high(went)/all:1/(stay.length+1), out=[], put=(p,c)=>{ if(p>1e-12) out.push([p,c]); };
-  if(stay.length===1){ const [k]=stay, w=M.within[k]; for(let c=1;c<=top;c++) put(hit*(w[c]-w[c-1])+(c===(M.known[k]>1?M.known[k]:top)?1-hit:0),c); return out; }
-  const low=hit*stay.reduce((p,k)=>p*M.within[k][1],1); put(low,1); put(1-low,top);
-  return out;
-}
-const solverSettled=(M,s,outs)=>!M.lines || !outs?outs:outs.flatMap(([p,u,why])=>solverSettle(M,s,u).map(([q,v])=>[p*q,v,why]));
-// What the omen's Chaos Orb removes: the only unwanted modifier, when its level is within the item's limit. The search does
-// not use it with several. The orb would take an unwanted one there too, but always the lowest, and which one that is the
-// position does not say; one of a high level could stay for ever. Nor does it use it on an item with a modifier whose
-// level the position does not know: one that is crafted or desecrated and was not asked for, or the Mark of the Abyssal Lord.
-function solverLowest(M,s){
-  if(!M.lines || Math.max(s.hp,s.hs)>solverLimit(M,s)) return null;
-  const went=solverWithoutUnwanted(M,s); return went && [[1,went[0],went[1]+", the lowest in level"]];
-}
-// The item without its only unwanted modifier, and what went; null when there is none, more than one, or one of an unknown level.
-function solverWithoutUnwanted(M,s){
-  if(s.am || s.u || s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix || M.btypes.some((b,k)=>s.b[k] && (b.flag==="c" || b.flag==="d"))) return null;
-  const list=solverUnwanted(M,s), [k]=list; if(list.length!==1) return null;
-  const u=solverClone(s); u.hp=u.hs=0;
-  if(typeof k==="string"){ u.j[k]--; return [u,"removes the other "+k]; }
-  u.b[k]--; return [u,"removes "+(M.btypes[k].name||"the blocker")];
-}
+// The cut of the classes that belongs to an item: at the lines of the wanted modifiers on it that can be removed. (Its limit is the last
+// class below all of these.)
+function solverCut(M,s){ const ends=[]; for(let i=0;i<M.n;i++) if(s.t[i] && !s.f[i] && !ends.includes(M.T[i].line)) ends.push(M.T[i].line); return M.notes.cutOf(ends.sort((a,b)=>a-b)); }
 // Which targets a modifier blocks without satisfying them: null when it satisfies or blocks none.
 function solverMask(M,m){
   const own=M.T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type);
@@ -296,16 +456,15 @@ const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>
 //  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay),
 //  u: 1 while an Unrevealed Desecrated modifier is on the item that can still become the wanted one (on its side),
 //  am: the side of the Mark of the Abyssal Lord on the item ("" when there is none); it is a crafted modifier,
-//  hp, hs: what is known of the levels of the unwanted prefixes and suffixes, 0 when there is none (only in a search with
-//  levels, see solverLines),
+//  note: what is known of the levels of its unwanted modifiers (only in a search with levels, see solverNotes),
 //  rn: the runes in the item's sockets, one bit each (only in a craft whose runes are steps; 0 otherwise),
 //  mk: {prefix, suffix} the Forgemarks on each side, by grade [plain, Greater, Perfect],
 //  up: the wanted modifiers with an Upgrading Forgemark on them (on the tier just below the wanted one, or on one that
 //  is good enough), one bit each (0: none). The Reforge gives the wanted modifier, fractured, in both cases}
 const SOLVER_DEAD="dead";
-function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,am:"",rn:0,hp:0,hs:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
+function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,am:"",rn:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
   j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0}; }
-function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,am:s.am,rn:s.rn,hp:s.hp,hs:s.hs,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
+function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,am:s.am,rn:s.rn,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
   mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
 // How many Forgemarks a plan places on one item. The game sets no limit; each further mark multiplies the items the
@@ -325,13 +484,14 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(s.hp||s.hs?"v"+s.hp+s.hs:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"");
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"")+(s.note?"~"+s.note:"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
 function solverPosition(M,st){
   const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0; s.rn=solverRuneBits(st.runes);
   if(s.pend && st.owed){ s.os=st.owed.side; s.ol=st.owed.minLvl; }
+  const found=M.lines?[]:null;                                       // (the plain unwanted modifiers, with their levels)
   for(const m of st.mods){
     // An Unrevealed Desecrated modifier that can still become the wanted one (its side, the lord a lich omen named,
     // the minimum level of an Ancient bone); any other is a desecrated modifier that was not asked for.
@@ -349,21 +509,18 @@ function solverPosition(M,st){
       return SOLVER_DEAD;
     }
     const marked=!m.crafted && !m.des?M.mustGo.get(m.id):undefined;
-    if(marked!=null){ s.b[marked]++; continue; }                  // one of the starting item's modifiers that are to be removed
+    if(marked!=null){ s.b[marked]++; if(found) found.push([marked+2,modLevel(M.C,m)]); continue; }      // one of the starting item's modifiers that are to be removed
     if(mask){
       const k=solverBlockerKind(M,m,mask);
       if(k<0) return SOLVER_DEAD;                             // a blocker of a kind the plan does not know: no plan from here
-      s.b[k]++; continue;
+      s.b[k]++; if(found && !m.crafted && !m.des) found.push([k+2,modLevel(M.C,m)]); continue;
     }
-    (m.crafted?s.jc:m.des?s.jd:s.j)[m.type]++;
+    (m.crafted?s.jc:m.des?s.jd:s.j)[m.type]++; if(found && !m.crafted && !m.des) found.push([m.type==="prefix"?0:1,modLevel(M.C,m)]);
   }
   // An item that has lost a must which cannot be put back is one that cannot be finished, as a removal that takes
   // such a modifier says (solverRemove).
   for(let i=0;i<M.n;i++) if(!s.t[i] && M.T[i].lost) return SOLVER_DEAD;
-  if(M.lines) for(const x of M.sides){
-    const list=st.mods.filter(m=>m.type===x && !m.mark && !m.crafted && !m.des && !m.fractured && !M.T.some(t=>simSatisfies(m,t.flat))).map(m=>solverClass(M,modLevel(M.C,m)));
-    if(list.length) s[x==="prefix"?"hp":"hs"]=list.length===1?list[0]:list.some(c=>c>1)?M.lines.length+1:1;
-  }
+  if(found && found.length) s.note=M.notes.read(found,solverCut(M,s)).note;
   return s;
 }
 // The lord of the wanted desecrated modifier, whether or not the item takes that lord's omen.
@@ -393,31 +550,27 @@ function solverDone(M,s){
 }
 
 // ---------- what a step can do to a position: [[chance, position, what happened], ...] or null when it cannot be used ----------
+// (With M.track every result has a fourth entry, the change to the unwanted modifiers, or null when there is none: o: one of
+// that kind goes (best: the player picks it), i: one of that kind comes, drawn as key says (solverLines); z: they are those of
+// a fresh base (1), of the starting item (2), or none before the add (3). Kinds as in solverKinds.)
 function solverAdd(M,s,sideList,L,rarity){
   const lim=craftLimits(solverCap(M,s),rarity), out=[]; let total=0;
-  // In a search with levels the first unwanted modifier on side x has a class of its own (spread: how its weight is spread
-  // over the classes). With a second one the side only says whether all of them are below the lowest line.
-  const put=(w,u,why,x,spread)=>{ total+=w; if(!M.lines){ out.push([w,u,why]); return; }
-    const field=x==="prefix"?"hp":"hs", now=s[field], top=M.lines.length+1;
-    if(!now){ for(let c=1;c<=top;c++) if(spread.share[c]>0){ const z=solverClone(u); z[field]=c; out.push([w*spread.share[c],z,why]); } return; }
-    const low=now===1?spread.upTo[1]:0; if(low>1e-12) out.push([w*low,u,why]);
-    if(low<1-1e-12){ const z=solverClone(u); z[field]=top; out.push([w*(1-low),z,why]); } };
+  const l=M.track?M.levels.indexOf(L):-1, comes=(i,key)=>l<0?null:{i,key};
   const present=x=>s.j[x]+s.jc[x]+s.jf[x];                      // the others on side x that take groups out of the pool
   for(const x of sideList){
     if(solverCount(M,s,x)>=lim[x]) continue;
     const y=x==="prefix"?"suffix":"prefix", kx=Math.min(M.most,present(x)), ky=Math.min(M.most,present(y));
     let jw=M.free[x][L][kx][ky];
     // A named modifier on the item takes the clusters of its groups out of the pool for certain.
-    const classes=M.lines?M.byClass.others[x][L][kx][ky]:null;
     if(M.named.length){ let gone=null;
       for(const k of M.named) if(s.b[k]) for(const c of M.hits[k]){ if(!gone) gone=new Set(); if(!gone.has(c)){ gone.add(c); jw-=M.cw[c][x][L]*(1-M.taken[x][kx][c])*(1-M.taken[y][ky][c]); } }
       if(jw<1e-12) jw=0; }
-    if(jw>0){ const u=solverClone(s); u.r=rarity; u.j[x]++; put(jw,u,"another "+x,x,classes); }
+    if(jw>0){ const u=solverClone(s); u.r=rarity; u.j[x]++; total+=jw; out.push([jw,u,"another "+x,comes(x==="prefix"?0:1,l<0?0:solverDrawKey(M,x,l,kx,ky))]); }
     M.T.forEach((t,i)=>{
       if(t.des || t.side!==x || s.t[i] || solverBlocked(M,s,i)) return;
-      const h=M.hit[i][L], l=M.low[i][L];
+      const h=M.hit[i][L], w=M.low[i][L];
       if(h>0){ const u=solverClone(s); u.r=rarity; u.t[i]=1; total+=h; out.push([h,u,"hits "+t.name]); }
-      if(l>0){ const u=solverClone(s); u.r=rarity; u.b[t.lowType]++; put(l,u,"a tier of "+t.name+" that is too low",x,M.lines?M.byClass.worse[i][L]:null); }
+      if(w>0){ const u=solverClone(s); u.r=rarity; u.b[t.lowType]++; total+=w; out.push([w,u,"a tier of "+t.name+" that is too low",comes(t.lowType+2,SOLVER_DRAW_LOW+i*M.levels.length+l)]); }
     });
     M.btypes.forEach((b,k)=>{
       if(b.side!==x || !(M.bw[k][L]>0)) return;
@@ -425,11 +578,11 @@ function solverAdd(M,s,sideList,L,rarity){
       // (one of its kind, on either side, crafted, desecrated or named).
       if(b.mask.some(i=>s.t[i]) || M.clash[k].some(q=>s.b[q]>0)) return;
       const u=solverClone(s); u.r=rarity; u.b[k]++;
-      put(M.bw[k][L],u,b.name?"brings back "+b.name+", which was marked for removal":b.flag==="n"?"a tier of "+M.T[b.mask[0]].name+" that is one too low":"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "),x,M.lines?M.byClass.kinds[k][L]:null);
+      total+=M.bw[k][L]; out.push([M.bw[k][L],u,b.name?"brings back "+b.name+", which was marked for removal":b.flag==="n"?"a tier of "+M.T[b.mask[0]].name+" that is one too low":"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "),comes(k+2,SOLVER_DRAW_KIND+k*M.levels.length+l)]);
     });
   }
   if(!(total>0)) return null;
-  return out.map(([w,u,why])=>[w/total,u,why]);
+  return out.map(([w,u,why,chg])=>[w/total,u,why,chg]);
 }
 // One removal among the modifiers that are not fractured, on the given sides.
 function solverRemove(M,s,sideList){
@@ -441,33 +594,40 @@ function solverRemove(M,s,sideList){
     const gone=t.lost?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; return u; })();
     out.push([1,gone,"loses "+t.name]); count++;
   });
-  M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.name?"removes "+b.name:"removes a blocker"]); count+=s.b[k]; } });
+  M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.name?"removes "+b.name:"removes a blocker",M.track && b.flag!=="c" && b.flag!=="d"?{o:k+2}:null]); count+=s.b[k]; } });
+  if(s.u && sideList.includes(M.des.side)){ const u=solverClone(s); u.u=0; out.push([1,u,"removes the Unrevealed Desecrated modifier"]); count++; }
   if(s.am && sideList.includes(s.am)){ const u=solverClone(s); u.am=""; out.push([1,u,"removes the Mark of the Abyssal Lord"]); count++; }
   for(const x of sideList) for(const [bag,what] of [["j","another "+x],["jc","a crafted "+x],["jd","a desecrated "+x]]){
-    if(s[bag][x]){ const u=solverClone(s); u[bag][x]--; out.push([s[bag][x],u,"removes "+what]); count+=s[bag][x]; }
+    if(s[bag][x]){ const u=solverClone(s); u[bag][x]--; out.push([s[bag][x],u,"removes "+what,M.track && bag==="j"?{o:x==="prefix"?0:1}:null]); count+=s[bag][x]; }
   }
   if(!count) return null;
-  return solverSettled(M,s,out.map(([w,u,why])=>[w/count,u,why]));
+  return out.map(([w,u,why,chg])=>[w/count,u,why,chg]);
 }
 // How many modifiers on one side a removal could take (everything there that is not fractured).
 function solverRemovable(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side]+(s.am===side?1:0);
+  let c=s.j[side]+s.jc[side]+s.jd[side]+(s.am===side?1:0)+(s.u && M.des.side===side?1:0);
   M.T.forEach((t,i)=>{ if(s.t[i] && !s.f[i] && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
 }
 function solverChain(outs,next){
   if(!outs) return null; const all=[];
-  for(const [p,u,why] of outs){
+  for(const [p,u,why,chg] of outs){
     if(u===SOLVER_DEAD){ all.push([p,u,why]); continue; }
     const more=next(u); if(!more) return null;
-    for(const [q,v,why2] of more) all.push([p*q,v,why+", then "+why2]);
+    for(const [q,v,why2,then] of more) all.push([p*q,v,why+", then "+why2,chg||then?Object.assign({},chg,then):null]);
   }
   return all;
 }
+// Two draws that give the same item (a tier of a wanted modifier that is too low, and another modifier of its group): one change
+// with the chance of each (from: [[key, chance], ...]).
+function solverBoth(a,p,b,q){
+  const from=(a.from||[[a.key,p]]).map(x=>x.slice()); for(const [key,r] of b.from||[[b.key,q]]){ const e=from.find(x=>x[0]===key); if(e) e[1]+=r; else from.push([key,r]); }
+  return from.length>1?Object.assign({},a,{from}):a;
+}
 function solverMerge(outs){
   const m=new Map();
-  for(const [p,u,why] of outs){ const k=solverKey(u), e=m.get(k); if(e){ e[0]+=p; if(e[2].indexOf(why)<0 && e[2].length<160) e[2]+=" / "+why; } else m.set(k,[p,u,why]); }
+  for(const [p,u,why,chg] of outs){ const k=solverKey(u), e=m.get(k); if(e){ if(chg && e[3] && chg.i!=null && e[3].i===chg.i) e[3]=solverBoth(e[3],e[0],chg,p); e[0]+=p; if(e[2].indexOf(why)<0 && e[2].length<160) e[2]+=" / "+why; } else m.set(k,[p,u,why,chg||null]); }
   return [...m.values()];
 }
 // What this essence step gives a target: its recipe, or undefined when it is not one that gives the wanted tier.
@@ -481,36 +641,19 @@ function solverNextUpgrade(M,s){
   return best;
 }
 const solverWhittles=a=>a.kind==="chaos" && a.removal==="whittle";
-// The start of the search with levels (H) from the solution of the one without (G, R): every item takes the step that the same
-// item without its levels takes, or the omen where that is cheaper by the costs of that plan. (Such a change makes no item
-// dearer, so this plan finishes for certain like the one it comes from.) null where that is not a whole plan. The menu of H is
-// that of G with the omen's steps in between.
-function solverCarryOver(G,R,H){
-  const step=[]; H.menu.forEach((a,m)=>{ if(!solverWhittles(a)) step.push(m); }); if(!R.certain || step.length!==G.menu.length) return null;
-  const price=H.menu.map(a=>solverWhittles(a)?Object.entries(a.ledger).reduce((n,[k,q])=>n+q*H.C.p(k),0):null);
-  const same=H.states.map(s=>{ if(s===SOLVER_DEAD) return G.index.get("dead"); const u=solverClone(s); u.hp=u.hs=0; return G.index.get(solverKey(u)); });
-  const choice=H.states.map((s,i)=>{
-    if(H.done[i] || !H.safe[i]) return null;
-    const c=same[i]==null?null:R.choice[same[i]]; let take=c?H.acts[i].find(x=>x.m===step[c.m])||null:null, least=R.V[same[i]];
-    if(take) for(const a of H.acts[i]) if(price[a.m]!=null){ let sum=price[a.m]; for(let k=0;k<a.to.length;k++) sum+=a.p[k]*R.V[same[a.to[k]]]; if(sum<least){ least=sum; take=a; } }
-    return take;
-  });
-  return H.states.every((s,i)=>H.done[i] || !H.safe[i] || choice[i])?{states:H.states,choice}:null;
-}
 // What one of the engine's actions does to a position, or null when it cannot be used there.
 function solverOutcomes(M,s,a){
   const C=M.C, both=M.sides, sidesOf=x=>x==="any"?both:[x];
   // Modifiers the last orb still owes come first: the next one is drawn on the side and from the level noted.
   if(s!==SOLVER_DEAD && s.pend>0) return a.kind!=="roll"?null
     :solverAdd(M,Object.assign(solverClone(s),s.pend>1?{pend:s.pend-1}:{pend:0,os:"any",ol:0}),sidesOf(s.os),s.ol,"rare");
-  // With an Unrevealed Desecrated modifier on the item the plan reveals it at once. Nothing is gained by waiting: a
-  // removal can take it revealed or not, and no other step tells the two apart.
-  if(s!==SOLVER_DEAD && s.u && !solverMarked(s)){
-    if(a.kind!=="reveal") return null;
+  // An Unrevealed Desecrated modifier can be revealed at any time; until then it is a modifier like the others, on its side. (An
+  // essence before the reveal can be worth it: what it takes may be the unrevealed one, and then the reveal is saved.)
+  if(s!==SOLVER_DEAD && s.u && !solverMarked(s) && a.kind==="reveal"){
     const D=M.des, hit=solverBlocked(M,s,D.i)?0:a.echoes?1-(1-D.chance)*(1-D.chance):D.chance, out=[];
     if(hit>0){ const v=solverClone(s); v.u=0; v.t[D.i]=1; out.push([hit,v,"reveals "+M.T[D.i].name]); }
     if(hit<1){ const w=solverClone(s); w.u=0; w.jd[D.side]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
-    return solverSettled(M,s,out);
+    return out;
   }
   if(a.kind==="reveal") return null;
   // Forgemarks. A mark replaces one modifier of a class the position knows: one that is in a wanted modifier's way
@@ -525,12 +668,12 @@ function solverOutcomes(M,s,a){
     const g=SOLVER_GRADES.indexOf(a.grade), grade=MARK_GRADES[a.grade], u=solverClone(s);
     if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>grade.maxItemLvl || M.ilvl<grade.minLvl) return null;
     // An Upgrading Forgemark goes on a wanted modifier, one tier too low or good enough, and keeps it there.
-    if(a.cls.lock!=null){ const i=a.cls.lock, t=M.T[i]; if(!t.lockable || !s.t[i] || s.c[i]) return null; u.t[i]=0; u.up|=1<<i; return solverSettled(M,s,[[1,u,"an Upgrading Forgemark on "+t.name]]); }
-    if(a.cls.up!=null){ const t=M.T[a.cls.up]; if(t.nextType==null || !s.b[t.nextType]) return null; u.b[t.nextType]--; u.up|=1<<a.cls.up; return solverSettled(M,s,[[1,u,"an Upgrading Forgemark on the tier just below "+t.name]]); }
-    if(a.cls.j){ if(!s.j[a.cls.j]) return null; u.j[a.cls.j]--; u.mk[a.cls.j][g]++; return solverSettled(M,s,[[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of another "+a.cls.j]]); }
+    if(a.cls.lock!=null){ const i=a.cls.lock, t=M.T[i]; if(!t.lockable || !s.t[i] || s.c[i]) return null; u.t[i]=0; u.up|=1<<i; return [[1,u,"an Upgrading Forgemark on "+t.name]]; }
+    if(a.cls.up!=null){ const t=M.T[a.cls.up]; if(t.nextType==null || !s.b[t.nextType]) return null; u.b[t.nextType]--; u.up|=1<<a.cls.up; return [[1,u,"an Upgrading Forgemark on the tier just below "+t.name,M.track?{o:t.nextType+2,best:true}:null]]; }
+    if(a.cls.j){ if(!s.j[a.cls.j]) return null; u.j[a.cls.j]--; u.mk[a.cls.j][g]++; return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of another "+a.cls.j,M.track?{o:a.cls.j==="prefix"?0:1,best:true}:null]]; }
     const k=a.cls.b, b=M.btypes[k]; if(!b || !s.b[k] || b.flag==="c" || b.flag==="d") return null;
     u.b[k]--; u.mk[b.side][g]++;
-    return solverSettled(M,s,[[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of "+(b.name||"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "))]]);
+    return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of "+(b.name||"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and ")),M.track?{o:k+2,best:true}:null]];
   }
   if(s!==SOLVER_DEAD && a.kind==="reforge"){
     if(!solverMarked(s)) return null;
@@ -541,8 +684,7 @@ function solverOutcomes(M,s,a){
     const out=[]; let dead=0;
     for(const [p,v,why] of drawn){
       const i=M.T.findIndex((t,k)=>v.t[k] && !u.t[k]);
-      // (The new modifier is fractured: it counts neither as a wanted one that can be removed nor as an unwanted one.)
-      v.hp=u.hp; v.hs=u.hs;
+      // (The new modifier is fractured, so it is none of the unwanted ones: no change to note.)
       if(i>=0){ v.f[i]=1; out.push([p,v,why+", fractured"]); continue; }
       if(v.j[x]>u.j[x] && M.leftovers){ v.j[x]--; v.jf[x]++; out.push([p,v,"another "+x+", fractured: it stays for good"]); continue; }
       dead+=p;
@@ -551,9 +693,9 @@ function solverOutcomes(M,s,a){
     return out;
   }
   if(s!==SOLVER_DEAD && solverMarked(s) && a.kind!=="restart" && a.kind!=="rebuy") return null;
-  if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base"]];
+  if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base",M.track?{z:1}:null]];
   // Another item like the starting one: from any item but that one itself (and pointless when it cannot be finished).
-  if(a.kind==="rebuy") return C.startPrice==null||solverKey(s)===M.startKey||M.startPosition===SOLVER_DEAD?null:[[1,solverClone(M.startPosition),"the starting item again"]];
+  if(a.kind==="rebuy") return C.startPrice==null||solverKey(s)===M.startKey||M.startPosition===SOLVER_DEAD?null:[[1,solverClone(M.startPosition),"the starting item again",M.track?{z:2}:null]];
   if(s===SOLVER_DEAD) return null;
   if(a.kind==="roll") return null;
   if(a.minLvl!=null && C.itemLvl<a.minLvl) return null;
@@ -572,12 +714,13 @@ function solverOutcomes(M,s,a){
     case "alch": {
       if(s.r!=="normal" && s.r!=="magic") return null;
       if(s.f.some(x=>x)) return null;                           // not modelled: an Orb of Alchemy on an item with a fractured modifier
-      return solverAdd(M,Object.assign(solverFresh(M),{r:"rare",pend:3,rn:s.rn}),both,0,"rare");
+      const four=solverAdd(M,Object.assign(solverFresh(M),{r:"rare",pend:3,rn:s.rn}),both,0,"rare"); if(M.track && four) four.forEach(o=>{ o[3]=Object.assign({z:3},o[3]); }); return four;
     }
     case "annul": {
       if(a.side!=="des") return s.r==="normal"?null:solverRemove(M,s,sidesOf(a.side));
-      // Omen of Light: the Annulment takes the desecrated modifier and nothing else. The plan uses it on one that
-      // has to go, never on the one that was asked for.
+      // Omen of Light: the Annulment takes the desecrated modifier and nothing else, whichever it is.
+      if(s.u){ const u=solverClone(s); u.u=0; return [[1,u,"removes the Unrevealed Desecrated modifier"]]; }
+      const mine=M.T.findIndex((t,i)=>t.des && s.t[i]); if(mine>=0){ if(M.T[mine].lost) return [[1,SOLVER_DEAD,"loses "+M.T[mine].name]]; const u=solverClone(s); u.t[mine]=0; return [[1,u,"removes "+M.T[mine].name]]; }
       for(const x of M.sides) if(s.jd[x]){ const u=solverClone(s); u.jd[x]--; return [[1,u,"removes the desecrated modifier"]]; }
       const k=M.btypes.findIndex((b,q)=>b.flag==="d" && s.b[q]>0);
       if(k>=0){ const u=solverClone(s); u.b[k]--; return [[1,u,"removes the desecrated modifier"]]; }
@@ -597,7 +740,8 @@ function solverOutcomes(M,s,a){
     }
     case "chaos": {
       if(s.r!=="rare") return null;
-      return solverChain(solverWhittles(a)?solverLowest(M,s):solverRemove(M,s,sidesOf(a.removal)),u=>solverAdd(M,u,both,a.minLvl,"rare"));
+      // (Omen of Whittling is a step of the search with levels only, solverLevelGraph.)
+      return solverWhittles(a)?null:solverChain(solverRemove(M,s,sidesOf(a.removal)),u=>solverAdd(M,u,both,a.minLvl,"rare"));
     }
     case "essence_upgrade": case "essence_replace": {
       if(a.abyss){
@@ -629,7 +773,8 @@ function solverOutcomes(M,s,a){
     }
     case "socket": {
       // A rune in a new socket: each once, as many as the item has room for. The item's limits are wider from then on.
-      const bit=1<<SOLVER_RUNES.indexOf(a.rune); if(s.rn&bit || solverRunes(s).length>=M.sockets) return null;
+      // (One that the craft takes to be in every item fills a socket as well.)
+      const bit=1<<SOLVER_RUNES.indexOf(a.rune), full=s.rn|M.runesFixed; if(full&bit || (full&1)+(full>>1)>=M.sockets) return null;
       const u=solverClone(s); u.rn|=bit; return [[1,u,AUGMENT_RUNES[a.rune]+" in a new socket"]];
     }
     case "fracture": {
@@ -644,11 +789,11 @@ function solverOutcomes(M,s,a){
       for(const x of M.sides){
         if(!s.j[x]) continue;
         if(!M.leftovers){ fatal+=s.j[x]; continue; }
-        const u=solverClone(s); u.j[x]--; u.jf[x]++; out.push([s.j[x],u,"locks another "+x+", which now stays for good"]); pool+=s.j[x];
+        const u=solverClone(s); u.j[x]--; u.jf[x]++; out.push([s.j[x],u,"locks another "+x+", which now stays for good",M.track?{o:x==="prefix"?0:1}:null]); pool+=s.j[x];
       }
       if(fatal){ out.push([fatal,SOLVER_DEAD,"locks a modifier that has to go"]); pool+=fatal; }
       if(pool<4) return null;
-      return solverSettled(M,s,out.map(([w,u,why])=>[w/pool,u,why]));
+      return out.map(([w,u,why,chg])=>[w/pool,u,why,chg]);
     }
   }
   return null;
@@ -690,10 +835,10 @@ function solverGraphOf(C,opts){
   // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
   const priced=k=>k===NEW_BASE || k===SAME_ITEM || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), whittles=[];
   const lifter=craftMenu(C).find(a=>a.kind==="mark" && a.grade==="upgrading");
-  const M=solverModel(C,{lifts:maxMarks>0 && !!lifter && Object.keys(lifter.ledger).every(k=>opts.guessed || priced(k)),levels:opts.levels===true}); M.maxMarks=maxMarks;
+  const M=solverModel(C,{lifts:maxMarks>0 && !!lifter && Object.keys(lifter.ledger).every(k=>opts.guessed || priced(k))}); M.maxMarks=maxMarks;
   const offered=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
-    // Omen of Whittling is a step of a search with levels only; solverPlanOf makes one where the omen can pay.
-    if(solverWhittles(a) && !M.lines){ const missing=Object.keys(a.ledger).filter(k=>!priced(k)); if(missing.length && !opts.guessed) missing.forEach(k=>leftOut.add(keyName(k).name)); else whittles.push(a); return false; }
+    // Omen of Whittling is a step of the search with levels only (solverLevelGraph).
+    if(solverWhittles(a)){ const missing=Object.keys(a.ledger).filter(k=>!priced(k)); if(missing.length && !opts.guessed) missing.forEach(k=>leftOut.add(keyName(k).name)); else whittles.push(a); return false; }
     // Desecration is for a craft that is after a desecrated modifier and has a chance for the reveal: the bones that
     // can give that modifier, and the reveal. Omen of Light also serves a craft that starts with a desecrated
     // modifier to remove. For any other craft these steps are of no use, and are not named as left out.
@@ -728,8 +873,11 @@ function solverGraphOf(C,opts){
   const marksPerItem=marks?M.maxMarks:offered.some(a=>a.kind==="mark")?0:null;
   // (abyss: whether Essence of the Abyss is a step of this search; false when it was left out for size.)
   const abyss=menu.some(a=>a.abyss)?true:opts.abyss===false?false:null;
-  // opts.only (a search with levels): which steps are worth working out, by item (see solverWhittleBound).
-  const index=new Map(), states=[], acts=[], worth=opts.only?opts.only(menu):null;
+  // With the omen in reach the graph also keeps how its steps are put together, for the search with levels: chg of a step, the
+  // change to the unwanted modifiers that comes with each result (see solverAdd); rec, the orb's add it is made of; less and
+  // at, the removals of a Chaos Orb and which add follows them.
+  M.track=whittles.length>0 && opts.levels!==false;
+  const index=new Map(), states=[], acts=[], lessOf=[];
   const add=s=>{ const k=solverKey(s); let i=index.get(k); if(i==null){ i=states.length; index.set(k,i); states.push(s); acts.push(null); } return i; };
   const start=add(solverPosition(M,craftStart(C))), queue=[start]; let limited=false, visited=0, ordinary=1;
   const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity;
@@ -743,18 +891,19 @@ function solverGraphOf(C,opts){
   menu.forEach((a,m)=>{ if(a.kind==="exalt" && !a.two){ const m2=menu.findIndex(b=>b.kind==="exalt" && b.two && b.orb===a.orb && b.side===a.side); if(m2>=0) twin.set(m,m2); } });
   const fresh=u=>{ const had=index.size, j=add(u); if(index.size>had){ queue.push(j); if(u===SOLVER_DEAD || u.pend===0) ordinary++; } return j; };
   const build=(m,raw)=>{ const outs=solverMerge(raw), to=new Int32Array(outs.length), p=new Float64Array(outs.length), why=[];
-    outs.forEach(([q,u,w],k)=>{ to[k]=fresh(u); p[k]=q; why.push(w); }); return new SolverStep(m,to,p,why); };
+    outs.forEach(([q,u,w],k)=>{ to[k]=fresh(u); p[k]=q; why.push(w); }); const step=new SolverStep(m,to,p,why); if(M.track) step.chg=outs.map(o=>o[3]); return step; };
   // What an orb adds to a Rare item is worked out once per item, side and minimum level (item key -> "side level" -> step).
   // An Exalted Orb's step is just that; a Chaos Orb's is that after each of its removals, put together from the parts.
   const sidesOf=x=>x==="any"?M.sides:[x], added=new Map(), adds=(u,side,L)=>{ const k=solverKey(u); let of=added.get(k); if(!of) added.set(k,of={}); const at=side+L; if(of[at]===undefined){ const raw=solverAdd(M,u,sidesOf(side),L,"rare"); of[at]=raw?build(-1,raw):null; } return of[at]; };
   const words=(s,a,to)=>()=>{ const by=new Map(solverMerge(solverOutcomes(M,s,a)).map(([q,u,w])=>[index.get(solverKey(u)),w])); return Array.from(to,j=>by.get(j)); };
   const stepOf=(m,s)=>{
     const a=menu[m];
-    if(s!==SOLVER_DEAD && s.r==="rare" && !s.pend && !s.u && !solverMarked(s) && (a.kind==="exalt" || a.kind==="chaos") && C.itemLvl>=a.minLvl){
-      if(a.kind==="exalt"){ const e=adds(s,a.side,a.minLvl); return e&&new SolverStep(m,e.to,e.p,words(s,a,e.to)); }
-      const less=solverWhittles(a)?solverLowest(M,s):solverRemove(M,s,sidesOf(a.removal)); if(!less) return null;
+    if(s!==SOLVER_DEAD && s.r==="rare" && !s.pend && !solverMarked(s) && (a.kind==="exalt" || a.kind==="chaos") && C.itemLvl>=a.minLvl){
+      if(a.kind==="exalt"){ const e=adds(s,a.side,a.minLvl); return e&&Object.assign(new SolverStep(m,e.to,e.p,words(s,a,e.to)),M.track?{rec:e,chg:e.chg}:{}); }
+      const less=solverRemove(M,s,sidesOf(a.removal)); if(!less) return null;
+      if(M.track && a.removal==="any") lessOf[index.get(solverKey(s))]=less;
       const sum=new Map(); for(const [p,u] of less){ if(u===SOLVER_DEAD){ const j=fresh(u); sum.set(j,(sum.get(j)||0)+p); continue; } const e=adds(u,"any",a.minLvl); if(!e) return null; for(let k=0;k<e.to.length;k++) sum.set(e.to[k],(sum.get(e.to[k])||0)+p*e.p[k]); }
-      const to=Int32Array.from(sum.keys()); return new SolverStep(m,to,Float64Array.from(sum.values()),words(s,a,to));
+      const to=Int32Array.from(sum.keys()); return Object.assign(new SolverStep(m,to,Float64Array.from(sum.values()),words(s,a,to)),M.track?{less,at:"any"+a.minLvl}:{});
     }
     const raw=solverOutcomes(M,s,a); return raw&&build(m,raw);
   };
@@ -763,22 +912,21 @@ function solverGraphOf(C,opts){
       const i=queue.pop(), s=states[i];
       if(s!==SOLVER_DEAD && solverDone(M,s)){ acts[i]=[]; continue; }
       if(s!==SOLVER_DEAD && s.pend===1 && rollAt>=0){ owing.push(i); continue; }
-      const list=[], limits=s===SOLVER_DEAD?null:craftLimits(solverCap(M,s),"rare"), may=worth?worth(s):null;
+      const list=[], limits=s===SOLVER_DEAD?null:craftLimits(solverCap(M,s),"rare");
       for(let m=0;m<menu.length;m++){
-        const a=menu[m], m2=twin.get(m), both=m2!=null && (!may || may[m2]===1);
+        const a=menu[m], m2=twin.get(m);
         if(a.kind==="exalt" && a.two) continue;                        // made from its twin, just below
-        if(may && !may[m] && !both) continue;
-        const act=stepOf(m,s); if(!act) continue; if(!may || may[m]) list.push(act);
-        if(both && (a.side==="any"?["prefix","suffix"]:[a.side]).reduce((n,x)=>n+limits[x]-solverCount(M,s,x),0)>=2){
+        const act=stepOf(m,s); if(!act) continue; list.push(act);
+        if(m2!=null && (a.side==="any"?["prefix","suffix"]:[a.side]).reduce((n,x)=>n+limits[x]-solverCount(M,s,x),0)>=2){
           const to=new Int32Array(act.to.length);
           for(let k=0;k<to.length;k++){
             const u=states[act.to[k]]; if(u===SOLVER_DEAD){ to[k]=act.to[k]; continue; }
             // The item in between shares its modifiers with the item underneath (a position is never changed once
             // it is made), and remembers which item that is.
-            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,am:u.am,rn:u.rn,hp:u.hp,hs:u.hs,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
+            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,u:u.u,am:u.am,rn:u.rn,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
             to[k]=fresh(z); underOf.set(to[k],act.to[k]);
           }
-          list.push(new SolverStep(m2,to,act.p,()=>act.why));
+          list.push(Object.assign(new SolverStep(m2,to,act.p,()=>act.why),M.track?{chg:act.chg}:{}));
         }
       }
       acts[i]=list;
@@ -791,7 +939,7 @@ function solverGraphOf(C,opts){
       const s=states[i]; let j=underOf.get(i);
       if(j==null){ const u=solverClone(s); u.pend=0; u.os="any"; u.ol=0; j=index.get(solverKey(u)); }     // (the last modifier of an Orb of Alchemy)
       const under=j!=null && acts[j]?acts[j].find(x=>{ const a=menu[x.m]; return a.kind==="exalt" && !a.two && a.side===s.os && a.minLvl===s.ol; }):null;
-      if(under) acts[i]=[new SolverStep(rollAt,under.to,under.p,()=>under.why)];
+      if(under) acts[i]=[Object.assign(new SolverStep(rollAt,under.to,under.p,()=>under.why),M.track?{rec:under.rec,chg:under.chg}:{})];
       else { const raw=solverOutcomes(M,s,menu[rollAt]); acts[i]=raw?[build(rollAt,raw)]:[]; }      // (no such plain step in this menu: worked out directly)
     }
   }
@@ -814,16 +962,183 @@ function solverGraphOf(C,opts){
   }
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
-  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),whittles,marksPerItem,abyss};
+  return {C,M,menu,states,index,acts,done,safe,first,start,limited,through,positions:ordinary,leftOut:[...leftOut].sort(),whittles,marksPerItem,abyss,added,less:lessOf};
 }
 const SOLVER_MAX_POSITIONS=40000;
-// Omen of Whittling, the search with levels (solverPlanOf). It is made when the omen could save one part in a hundred
-// (WORTH). It has 1.6 to 4.6 times the items of the first search, mostly three to four times (ITEMS), and may have twice as
-// many as that one is allowed (ROOM). Finding them takes about twice as long as the first search and the bound (TIMES), and
-// there is no plan before they are all found: with less time, or without the room, the narrow search is made instead. It
-// works out only the steps that are close to the best on their item, to within one part in a hundred of the craft's cost
-// (NEAR), and takes about as long as the first search. With less than 0.3 seconds left nothing is begun.
-const SOLVER_WHITTLE_WORTH=0.01, SOLVER_LEVEL_ITEMS=3, SOLVER_LEVEL_ROOM=2, SOLVER_LEVEL_TIMES=2, SOLVER_LEVEL_NEAR=0.01, SOLVER_LEVEL_MIN_MS=300;
+// ---------- the search with levels ----------
+// A graph like solverGraph's whose items also carry a note (solverNotes): the items of G, each once for every note it can
+// have, and the steps of G, each with what it makes of the note, and the omen's steps. It is put together from G: which item
+// a step leads to is known there, and which unwanted modifier leaves or comes with it (chg, see solverAdd and solverRemove).
+// So only the notes are new work.
+// Its places are the items and the draws. A draw is what an orb adds to an item with a given note: every step that ends with
+// that add leads to it (an Exalted Orb, a Chaos Orb once its removal is known, the modifier an orb still owes), and it leads on
+// to the items. It costs nothing and is no choice, so it only passes on (through). The steps are kept in flat arrays (flat), as
+// solverSolve uses them: place i has the steps from[i] to from[i+1]; step u is menu entry m[u], and leads to the places to[e]
+// with the chances p[e], e from edge[u] to edge[u+1]. A chance is that after "nothing has changed" is left out, and inv[u] says
+// how often the step is taken then.
+class SolverLevelGraph{
+  constructor(own){ Object.assign(this,own); }
+  // The items, their steps and the look-up by key in the form that G has them. (A draw has no item of its own.) A caller that needs a
+  // few of them only asks for these (stateAt, stepsAt): all the steps of a large graph as objects take gigabytes.
+  get states(){ return this.keep("states",()=>Array.from(this.base,(b,i)=>this.stateAt(i))); }
+  get acts(){ return this.keep("acts",()=>Array.from(this.base,(b,i)=>this.stepsAt(i))); }
+  stateAt(i){ const b=this.base[i]; return b<0?SOLVER_DEAD:this.stateOf(b,this.note[i]); }
+  stepsAt(i){ const list=[]; for(let u=this.flat.from[i];u<this.flat.from[i+1];u++) list.push(this.step(i,u)); return list; }
+  get index(){ return this.keep("index",()=>({get:key=>{ const at=key.lastIndexOf("~"), b=this.G.index.get(at<0?key:key.slice(0,at)), i=b==null?-1:this.find(b,at<0?0:Number(key.slice(at+1))); return i<0?undefined:i; },has(key){ return this.get(key)!=null; }})); }
+  keep(name,make){ if(!this.made[name]) this.made[name]=make(); return this.made[name]; }
+  stateOf(b,note){ const s=this.G.states[b]; if(s===SOLVER_DEAD || !note) return s; const z=Object.create(s); z.note=note; z.k=solverKey(s)+"~"+note; return z; }
+  // Step u of place i as an object: with "nothing has changed" as a result again, with the draws at its end replaced by their
+  // results (one that an orb still owes stays: the item in between is one a craft comes to), and in words when asked.
+  step(i,u){
+    const f=this.flat, a=this.menu[f.m[u]], owes=a.kind==="alch" || a.two || a.kind==="roll", sum=new Map(), put=(j,p)=>sum.set(j,(sum.get(j)||0)+p), inv=f.inv[u];
+    for(let e=f.edge[u];e<f.edge[u+1];e++){ const j=f.to[e], q=f.p[e]/inv; if(owes || this.base[j]>=0){ put(j,q); continue; } const d=f.from[j]; for(let x=f.edge[d];x<f.edge[d+1];x++) put(f.to[x],q*f.p[x]); }
+    if(inv>1) put(i,1-1/inv); const to=Int32Array.from(sum.keys()); return Object.assign(new SolverStep(f.m[u],to,Float64Array.from(sum.values()),()=>this.words(i,f.m[u],to)),{u});
+  }
+  // For every place what the plan R of G costs from there: a start for solverSolve. (Infinity: R has no answer.)
+  costsOf(R){
+    const V=Float64Array.from(this.base,(b,i)=>b<0?0:this.done[i]?0:R.certain && this.G.safe[b]?R.V[b]:Infinity), f=this.flat;
+    for(let i=0;i<V.length;i++) if(this.base[i]<0){ let sum=0; for(let e=f.edge[f.from[i]];e<f.edge[f.from[i]+1];e++) sum+=f.p[e]*V[f.to[e]]; V[i]=sum; } return V;
+  }
+}
+function solverLevelGraph(G,opts){
+  opts=opts||{}; const M=solverLines(G.M,opts.lines), {notes}=M, {menu:plain,whittles,added}=G, menu=plain.concat(whittles), base=[], note=[], slots=new Array(G.states.length).fill(null);
+  let rollAt=menu.findIndex(a=>a.kind==="roll"); if(rollAt<0) rollAt=menu.push({kind:"roll",ledger:{}})-1;
+  const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity, maxStates=opts.maxStates||SOLVER_MAX_POSITIONS; let ordinary=0, limited=false;
+  const none=notes.listOf([]), lists=G.states.map((s,b)=>s===SOLVER_DEAD || G.done[b]?none:notes.listOf(solverKinds(M,s))), cuts=G.states.map(s=>s===SOLVER_DEAD?null:solverCut(M,s));
+  // The place of a note of item b of G, a new one when it has not come up yet. (No unwanted modifier, or an item that is finished or
+  // cannot be finished any more: no note. An item that owes one modifier is the draw of it.)
+  const find=(b,n)=>{ const i=slots[b]&&slots[b][lists[b].n?n:0]; return i==null?-1:i; };
+  const item=(b,n)=>{ if(!lists[b].n) n=0; const at=slots[b]||(slots[b]=[]); let i=at[n]; if(i==null){ const a=G.through[b] && G.acts[b].length===1?G.acts[b][0]:null; if(a && a.rec) i=draw(a.rec,lists[b],cuts[b],n); else { i=base.length; base.push(b); note.push(n); if(!G.through[b]) ordinary++; } at[n]=i; } return i; };
+  // The draw of what an orb adds to an item (rec, see adds in solverGraphOf) with this note.
+  const draws=[], drawn=new Map(), ids=new Map();
+  const draw=(rec,list,L,n)=>{
+    let id=ids.get(rec); if(id==null) ids.set(rec,id=ids.size); const key=id*2**20+n; let at=drawn.get(key); if(at!=null) return at;
+    const by=new Map(); rec.chg.forEach((c,k)=>{ for(const [n2,q,sure] of c?comes(list,n,c,L):G.done[rec.to[k]]?SOLVER_NO_NOTE:notes.move(list,n,L,cuts[rec.to[k]])){ const j=item(rec.to[k],n2), e=by.get(j); if(e){ e[0]+=rec.p[k]*q; e[1]=e[1]||sure; } else by.set(j,[rec.p[k]*q,sure]); } });
+    at=base.length; base.push(-1); note.push(draws.length); draws.push(by); drawn.set(key,at); return at;
+  };
+  // What one that comes with a change c makes of a note.
+  const comes=(list,n,c,L)=>{ if(!c.from) return notes.add(list,n,c.i,c.key,L); const all=c.from.reduce((v,x)=>v+x[1],0); return c.from.flatMap(([key,w])=>notes.add(list,n,c.i,key,L).map(([n2,q,sure])=>[n2,q*w/all,sure])); };
+  const startNote=(()=>{ const s=solverPosition(M,craftStart(M.C)); return s===SOLVER_DEAD?0:s.note||0; })(), start=item(G.start,startNote);
+  // An item between the removal and the add of one step, with what is known of it (known: the graph the two are worked out for).
+  const between=u=>{ const h=added.get(solverKey(u)); if(h && h.known!==notes){ h.known=notes; h.list=notes.listOf(solverKinds(M,u)); h.cut=solverCut(M,u); } return h; };
+  // What a result makes of the note n of an item with this list and this cut L: c is the change that comes with the result
+  // (chg), list2 and L2 are those of the item it leads to.
+  const each=(out,f)=>{ if(out.length===1 && out[0][1]===1) return f(out[0][0]); const all=[]; for(const [n,p] of out) for(const [n2,q] of f(n)) all.push([n2,p*q]); return all; };
+  const after=(list,L,n,c,list2,L2)=>{
+    if(!list2.n) return SOLVER_NO_NOTE;
+    if(c && c.z) return c.z===1?SOLVER_NO_NOTE:c.z===2?[[startNote,1,true]]:c.i==null?SOLVER_NO_NOTE:comes(none,0,c,L2);
+    let out=[[n,1]], at=list; if(c && c.o!=null){ out=notes.drop(at,n,c.o,c.best); at=notes.without(at,c.o); }
+    if(L!==L2) out=each(out,m=>notes.move(at,m,L,L2));
+    return c && c.i!=null?each(out,m=>comes(at,m,c,L2)):out;
+  };
+  // The results of a step on an item, one after another: put(place, chance).
+  const results=(b,n,a,put)=>{
+    const list=lists[b], L=cuts[b];
+    if(a.less){ for(const [p,u,why,c] of a.less){ if(u===SOLVER_DEAD){ put(item(G.index.get("dead"),0),p); continue; } const h=between(u); for(const [n2,q] of after(list,L,n,c,h.list,h.cut)) put(draw(h[a.at],h.list,h.cut,n2),p*q); } return; }
+    if(a.rec && a.to===a.rec.to){ put(draw(a.rec,list,L,n),1); return; }
+    for(let k=0;k<a.to.length;k++){ const j=a.to[k]; for(const [n2,q] of G.done[j]?SOLVER_NO_NOTE:after(list,L,n,a.chg&&a.chg[k],lists[j],cuts[j])) put(item(j,n2),a.p[k]*q); }
+  };
+  // The omen with the orb of a (of the menu's end): what goes is the lowest modifier.
+  const omen=(b,n,a,put)=>{
+    const s=G.states[b], out=notes.lowest(lists[b],n,cuts[b]); if(!out) return false; const less=G.less[b]||(G.less[b]=solverRemove(M,s,M.sides));
+    for(const [p,g,rest] of out){ const h=between(less.find(x=>x[3]&&x[3].o===g)[1]), rec=h&&h["any"+a.minLvl]; if(!rec) return false; put(draw(rec,h.list,h.cut,rest),p); }
+    return true;
+  };
+  // Where the omen can be used at all: a Rare item with nothing on it whose level is not known.
+  const open=G.states.map((s,b)=>s!==SOLVER_DEAD && s.r==="rare" && !s.pend && !s.u && !s.am && !solverMarked(s) && !G.done[b] && lists[b].n>0 && cuts[b].limit>0 && !(s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix) && !M.btypes.some((t,k)=>s.b[k] && (t.flag==="c" || t.flag==="d")));
+  const steps=G.acts.map((list,b)=>solverPlainer(list,menu));
+  // Buying the starting item again is no step from that item itself. With levels it is one from an item that only looks like it: its
+  // modifier that is to be removed has come back with another level.
+  const again=M.C.startPrice==null?-1:plain.findIndex(a=>a.kind==="rebuy"), other=(b,n)=>again>=0 && b===G.start && n!==startNote;
+  // The flat arrays grow as the places come up.
+  let from=new Int32Array(1024), edge=new Int32Array(4096), m=new Int16Array(4096), inv=new Float64Array(4096), to=new Int32Array(65536), p=new Float64Array(65536), U=0, E=0; const unsure=new Set();
+  const grown=(a,n)=>{ if(n<a.length) return a; const b=new a.constructor(Math.max(n+1,Math.ceil(1.6*a.length))); b.set(a); return b; };
+  let sum=new Float64Array(4096); const touched=[], put=(j,q)=>{ if(j>=sum.length) sum=grown(sum,j); if(sum[j]===0) touched.push(j); sum[j]+=q; }, clear=()=>{ for(const j of touched) sum[j]=0; touched.length=0; };
+  const room=n=>{ if(E+n>=to.length){ to=grown(to,E+n); p=grown(p,E+n); } if(U+1>=m.length){ m=grown(m,U+1); inv=grown(inv,U+1); edge=grown(edge,U+2); } };
+  const close=(i,at)=>{
+    const stay=i<sum.length?sum[i]:0; if(stay>=1-1e-12){ clear(); return; } const f=1/(1-stay); room(touched.length);
+    for(const j of touched) if(j!==i){ to[E]=j; p[E]=sum[j]*f; E++; } clear(); m[U]=at; inv[U]=f; U++; edge[U]=E;
+  };
+  for(let i=0;i<base.length;i++){
+    if(i+1>=from.length) from=grown(from,i+2); from[i]=U; const b=base[i], n=note[i];
+    // (A draw is only needed until its results are in the arrays; unsure: the results that may not come, see solverLines.)
+    if(b<0){ const by=draws[n]; draws[n]=null; room(by.size); for(const [j,[q,sure]] of by){ if(!sure) unsure.add(E); to[E]=j; p[E]=q; E++; } m[U]=rollAt; inv[U]=1; U++; edge[U]=E; }
+    else if(!G.done[b]){
+      for(const a of steps[b]){ results(b,n,a,put); close(i,a.m); }
+      if(other(b,n)){ put(start,1); close(i,again); }
+      if(open[b]) whittles.forEach((a,q)=>{ if(M.C.itemLvl>=a.minLvl && omen(b,n,a,put)) close(i,plain.length+q); else clear(); });
+    }
+    if(ordinary>maxStates){ limited="positions"; break; }
+    if((i&127)===127 && clock()>=until){ limited="time"; break; }
+  }
+  const N=base.length; from=grown(from,N+1); from[N]=U;
+  const flat={from,edge,m,inv,to,p,steps:U}, through=Uint8Array.from(base,b=>b<0 || G.through[b]?1:0), done=base.map(b=>b>=0 && G.done[b]);
+  // A step (menu entry at) of a place, with what is drawn apart from what is as it is, however often the step is taken: how the
+  // levels lie behind the note, which of the modifiers in the lowest class the omen takes, and which modifiers cannot come because
+  // they are on the item. Four lists in each other: of the first any one has to lead on (what goes, or comes), of the second all
+  // (how the levels lie), of the third any (which of several alike goes), of the last all (places, what the note does not say).
+  const hidden=(i,at)=>{
+    if(base[i]<0){ const list=[]; for(let u=flat.from[i], e=flat.edge[u];e<flat.edge[u+1];e++) if(!unsure.has(e)) list.push([[[flat.to[e]]]]); return list; }
+    const b=base[i], n=note[i], list=lists[b], L=cuts[b], out=[]; if(at===again && other(b,n)) return [[[[start]]]];
+    if(solverWhittles(menu[at])) return [[[notes.lowest(list,n,L).map(([,g,rest])=>{ const h=between(G.less[b].find(x=>x[3]&&x[3].o===g)[1]); return draw(h["any"+menu[at].minLvl],h.list,h.cut,rest); })]]];
+    const a=G.acts[b].find(x=>x.m===at); if(a.rec && a.to===a.rec.to) return [[[[draw(a.rec,list,L,n)]]]];
+    const go=(c,list2,L2,place)=>{
+      if(!list2.n) return [[[place(0)]]];
+      if(c && c.z===1) return [[[place(0)]]]; if(c && c.z===2) return [[[place(startNote)]]];
+      if(c && c.i!=null) return [comes(c.z?none:list,c.z?0:n,c,L2).filter(x=>x[2]).map(([n2])=>[place(n2)])];
+      if(c && c.z) return [[[place(0)]]]; if(!c || c.o==null) return [[notes.move(list,n,L,L2).map(([n2])=>place(n2))]];
+      const rest=notes.without(list,c.o); return notes.dropped(list,n,c.o,c.best).map(way=>way.map(l=>l.flatMap(m=>notes.move(rest,m,L,L2).map(([n2])=>place(n2)))));
+    };
+    if(a.less) for(const [,u,,c] of a.less){ if(u===SOLVER_DEAD){ out.push([[[find(G.index.get("dead"),0)]]]); continue; } const h=between(u); out.push(go(c,h.list,h.cut,m=>draw(h[a.at],h.list,h.cut,m))); }
+    else a.to.forEach((j,k)=>out.push(G.done[j]?[[[find(j,0)]]]:go(a.chg&&a.chg[k],lists[j],cuts[j],m=>find(j,m))));
+    return out;
+  };
+  // The results of a step in words, in the order of its items.
+  const words=(i,at,order)=>{
+    if(base[i]<0) return Array.from(order,()=>""); if(at===again && other(base[i],note[i])) return ["the starting item again"];
+    const by=new Map(), say=(j,text)=>{ const t=by.get(j); if(!t) by.set(j,text); else if(t.indexOf(text)<0 && t.length<160) by.set(j,t+" / "+text); }, b=base[i], n=note[i], list=lists[b], L=cuts[b];
+    const adds=(rec,l,Lu,n1,front)=>rec.chg.forEach((c,k)=>{ const j=rec.to[k], text=(front?front+", then ":"")+rec.why[k]; for(const [n2] of c?comes(l,n1,c,Lu):G.done[j]?SOLVER_NO_NOTE:notes.move(l,n1,Lu,cuts[j])) say(find(j,n2),text); });
+    if(solverWhittles(menu[at])){ const less=G.less[b]; for(const [,g,rest] of notes.lowest(list,n,L)){ const e=less.find(x=>x[3]&&x[3].o===g), h=between(e[1]); adds(h["any"+menu[at].minLvl],h.list,h.cut,rest,e[2]+", the lowest in level"); } }
+    else { const a=G.acts[b].find(x=>x.m===at);
+      if(a.less) for(const [,u,why,c] of a.less){ if(u===SOLVER_DEAD){ say(find(G.index.get("dead"),0),why); continue; } const h=between(u); for(const [n2] of after(list,L,n,c,h.list,h.cut)) adds(h[a.at],h.list,h.cut,n2,why); }
+      else if(a.rec && a.to===a.rec.to) adds(a.rec,list,L,n,"");
+      else a.to.forEach((j,k)=>{ for(const [n2] of G.done[j]?SOLVER_NO_NOTE:after(list,L,n,a.chg&&a.chg[k],lists[j],cuts[j])) say(find(j,n2),a.why[k]); }); }
+    return Array.from(order,j=>by.get(j)||"nothing changes");
+  };
+  const H=new SolverLevelGraph({C:G.C,M,G,menu,base:Int32Array.from(base),note:Int32Array.from(note),find,words,hidden,flat,done,through,start,limited,positions:ordinary,leftOut:G.leftOut,whittles,marksPerItem:G.marksPerItem,abyss:G.abyss,made:{}});
+  if(!limited) H.safe=solverSafeItems(H,G); return H;
+}
+const SOLVER_NO_NOTE=[[0,1,true]];
+// Of steps that do the same on an item the ones that need nothing the others do not (an omen that names the only side there
+// is). That holds at any prices, so the graph can still be solved for others.
+function solverPlainer(list,menu){
+  if(list.length<2) return list; const by=new Map();
+  for(const a of list){ let h=a.to.length; for(let k=0;k<a.to.length;k++) h=(h+(a.to[k]+1)*Math.round(a.p[k]*0x3fffffff))%9007199254740881; const at=by.get(h); if(at) at.push(a); else by.set(h,[a]); }
+  if(by.size===list.length) return list; const out=new Set(list), keys=a=>Object.keys(menu[a.m].ledger);
+  const alike=(a,b)=>{ if(a.to.length!==b.to.length || !!a.less!==!!b.less || (a.less && a.less.length!==b.less.length)) return false; const q=new Map(); for(let k=0;k<a.to.length;k++) q.set(a.to[k],a.p[k]); for(let k=0;k<b.to.length;k++) if(!(Math.abs(q.get(b.to[k])-b.p[k])<1e-12)) return false; return true; };
+  for(const group of by.values()) if(group.length>1) for(const a of group) for(const b of group) if(a!==b && out.has(b) && keys(b).length<keys(a).length && keys(b).every(k=>k in menu[a.m].ledger) && alike(a,b)){ out.delete(a); break; }
+  return list.filter(a=>out.has(a));
+}
+// From which items of H the craft can be finished for certain, and a step for each that gets it closer (as in solverGraphOf).
+// Mostly those whose item in G is one; the omen can add some, because it never takes a wanted modifier.
+function solverSafeItems(H,G){
+  const N=H.base.length, {from,edge,to}=H.flat; H.first=null; let whole=true; for(let i=0;i<N;i++) if(H.base[i]>=0 && !G.safe[H.base[i]]){ whole=false; break; } if(whole) return new Uint8Array(N).fill(1);
+  let safe=new Uint8Array(N).fill(1); const first=new Int32Array(N).fill(-1);
+  for(;;){
+    const reach=Uint8Array.from(H.done,x=>x?1:0); first.fill(-1);
+    for(let grew=true;grew;){ grew=false; for(let i=N-1;i>=0;i--){ if(reach[i] || !safe[i]) continue;
+      for(let u=from[i];u<from[i+1];u++){ let inside=true, closer=false; for(let e=edge[u];e<edge[u+1];e++){ if(!safe[to[e]]){ inside=false; break; } if(reach[to[e]]) closer=true; } if(inside && closer){ reach[i]=1; first[i]=u; grew=true; break; } } } }
+    let same=true; for(let i=0;i<N;i++) if(safe[i]!==reach[i]){ same=false; break; } safe=reach; if(same) break;
+  }
+  H.first=first; return safe;
+}
+// Omen of Whittling, the search with levels (solverWithOmen). It is made when the omen could save one part in a hundred (WORTH).
+// It has seven to fourteen times the items of the first search (solverLevelSize is the lower end of that), and may have six times
+// as many as that one is allowed (ROOM). Finding them takes about as long as the first search and the bound together, and there is
+// no plan before they are all found; the solving after that can be cut short. So it is begun with one and a half times as long left
+// (solverLevelTime), with one line with less, and never with less than 0.3 seconds.
+const SOLVER_WHITTLE_WORTH=0.01, SOLVER_LEVEL_ROOM=6, SOLVER_LEVEL_FEWER=[3,1], SOLVER_LEVEL_MIN_MS=300, SOLVER_ENDS_TRIES=4;
+const solverLevelSize=lines=>lines<2?6:8, solverLevelTime=lines=>0.6+0.3*Math.min(lines,3);
 // The expected cost from every position when each position keeps one given step: the exact solution of the linear
 // equations V(i) = price(i) + sum of chance x V(result), with V = 0 on a finished item.
 // The unknowns are eliminated one at a time, the one that ties the fewest others together first, so the work
@@ -998,39 +1313,53 @@ function solverFirstPlan(G,live,usable,cost){
 // Policy iteration: take a plan that is known to finish, work out its cost exactly, then let every position switch
 // to the step that is cheapest given those costs (a few passes, each using the improvements of the one before);
 // repeat until the exact costs offer no position a cheaper step.
-// priceOf(ledgerKey) defaults to the craft's own prices.
+// priceOf(ledgerKey) defaults to the craft's own prices. opts.from: an earlier solution of the same graph to start from (a
+// small change of prices then needs few rounds). opts.upper: for every position what some plan costs from there, Infinity where
+// none is known: that plan need not be given, the first pass finds one that is no dearer (the search with levels starts from
+// the costs without levels that way).
 function solverSolve(G,priceOf,opts){
   opts=opts||{}; priceOf=priceOf||G.C.p;
-  const {states,acts,done,safe,menu}=G, N=states.length;
+  const {done,safe,menu,through}=G, N=through.length;
   const trueCost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
   // A step that costs nothing could be repeated for ever at no cost, and then a plan that never ends would look
   // as good as one that does. Every step is given a price of at least a billionth of an Exalted Orb while solving.
   const floored=trueCost.some(c=>!(c>=SOLVER_MIN_STEP)), cost=floored?trueCost.map(c=>c>=SOLVER_MIN_STEP?c:SOLVER_MIN_STEP):trueCost;
   const live=[]; for(let i=0;i<N;i++) if(safe[i] && !done[i]) live.push(i);
-  // Only steps that stay among the positions with a certain finish; of two that do exactly the same, the cheaper.
-  const usable=new Array(N).fill(null);
-  for(const i of live) usable[i]=solverPrune(acts[i].filter(a=>{ for(let k=0;k<a.to.length;k++) if(!safe[a.to[k]]) return false; return true; }),cost);
-  // The plan to start from: that of an earlier solution of the same graph when one is given (opts.from; a small
-  // change of prices then needs few rounds), else a first plan made from the prices.
-  const from=opts.from&&opts.from.states===states?opts.from.choice:null;
-  const choice=from?from.slice():solverFirstPlan(G,live,usable,cost);
-  for(const i of live){ if(!choice[i]) choice[i]=G.first[i]; if(usable[i].indexOf(choice[i])<0) usable[i].push(choice[i]); }
-  // The same steps once more in flat arrays, for the passes: per step its price, 1 / (1 - chance of no change) and
-  // its results other than "no change".
-  let steps=0, results=0; for(const i of live){ steps+=usable[i].length; for(const a of usable[i]) results+=a.to.length; }
-  const uFrom=new Int32Array(N+1), uCost=new Float64Array(steps), uInv=new Float64Array(steps), uEdge=new Int32Array(steps+1), uAct=new Array(steps),
-    eTo=new Int32Array(results), eP=new Float64Array(results), cu=new Int32Array(N).fill(-1);
-  { let u=0,e=0, at=0;
-    for(let i=0;i<N;i++){
-      uFrom[i]=u; if(at>=live.length || live[at]!==i) continue; at++;
-      for(const a of usable[i]){
-        let self=0; uEdge[u]=e;
-        for(let k=0;k<a.to.length;k++){ if(a.to[k]===i) self+=a.p[k]; else { eTo[e]=a.to[k]; eP[e]=a.p[k]; e++; } }
-        uCost[u]=cost[a.m]; uInv[u]=self>=1-1e-12?0:1/(1-self); uAct[u]=a; if(a===choice[i]) cu[i]=u; u++;
-      }
-    }
-    uFrom[N]=u; uEdge[u]=e; }
-  let V=new Float64Array(N), rounds=0, converged=false;
+  const F=G.flat?solverFlatSteps(G,live,opts):solverListedSteps(G,live,cost,opts), {from,edge,to,p,inv,cu}=F;
+  // A step's price, for as often as it is taken until something changes; and the step a position keeps, for solverExactValues.
+  const price=(m,c)=>{ const w=new Float64Array(m.length); for(let u=0;u<w.length;u++) w[u]=c[m[u]]*inv[u]; return w; };
+  let uCost=price(F.m,cost); const own=new Float64Array(N), kept=new Array(N).fill(null);
+  const stepOf=i=>{ const u=cu[i]; if(u<0) return null; let a=kept[i]; if(!a || a.u!==u) a=kept[i]={u,m:i,to:to.subarray(edge[u],edge[u+1]),p:p.subarray(edge[u],edge[u+1])}; own[i]=uCost[u]; return a; };
+  // The exact cost of the plan in hand: from every position, or only from those the plan can come to from the start (then the
+  // others keep a cost that is too high, never too low).
+  let V=opts.upper?Float64Array.from(opts.upper):new Float64Array(N), rounds=0, converged=false; for(let i=0;i<N;i++) if(!safe[i]) V[i]=Infinity;
+  const reached=()=>{ const seen=new Uint8Array(N), queue=[G.start]; seen[G.start]=1; while(queue.length){ const i=queue.pop(), u=cu[i]; if(u<0) continue; for(let e=edge[u];e<edge[u+1];e++) if(!seen[to[e]]){ seen[to[e]]=1; queue.push(to[e]); } } return seen; };
+  const exact=(whole,rough)=>{
+    const seen=reached(), on=live.filter(i=>seen[i] && !through[i]);
+    // (Few positions: the equations are solved directly. Many: by passes, see solverPasses, and directly if those do not get there.)
+    if(on.length<SOLVER_DIRECT || !settle(on) || !owed(i=>seen[i])){ const v=solverExactValues(N,i=>seen[i]?stepOf(i):null,own,0,through); for(let i=0;i<N;i++) if(seen[i]) V[i]=v[i]; }
+    if(!whole) return;
+    const off=live.filter(i=>!seen[i] && !through[i] && V[i]<Infinity || !seen[i] && !through[i] && !opts.upper);
+    if(settle(off,rough?SOLVER_ROUGH:0) && owed(i=>!seen[i])) return;
+    const all=solverExactValues(N,stepOf,own,0,through); for(let i=0;i<N;i++) if(safe[i]) V[i]=all[i];
+  };
+  // The costs of these positions by passes, those of all others being known.
+  const straight=new Map(), flat=u=>{            // a step with every position that only passes on replaced by its results
+    let f=straight.get(u); if(f) return f; const sum=new Map(), go=(x,q)=>{ for(let e=edge[x];e<edge[x+1];e++){ const j=to[e]; if(through[j] && cu[j]>=0) go(cu[j],q*p[e]); else sum.set(j,(sum.get(j)||0)+q*p[e]); } };
+    go(u,1); straight.set(u,f={to:Int32Array.from(sum.keys()),p:Float64Array.from(sum.values())}); return f; };
+  const settle=(list,within)=>{
+    if(!list.length) return true; list.sort((x,y)=>V[x]-V[y] || x-y);
+    const n=list.length, parts=list.map(i=>flat(cu[i])), at=new Int32Array(n+1), price=new Float64Array(n), over=new Float64Array(n); parts.forEach((f,x)=>{ at[x+1]=at[x]+f.to.length; });
+    const T=new Int32Array(at[n]), P=new Float64Array(at[n]); parts.forEach((f,x)=>{ let e=at[x], stay=0; for(let k=0;k<f.to.length;k++){ if(f.to[k]===list[x]){ stay+=f.p[k]; continue; } T[e]=f.to[k]; P[e]=f.p[k]; e++; } for(;e<at[x+1];e++){ T[e]=list[x]; P[e]=0; } over[x]=1/(1-stay); price[x]=uCost[cu[list[x]]]; });
+    return solverPasses(V,Int32Array.from(list),at,T,P,price,over,within);
+  };
+  // The costs of the positions that only pass on, those that owe least first.
+  const passed=[]; for(let i=0;i<N;i++) if(through[i] && safe[i] && !done[i]) passed.push(i);
+  const owed=test=>{
+    let wait=passed.filter(test), before=-1; const open=new Uint8Array(N); for(const i of wait) open[i]=1;
+    while(wait.length && wait.length!==before){ before=wait.length; const later=[], now=[]; for(const i of wait){ const u=cu[i]; let sum=uCost[u], ok=true; for(let e=edge[u];e<edge[u+1];e++){ if(open[to[e]]){ ok=false; break; } sum+=p[e]*V[to[e]]; } if(ok){ V[i]=sum; now.push(i); } else later.push(i); } for(const i of now) open[i]=0; wait=later; }
+    return !wait.length;
+  };
   const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity, passes=opts.passes==null?SOLVER_PASSES:opts.passes;
   // One pass over the positions, cheapest to finish first: each takes its cheapest step given the costs so far and
   // its own cost is lowered to match. Costs only ever go down, and never below those of the best plan.
@@ -1038,44 +1367,146 @@ function solverSolve(G,priceOf,opts){
     let switched=0;
     for(let n=0;n<order.length;n++){
       const i=order[n], now=cu[i]; let bu=now, sum=uCost[now];
-      for(let e=uEdge[now],end=uEdge[now+1];e<end;e++) sum+=eP[e]*V[eTo[e]];
-      let bv=sum*uInv[now];
-      for(let u=uFrom[i],last=uFrom[i+1];u<last;u++){
-        if(u===now || uInv[u]===0) continue;
-        sum=uCost[u]; for(let e=uEdge[u],end=uEdge[u+1];e<end;e++) sum+=eP[e]*V[eTo[e]];
-        const v=sum*uInv[u]; if(v<bv*(1-1e-9)-1e-12){ bv=v; bu=u; }
+      for(let e=edge[now],end=edge[now+1];e<end;e++) sum+=p[e]*V[to[e]];
+      let bv=sum;
+      for(let u=from[i],last=from[i+1];u<last;u++){
+        if(u===now) continue;
+        sum=uCost[u]; for(let e=edge[u],end=edge[u+1];e<end;e++) sum+=p[e]*V[to[e]];
+        if(sum<bv*(1-1e-9)-1e-12){ bv=sum; bu=u; }
       }
-      if(bu!==now){ cu[i]=bu; choice[i]=uAct[bu]; switched++; }
+      if(bu!==now){ cu[i]=bu; switched++; }
       if(bv<V[i]) V[i]=bv;
     }
     return switched;
   };
-  const exact=()=>{ const v=solverExactValues(N,i=>choice[i],cost,0,G.through); for(let i=0;i<N;i++) if(!safe[i]) v[i]=Infinity; return v; };
-  // Every round begins with a plan that finishes for certain and its exact cost, so the work can be cut short
-  // (opts.maxRounds, opts.maxMs): the plan in hand is then valid, only not proven to be the cheapest.
-  const trace=opts.trace?[]:null, order=Int32Array.from(live); let before=Infinity, stalled=0;
+  // Every round begins with a plan that finishes for certain and its exact cost from the start, so the work can be cut short
+  // (opts.maxRounds, opts.maxMs): the plan in hand is then valid, only not proven to be the cheapest. First come rounds that
+  // work out the costs only where the plan goes, which is a small part of the positions. When they gain nothing more, the
+  // costs are worked out for every position until none has a cheaper step: that is the proof. opts.quick leaves it out.
+  // (Off the plan a rough value does while many positions still change their step; the last rounds have the exact ones.)
+  const trace=opts.trace?[]:null, order=Int32Array.from(live); let before=Infinity, stalled=0, last=Infinity, whole=true, proof=false, rough=false;
+  if(opts.upper){ order.sort((x,y)=>V[x]-V[y]); for(let n=0;n<passes;n++) if(!pass(order)) break; whole=live.some(i=>V[i]===Infinity); }
   for(;;){
     rounds++;
     const t0=trace?clock():0;
-    V=exact();
-    const t1=trace?clock():0;
-    // A round that lowers the costs by less than the arithmetic can tell apart has found nothing: two such rounds
-    // end the search (otherwise two plans of the same cost could be swapped for ever).
-    let total=0; for(const i of live) total+=V[i];
-    stalled=before-total>1e-9*total?0:stalled+1; before=Math.min(before,total);
-    if(stalled>=2){ converged=true; break; }
+    exact(whole,rough);
+    const t1=trace?clock():0, value=V[G.start];
+    if(whole && !rough){
+      // A round that lowers the costs by less than the arithmetic can tell apart has found nothing: two such rounds
+      // end the search (otherwise two plans of the same cost could be swapped for ever).
+      let total=0; for(const i of live) total+=V[i];
+      stalled=before-total>1e-9*total?0:stalled+1; before=Math.min(before,total);
+      if(stalled>=2){ converged=true; break; }
+    }
     if(rounds>=(opts.maxRounds||200) || clock()>=until) break;
-    order.sort((x,y)=>V[x]-V[y]); const value=V[G.start], kept=V.slice();
+    order.sort((x,y)=>V[x]-V[y]); const sure=whole && !rough?V.slice():null;
     const first=pass(order);
-    if(!first){ converged=true; V=kept; break; }               // no position found a cheaper step: these exact costs are the answer
-    let more=0; for(let n=1;n<passes;n++){ const sw=pass(order); more+=sw; if(!sw) break; }
-    if(trace) trace.push({round:rounds,exactMs:t1-t0,passesMs:clock()-t1,value,switchedFirst:first,switchedLater:more});
+    if(!first && whole && !rough){ converged=true; V=sure; break; }        // no position found a cheaper step: these exact costs are the answer
+    let more=0; if(first) for(let n=1;n<passes;n++){ const sw=pass(order); more+=sw; if(!sw) break; }
+    if(trace) trace.push({round:rounds,whole,exactMs:t1-t0,passesMs:clock()-t1,value,switchedFirst:first,switchedLater:more});
+    if(!proof && (!first || last-value<=1e-6*value)){ if(opts.quick) break; proof=true; }
+    whole=proof; last=value; rough=proof && first>live.length/500;
+  }
+  // An unrevealed modifier is revealed at once where that costs no more: a step before the reveal rests on a player's report only.
+  if(converged && G.M.des){
+    const asks=menu.map(a=>a.kind==="reveal"), itemOf=i=>G.flat?G.base[i]<0?null:G.G.states[G.base[i]]:G.states[i];
+    for(const i of live){ const s=itemOf(i); if(!s || s===SOLVER_DEAD || !s.u || asks[F.m[cu[i]]]) continue; for(let u=from[i];u<from[i+1];u++) if(asks[F.m[u]]){ let sum=uCost[u]; for(let e=edge[u];e<edge[u+1];e++) sum+=p[e]*V[to[e]]; if(sum<=V[i]*(1+1e-9)){ cu[i]=u; break; } } }
   }
   // The cost reported is that of the plan at the real prices.
-  if(floored){ V=solverExactValues(N,i=>choice[i],trueCost,0,G.through); for(let i=0;i<N;i++) if(!safe[i]) V[i]=Infinity; }
-  return Object.assign({},G,{choice,V,cost:trueCost,certain:!!safe[G.start],expected:V[G.start],rounds,converged,trace});
+  if(floored){ uCost=price(F.m,trueCost); exact(true,false); }
+  // (Object.create: a graph with levels makes its items and steps only when they are asked for.)
+  // (Of a graph with levels only the steps of the places the plan comes to; taken: the number of the step of every place.)
+  const on=G.flat?reached():null, choice=new Array(N).fill(null); for(const i of live) if(cu[i]>=0 && (!on || on[i])) choice[i]=F.step(i,cu[i]);
+  return Object.assign(Object.create(Object.getPrototypeOf(G)),G,{choice,taken:F.taken?F.taken():null,V,cost:trueCost,certain:!!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace});
 }
-const SOLVER_MIN_STEP=1e-9, SOLVER_PASSES=12;
+// Solves V(i) = over(i) (price(i) + sum of p V(j)) for the positions ids, with the values of all others given, by passes over
+// the equations: one position after another, forwards and backwards, until no value moves by more than one part in 10^12 (or
+// by more than within).
+// Plain passes are slow where a craft can go round for long among these positions. So after a few of them come rounds that
+// look at how each pass moves the values and take the combination of them that leaves the smallest change (GMRES, with the
+// passes as what it is preconditioned with, restarted after SOLVER_ROUND of them). Returns whether the values fit; when they do
+// not, V is as it was.
+function solverPasses(V,ids,at,to,p,price,over,within){
+  const enough=within||1e-12, n=ids.length, K=Math.min(SOLVER_ROUND,n), x=new Float64Array(n), where=new Int32Array(V.length).fill(-1); for(let i=0;i<n;i++) where[ids[i]]=i;
+  // The positions of this set as columns of their own, and what comes from outside of it as part of the price.
+  const F=new Int32Array(n+1), J=new Int32Array(at[n]), Q=new Float64Array(at[n]), given=new Float64Array(n); let E=0;
+  for(let i=0;i<n;i++){ let c=price[i]; for(let e=at[i];e<at[i+1];e++){ const j=where[to[e]]; if(j<0) c+=p[e]*V[to[e]]; else if(p[e]>0){ J[E]=j; Q[E]=p[e]*over[i]; E++; } } given[i]=c*over[i]; F[i+1]=E; x[i]=V[ids[i]]; }
+  for(let i=0;i<n;i++){ if(!(given[i]<Infinity)) return false; if(!(x[i]<Infinity)) x[i]=given[i]; }
+  // (A value far below the largest one need not be so exact: that is of use for visits, which go down to nothing.)
+  let least=0; const size=()=>{ let most=0; for(let i=0;i<n;i++) if(x[i]>most) most=x[i]; least=1e-9*most; };
+  // One pass forwards and one backwards over y; plus: with the prices (else only what the values pass on to each other).
+  // Returns the largest move.
+  const pass=(y,plus)=>{
+    let most=0;
+    for(let i=0;i<n;i++){ let sum=plus?given[i]:0; for(let e=F[i],end=F[i+1];e<end;e++) sum+=Q[e]*y[J[e]]; if(plus){ let d=(sum-y[i])/(sum+least); if(d<0) d=-d; if(d>most) most=d; } y[i]=sum; }
+    for(let i=n-1;i>=0;i--){ let sum=plus?given[i]:0; for(let e=F[i],end=F[i+1];e<end;e++) sum+=Q[e]*y[J[e]]; if(plus){ let d=(sum-y[i])/(sum+least); if(d<0) d=-d; if(d>most) most=d; } y[i]=sum; }
+    return most;
+  };
+  const good=()=>{ for(let i=0;i<n;i++) V[ids[i]]=x[i]; return true; };
+  for(let k=0;k<SOLVER_FIRST_PASSES;k++){ size(); if(pass(x,true)<=enough) return good(); }
+  const scale=new Float64Array(n), basis=[new Float64Array(n)], H=Array.from({length:K+1},()=>new Float64Array(K)), dot=(a,b)=>{ let s=0; for(let i=0;i<n;i++) s+=a[i]*b[i]*scale[i]; return s; };
+  for(let round=0;round<SOLVER_ROUNDS;round++){
+    // (Every value counts by its own size.)
+    size(); for(let i=0;i<n;i++) scale[i]=1/(x[i]*x[i]+least*least+1e-300);
+    const first=basis[0]; first.set(x); if(pass(first,true)<=enough){ x.set(first); return good(); } for(let i=0;i<n;i++) first[i]-=x[i];
+    const length=Math.sqrt(dot(first,first)); if(!(length>0) || !(length<Infinity)) return false; for(let i=0;i<n;i++) first[i]/=length;
+    const c=new Float64Array(K), sn=new Float64Array(K), g=new Float64Array(K+1); g[0]=length; let k=0;
+    while(k<K){
+      if(!basis[k+1]) basis.push(new Float64Array(n));
+      const v=basis[k], w=basis[k+1]; w.set(v); pass(w,false); for(let i=0;i<n;i++) w[i]=v[i]-w[i];
+      for(let j=0;j<=k;j++){ const b=basis[j], h=dot(w,b); H[j][k]=h; for(let i=0;i<n;i++) w[i]-=h*b[i]; }
+      const h=Math.sqrt(dot(w,w)); if(h>0) for(let i=0;i<n;i++) w[i]/=h;
+      for(let j=0;j<k;j++){ const a=H[j][k], b=H[j+1][k]; H[j][k]=c[j]*a+sn[j]*b; H[j+1][k]=c[j]*b-sn[j]*a; }
+      const a=H[k][k], r=Math.sqrt(a*a+h*h); if(!(r>0)) break; c[k]=a/r; sn[k]=h/r; H[k][k]=r; g[k+1]=-sn[k]*g[k]; g[k]*=c[k]; k++;
+      if(!(h>0) || Math.abs(g[k])<0.03*enough*Math.sqrt(n)) break;
+    }
+    const y=new Float64Array(K); for(let j=k-1;j>=0;j--){ let s=g[j]; for(let q=j+1;q<k;q++) s-=H[j][q]*y[q]; y[j]=s/H[j][j]; }
+    for(let j=0;j<k;j++){ const b=basis[j], q=y[j]; for(let i=0;i<n;i++) x[i]+=q*b[i]; }
+    if(x.some(v=>!(v>-Infinity && v<Infinity))) return false;
+  }
+  return false;
+}
+const SOLVER_ROUGH=1e-6, SOLVER_DIRECT=1200, SOLVER_FIRST_PASSES=20, SOLVER_ROUND=80, SOLVER_ROUNDS=12;
+// The steps of a graph in flat arrays, for solverSolve (see SolverLevelGraph for the form), and the step every position starts
+// with (cu, -1: none). "Nothing has changed" is left out of the results: the others are divided by the rest, and inv says how
+// often the step is taken. For a graph whose steps are lists of objects:
+function solverListedSteps(G,live,cost,opts){
+  const {states,acts,safe}=G, N=states.length;
+  // Only steps that stay among the positions with a certain finish; of two that do exactly the same, the cheaper.
+  const usable=new Array(N).fill(null);
+  for(const i of live) usable[i]=solverPrune(acts[i].filter(a=>{ for(let k=0;k<a.to.length;k++) if(!safe[a.to[k]]) return false; return true; }),cost);
+  // The plan to start from: that of an earlier solution, else a first plan made from the prices.
+  const had=opts.from&&opts.from.states===states?opts.from.choice:null, choice=had?had.slice():solverFirstPlan(G,live,usable,cost);
+  for(const i of live){ if(!choice[i]) choice[i]=G.first[i]; if(usable[i].indexOf(choice[i])<0) usable[i].push(choice[i]); }
+  let steps=0, results=0; for(const i of live){ steps+=usable[i].length; for(const a of usable[i]) results+=a.to.length; }
+  const from=new Int32Array(N+1), m=new Int32Array(steps), inv=new Float64Array(steps), edge=new Int32Array(steps+1), to=new Int32Array(results), p=new Float64Array(results), cu=new Int32Array(N).fill(-1), act=[];
+  let u=0, e=0, at=0;
+  for(let i=0;i<N;i++){
+    from[i]=u; if(at>=live.length || live[at]!==i) continue; at++;
+    for(const a of usable[i]){
+      let stay=0; for(let k=0;k<a.to.length;k++) if(a.to[k]===i) stay+=a.p[k]; if(stay>=1-1e-12) continue;
+      const f=1/(1-stay); edge[u]=e; for(let k=0;k<a.to.length;k++) if(a.to[k]!==i){ to[e]=a.to[k]; p[e]=a.p[k]*f; e++; }
+      m[u]=a.m; inv[u]=f; act.push(a); if(a===choice[i]) cu[i]=u; u++;
+    }
+    edge[u]=e;
+  }
+  from[N]=u; edge[u]=e;
+  return {from,edge,to,p,inv,cu,m:m.subarray(0,u),step:(i,x)=>act[x]};
+}
+// For a graph with levels, whose steps are in that form already. opts.skip: steps (by number) that are not to be used.
+function solverFlatSteps(G,live,opts){
+  let {from,edge,m,inv,to,p,steps}=G.flat; const {safe}=G, N=G.through.length, cu=new Int32Array(N).fill(-1), skip=opts.skip&&opts.skip.size?opts.skip:null, had=opts.from&&opts.from.flat===G.flat?opts.from.taken:null;
+  if(!skip && !safe.some(x=>!x)){
+    for(const i of live) cu[i]=had && had[i]>=0?had[i]:from[i];
+    return {from,edge,to,p,inv,cu,m:m.subarray(0,steps),step:(i,x)=>G.step(i,x),taken:()=>cu.slice()};
+  }
+  // Steps that can lead to an item without a certain finish are left out.
+  const f2=new Int32Array(N+1), e2=new Int32Array(steps+1), m2=new Int32Array(steps), i2=new Float64Array(steps), t2=new Int32Array(edge[steps]), p2=new Float64Array(edge[steps]), was=new Int32Array(steps), now=new Int32Array(steps).fill(-1); let u=0, e=0;
+  for(let i=0;i<N;i++){ f2[i]=u; if(!safe[i]) continue; for(let x=from[i];x<from[i+1];x++){ if(skip && skip.has(x)) continue; let ok=true; for(let k=edge[x];k<edge[x+1];k++) if(!safe[to[k]]){ ok=false; break; } if(!ok) continue; e2[u]=e; for(let k=edge[x];k<edge[x+1];k++){ t2[e]=to[k]; p2[e]=p[k]; e++; } m2[u]=m[x]; i2[u]=inv[x]; was[u]=x; now[x]=u; u++; } e2[u]=e; }
+  f2[N]=u; e2[u]=e; for(const i of live){ const x=had && had[i]>=0?now[had[i]]:G.first && G.first[i]>=0?now[G.first[i]]:-1; cu[i]=x>=0?x:f2[i]<f2[i+1]?f2[i]:-1; }
+  return {from:f2,edge:e2,to:t2,p:p2,inv:i2,cu,m:m2.subarray(0,u),step:(i,x)=>G.step(i,was[x]),taken:()=>Int32Array.from(cu,x=>x<0?-1:was[x])};
+}
+const SOLVER_MIN_STEP=1e-9, SOLVER_PASSES=3;
 function solveCraft(C,opts){ return solverSolve(solverGraph(C,opts),null,opts); }
 // Drop a step that does exactly what a cheaper step does: it can never be part of a cheaper plan.
 function solverPrune(list,cost){
@@ -1089,48 +1520,76 @@ function solverPrune(list,cost){
 }
 
 // ---------- Omen of Whittling: is it worth a search with levels? ----------
-// The cost of the craft if a Chaos Orb with the omen always took the unwanted modifier where there is only one (the search
-// uses it nowhere else, see solverLowest). The real step does so only when that one has a level below the wanted ones, so no
-// plan of the search with levels costs less than this. It is worked out on the items the search has already (G, R: its graph
-// and its solution), and only where the step's price is below what is left to pay.
-// null when the time ran out in R or here: a plan that is not proven the cheapest says nothing about a lower limit.
+// The least the craft can cost with the omen, however it is used: the cost if a Chaos Orb with the omen always took the
+// modifier the plan would like to lose. (That can be a wanted one: "any three of these four", and the lowest of them is in the
+// place of one that has to be there. The search with levels does not use the omen for that, so the limit has to allow for it.)
+// It is worked out on the items the search has already (G, R: its graph and its solution at the prices priceOf). V: that least
+// cost from every position. null when the time ran out in R or here: a plan that is not proven the cheapest says nothing about a
+// lower limit.
 function solverWhittleBound(G,R,opts){
   if(!R.converged) return null;
-  const M=G.M, C=G.C, steps=G.whittles.map(a=>({a,price:Object.entries(a.ledger).reduce((n,[k,q])=>n+q*C.p(k),0)})), menu=G.menu.concat(steps.map(x=>x.a)), acts=G.acts.slice(); let better=false, known=true;
+  const M=G.M, C=G.C, priceOf=opts&&opts.priceOf||C.p, price=solverApart(()=>G.whittles.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0))), acts=G.acts.slice(); let better=false;
   G.states.forEach((s,i)=>{
-    if(s===SOLVER_DEAD || G.done[i] || !G.safe[i] || s.r!=="rare" || s.pend || solverMarked(s)) return;
-    const u=solverWithoutUnwanted(M,s); if(!u) return;
-    steps.forEach((x,q)=>{
-      if(!(x.price<R.V[i]) || C.itemLvl<x.a.minLvl) return;
-      const outs=solverAdd(M,u[0],M.sides,x.a.minLvl,"rare"), to=[], p=[]; let sum=x.price; if(!outs) return;
-      for(const [w,v] of outs){ const j=G.index.get(solverKey(v)); if(j==null){ known=false; return; } to.push(j); p.push(w); sum+=w*R.V[j]; }
-      if(acts[i]===G.acts[i]) acts[i]=acts[i].slice();
-      acts[i].push({m:G.menu.length+q,to:Int32Array.from(to),p:Float64Array.from(p),why:to.map(()=>"")}); if(sum<R.V[i]*(1-1e-9)) better=true;
+    if(s===SOLVER_DEAD || G.done[i] || !G.safe[i] || s.r!=="rare" || s.pend || s.u || solverMarked(s)) return;
+    const less=G.less[i]||(G.less[i]=solverRemove(M,s,M.sides)); if(!less) return;
+    G.whittles.forEach((a,q)=>{
+      if(!(price[q]<R.V[i]) || C.itemLvl<a.minLvl) return;
+      for(const [,u] of less){
+        if(u===SOLVER_DEAD) continue;
+        const h=G.added.get(solverKey(u)), rec=h&&h["any"+a.minLvl]; if(!rec) continue;
+        if(acts[i]===G.acts[i]) acts[i]=acts[i].slice(); acts[i].push({m:G.menu.length+q,to:rec.to,p:rec.p});
+        let sum=price[q]; for(let k=0;k<rec.to.length;k++) sum+=rec.p[k]*R.V[rec.to[k]]; if(sum<R.V[i]*(1-1e-9)) better=true;
+      }
     });
   });
-  // (Every result is one the plain Chaos Orb can have too, so all of them are among the items. Better nowhere: then the plan
-  // in hand is the best with the omen too.)
-  if(!known) return null;
-  if(!better) return {least:R.expected};
-  const S=solverSolve(Object.assign({},G,{menu,acts}),null,Object.assign({},opts,{from:R})); if(!S.converged) return null;
-  // For the narrow search with levels: the steps that are among the best on the item in either solution. (own: the menu of
-  // that search. It is the one of G with the omen's steps in between.) The best plan with levels can need others: on 240
-  // random crafts the narrow search's plan was 1.8 per cent dearer on average, and once 59. So it is only for crafts for
-  // which the whole one is too large, and its plan is not called the cheapest.
-  const near=SOLVER_LEVEL_NEAR*S.expected, at=new Array(G.states.length);
-  return {least:S.expected,only:own=>{
-    let k=0, q=0; const from=own.map(a=>solverWhittles(a)?G.menu.length+q++:k++); if(k!==G.menu.length || q!==steps.length) return ()=>null;
-    return s=>{
-      let i; if(s===SOLVER_DEAD) i=G.index.get("dead"); else { if(s.pend) return null; const u=solverClone(s); u.hp=u.hs=0; i=G.index.get(solverKey(u)); }
-      if(i==null || !G.safe[i]) return null;
-      if(!at[i]){
-        const good=new Uint8Array(menu.length);
-        for(const a of acts[i]){ let least=S.cost[a.m], most=least; for(let e=0;e<a.to.length;e++){ least+=a.p[e]*S.V[a.to[e]]; most+=a.p[e]*R.V[a.to[e]]; } if(least-S.V[i]<=near || most-R.V[i]<=near) good[a.m]=1; }
-        at[i]=Uint8Array.from(from,m=>good[m]);
-      }
-      return at[i];
-    };
-  }};
+  // (Better nowhere: then the plan in hand is the best with the omen too.)
+  if(!better) return {least:R.expected,V:R.V};
+  const S=solverSolve(Object.assign({},G,{menu:G.menu.concat(G.whittles),acts}),priceOf,Object.assign({},opts,{from:R,upper:R.V})); return S.converged?{least:S.expected,V:S.V}:null;
+}
+// Does a craft that follows S, a plan of a graph with levels, come to an end from every item it can come to? By the chances of
+// the graph it does. But some things behind them stay as they are, however often a step is taken: how the levels lie behind a
+// note, which of the modifiers that share the lowest class the omen takes, and what cannot come because it is on the item
+// already (hidden, in solverLevelGraph). Here the plan has to lead on whatever they are. Returns the places of the plan from
+// which it does not (an empty list: it ends), those first where the omen or another step leads on some of the time.
+function solverEnds(S){
+  const {from,edge,to,m}=S.flat, {taken,done,V}=S, N=taken.length, good=Uint8Array.from(done,x=>x?1:0), seen=new Uint8Array(N), order=[S.start]; seen[S.start]=1;
+  for(let n=0;n<order.length;n++){ const u=taken[order[n]]; if(u<0) continue; for(let e=edge[u];e<edge[u+1];e++) if(!seen[to[e]]){ seen[to[e]]=1; order.push(to[e]); } }
+  order.sort((x,y)=>V[x]-V[y]); let left=order.filter(i=>!good[i] && taken[i]>=0); const how=new Map(), ok=i=>good[i]===1;
+  for(let before=-1;left.length && left.length!==before;){ before=left.length;
+    left=left.filter(i=>{ let near=false; const u=taken[i]; for(let e=edge[u];e<edge[u+1];e++) if(good[to[e]]){ near=true; break; } if(!near) return true;
+      let h=how.get(i); if(!h) how.set(i,h=S.hidden(i,m[u])); if(!h.some(all=>all.length && all.every(any=>any.some(l=>l.every(ok))))) return true; good[i]=1; return false; }); }
+  return left.filter(i=>S.base[i]>=0).sort((x,y)=>(how.has(y)?1:0)-(how.has(x)?1:0));
+}
+// The plan with the omen: R, a solution of the graph G without levels at the prices priceOf, or the cheaper one that the search
+// with levels finds. Returns {R, whittling}, whittling being what a plan says about it (see solverPlanOf). opts: maxMs, now;
+// used: how long the first search took; graphs: a list in which the graphs with levels are kept (they hold for any prices).
+function solverWithOmen(G,R,opts){
+  opts=opts||{}; const clock=opts.now||Date.now, began=clock(), left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{}, priceOf=opts.priceOf||G.C.p, more=x=>Object.assign({now:clock,priceOf},opts.solve||{},left(),x||{});
+  const bound=R.certain?solverWhittleBound(G,R,more()):null, atBest=bound&&bound.least, worth=atBest==null || atBest<R.expected*(1-SOLVER_WHITTLE_WORTH);
+  const whittling={searched:false,atBest,...(worth?{tooLarge:true}:{})}; if(!worth) return {R,whittling};
+  const used=(opts.used||0)+clock()-began, graphs=opts.graphs||[], maxStates=SOLVER_LEVEL_ROOM*(opts.maxStates||SOLVER_MAX_POSITIONS), all=solverLines(G.M,SOLVER_LINES).wanted;
+  // All the lines where there is room and time, else fewer.
+  let H=null; for(const lines of new Set([all,...SOLVER_LEVEL_FEWER.filter(l=>l<all)])){
+    H=graphs.find(g=>g.wanted===lines); if(H) break;
+    if(solverLevelSize(lines)*G.positions>maxStates || opts.maxMs>0 && left().maxMs<Math.max(SOLVER_LEVEL_MIN_MS,solverLevelTime(lines)*used)) continue;
+    H=solverLevelGraph(G,Object.assign({},left(),{now:clock,lines,maxStates})); if(!H.limited){ H.wanted=lines; graphs.push(H); break; } H=null;
+  }
+  if(!H) return {R,whittling};
+  // Where the plan might not end (solverEnds) the steps that lead there are left out and it is worked out again, a few times.
+  // Should that not do, the items that are left keep to the plan without the omen, which ends from every one of them.
+  const upper=H.costsOf(R), skip=new Set(); let S=solverSolve(H,priceOf,more({upper}));
+  for(let n=0;S.certain;n++){
+    const open=solverEnds(S); if(!open.length) break; const late=opts.maxMs>0 && left().maxMs<=1;
+    if(n<SOLVER_ENDS_TRIES && !late){ const omens=open.filter(i=>solverWhittles(H.menu[H.flat.m[S.taken[i]]])), at=omens.length?omens:open; at.forEach(i=>skip.add(S.taken[i])); S=solverSolve(H,priceOf,more({upper,skip})); continue; }
+    if(!R.certain || n>SOLVER_ENDS_TRIES+3){ S=null; break; }
+    const taken=S.taken.slice(), {from,edge,to,p,inv,m}=H.flat; for(const i of open){ let best=Infinity; for(let u=from[i];u<from[i+1];u++){ if(solverWhittles(H.menu[m[u]])) continue; let sum=S.cost[m[u]]*inv[u]; for(let e=edge[u];e<edge[u+1];e++) sum+=p[e]*upper[to[e]]; if(sum<best*(1-1e-12)){ best=sum; taken[i]=u; } } }
+    S=solverSolve(H,priceOf,{from:{flat:H.flat,taken},maxRounds:1,now:clock}); S.converged=false;
+  }
+  if(opts.trace) opts.trace.skipped=skip.size;
+  // (Cut short, and nothing cheaper in hand: then the omen was not worked out, and the plan says so.)
+  if(!S) return {R,whittling}; const cheaper=S.certain && (!R.certain || S.expected<R.expected); if(!cheaper && !S.converged) return {R,whittling};
+  const out={searched:true,atBest,lines:H.wanted,...(H.wanted<H.M.allLines?{linesOf:H.M.allLines}:{})};
+  return {R:cheaper?Object.assign(S,{positions:Math.max(S.positions,G.positions),plain:R}):R,whittling:out};      // (positions: the larger of the two searches)
 }
 // ---------- using the solution ----------
 // The step the solution takes on a real item: an action for the trial loop, or a terminal answer.
@@ -1156,17 +1615,18 @@ function solverMarkClasses(M){
   M.T.forEach((t,i)=>{ if(t.nextType!=null) out.push({cls:{up:i},what:"the tier just below "+t.name}); if(t.lockable) out.push({cls:{lock:i},what:t.name}); });
   return out;
 }
-// The modifier of a real item that a mark of this class replaces: the first ordinary one of that class.
+// The modifier of a real item that a mark of this class replaces: of the ordinary ones of that class the one with the highest
+// modifier level. (What stays is then of more use to Omen of Whittling; the search with levels counts on it.)
 function solverMarkTarget(M,st,cls){
   if(solverLifts({cls})){ const t=M.T[cls.up!=null?cls.up:cls.lock];
     return st.mods.find(m=>m.id===t.id && m.type===t.side && (cls.up!=null?m.ti===t.tier+1:m.ti<=t.tier) && !m.mark && !m.fractured && !m.crafted && !m.des)||null; }
-  return st.mods.find(m=>{
+  return st.mods.filter(m=>{
     if(m.mark||m.unrevealed||m.unknown||m.fractured||m.crafted||m.des||M.T.some(t=>simSatisfies(m,t.flat))) return false;
     const named=M.mustGo.get(m.id), mask=solverMask(M,m);
     if(named!=null) return cls.b===named;
     if(!mask) return cls.j===m.type;
     return cls.b!=null && cls.b===solverBlockerKind(M,m,mask);
-  })||null;
+  }).sort((a,b)=>modLevel(M.C,b)-modLevel(M.C,a))[0]||null;
 }
 function solverPolicy(C,R,label){
   return {version:1,solver:R,stages:[],scope:"full",S:{label:label||"solver"},targets:[],all:[],desKeepers:[],desTargets:[],tools:[],unavailableTools:[],goalError:null,warnings:[]};
@@ -1184,18 +1644,45 @@ function solverDescribe(M,s){
   if(s.u) parts.push("an Unrevealed Desecrated modifier");
   if(s.am) parts.push(`the Mark of the Abyssal Lord (a ${s.am})`);
   if(s.rn) parts.push(solverRunes(s).map(r=>AUGMENT_RUNES[r]).join(" and ")+" in a socket");
-  if((s.hp || s.hs) && M.lines.length){
-    const on=x=>solverUnwanted(M,s).filter(k=>solverSideOf(M,k)===x).length, single=on("prefix")+on("suffix")===1;
-    for(const [x,c] of [["prefix",s.hp],["suffix",s.hs]]) if(c){ const {from,below}=solverLevelRange(M,c,on(x));
-      parts.push(`the ${on(x)>1?"highest ":""}unwanted ${single?"modifier":x} has `+(below==null?`level ${from} or higher`:from==null?`a level below ${below}`:`a level from ${from} to ${below-1}`)); }
-  }
+  const levels=solverNoteText(M,s); if(levels) parts.push(levels);
   for(const x of M.sides){ const n=solverMarks(s,x); if(n) parts.push(`${n} Forgemark${n>1?"s":""} in place of ${x}es`); }
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the last orb to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
-// The modifier levels of a class (see solverLines): from and below, null where there is no such end. With several (n) on a
-// side: the level of the highest of them.
-const solverLevelRange=(M,c,n)=>n>1 && c>1?{from:M.lines[0],below:null}:{from:c>1?M.lines[c-2]:null,below:c<=M.lines.length?M.lines[c-1]:null};
+// What the note of an item says (solverNotes), as data; null when there is none.
+//   of       how many unwanted modifiers there are
+//   lowest   what the lowest of them is, and so what the omen takes where the plan uses it: [{side, what (its kind in words)}, ...], more
+//            than one where the plan does not tell which of them is the lower one
+//   range    {from, below}: the ends of the range its level is in, null where there is no such end
+//   mods     with one or two of them: each, {side, what, from, below}
+//   counts   with more of them: how many are below the level of each wanted modifier on the item that can be removed, lowest first:
+//            [{below, count}, ...] (none, when there is no such modifier)
+function solverNoteData(M,s){
+  if(s===SOLVER_DEAD || !M.lines || !M.lines.length || solverDone(M,s)) return null;
+  const list=M.notes.listOf(solverKinds(M,s)), n=s.note||0, L=M.lines, sides=["prefix","suffix"], range=c=>({from:c>1?L[c-2]:null,below:c<=L.length?L[c-1]:null});
+  const kind=g=>{ const b=g<2?null:M.btypes[g-2]; return {side:b?b.side:sides[g],what:!b?"another "+sides[g]:b.name||"a modifier that blocks "+b.mask.map(k=>M.T[k].name).join(" and ")}; };
+  if(!list.n) return null; const least=M.notes.least(list,n), out=lowest=>({of:list.n,lowest:[...new Set(lowest)].map(kind),range:range(least)});
+  if(list.n<3){ const at=list.n===1?[n]:M.notes.pairOf(n); return Object.assign(out(list.kinds.filter((g,i)=>at[i]===least)),{mods:at.map((c,i)=>Object.assign(kind(list.kinds[i]),range(c))).sort((a,b)=>a.side<b.side?-1:a.side>b.side?1:0)}); }
+  const {q,at,mask}=list.notes[n], counts=[]; let count=0; for(let b=0;b<q.parts-1;b++){ count+=at.reduce((m,row)=>m+row[b],0); if(q.hi[b]>0) counts.push({below:L[q.hi[b]-1],count}); }
+  return Object.assign(out(list.sorts.filter((g,x)=>mask>>x&1)),{counts});
+}
+const solverRangeText=({from,below})=>below==null?(from==null?"any level":`level ${from} or higher`):from==null?`a level below ${below}`:`a level from ${from} to ${below-1}`;
+// The same in words, for a person who has to tell which item of the plan theirs is.
+function solverNoteText(M,s){
+  const d=solverNoteData(M,s); if(!d) return "";
+  if(d.mods && d.mods.length===1) return d.mods[0].from==null && d.mods[0].below==null?"":`the unwanted ${d.mods[0].side} has ${solverRangeText(d.mods[0])}`;
+  if(d.mods){
+    const [a,b]=d.mods, apart=a.side!==b.side, name=m=>apart?"the unwanted "+m.side:m.what, same=a.from===b.from && a.below===b.below;
+    if(same) return a.from==null && a.below==null?"":`both unwanted modifiers have ${solverRangeText(a)}`;
+    return a.what===b.what?`one unwanted ${a.side} has ${solverRangeText(a)}, the other ${solverRangeText(b)}`:`${name(a)} has ${solverRangeText(a)}, ${name(b)} ${solverRangeText(b)}`;
+  }
+  // How many are below each of the levels, and the lowest one: its range where that says more than the numbers do.
+  const {of,range}=d, which=d.lowest.map(x=>x.what).join(" or "), steps=d.counts, first=steps.findIndex(x=>x.count>0), last=steps.findIndex(x=>x.count===of);
+  const own={from:first<0?steps.length?steps[steps.length-1].below:null:first>0?steps[first-1].below:null,below:first<0?null:steps[first].below}, finer=range.from!==own.from || range.below!==own.below;
+  const lowest=`the lowest ${steps.length?"":"unwanted modifier "}${finer?`has ${solverRangeText(range)} (${which})`:`is ${which}`}`; if(!steps.length) return lowest;
+  const told=(last<0?steps:steps.slice(0,last+1)).map((x,i)=>i?`${x.count===of?"all":x.count||"none"} below ${x.below}`:`${x.count===of?"every unwanted modifier has":!x.count?"no unwanted modifier has":`${x.count} of ${of} unwanted modifiers ${x.count>1?"have":"has"}`} a level below ${x.below}`);
+  return `${told.join(", ")}; ${lowest}`;
+}
 // The same position as data, for a page that wants to draw it: which wanted modifiers are on the item, missing or
 // blocked, and how many other modifiers sit on each side.
 function solverPositionData(M,s){
@@ -1212,12 +1699,20 @@ function solverPositionData(M,s){
     ...(s.am?{abyssalMark:s.am}:{}),
     // The runes in its sockets (present only in a craft whose runes are steps, when there is one).
     ...(s.rn?{runes:solverRunes(s).map(r=>AUGMENT_RUNES[r])}:{}),
-    // The modifier level of the only unwanted modifier: {from, below}. With several: that of the highest one on each side,
-    // {prefix: {from, below}, suffix: {from, below}} (both present only in a plan whose search followed levels).
-    ...(!s.hp && !s.hs || !M.lines.length?{}:solverUnwanted(M,s).length===1?{unwantedLevel:solverLevelRange(M,s.hp||s.hs,1)}
-      :{unwantedLevels:Object.assign({},...[["prefix",s.hp],["suffix",s.hs]].filter(([x,c])=>c).map(([x,c])=>({[x]:solverLevelRange(M,c,solverUnwanted(M,s).filter(k=>solverSideOf(M,k)===x).length)})))}),
+    // What the plan goes by of the levels of the unwanted modifiers (present only in a plan whose search followed them and on an
+    // item that has some): levels, see solverNoteData, and in it text, the same in words. And for one unwanted modifier unwantedLevel,
+    // {from, below}; for several unwantedLevels, that of the highest one on each side, as far as it is known.
+    ...solverLevelData(M,s),
     // Forgemarks on the item, by side and grade (present only when there is one).
     ...(solverMarked(s)?{marks:{prefix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.prefix[i]])),suffix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.suffix[i]])),...(s.up?{upgrading:M.T.filter((t,i)=>s.up>>i&1).map(t=>t.name)}:{})}}:{})};
+}
+function solverLevelData(M,s){
+  const d=solverNoteData(M,s); if(!d) return {}; const out={levels:Object.assign({text:solverNoteText(M,s)},d)}, range=m=>({from:m.from,below:m.below});
+  if(d.mods && d.mods.length===1) return Object.assign({unwantedLevel:range(d.mods[0])},out);
+  const high={};
+  if(d.mods) for(const m of d.mods){ const h=high[m.side]; if(!h || (m.from||0)>(h.from||0)) high[m.side]=range(m); }
+  else { const list=M.notes.listOf(solverKinds(M,s)), {q,at}=list.notes[s.note||0], L=M.lines; list.sorts.forEach((g,x)=>{ const side=list.side[list.kinds.indexOf(g)]?"suffix":"prefix"; for(let b=0;b<q.parts;b++) if(at[x][b] && !(high[side] && high[side].b>b)) high[side]={b,from:q.lo[b]>0?L[q.lo[b]-1]:null,below:q.hi[b]<=L.length?L[q.hi[b]-1]:null}; }); for(const x in high) high[x]=range(high[x]); }
+  return Object.assign({unwantedLevels:high},out);
 }
 // What a ledger key stands for, by in-game name; the two items the planner buys to start over are named in words.
 function solverToolName(k){ return k===NEW_BASE?"a fresh base":k===SAME_ITEM?"another item like the starting one":keyName(k).name; }
@@ -1324,18 +1819,19 @@ function solverLoopVisits(chain,group,local){
   }
   return B;
 }
-// The same for a group too large for elimination: passes over the equations y(v) (1 - self(v)) = given(v) + the sum of
-// p y(u) over the [u, p] that links(v) lists, until no value moves by more than enough. order: the group in the order in
-// which a craft comes to its items (or the other way round), so that one pass carries a value a long way. (Thousands of
-// passes can be needed; no global name in the loop, because looking one up is slow where the engine runs in a context.)
-function solverGroupPasses(order,given,links,self,enough){
+// The same for a group too large for elimination: the equations y(v) (1 - self(v)) = given(v) + the sum of p y(u) over the
+// [u, p] that links(v) lists, by passes (solverPasses). order: the group in the order in which a craft comes to its items (or the
+// other way round), so that one pass carries a value a long way.
+function solverGroupPasses(order,given,links,self){
   const m=order.length, at=new Map(order.map((v,x)=>[v,x])), from=new Int32Array(m+1), link=[], part=[];
   order.forEach((v,x)=>{ for(const [u,p] of links(v)){ link.push(at.get(u)); part.push(p); } from[x+1]=link.length; });
   const U=Int32Array.from(link), P=Float64Array.from(part), start=Float64Array.from(order,given), scale=Float64Array.from(order,v=>1/(1-Math.min(self[v],1-1e-15))), y=new Float64Array(m);
+  if(solverPasses(y,Int32Array.from(order,(v,x)=>x),from,U,P,start,scale,1e-10)) return y;
+  // (Should they not get there: plain passes, thousands if need be.)
   for(let pass=0;pass<20000;pass++){
     let change=0;
     for(let x=0;x<m;x++){ let sum=start[x]; for(let e=from[x],end=from[x+1];e<end;e++) sum+=P[e]*y[U[e]]; sum*=scale[x]; let d=sum-y[x]; if(d<0) d=-d; if(d>change) change=d; y[x]=sum; }
-    if(change<enough) break;
+    if(change<1e-13) break;
   }
   return y;
 }
@@ -1363,7 +1859,7 @@ function solverPassing(R){
     const group=loops[k], m=group.length, B=inside[k];
     const entering=group.map(v=>{ let sum=v===0?1:0; for(const [u,p] of into[v]) if(groupOf[u]!==k) sum+=p*perAttempt[u]; return sum; });
     if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=entering[w]*B[w*m+x]; perAttempt[group[x]]=sum; }
-    else { const order=group.slice().sort((a,b)=>toGo(b)-toGo(a) || a-b), y=solverGroupPasses(order,v=>entering[local[v]],v=>into[v].filter(([u])=>groupOf[u]===k),self,1e-13); order.forEach((v,x)=>{ perAttempt[v]=y[x]; }); }
+    else { const order=group.slice().sort((a,b)=>toGo(b)-toGo(a) || a-b), y=solverGroupPasses(order,v=>entering[local[v]],v=>into[v].filter(([u])=>groupOf[u]===k),self); order.forEach((v,x)=>{ perAttempt[v]=y[x]; }); }
   }
   // The chance that an attempt which is at an item finishes before it is back at the start: groups from the end.
   const finishes=new Float64Array(n);
@@ -1372,7 +1868,7 @@ function solverPassing(R){
     if(m===1 && !chain.results[group[0]]){ finishes[group[0]]=R.done[chain.ids[group[0]]]?1:0; continue; }
     const leaving=group.map(v=>{ let sum=0; for(const [j,p] of chain.succ[v]) if(j!==0 && groupOf[j]!==k) sum+=p*finishes[j]; return sum; });
     if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=B[x*m+w]*leaving[w]; finishes[group[x]]=sum; }
-    else { const order=group.slice().sort((a,b)=>toGo(a)-toGo(b) || a-b), y=solverGroupPasses(order,v=>leaving[local[v]],v=>chain.succ[v].filter(([j])=>j!==v && j!==0 && groupOf[j]===k),self,1e-15); order.forEach((v,x)=>{ finishes[v]=y[x]; }); }
+    else { const order=group.slice().sort((a,b)=>toGo(a)-toGo(b) || a-b), y=solverGroupPasses(order,v=>leaving[local[v]],v=>chain.succ[v].filter(([j])=>j!==v && j!==0 && groupOf[j]===k),self); order.forEach((v,x)=>{ finishes[v]=y[x]; }); }
   }
   const q=finishes[0], chance=new Float64Array(n), visits=new Float64Array(n);
   for(let v=0;v<n;v++){
@@ -1466,7 +1962,9 @@ function solverBranches(R,opts,passing){
 //   two_runes       both runes in one item
 //   emotion_side    a Liquid Emotion on a jewel with no slot left on the new modifier's side: that the removal comes
 //                   from that side
-//   whittle_level   Omen of Whittling on an item with a crafted or desecrated modifier that could go as well: that it
+//   before_reveal   an orb or an essence on an item with an Unrevealed Desecrated modifier: that it works, and that it can
+//                   take that modifier (a player's report)
+//   whittle_level   Omen of Whittling on an item with a wanted crafted or desecrated modifier that could go as well: that it
 //                   counts with its own modifier level; or with a fractured one that may be the lowest: that it is
 //                   passed over
 function solverUnconfirmed(M,s,a,locks){
@@ -1474,14 +1972,21 @@ function solverUnconfirmed(M,s,a,locks){
   // (The Reforge turns one mark after another: this step is about the first of those on the item.)
   const lifted=!live?-1:a.kind==="mark"&&solverLifts(a)?(a.cls.up!=null?a.cls.up:a.cls.lock):a.kind==="reforge"&&s.up?solverNextUpgrade(M,s):-1;
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
-  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && solverRunes(s).length?"two_runes":null,
+  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,
+    live && solverWaits(s,a)?"before_reveal":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null].filter(Boolean);
 }
-// The two things nobody confirms about Omen of Whittling, on this item: own: there is a wanted modifier that is crafted or
-// desecrated and can be removed; locked: there is a fractured one that can have a lower level than the unwanted one, whose
-// class reaches up to the next line.
-const solverWhittleRests=(M,s)=>({own:M.T.some((t,i)=>s.t[i] && !s.f[i] && (s.c[i] || t.des)),locked:M.T.some((t,i)=>s.f[i] && !(t.level>=M.lines[Math.max(s.hp,s.hs)-1])) || s.jf.prefix+s.jf.suffix>0});
+// A step that changes an item whose desecrated modifier is not revealed yet.
+const solverWaits=(s,a)=>!!s.u && !["reveal","restart","rebuy","reforge","roll"].includes(a.kind);
+// What nobody confirms about Omen of Whittling, on this item: crafted, desecrated: there is a wanted modifier of that sort that can
+// be removed (does it count with its own modifier level?); locked: there is a fractured one that can have a lower level than the
+// unwanted one that goes, whose class reaches up to the next line (does the omen pass over it?). That the omen can take a desecrated
+// modifier is the game's own word: it marks them "if they can be rerolled" (patch notes 0.3.1).
+function solverWhittleRests(M,s){
+  const c=M.notes.least(M.notes.listOf(solverKinds(M,s)),s.note||0), end=c<=M.lines.length?M.lines[c-1]:Infinity;
+  return {crafted:s.c.some((x,i)=>x && !s.f[i]),desecrated:M.T.some((t,i)=>t.des && s.t[i]),locked:M.T.some((t,i)=>s.f[i] && t.level<end) || s.jf.prefix+s.jf.suffix>0};
+}
 // The steps (entries of the menu) the plan can take from the positions it can reach.
 function solverPlanMenu(R){
   const seen=new Set([R.start]), queue=[R.start], used=new Set();
@@ -1554,7 +2059,7 @@ function upgradeNote(M,steps){
     +(relies.length?` Not confirmed in game: that the better tier can be above the item's level, which players report. On this item of level ${C.itemLvl} the plan relies on it ${relies.join(", and ")}.`:"");
 }
 // Said by a plan that uses Omen of Whittling.
-const WHITTLE_NOTE="Omen of Whittling: the Chaos Orb takes the modifier with the lowest modifier level. That is not the tier (players' reports; the omen says “the lowest level modifier”). The plan uses it only where a single unwanted modifier is on the item and its level is below that of every wanted one that can be removed. With the omen active the game shows which modifier will go when you hold the orb over the item: look before you click.";
+const WHITTLE_NOTE="Omen of Whittling: the Chaos Orb takes the modifier with the lowest modifier level. That is not the tier (players' reports; the omen says “the lowest level modifier”). The plan uses it only where the lowest one that can be removed is a modifier you did not ask for, for certain. With the omen active the game shows which modifier will go when you hold the orb over the item: look before you click.";
 // Said by a plan that sockets a rune.
 function runeNote(C,runes){
   const what={serles:"Serle's Triumph (one more suffix)",astrids:"Astrid's Creativity (a second crafted modifier)"};
@@ -1563,7 +2068,7 @@ function runeNote(C,runes){
 }
 // Said by a plan that uses Essence of the Abyss, or a bone on an item with its Mark (lich: with a lich omen).
 const abyssNote=lich=>"Essence of the Abyss puts the Mark of the Abyssal Lord on the item, as a prefix or a suffix with equal chances (the weights in the game's own table). The next bone always replaces the Mark (the game's glossary), so it needs no open slot and no Necromancy omen. Not confirmed in game: that the desecrated modifier comes on the Mark's side; that the Mark ends on the side the Crystallisation omen names when the other side has no slot left (players report that the game sometimes refuses the essence there and takes it on another try); "
-  +(lich?"that a lich omen works on that bone; ":"")+"and that the reveal then offers your modifier with the chance you typed (the glossary says the new modifier is “of a higher tier”).";
+  +(lich?"that a lich omen works on that bone (one player reports that it did not); ":"")+"and that the reveal then offers your modifier with the chance you typed (the glossary says the new modifier is “of a higher tier”).";
 const ESSENCE_REMOVAL_NOTE="A Perfect Essence, a Corrupted Essence or an Alloy removes one modifier before it adds its own: one on the side its Crystallisation omen names, or any one without an omen. Which one is assumed to be equally likely among those it can remove.";
 function solverCaveats(C,R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
@@ -1572,7 +2077,7 @@ function solverCaveats(C,R){
   if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(kinds.has("chaos")||kinds.has("annul")) out.push("Which modifier a Chaos Orb or an Orb of Annulment removes is assumed to be equally likely among those it can remove.");
   if(menu.some(solverWhittles)){
-    const rests=k=>solverHolds(R,(s,a)=>!!a && solverWhittles(a) && solverWhittleRests(R.M,s)[k]), open=[rests("own")?"that a crafted or desecrated modifier counts with its own modifier level (one player's report fits)":null,rests("locked")?"that the omen passes over a fractured modifier":null].filter(Boolean);
+    const rests=k=>solverHolds(R,(s,a)=>!!a && solverWhittles(a) && solverWhittleRests(R.M,s)[k]), open=[rests("crafted")?"that a crafted modifier counts with its own modifier level (one player's report fits)":null,rests("desecrated")?"that a desecrated modifier counts with its own modifier level (the omen marks those too, by the patch notes 0.3.1)":null,rests("locked")?"that the omen passes over a fractured modifier":null].filter(Boolean);
     out.push(WHITTLE_NOTE+(open.length?` Not confirmed in game: ${open.join(", and ")}.`:""));
   }
   if(kinds.has("alch")) out.push("The four modifiers of an Orb of Alchemy are assumed to be drawn one after another from the ordinary pool.");
@@ -1580,7 +2085,8 @@ function solverCaveats(C,R){
   if(menu.some(a=>a.emotion)) out.push(EMOTION_NOTE);
   const above=menu.filter(a=>essenceAboveLevel(C,a)); if(above.length) out.push(essenceLevelNote(C,above));
   const lifts=menu.filter(a=>a.kind==="mark" && a.grade==="upgrading"), perItem=R.marksPerItem===1?" For this craft it places one mark per item at most: with two the search grows past its limit.":" It places two marks per item at most.";
-  if(menu.some(a=>a.kind==="mark" && a.grade!=="upgrading")) out.push(FORGEMARK_NOTE+perItem);
+  // (Which of several like modifiers a mark goes on matters to a plan that follows their levels, see solverMarkTarget.)
+  if(menu.some(a=>a.kind==="mark" && a.grade!=="upgrading")) out.push(FORGEMARK_NOTE+perItem+(R.M.lines?" Where a mark can go on one of several modifiers alike to the plan, it goes on the one with the highest modifier level.":""));
   if(lifts.length) out.push(upgradeNote(R.M,lifts)+(lifts.length===menu.filter(a=>a.kind==="mark").length?perItem:""));
   if(R.abyss===false) out.push("Essence of the Abyss was not considered for this craft: with it it has more items to work out than the search allows. The plan is the best one without it.");
   if(R.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
@@ -1591,6 +2097,7 @@ function solverCaveats(C,R){
     if(menu.some(a=>a.kind==="desecrate" && a.side!=="mark")) out.push((onMark.length?"On an item without the Mark of the Abyssal Lord the plan":"The plan")+" names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented.");
     if(onMark.length || menu.some(a=>a.abyss)) out.push(abyssNote(onMark.some(a=>a.lord)));
     out.push("A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
+    if(solverHolds(R,(s,a)=>s!==SOLVER_DEAD && !!a && solverWaits(s,a))) out.push("On some items the plan uses an orb or an essence before it reveals the desecrated modifier. The game's texts neither allow nor forbid that; a player reports that an essence works there and can take the unrevealed modifier away, as the plan has it.");
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
     if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
@@ -1599,11 +2106,13 @@ function solverCaveats(C,R){
   }
   if(menu.some(a=>a.two)) out.push(GREATER_EXALTATION_NOTE);
   if(menu.some(a=>a.minLvl>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
-  const sockets=menu.filter(a=>a.kind==="socket"), free=[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(r=>r && !(C.runeSteps||[]).includes(r));
+  const sockets=menu.filter(a=>a.kind==="socket"), free=C.runeSteps?C.runesFixed||[]:[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean);
   if(sockets.length) out.push(runeNote(C,sockets.map(a=>a.rune)));
   // (A rune the craft asks for that is no step of the plan: it has no price, or runes were not to be steps.)
   if(free.length) out.push(`The plan takes ${free.map(r=>AUGMENT_RUNES[r]).join(" and ")} to be in every item from the start, a fresh base too, and leaves the cost out.`);
-  if(R.M.capOf.length>3 && R.states.some(s=>s!==SOLVER_DEAD && s.rn===3) && solverHolds(R,s=>s.rn===3) || C.extraSuffix && C.extraCrafted && free.length===2) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
+  for(const r of C.runesLeft||[]) out.push(`${AUGMENT_RUNES[r]} is left out of the plan: this item has a socket for one rune only${priceSource(AUGMENT_RUNES[r])==="guess"?", and it has no price":""}.`);
+  // (Both in one item, whether the plan sockets them, the item had them, or the craft takes one to be there.)
+  const fixed=solverRuneBits(free); if(fixed===3 || solverHolds(R,s=>s!==SOLVER_DEAD && (s.rn|fixed)===3)) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
   out.push("Modifiers that are neither wanted nor in a wanted modifier's way are counted, not named. For the part of the pool they take out of a roll the plan uses the average, so its cost can differ a little from the same plan played out on full items.");
   return out;
 }
@@ -1631,13 +2140,27 @@ function solverSimulate(C,R,n,seed,opts){
   for(const k in counts) counts[k]/=m||1;
   return {asked:n,trials,completed:m,cut,allFinished:m===n,mean,standardError:m?Math.sqrt(variance/m):Infinity,reasons,counts};
 }
+// What builds up along a craft that follows the plan, from the start on, when an item adds priceAt(i) each time its step is
+// taken: the equations V(i) = priceAt(i) + sum of chance x V(result) for the items the plan comes to.
+function solverAlong(R,priceAt){
+  const N=R.through.length, {choice,through}=R, flat=i=>{ const sum=new Map(); let extra=priceAt(i); const go=(a,q)=>{ for(let k=0;k<a.to.length;k++){ const j=a.to[k], b=through[j]?choice[j]:null; if(b){ extra+=q*a.p[k]*priceAt(j); go(b,q*a.p[k]); } else sum.set(j,(sum.get(j)||0)+q*a.p[k]); } }; go(choice[i],1); return {i,extra,sum}; };
+  const at=new Map(), rows=[]; if(!choice[R.start]) return 0; const queue=[R.start]; at.set(R.start,0);
+  while(queue.length){ const row=flat(queue.pop()); rows.push(row); for(const j of row.sum.keys()) if(choice[j] && !at.has(j)){ at.set(j,1); queue.push(j); } }
+  if(rows.length>=SOLVER_DIRECT){
+    // Many items: by passes (solverPasses), the ones closest to the end first.
+    rows.sort((x,y)=>R.V[x.i]-R.V[y.i]); const n=rows.length, from=new Int32Array(n+1), price=new Float64Array(n), over=new Float64Array(n), to=[], p=[], V=new Float64Array(N);
+    rows.forEach((row,x)=>{ let stay=0; for(const [j,q] of row.sum){ if(j===row.i){ stay+=q; continue; } to.push(j); p.push(q); } from[x+1]=to.length; price[x]=row.extra; over[x]=1/(1-stay); V[row.i]=row.extra>0?row.extra/(1-stay):0; });
+    if(solverPasses(V,Int32Array.from(rows,r=>r.i),from,Int32Array.from(to),Float64Array.from(p),price,over)) return V[R.start];
+  }
+  const own=new Float64Array(N), step=new Array(N).fill(null); for(const row of rows){ own[row.i]=row.extra; step[row.i]={m:row.i,to:Int32Array.from(row.sum.keys()),p:Float64Array.from(row.sum.values())}; }
+  return solverExactValues(N,i=>step[i],own,0,null)[R.start];
+}
 // The spread (standard deviation) of what one craft costs when it follows the plan, from the solution itself. The variance
 // of the cost from an item on is that from its results, on average, plus the average square of how far a result leads away
 // from the expected cost: the same equations as those of the costs, with another price per step.
 function solverSpread(R){
-  const {states,choice,cost,V,through,start}=R;
-  const off=states.map((s,i)=>{ const a=choice[i]; if(!a || !(V[i]<Infinity)) return 0; let sum=0; for(let k=0;k<a.to.length;k++){ const d=cost[a.m]+V[a.to[k]]-V[i]; sum+=a.p[k]*d*d; } return sum; });
-  return Math.sqrt(solverExactValues(states.length,i=>choice[i]?{m:i,to:choice[i].to,p:choice[i].p}:null,off,0,through)[start]);
+  const {choice,cost,V}=R;
+  return Math.sqrt(solverAlong(R,i=>{ const a=choice[i]; if(!(V[i]<Infinity)) return 0; let sum=0; for(let k=0;k<a.to.length;k++){ const d=cost[a.m]+V[a.to[k]]-V[i]; sum+=a.p[k]*d*d; } return sum; }));
 }
 // How the plan played out compares with the solver's number.
 //   margin    two standard errors of the played-out average: about 19 runs in 20 of this check land within it
@@ -1713,32 +2236,29 @@ function solverPlanOf(asked,opts){
   // The time allowed (opts.maxMs) covers both parts; the search always gets to work out one plan exactly.
   const left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{};
   let R=solverSolve(G,null,Object.assign({},opts,left())), whittling=null;
-  // Omen of Whittling. It needs a search that follows the level of an unwanted modifier, on more items, so a bound comes
-  // first: what could the omen save at best? Only where that is worth something is the search made.
-  if(G.whittles.length && opts.levels!==false){
-    const bound=R.certain?solverWhittleBound(G,R,Object.assign({now:clock},left())):null, atBest=bound&&bound.least, worth=atBest==null || atBest<R.expected*(1-SOLVER_WHITTLE_WORTH);
-    whittling={searched:false,atBest,...(worth?{tooLarge:true}:{})};
-    const used=clock()-began, most=SOLVER_LEVEL_ROOM*(opts.maxStates||SOLVER_MAX_POSITIONS), time=n=>!(opts.maxMs>0) || opts.maxMs-(clock()-began)>=Math.max(SOLVER_LEVEL_MIN_MS,n*used);
-    // The whole search where there is room and time for it, else the narrow one.
-    for(const narrow of [false,true]){
-      if(!worth || whittling.searched || (narrow?!bound || !bound.only || !time(1):SOLVER_LEVEL_ITEMS*G.positions>most || !time(SOLVER_LEVEL_TIMES))) continue;
-      const H=solverGraph(C,Object.assign({},opts,left(),{levels:true,maxStates:most,only:narrow?bound.only:null},G.marksPerItem!=null?{maxMarks:G.marksPerItem}:{},G.abyss===false?{abyss:false}:{}));
-      if(H.limited) continue;
-      const S=solverSolve(H,null,Object.assign({},opts,left(),{from:solverCarryOver(G,R,H)})), cheaper=S.certain && (!R.certain || S.expected<R.expected);
-      // (Narrow or cut short, and nothing cheaper in hand: then the omen was not worked out, and the plan says so.)
-      if(cheaper || (S.converged && !narrow)) whittling=Object.assign({searched:true,atBest},narrow?{narrow:true}:{});
-      if(cheaper){ H.leftOut=G.leftOut; Object.assign(S,narrow?{converged:false}:{},{positions:Math.max(S.positions,G.positions)}); G=H; R=S; }      // (positions: the larger of the two searches)
-      break;
-    }
-  }
+  // Omen of Whittling. It needs a search that follows the levels of the unwanted modifiers, on more items (solverWithOmen).
+  if(G.whittles.length && opts.levels!==false) ({R,whittling}=solverWithOmen(G,R,Object.assign({now:clock,used:clock()-began,maxStates:opts.maxStates},left())));
   if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R},setting);
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE||k===SAME_ITEM?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=sourceOf(k); });
   const guessed=Object.keys(sources).filter(n=>sources[n]==="guess"), dated=Object.keys(sources).filter(n=>sources[n]==="builtin");
   const passing=solverPassing(R);
-  return {ok:true,expected:R.expected,positions:R.positions,converged:R.converged,
+  // Is there no cheaper plan? The search is one over the items as the planner describes them, and it has to have come to its end with
+  // every tool in it that has a price (none left out for size, and none on request: opts.maxMarks, abyss, levels). With Omen of
+  // Whittling it also goes by what the planner notes of the levels of the unwanted modifiers, which is not all a player can see: the
+  // plan is then proven the cheapest only when no use of the omen could cost less.
+  const whole=R.converged && !runesDropped && G.abyss!==false && (G.marksPerItem==null || G.marksPerItem>=SOLVER_MAX_MARKS) && !(G.whittles.length && !whittling);
+  const provenCheapest=whole && (!whittling || (whittling.atBest!=null && R.expected<=whittling.atBest*(1+1e-9)));
+  // What the plan has to say of the omen's search, where it is not all there could be.
+  const least=whittling&&whittling.atBest!=null?costDisp(whittling.atBest):null, omen=!whittling?null
+    :whittling.tooLarge?`Omen of Whittling was not worked out for this craft: that takes more items or more time than the search has. It could make the craft cheaper${least?`, but not below ${least}`:""}.`
+    :whittling.linesOf?`For the omen the plan tells ${whittling.lines} of the ${whittling.linesOf} levels of the wanted modifiers apart: all of them take more items or more time than the search has. A cheaper plan may exist${least?`, but none below ${least}`:""}.`
+    :whittling.searched && !provenCheapest && least?`With Omen of Whittling a cheaper plan than this one may exist, but none below ${least}: the planner goes by what it notes of the modifier levels, and that is less than you can see on the item.`:null;
+  return {ok:true,expected:R.expected,positions:R.positions,
+    // converged: the search came to its end by itself. provenCheapest: and there is no cheaper plan (see above).
+    converged:R.converged,provenCheapest,
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
-    leftOut:G.leftOut,builtinPrices:dated,
+    leftOut:[...new Set(G.leftOut.concat((C.runesLeft||[]).map(r=>AUGMENT_RUNES[r]).filter(n=>priceSource(n)==="guess")))].sort(),builtinPrices:dated,
     // Forgemarks: how many per item the search considered (two unless that made it too large; 0: left out for size;
     // null: not a step of this craft, or without a price).
     marksPerItem:G.marksPerItem,
@@ -1748,10 +2268,11 @@ function solverPlanOf(asked,opts){
     // The runes that were steps of the search, by name (null: none was); runesDropped: true when some were left out
     // because the search grew too large with them.
     runes:C.runeSteps&&C.runeSteps.length?C.runeSteps.map(r=>AUGMENT_RUNES[r]):null,...(runesDropped?{runesDropped:true}:{}),
-    // Omen of Whittling (null: no price, or no step of this craft). atBest: with the omen, used as the search uses it, no plan
-    // costs less than this (null: not known, because there is no plan without it or the time ran out).
-    // searched: the search that follows levels was made; narrow: only its narrow form, so a cheaper plan may exist (the plan
-    // is not called converged then). tooLarge: the omen could have saved something, but there was no room or no time for it.
+    // Omen of Whittling (null: no price, or no step of this craft). atBest: however the omen is used, no plan costs less than
+    // this (null: not known, because there is no plan without it or the time ran out). searched: the search that follows the levels
+    // was made; false without tooLarge: the omen could not save one part in a hundred. lines: how many different levels of
+    // wanted modifiers it told apart, and linesOf, when that is not all of them, of how many (a cheaper plan may exist then).
+    // tooLarge: the omen could have saved something, but there was no room or no time for it.
     whittling,
     // Tools the solver has no model for: none today.
     notModelled:[],
@@ -1765,7 +2286,7 @@ function solverPlanOf(asked,opts){
     // For every tool of the plan, how many of it a finished craft has used on average (restarts included); exact,
     // from the plan itself. (solverSimulate counts the same by playing the plan out.)
     expectedCounts:passing.counts,
-    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R).concat(whittling&&whittling.narrow?[`Omen of Whittling was worked out only in part for this craft: all of it takes more items or more time than the search has. A cheaper plan may exist, but none below ${costDisp(whittling.atBest)} the way the planner uses the omen.`]:[],whittling&&whittling.tooLarge?[`Omen of Whittling was not worked out for this craft: that takes more items or more time than the search has. It could make the craft cheaper${whittling.atBest!=null?`, but not below ${costDisp(whittling.atBest)} the way the planner uses it`:""}.`]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[]),
+    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R).concat(omen?[omen]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[]),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
     // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
     startOver:solverStartOver(C,R),
@@ -1776,47 +2297,63 @@ function solverPlanOf(asked,opts){
 // ---------- prices: what the plan hangs on ----------
 // The cost of keeping to a solved plan when the prices are different (every position keeps its step).
 function solverEvaluate(R,priceOf){
-  const cost=solverApart(()=>R.menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
-  return solverExactValues(R.states.length,i=>R.choice[i],cost,0,R.through)[R.start];
+  const cost=solverApart(()=>R.menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0))); return solverAlong(R,i=>cost[R.choice[i].m]);
+}
+// The graph without levels of a graph or a solution, and the best plan at some prices from there: with Omen of Whittling where it
+// pays at those prices, whether or not it did at others. from: an earlier solution of that graph; graphs: see solverWithOmen.
+const solverPlainGraph=G=>G.G||G;
+function solverBest(G,priceOf,opts){
+  const clock=opts.now||Date.now, began=clock(), left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{};
+  const R=solverSolve(G,priceOf,Object.assign({now:clock,from:opts.from},left())); if(!G.whittles || !G.whittles.length || opts.levels===false) return {R,whittling:null,plain:R};
+  return Object.assign(solverWithOmen(G,R,Object.assign({now:clock,priceOf,graphs:opts.graphs,used:clock()-began,maxStates:opts.maxStates},left())),{plain:R});
 }
 // Which prices decide the plan. One tool at a time, its price is moved to half, double, a tenth and ten times and
 // the craft is solved again (the positions and chances do not change, only the costs). For each tool the nearest
 // move that makes another set of tools the best plan is reported, with what the old plan would then cost and what
 // the new best plan costs. A tool that is not listed does not change the plan within a factor of ten.
+// (Omen of Whittling is one of them, and is in every one of these plans where it pays, also when the plan itself does without
+// it. An entry whose plan could not have it, for want of room or time, says so: whittling, as in a plan.)
+// opts.maxMs: the time for all of it, 20 seconds unless given, 0 for no limit. The tools the plan spends most on come first. left, on
+// the list that is returned: the tools there was no time for, by name; nothing is said about those.
 function solverSensitivity(R,opts){
-  opts=opts||{};
-  const used=new Set(); R.acts.forEach(list=>list.forEach(a=>Object.keys(R.menu[a.m].ledger).forEach(k=>used.add(k))));
-  const now=solverPlanKeys(R).join("|"), out=[], known={}; solverApart(()=>used.forEach(k=>{ known[k]=R.C.p(k); }));
-  const price=k=>k in known?known[k]:solverApart(()=>R.C.p(k));
-  for(const key of [...used].sort()){
-    if(!(price(key)>0)) continue;
-    for(const direction of [[0.5,0.1],[2,10]]){
-      for(const factor of direction){
-        const moved=k=>k===key?price(k)*factor:price(k), S=solverSolve(R,moved,Object.assign({},opts,{from:R})), tools=solverPlanKeys(S);
-        if(tools.join("|")===now) continue;
-        out.push({tool:solverToolName(key),key,price:price(key),factor,priceThen:price(key)*factor,
-          expectedNow:R.expected,expectedIfPlanKept:solverEvaluate(R,moved),expectedBestThen:S.expected,
-          toolsThen:tools.map(solverToolName)});
-        break;
-      }
+  opts=Object.assign({maxMs:20000},opts||{}); const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity, G=solverPlainGraph(R), graphs=R.flat?[R]:[];
+  const used=new Set(); for(const m of R.flat?new Set(R.flat.m.subarray(0,R.flat.steps)):new Set(R.acts.flatMap(list=>list.map(a=>a.m)))) Object.keys(R.menu[m].ledger).forEach(k=>used.add(k));
+  if(opts.levels!==false) (G.whittles||[]).forEach(a=>Object.keys(a.ledger).forEach(k=>used.add(k)));
+  const now=solverPlanKeys(R).join("|"), out=[], left=[], known={}; solverApart(()=>used.forEach(k=>{ known[k]=R.C.p(k); }));
+  const price=k=>k in known?known[k]:solverApart(()=>R.C.p(k)), counts=solverPassing(R).counts, spent=k=>(counts[solverToolName(k)]||0)*price(k);
+  const order=[...used].filter(k=>price(k)>0).sort((a,b)=>spent(b)-spent(a) || (a<b?-1:1)); let from=R.plain||(R.flat?null:R);
+  for(const key of order){
+    let late=false; const mine=[];
+    for(const direction of [[0.5,0.1],[2,10]]) for(const factor of direction){
+      if(clock()>=until){ late=true; break; }
+      const moved=k=>k===key?price(k)*factor:price(k), S=solverBest(G,moved,Object.assign({},opts,{now:clock,from,graphs,maxMs:opts.maxMs>0?until-clock():0})), tools=solverPlanKeys(S.R); if(!from) from=S.plain;
+      if(clock()>=until && !S.R.converged){ late=true; break; }
+      if(tools.join("|")===now) continue;
+      mine.push({tool:solverToolName(key),key,price:price(key),factor,priceThen:price(key)*factor,
+        expectedNow:R.expected,expectedIfPlanKept:solverEvaluate(R,moved),expectedBestThen:S.R.expected,
+        toolsThen:tools.map(solverToolName),...(S.whittling?{whittling:S.whittling}:{})});
+      break;
     }
+    if(late) left.push(solverToolName(key)); else out.push(...mine);
   }
-  return out;
+  out.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:a.factor-b.factor); out.left=left.sort(); return out;
 }
 
 // The same craft under several price tables. tables: {name: {tool name: price in Exalted Orbs}}; "a fresh base" names
 // the base price; a tool a table does not name keeps the craft's own price. For every table: the best plan, its
 // cost, and what that plan would cost at each of the other tables' prices (so "today's plan at yesterday's prices"
-// can be read off). The positions and chances are those of G, so a tool that was left out of G stays out.
+// can be read off). The positions and chances are those of G (a graph, or a solution of one), so a tool that was left out of G
+// stays out. Omen of Whittling is in a plan where it pays at that table's prices; whittling says what became of it, as in a plan.
+// opts.maxMs: the time for each table.
 function solverCompare(G,tables,opts){
-  const names=Object.keys(tables), own={}; solverApart(()=>G.menu.forEach(a=>Object.keys(a.ledger).forEach(k=>{ own[k]=G.C.p(k); })));
+  opts=opts||{}; const names=Object.keys(tables), own={}, base=solverPlainGraph(G), graphs=G.flat?[G]:[]; solverApart(()=>base.menu.concat(base.whittles||[]).forEach(a=>Object.keys(a.ledger).forEach(k=>{ own[k]=base.C.p(k); })));
   const label=solverToolName;
   const priceOf=table=>k=>{ const v=table[label(k)]; return v!=null?v:own[k]; };
-  const solved={}; let from=null;
-  for(const n of names){ solved[n]=solverSolve(G,priceOf(tables[n]),Object.assign({},opts||{},from?{from}:{})); from=solved[n]; }
+  const solved={}, whittling={}; let from=null;
+  for(const n of names){ const S=solverBest(base,priceOf(tables[n]),Object.assign({},opts,{from,graphs})); solved[n]=S.R; whittling[n]=S.whittling; from=S.plain; }
   return names.map(n=>{
     const at={}; for(const m of names) at[m]=m===n?solved[n].expected:solverEvaluate(solved[n],priceOf(tables[m]));
-    return {market:n,expected:solved[n].expected,converged:solved[n].converged,tools:solverPlanKeys(solved[n]).map(label),costOfThisPlanAt:at,solution:solved[n]};
+    return {market:n,expected:solved[n].expected,converged:solved[n].converged,tools:solverPlanKeys(solved[n]).map(label),costOfThisPlanAt:at,whittling:whittling[n],solution:solved[n]};
   });
 }
 
@@ -1835,19 +2372,19 @@ function solverCompare(G,tables,opts){
 function solverFollow(G,rule,priceOf){
   if(G.limited) return {ok:false,reason:"search-limited",detail:G.limited};
   priceOf=priceOf||G.C.p;
-  const {states,acts,done,menu}=G, N=states.length;
+  const {done,menu}=G, N=G.through.length, stateAt=i=>G.flat?G.stateAt(i):G.states[i];
   const cost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
   const choice=new Array(N).fill(null), seen=new Uint8Array(N), queue=[G.start], reached=[]; seen[G.start]=1;
   while(queue.length){
     const i=queue.pop(); if(done[i]) continue;
-    let a=null;
-    if(G.through[i]) a=acts[i][0]||null;
+    let a=null; const own=G.flat?G.stepsAt(i):G.acts[i];
+    if(G.through[i]) a=own[0]||null;
     else {
-      const options=acts[i].map(x=>({step:menu[x.m],text:solverStepText(menu[x.m]),tools:solverTools(menu[x.m]),price:cost[x.m],act:x}));
-      const picked=rule(solverPositionData(G.M,states[i]),options,i);
-      a=picked && acts[i].indexOf(picked.act)>=0?picked.act:null;
+      const options=own.map(x=>({step:menu[x.m],text:solverStepText(menu[x.m]),tools:solverTools(menu[x.m]),price:cost[x.m],act:x}));
+      const picked=rule(solverPositionData(G.M,stateAt(i)),options,i);
+      a=picked && own.indexOf(picked.act)>=0?picked.act:null;
     }
-    if(!a) return {ok:false,reason:"no-step",item:solverDescribe(G.M,states[i]),positions:reached.length};
+    if(!a) return {ok:false,reason:"no-step",item:solverDescribe(G.M,stateAt(i)),positions:reached.length};
     choice[i]=a; reached.push(i);
     for(let k=0;k<a.to.length;k++){ const j=a.to[k]; if(!seen[j]){ seen[j]=1; queue.push(j); } }
   }
@@ -1856,7 +2393,7 @@ function solverFollow(G,rule,priceOf){
   for(let grew=true;grew;){ grew=false;
     for(const i of reached){ if(ends[i]) continue; const a=choice[i]; for(let k=0;k<a.to.length;k++) if(ends[a.to[k]]){ ends[i]=1; grew=true; break; } } }
   const stuck=reached.find(i=>!ends[i]);
-  if(stuck!=null) return {ok:false,reason:"not-certain",item:solverDescribe(G.M,states[stuck]),positions:reached.length};
+  if(stuck!=null) return {ok:false,reason:"not-certain",item:solverDescribe(G.M,stateAt(stuck)),positions:reached.length};
   const V=solverExactValues(N,i=>choice[i],cost,0,G.through), tools=new Set();
   for(const i of reached) solverTools(menu[choice[i].m]).forEach(t=>tools.add(t));
   return {ok:true,expected:V[G.start],positions:reached.length,tools:[...tools].sort()};

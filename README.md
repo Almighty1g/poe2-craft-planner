@@ -99,15 +99,19 @@ r.solver.tools, r.solver.priceSources
 r.solver.leftOut                 // tools that were not considered because they have no price at all
 r.solver.builtinPrices           // tools of the plan priced from the dated built-in table
 r.solver.reliable                // false when the plan spends something whose price is only a guess (solver: {guessed: true})
-r.solver.provenCheapest          // false when the search was cut short by solver.maxMs, or was a narrow one (see whittling);
-                                 // the plan is still valid
+r.solver.searchFinished          // false when the search was cut short by solver.maxMs; the plan is still valid
+r.solver.provenCheapest          // true only when nothing cheaper is left: the search came to its end, nothing was left out for
+                                 // its size, and no use of Omen of Whittling could cost less (see whittling below)
 ```
 `solver: {sensitivity: true}` adds which prices the plan hangs on: for each tool, the nearest change of its price
 (half, double, a tenth, ten times) that makes another plan the best one, what the old plan would then cost and what
-the new one costs. `solver: {compare: {name: {tool: price}}}` solves the same craft under several price tables and
-says what each table's plan would cost at the others' prices. `solver: false` skips the solver.
+the new one costs. That solves the craft again for every tool, so it stops after 20 seconds (`sensitivityMs`, 0 for no
+limit). The tools the plan spends most on come first, and `sensitivityLeftOut` names those there was no time for.
+`solver: {compare: {name: {tool: price}}}` solves the same craft under several price tables and
+says what each table's plan would cost at the others' prices. Omen of Whittling is in all of these plans wherever it pays
+at the prices in question, also when the plan itself does without it. `solver: false` skips the solver.
 By default the search stops after 20 seconds and the playing-out after 3 (`maxMs`, `simMs`); a plan from a search
-that was cut short is valid and marked `provenCheapest: false`. Pass `maxMs: 0, simMs: 0` for an answer that
+that was cut short is valid and marked `searchFinished: false`. Pass `maxMs: 0, simMs: 0` for an answer that
 repeats exactly for a fixed `seed` however long it takes.
 
 Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
@@ -144,7 +148,12 @@ What the plan promises and what it does not: it finishes for certain (a craft th
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
 modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
-numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Desecration is part of the search when a chance for the reveal is given.
+numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name.
+
+Desecration is part of the search when a chance for the reveal is given. Between the bone and the reveal every other
+step is open as well. It can pay to wait: an essence that has to make room may take the unrevealed modifier, and then the
+reveal is saved. The game's texts neither allow nor forbid that; one player reports an essence that did it. A plan waits
+only where that is cheaper, and such a step carries the code `before_reveal`.
 
 A step that adds more than one modifier (an Orb of Alchemy: four; an Exalted Orb with Omen of Greater Exaltation:
 two) is listed once, with the items it ends on. The omen is used only when two slots are open, on the side omen's
@@ -170,8 +179,9 @@ take the other, so a plan often fills the side it does not want first, and names
 The game's glossary says that a bone always replaces the Mark. **Not confirmed in game** (code `abyss_mark` on both
 steps): that the desecrated modifier comes on the Mark's side, that the Mark ends on the side that has room (players
 report that the game sometimes refuses the essence there and takes it on another try), that a lich omen works on that
-bone, and that the reveal then offers the modifier with the chance that was typed. The essence makes for more items to
-work out; a search that grows too large is made again without it, and the plan says so (`solver.caveats`).
+bone (one player reports that it did not), and that the reveal then offers the modifier with the chance that was typed.
+The essence makes for more items to work out; a search that grows too large is made again without it, and the plan says so
+(`solver.caveats`).
 
 A Liquid Emotion on a Rare jewel is the same swap without an omen (the basic ones on Rubies, Emeralds and Sapphires,
 the Ancient ones on Time-Lost jewels): one modifier goes at random, the emotion's own comes as the crafted one. What
@@ -201,24 +211,33 @@ says so, and a step that relies on it carries the code `upgrade_level`. No saved
 a price to have them in the plan.
 
 Omen of Whittling makes a Chaos Orb remove the modifier with the lowest modifier level (the level, not the tier: players'
-reports). The search uses it where a single unwanted modifier is on the item and its level is below that of every wanted
-one that can be removed: that modifier then goes for certain. This takes a second search that follows the levels, on
-three to four times as many items, so a bound comes first: only where the omen could save one per cent or more is that
-search made. `solver.whittling` says what happened: `searched`, `atBest` (used this way, no plan with the omen costs less),
-`narrow` when a large craft only got a quicker search, whose plan need not be the cheapest (`provenCheapest` is false), and
-`tooLarge` when there was no room or no time for that either. Not confirmed in game, and marked on the steps that rest on it: that
-a crafted or desecrated modifier counts with its own modifier level, and that the omen passes over a fractured one.
+reports). The search uses it where the lowest of the modifiers that can be removed is one nobody asked for, for certain,
+however many of those are on the item. For that it has to know levels: a second search notes on every item how the levels of
+its unwanted modifiers compare with those of the wanted ones (`steps[].position.levels`: in words under `text`, and what the
+omen would take under `lowest`). It works out seven to fourteen times as many items, so a lower limit comes first: what the
+craft would cost if the omen always took the modifier the plan would like to lose. Only where that saves one per cent or more
+is the second search made.
+`solver.whittling` says what happened: `searched`; `atBest`, that lower limit (however the omen is used, no plan costs less;
+null when it is not known); `lines`, how many levels of the wanted modifiers were told apart, with `linesOf`, of how many,
+when there was no room or no time for all of them; and `tooLarge` when there was none for the second search at all. The plan
+ends for certain, whatever the levels are that it does not know. It is the cheapest of the plans that go by these notes. A
+player sees more on the item than the notes say, so a cheaper plan may exist: `provenCheapest` is true only when the plan
+costs no more than `atBest`. Not confirmed in game, and marked on the steps that rest on it (code `whittle_level`): that a
+crafted or desecrated modifier counts with its own modifier level, and that the omen passes over a fractured one.
 
 Serle's Triumph (one more suffix) and Astrid's Creativity (a second crafted modifier) are steps of the search in a craft
-that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give). A rune
-is there for good, and an item that is given up takes its rune along, so the plan sockets it as late as it can. It
+that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give, on this base
+or at this item level). A rune is there for good, and an item that is given up takes its rune along, so the plan sockets it as late as it can. It
 pays for every rune, and for an Artificer's Orb with each: whether an item has a free socket it cannot see. A fresh
-base has no rune. `start.runes: ["Serle's Triumph"]` says that the starting item holds one. `runeSteps: true` lets the
-plan socket either rune wherever that is cheaper; it is not the default, because the socket is worth something the
-planner does not know. `runeSteps: false` keeps to the old reading, a rune that is on every item from the start and
-costs nothing; so does a rune without a price, and the plan says so. Rings, amulets, belts, quivers and jewels take no
+base has no rune. `start.runes: ["Serle's Triumph"]` says that the starting item holds one; the item is then held to the
+limits that its own runes give (four suffixes, two crafted modifiers). `runeSteps: true` lets the plan socket either rune
+wherever that is cheaper; it is not the default, because the socket is worth something the planner does not know.
+`runeSteps: false` keeps to the old reading, a rune that is on every item from the start and costs nothing; so does a rune
+without a price, and the plan says so. It fills a socket like any other. Rings, amulets, belts, quivers and jewels take no
 rune. Body armour and two-handed weapons have room for two sockets, other weapons and armour for one (four guides; no
-text of the game says). Both runes in one item are **not confirmed in game** (code `two_runes`).
+text of the game says). Where a craft asks for both runes and the item has one socket, the plan takes the one it can pay for
+if the goal can be met with it, else the other, and names the one it leaves out. Both runes in one item are **not confirmed in
+game**, whether the plan sockets them or takes them to be there: a sentence says so, and the step carries the code `two_runes`.
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
@@ -281,7 +300,9 @@ and into the checker, each written from the source, not copied from the other. A
    `python3 build_client_facts.py --export <folder>`. The tables themselves are never committed; only the
    small derived file `renderer/client-facts.js` is, and its header names the patch it came from.
    With `POE2_CLIENT_EXPORT=<folder>` set, `npm test` also checks that the committed file matches the export.
-   After a patch do this before step 4: `build_data.py` reads from this file which Liquid Emotion adds what to a jewel.
+   After a patch do this before step 4: `build_data.py` reads from this file which Liquid Emotion adds what to a jewel, and it
+   holds every modifier that only an essence or alloy gives against it: the side and the groups are the client's.
+   `python3 build_data.py --again` does the same for the `data.js` already there, without a download.
 
 ## Build the Windows app
 - `npm run dist:dir` → builds the unpacked x64 app into `dist/win-unpacked/` (what we ship). **Run this on

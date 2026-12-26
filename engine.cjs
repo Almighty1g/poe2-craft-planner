@@ -146,13 +146,19 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
     message: stuck.map(t => t.ilvl > itemLevel
       ? `${t.name} (${t.tierLabel}) needs item level ${t.ilvl}; this item is level ${itemLevel}, and no essence${essencesBelowLevel ? '' : ' within its level'}${E.markToolsFor(base).upgrading && itemLevel <= E.MARK_GRADES.upgrading.maxItemLvl ? ' or Upgrading Forgemark' : ''} gives it.`
       : `${t.name} (${t.tierLabel}) cannot roll on a ${base.name}, and no modelled tool adds it.`).join(' ')};
-  // A last check of the starting item against the rule functions themselves.
-  if (start && E.simStateError(C.start, C.cap))
+  // A last check of the starting item against the rule functions themselves, with the limits that its own runes give: those named
+  // in start.runes, and any it must have to hold what it holds.
+  const own = E.context.startRunesOf(C), has = r => own.includes(r);
+  if (start && E.simStateError(C.start, E.context.limitsWith(base, has('serles') || serlesTriumph, has('astrids') || astridsCreativity)))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
   const solved = solver === false ? undefined : solverAnswer(E, C, seed, solver || {});
-  const result = E.autoSimulate(C, {seed, ...search});
+  // The tested strategies know no sockets: they take a rune to be on every item or on none. For an item that has one they take it
+  // to be there. (They work on that one item and never start over, so a fresh base, which has none, does not come up.)
+  const more = (has('serles') && !serlesTriumph) || (has('astrids') && !astridsCreativity);
+  const CS = !more ? C : Object.assign(E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, {...runes, extraSuffix: serlesTriumph || has('serles'), extraCrafted: astridsCreativity || has('astrids')}), {league});
+  const result = E.autoSimulate(CS, {seed, ...search});
   const choice = result.best || result.bestConditional || null;
-  const recipeHtml = E.buildPolicyPlan(C, choice);
+  const recipeHtml = E.buildPolicyPlan(CS, choice);
   const summary = choice && {label: choice.S && choice.S.label, qualified: !!choice.qualified,
     conditional: !result.best, successRate: choice.rate, meanCostExalted: choice.mean,
     completedTrials: choice.completedTrials, counts: choice.counts,
@@ -189,7 +195,7 @@ function solverAnswer(E, C, seed, options) {
   catch (error) { return {ok: false, reason: 'error', detail: String(error && error.message || error)}; }
 }
 // The solver's answer for one craft, as plain data.
-function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, guessed = false, compare = null} = {}) {
+function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null} = {}) {
   const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
   if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut, goal: plan.goal, goalNote: plan.goalNote};
   const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
@@ -197,15 +203,18 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
   // agree, and when they do not, why (verdict and note; "cut-short" means only that the limits of time or of steps
   // cut tries off, which says nothing against the plan).
   const check = sim ? E.solverCheck(plan.expected, sim, () => E.solverSpread(plan.solution)) : null;
+  // Which prices decide the plan. That solves the craft again for every tool, so it has a time limit of its own (sensitivityMs, 0 for
+  // none); sensitivityLeftOut names the tools there was no time for.
+  const moved = sensitivity ? E.solverSensitivity(plan.solution, {maxMs: sensitivityMs, ...(maxStates ? {maxStates} : {})}) : null;
   return {ok: true, expectedExalted: plan.expected, positions: plan.positions, conditional: plan.conditional,
     simulated: sim && {asked: sim.asked, trials: sim.trials, completed: sim.completed, cut: sim.cut, allFinished: sim.allFinished,
       meanExalted: sim.mean, standardErrorExalted: sim.standardError, marginExalted: check.margin, reasons: sim.reasons, counts: sim.counts,
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
-    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, provenCheapest: plan.converged,
+    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, searchFinished: plan.converged, provenCheapest: plan.provenCheapest,
     oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,
-    steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined,
-    compare: compare ? E.solverCompare(plan.solution, compare).map(({solution, ...rest}) => rest) : undefined};
+    steps: plan.steps, sensitivity: moved ? [...moved] : undefined, sensitivityLeftOut: moved ? [...moved.left] : undefined,
+    compare: compare ? E.solverCompare(plan.solution, compare, {...(maxMs > 0 ? {maxMs} : {}), ...(maxStates ? {maxStates} : {})}).map(({solution, ...rest}) => rest) : undefined};
 }
 
 module.exports = {createEngine, planItem, sources};

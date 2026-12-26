@@ -159,4 +159,44 @@ function stepAgainstRules(assert, P, C, G, st, a) {
   return true;
 }
 
-module.exports = {playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
+// Every step of a plan on real items against the rule functions: walks along the plan and takes, on every new item, all results
+// the rules know for the plan's step there. Each has to be one of the results that the plan gives for it. steps: how many items,
+// no more than a third of them with a step of one kind, so that the rare kinds come up too.
+// Returns {items, results, kinds: how often a step of each kind was looked at}.
+function foreseen(assert, E, C, plan, {steps = 300, seed = 1, what = ''} = {}) {
+  const S = plan.solution, policy = E.solverPolicy(C, S), rng = E.mulberry(seed), seen = new Set(), kinds = {}; let st = E.craftStart(S.C), results = 0;
+  for (let walk = 0; walk < 40 * steps && seen.size < steps; walk++) {
+    const key = E.solverKey(E.solverPosition(S.M, st)), a = E.solverNextAction(S.C, policy, st);
+    if (a.kind === 'terminal') { assert.equal(a.status, 'completed', `${what}: ${a.reason} on ${key}`); st = E.craftStart(S.C); continue; }
+    const outs = E.craftOutcomes(S.C, st, a).filter(o => o.p > 0), full = key + '|' + st.mods.map(m => `${m.id}.${m.ti}${m.mark || ''}`).sort().join(' '), kind = a.kind === 'chaos' && a.removal === 'whittle' ? 'whittle' : a.kind;
+    if (!seen.has(full) && (kinds[kind] || 0) < steps / 3) {
+      seen.add(full); const i = S.index.get(key), to = new Set(S.choice[i].to); kinds[kind] = (kinds[kind] || 0) + 1;
+      for (const o of outs) { results++; const u = E.solverPosition(S.M, E.craftResultState(st, o)); if (E.solverDone(S.M, u)) continue; const j = S.index.get(E.solverKey(u)); assert.ok(j != null && to.has(j), `${what}: ${E.solverStepText(a)} on ${key} gives ${E.solverKey(u)}, which the plan does not foresee`); }
+    }
+    let r = rng(), next = outs[outs.length - 1]; for (const o of outs) { r -= o.p; if (r < 0) { next = o; break; } } st = E.craftResultState(st, next);
+  }
+  return {items: seen.size, results, kinds};
+}
+// A small base made up for a test: every modifier has groups of its own. mods: [id, side, [[level, weight], ...], more], more: other
+// fields of the modifier (a desecrated one, one that only an essence gives).
+function madeUpBase(name, mods) {
+  return {name, mods: mods.map(([id, type, tiers, more = {}]) => ({id, name: 'mod ' + id, type, groups: ['g' + id], tags: [], tiers: tiers.map(([ilvl, weight], i) => ({t: 'T' + (i + 1), ilvl, weight, val: `${id} T${i + 1}`})), ...more}))};
+}
+// A plan on such a base worked out on full items: every item it can come to, by the rule functions, and the cost of each from
+// the equations. endless: the items from which no line of results ends.
+function onFullItems(E, C, plan, most = 20000) {
+  const S = plan.solution, policy = E.solverPolicy(C, S), at = new Map(), items = [], rows = [], key = st => JSON.stringify([st.rarity, st.pending || 0, st.owed || 0, st.runes || 0, st.mods.map(m => [m.id, m.type, m.ti, !!m.fractured, !!m.crafted, m.mark || 0]).sort()]);
+  const place = st => { const k = key(st); let i = at.get(k); if (i == null) { i = items.length; at.set(k, i); items.push(st); } return i; }; place(E.craftStart(S.C));
+  for (let i = 0; i < items.length; i++) {
+    if (items.length > most) return {tooLarge: true};
+    const a = E.solverNextAction(S.C, policy, items[i]); if (a.kind === 'terminal') { if (a.status !== 'completed') return {stuck: a.reason}; rows.push(null); continue; }
+    const to = new Map(); for (const o of E.craftOutcomes(S.C, items[i], a)) if (o.p > 0) { const j = place(E.craftResultState(items[i], o)); to.set(j, (to.get(j) || 0) + o.p); }
+    const stay = to.get(i) || 0; to.delete(i); rows.push({price: Object.entries(a.ledger).reduce((n, [k, q]) => n + q * S.C.p(k), 0) / (1 - stay), to: [...to].map(([j, p]) => [j, p / (1 - stay)])});
+  }
+  const ends = new Uint8Array(items.length); rows.forEach((r, i) => { if (!r) ends[i] = 1; }); for (let grew = true; grew;) { grew = false; for (let i = items.length - 1; i >= 0; i--) if (!ends[i] && rows[i].to.some(([j]) => ends[j])) { ends[i] = 1; grew = true; } }
+  const endless = items.filter((_, i) => !ends[i]).map(st => st.mods.map(m => m.name).join(' | ')); if (endless.length) return {items: items.length, endless};
+  const V = new Float64Array(items.length); for (let pass = 0; pass < 200000; pass++) { let far = 0; for (let i = items.length - 1; i >= 0; i--) { if (!rows[i]) continue; let v = rows[i].price; for (const [j, p] of rows[i].to) v += p * V[j]; far = Math.max(far, Math.abs(v - V[i]) / Math.max(1, v)); V[i] = v; } if (far < 1e-12) break; }
+  return {items: items.length, endless, cost: V[0]};
+}
+
+module.exports = {foreseen, madeUpBase, onFullItems, playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
