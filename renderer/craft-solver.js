@@ -155,6 +155,11 @@ function solverModel(C,opts){
   // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
   // before solving. They were not asked for, so they have to go.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d","",groupKey(m)); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
+  // The crafted modifiers that are only counted (jc): the craft makes none, so they are the starting item's, and it is known which they
+  // are. They are none of the others that a roll gives. While all of them of a side are on the item they keep out what shares a group
+  // with them: clusters of others, and kinds of blocker.
+  M.crafts={}; for(const x of sides){ const own=C.start.mods.filter(m=>m.crafted && !m.des && m.type===x && !(isAbyssMark(m) && !T.some(t=>t.id===m.id && t.side===m.type)) && !T.some(t=>simSatisfies(m,t.flat)) && !solverMask(M,m)), shares=g=>own.some(m=>(m.groups||[]).some(y=>g.includes(y)));
+    M.crafts[x]={n:own.length,clusters:roots.map((r,c)=>others.some(m=>find(m)===r && shares(m.groups||[]))?c:-1).filter(c=>c>=0),kinds:btypes.map((b,k)=>shares(b.groups)?k:-1).filter(k=>k>=0)}; }
   // Which kinds of blocker cannot be on the item together: those that share a group (a kind with itself, always).
   M.clash=btypes.map((b,k)=>btypes.map((x,q)=>q).filter(q=>q===k || btypes[q].groups.some(g=>b.groups.includes(g))));
   M.btypes.forEach((b,k)=>{ if(!kindMods[k]) kindMods[k]=[]; });
@@ -261,7 +266,7 @@ function solverLines(M,most){
     const id=key+"|"+name; let cls=givens.get(id); if(cls) return cls; givens.set(id,cls=new Float64Array(top+1));
     const d=draw(key), ky=key%K, r=Math.floor(key/K), kx=r%K, q=Math.floor(r/K), l=q%nL, x=Math.floor(q/nL)?1:0, count=[0,0], free=new Float64Array(roots.length).fill(1), sides=["prefix","suffix"];
     known.forEach((list,z)=>{ for(const [lo,hi,n] of list){ count[z]+=n; const f=spared(sides[z],lo,hi,n); for(let c=0;c<free.length;c++) free[c]*=f[c]; } });
-    // (Crafted and fractured ones take groups out as well; their levels are not known.)
+    // (Fractured ones take groups out as well; their levels are not known.)
     [x,1-x].forEach((z,i)=>{ const more=(i?ky:kx)-count[z]; if(more>0){ const f=spared(sides[z],0,top,more); for(let c=0;c<free.length;c++) free[c]*=f[c]; } }); for(const c of gone) free[c]=0;
     const by=tableOf(sides[x],l); let sum=0; for(let c=0;c<free.length;c++) if(free[c]>0) for(let k=1;k<=top;k++){ const v=by[c][k]*free[c]; cls[k]+=v; sum+=v; }
     // (Nothing that can come by its weight is left out, however unlikely: groups that go through a third are not told apart.)
@@ -534,6 +539,8 @@ function solverCount(M,s,side){
 }
 const solverCrafted=(M,s)=>s.c.reduce((a,x)=>a+x,0)+s.jc.prefix+s.jc.suffix+(s.am?1:0)+M.btypes.reduce((a,b,k)=>a+(b.flag==="c"?s.b[k]:0),0);
 // A desecrated modifier on the item, revealed or not.
+// The sides on which all the crafted modifiers of the starting item that are only counted are still there (see M.crafts).
+const solverHeld=(M,s)=>M.sides.filter(x=>s.jc[x]>0 && s.jc[x]>=M.crafts[x].n);
 const solverDesecrated=(M,s)=>!!s.u || M.T.some((t,i)=>t.des && s.t[i]) || s.jd.prefix+s.jd.suffix>0 || M.btypes.some((b,k)=>b.flag==="d" && s.b[k]>0);
 const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i));
 // Finished: every must is on the item and at least M.need wanted modifiers in all; nothing that has to go is left
@@ -557,14 +564,14 @@ function solverDone(M,s){
 function solverAdd(M,s,sideList,L,rarity){
   const lim=craftLimits(solverCap(M,s),rarity), out=[]; let total=0;
   const l=M.track?M.levels.indexOf(L):-1, comes=(i,key)=>l<0?null:{i,key};
-  const present=x=>s.j[x]+s.jc[x]+s.jf[x];                      // the others on side x that take groups out of the pool
+  const present=x=>s.j[x]+s.jf[x], held=solverHeld(M,s);        // the others on side x that take groups out of the pool; the crafted ones that do
   for(const x of sideList){
     if(solverCount(M,s,x)>=lim[x]) continue;
     const y=x==="prefix"?"suffix":"prefix", kx=Math.min(M.most,present(x)), ky=Math.min(M.most,present(y));
     let jw=M.free[x][L][kx][ky];
     // A named modifier on the item takes the clusters of its groups out of the pool for certain.
-    if(M.named.length){ let gone=null;
-      for(const k of M.named) if(s.b[k]) for(const c of M.hits[k]){ if(!gone) gone=new Set(); if(!gone.has(c)){ gone.add(c); jw-=M.cw[c][x][L]*(1-M.taken[x][kx][c])*(1-M.taken[y][ky][c]); } }
+    if(M.named.length || held.length){ const gone=new Set(), out=c=>{ if(!gone.has(c)){ gone.add(c); jw-=M.cw[c][x][L]*(1-M.taken[x][kx][c])*(1-M.taken[y][ky][c]); } };
+      for(const k of M.named) if(s.b[k]) M.hits[k].forEach(out); held.forEach(z=>M.crafts[z].clusters.forEach(out));
       if(jw<1e-12) jw=0; }
     if(jw>0){ const u=solverClone(s); u.r=rarity; u.j[x]++; total+=jw; out.push([jw,u,"another "+x,comes(x==="prefix"?0:1,l<0?0:solverDrawKey(M,x,l,kx,ky))]); }
     M.T.forEach((t,i)=>{
@@ -577,7 +584,7 @@ function solverAdd(M,s,sideList,L,rarity){
       if(b.side!==x || !(M.bw[k][L]>0)) return;
       // Not while a wanted modifier it would be in the way of is on the item, nor while a modifier of its own group is
       // (one of its kind, on either side, crafted, desecrated or named).
-      if(b.mask.some(i=>s.t[i]) || M.clash[k].some(q=>s.b[q]>0)) return;
+      if(b.mask.some(i=>s.t[i]) || M.clash[k].some(q=>s.b[q]>0) || held.some(z=>M.crafts[z].kinds.includes(k))) return;
       const u=solverClone(s); u.r=rarity; u.b[k]++;
       total+=M.bw[k][L]; out.push([M.bw[k][L],u,b.name?"brings back "+b.name+", which was marked for removal":b.flag==="n"?"a tier of "+M.T[b.mask[0]].name+" that is one too low":"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and "),comes(k+2,SOLVER_DRAW_KIND+k*M.levels.length+l)]);
     });
