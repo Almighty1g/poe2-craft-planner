@@ -8,12 +8,11 @@ function lines(val, R) {
   const parts = val.replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, '$1').replace(/Large(?=\d)/, 'Large, ').split(/, (?=\+?\(?\d|(?:Gain|Minions|Companions|You|Leech|Aura|Allies|Enemies) )/);
   return parts.map(p => p.replace(/\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)/g, '$1–$2').replace(/(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)/g, (all, a, b) => { const digits = Math.max(...[a, b].map(x => (x.split('.')[1] || '').length)); return `${+(+a + R() * (b - a)).toFixed(digits)}(${a}-${b})`; }));
 }
-// opts.other: the desecrated modifier to show for one that the plan did not ask for (the engine only knows that it is one).
-function modText(base, m, R, opts = {}) {
+function modText(base, m, R) {
   const Side = cap(m.type), brace = (kind, name, rest = '') => `{ ${kind}${Side} Modifier "${name}"${rest} }`;
   if (m.unrevealed) return R() < 0.5 ? [brace('Desecrated ', ''), `Desecrated ${Side}`] : [`Desecrated ${Side}`];
   if (m.mark) return [brace('', ''), `${m.mark === 'plain' ? '' : cap(m.mark) + ' '}Forgemark`];
-  const raw = m.unknown ? opts.other(m.type) : base.mods.find(x => x.id === m.id && x.type === m.type), ti = m.unknown ? 0 : m.ti, own = lines(raw.tiers[ti].val, R); if (R() < 0.5) own.reverse();
+  const {ti} = m, raw = base.mods.find(x => x.id === m.id && x.type === m.type), own = lines(raw.tiers[ti].val, R); if (R() < 0.5) own.reverse();
   return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (raw.des ? 'Desecrated ' : ''), 'Any', `${raw.essOnly ? '' : ` (Tier: ${ti + 1})`}${R() < 0.7 ? ' — Life, Attack' : ''}`), ...own];
 }
 const CLASS = {Warstaff: 'Quarterstaves', Focus: 'Foci', Staff: 'Staves'}, WAND = {'': 'Attuned Wand', Chaos: 'Withered Wand', Physical: 'Bone Wand', Fire: 'Volatile Wand', Ice: 'Frigid Wand', Lightning: 'Galvanic Wand'}, STAFF = {'': 'Chiming Staff', Chaos: 'Rending Staff', Physical: 'Reaping Staff', Fire: 'Ashen Staff', Ice: 'Gelid Staff', Lightning: 'Voltaic Staff'};
@@ -28,8 +27,8 @@ function baseText(base) {
 // (Drawn one by one: a sort with a random comparison takes as many numbers from R as the version of Node likes, and the same seed then
 // gives other items.)
 function shuffled(list, R) { const from = [...list], out = []; while (from.length) out.push(from.splice(Math.min(from.length - 1, Math.floor(R() * from.length)), 1)[0]); return out; }
-function itemText(base, item, level, R = prng(1), opts = {}) {
-  const [cls, type, defence] = baseText(base), rare = item.rarity === 'rare', runes = (item.runes || []).map(r => ({serles: '+1 Suffix Modifier allowed (rune)', astrids: 'Can have 1 additional Crafted Modifier (rune)'})[r]), mods = shuffled(item.mods.map(m => modText(base, m, R, opts)), R).flat();
+function itemText(base, item, level, R = prng(1)) {
+  const [cls, type, defence] = baseText(base), rare = item.rarity === 'rare', runes = (item.runes || []).map(r => ({serles: '+1 Suffix Modifier allowed (rune)', astrids: 'Can have 1 additional Crafted Modifier (rune)'})[r]), mods = shuffled(item.mods.map(m => modText(base, m, R)), R).flat();
   const parts = [[`Item Class: ${cls}`, `Rarity: ${cap(item.rarity)}`, ...(rare ? ['Dread Loop'] : []), item.rarity === 'magic' ? `Hale ${type} of the Fox` : type], defence, ['Requires: Level 65, 108 Int'], runes.length ? ['Sockets: S S '] : [], [`Item Level: ${level}`], runes, /Wand|Staff/.test(type) ? ['Grants Skill: Level 19 Mana Drain'] : [], base.name === 'Ring' ? ['{ Implicit Modifier — Elemental, Cold, Resistance }', '+25(20-30)% to Cold Resistance'] : [], mods, item.mods.some(m => m.fractured) ? ['Fractured Item'] : []];
   return parts.filter(p => p.length).map(p => p.join('\r\n')).join('\r\n--------\r\n');
 }

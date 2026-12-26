@@ -4,56 +4,27 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {cut, text, plain, page, priced, baseNamed, modNamed, craft, answer, lowest, CRAFTS} = require('./support/page-kit.cjs');
-const {prng, pick, randomStart} = require('./support/random-crafts.cjs'), {setPrices} = require('./support/fixed-prices.cjs'), {MARKETS} = require('./support/markets.cjs'), {itemText} = require('./support/item-text.cjs');
+const {prng, pick, randomStart} = require('./support/random-crafts.cjs'), {setPrices} = require('./support/fixed-prices.cjs'), {MARKETS} = require('./support/markets.cjs'), {itemText} = require('./support/item-text.cjs'), {asker, judge, pasteOne, pasteAlong} = require('./support/paste-along.cjs');
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 
-// The plan as the page asks it: from what is kept of it, without the solution.
-function asker(E, C, plan) {
-  const V = E.context.V, kept = V.planKeep(plan), base = Object.keys(E.BASES).find(id => E.BASES[id] === C.base), about = V.askAbout(Object.assign({}, C, {recipe: {base}}), plan), tried = [];
-  return {V, about, tried, ask: async items => { tried.push(items.length); return items.map(x => V.planStepFor(kept, x)); }, async paste(source) { return V.askPlan(V.askRead(source, about), about, this.ask); }, async pick(read, option) { return V.askPlan(V.askPick(read, read.question, option), about, this.ask); }};
+// A random craft with everything priced: also goals that need only some of the picks, and found items with a desecrated modifier on them.
+function randomGoal(E, R, low) {
+  const base = pick(R, Object.values(E.BASES)), level = low ? pick(R, [25, 34]) : pick(R, [64, 75, 82]), can = m => m.tiers.some(x => x.ilvl <= level), at = m => E.flatten(m, m.tiers.findIndex(x => x.ilvl <= level)), clash = (a, b) => a.id === b.id || a.groups.some(g => b.groups.includes(g));
+  const start = R() < 0.45 ? randomStart(E, R, base, level, {}) : null, des = base.mods.filter(m => m.des && can(m)), want = [];
+  if (start && start.rarity === 'rare' && des.length && R() < 0.4) { const mods = [...start.mods, at(pick(R, des))]; if (!E.simStateError({rarity: 'rare', mods: mods.map(m => E.sMod(m, m.tierIdx))}, craft(E, base, {level}).cap)) start.mods = mods; }
+  const keep = start ? start.mods.filter((m, i) => m.fractured || i === 0 || R() < 0.2) : [], remove = start ? start.mods.filter(m => !keep.includes(m)) : [], free = m => ![...keep, ...want].some(x => clash(x, m));
+  const added = des.length && !keep.some(m => m.des) && R() < 0.5 ? pick(R, des) : null; if (added && free(added)) want.push(at(added));
+  const usable = base.mods.filter(m => !m.des && !/Mark of the Abyssal Lord/.test(m.name) && (m.essOnly ? m.ess.some(e => !e.alt) && R() < 0.3 : can(m))), most = want.length + 1 + Math.floor(R() * 2);
+  for (let i = 0; i < 20 && want.length < most; i++) { const m = pick(R, usable), fit = m.tiers.map((x, i) => i).filter(i => m.essOnly || m.tiers[i].ilvl <= level); if (free(m)) want.push(E.flatten(m, fit[Math.min(fit.length - 1, Math.floor(R() * 4))])); }
+  const wanted = keep.length + want.length, atLeast = wanted > 1 && R() < 0.3 ? 1 + Math.floor(R() * (wanted - 1)) : undefined;
+  return craft(E, base, {keep, remove, want, level, rarity: start ? start.rarity : 'normal', leftovers: R() < 0.7, atLeast, basePrice: 5, startPrice: start ? 20 : null, runeSteps: true, ...(want.some(m => m.des) ? {desChance: 0.3} : {})});
 }
-// A desecrated modifier to show for one that the plan did not ask for, and that keeps no wanted one off (that has a test of its own).
-const otherDes = (C, want) => { const all = want.map(t => C.base.mods.find(m => m.id === t.id && m.type === t.type)); return side => C.base.mods.find(m => m.des && m.type === side && !all.some(w => w === m || !w.des && w.groups.some(g => m.groups.includes(g)))); };
-
-// Plays the plan out on full items; now and then the player does something else. Every item goes through the game's text. Returns what was seen.
-async function pasteAlong(E, C, plan, {seed = 1, moves = 300, wrong = 0, what = '', seen = {}} = {}) {
-  const page = asker(E, C, plan), {V, about} = page, S = plan.solution, policy = E.solverPolicy(S.C, S), R = prng(seed), listed = new Set(plan.steps.map(s => s.id)), once = new Set(), count = k => { seen[k] = (seen[k] || 0) + 1; }, other = otherDes(C, about.targets); let item = E.craftStart(S.C);
-  for (let n = 0; n < moves; n++) {
-    const a = E.solverNextAction(S.C, policy, item), key = E.solverKey(E.solverPosition(S.M, item)), own = `${key} ${item.mods.map(m => `${m.id}.${m.ti}`).sort()}`, half = a.kind === 'roll' || item.pending > 0 || a.kind === 'reforge' && item.mods.some(m => m.fractured) || item.mods.some(m => m.unknown && !other(m.type));
-    if (!half && !once.has(own)) {      // (half an Orb of Alchemy or half a Reforge is never in a player's hand)
-      once.add(own); count('items'); count(listed.has(S.index.get(key)) ? 'listed' : 'unlisted'); for (const m of item.mods) for (const k of ['mark', 'unrevealed', 'unknown', 'crafted', 'fractured']) if (m[k]) count(k); if ((item.runes || []).length) count('rune');
-      const source = itemText(C.base, item, C.itemLvl, R, {other}); let read = await page.paste(source); const on = `${what}: ${source}\n`;
-      while (read.question != null) {      // the player knows what the text does not tell
-        const {ask, options} = read.parts[read.question], took = read.parts.filter(p => p.ask === 'under' && p.options.length === 1).map(p => p.options[0].keeps.id), real = item.mods.find(m => ask === 'under' ? m.keeps && options.some(o => o.side === m.type) && !took.includes(m.keeps.id) : m.unrevealed); count(`asked: ${ask}`); assert.ok(['under', 'bone'].includes(ask), on + ask);
-        const right = options.findIndex(o => ask === 'under' ? o.keeps && o.keeps.id === real.keeps.id : !o.lord); read = await page.pick(read, right < 0 ? options.length - 1 : right);      // ("Another one" is the last)
-      }
-      assert.equal(read.problem, undefined, on + read.problem); const said = read.answer, mods = read.parts.map((p, k) => p.options[read.pick[k]]), kind = a.kind === 'terminal' ? a.status : a.removal === 'whittle' ? 'omen' : a.kind; count(kind);
-      if (a.kind === 'terminal') assert.equal(a.status === 'completed' ? said.done : !!said.outside, true, on + JSON.stringify(said));
-      else {
-        assert.equal(said.step, E.context.solverStepText(a), on); assert.equal(said.id, S.index.get(key), on); assert.equal(said.price, S.cost[S.menu.findIndex(m => m === S.menu[S.choice[said.id].m])], on);
-        assert.ok(Math.abs(said.results.reduce((sum, r) => sum + r.chance, 0) - 1) < 1e-9, on);
-        const level = m => E.context.modLevel(S.C, m), free = item.mods.filter(m => !m.fractured), low = Math.min(...free.filter(m => !m.unrevealed && !m.unknown && !m.mark).map(level));
-        if (kind === 'omen') assert.deepEqual(said.goes.map(k => mods[k].id).sort().join(), free.filter(m => level(m) === low).map(m => m.id).sort().join(), on);
-        if (kind === 'mark') { const real = item.mods.find(m => m.id === a.modId), m = mods[said.on]; assert.ok(m.id === real.id || m.side === real.type && level({id: m.id, ti: m.ti}) === level(real), on); }      // (of two alike either will do)
-      }
-      assert.doesNotMatch(V.askHTML(read, about, true), /undefined|NaN|\[object/, on);
-    }
-    if (a.kind === 'terminal') { item = E.craftStart(S.C); continue; }
-    const others = wrong && R() < wrong && !(item.pending > 0) ? E.legalCraftActions(S.C, item).filter(x => x.kind !== 'mark' || x.modId != null) : [], out = E.craftDraw(S.C, item, others.length ? pick(R, others) : a, R); if (others.length) count('wrong steps'); if (out.refusal) { item = E.craftStart(S.C); continue; }
-    item = E.craftResultState(item, out);
-  }
-  return seen;
-}
+const market = (low, by) => { const E = page(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Omen of Whittling': 30}, {orb: 1, omen: 40, ess: 6, bone: 3, rune: 60, mark: low ? 3 : 20, ...by}); return E; };
 
 test('on random crafts with everything priced: the pasted item gets the solver\'s own step, listed or not, also after steps the plan would not take', async t => {
   const seen = {}; let plans = 0;
-  for (let k = 0; k < 30 && plans < 10; k++) {
-    const R = prng(SHIFT + 31000 + k), low = k % 4 === 3, E = page(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Omen of Whittling': 30}, {orb: 1, omen: 40, ess: 6, bone: 3, rune: 60, mark: low ? 3 : 20});
-    const base = pick(R, Object.values(E.BASES)), level = low ? pick(R, [25, 34]) : pick(R, [64, 75, 82]), can = m => m.tiers.some(x => x.ilvl <= level), start = R() < 0.4 ? randomStart(E, R, base, level, {}) : null, taken = new Set((start ? start.mods : []).flatMap(m => m.groups)), want = [];
-    const des = pick(R, base.mods.filter(m => m.des && can(m)).concat(null)); if (des && R() < 0.6 && !des.groups.some(g => taken.has(g))) { want.push(E.flatten(des, des.tiers.findIndex(x => x.ilvl <= level))); des.groups.forEach(g => taken.add(g)); }
-    const usable = base.mods.filter(m => !m.des && !/Mark of the Abyssal Lord/.test(m.name) && (m.essOnly ? m.ess.some(e => !e.alt) && R() < 0.3 : can(m))); for (let i = 0; i < 20 && want.length < 2; i++) { const m = pick(R, usable), fit = m.tiers.map((x, i) => i).filter(i => m.essOnly || m.tiers[i].ilvl <= level); if (m.groups.some(g => taken.has(g))) continue; m.groups.forEach(g => taken.add(g)); want.push(E.flatten(m, fit[Math.min(fit.length - 1, Math.floor(R() * 4))])); }
-    const keep = start ? start.mods.filter((m, i) => m.fractured || i === 0) : [], C = craft(E, base, {keep, remove: start ? start.mods.filter(m => !keep.includes(m)) : [], want, level, rarity: start ? start.rarity : 'normal', leftovers: R() < 0.7, basePrice: 5, startPrice: start ? 20 : null, runeSteps: true, ...(want.some(m => m.des) ? {desChance: 0.3} : {})});
-    const plan = E.solvePlan(C, {maxStates: 6000}); if (!plan.ok) continue; plans++; await pasteAlong(E, C, plan, {seed: SHIFT + k, moves: 220, wrong: k % 3 ? 0 : 0.1, what: `craft ${k} (${base.name})`, seen});
+  for (let k = 0; k < 40 && plans < 12; k++) {
+    const low = k % 4 === 3, E = market(low), C = randomGoal(E, prng(SHIFT + 31000 + k), low), plan = E.solvePlan(C, {maxStates: 6000}); if (!plan.ok) continue; plans++; await pasteAlong(E, C, plan, {seed: SHIFT + k, moves: 220, wrong: k % 3 ? 0 : 0.1, what: `craft ${k} (${C.base.name})`, seen});
   }
   t.diagnostic(`${plans} plans: ${JSON.stringify(seen)}`); assert.ok(plans >= 8 && seen.items > 400 && seen.unlisted > 80, JSON.stringify(seen));
 });
@@ -61,6 +32,79 @@ test('on random crafts with everything priced: the pasted item gets the solver\'
 test('one plan per kind of step: the Abyss and its Mark, a bone, a reveal, a rune, marks and the omen all go through the text', async () => {
   const seen = {}; for (const [name, make] of Object.entries(CRAFTS)) { const x = make(), {plan} = answer(x.E, x.C, 0); await pasteAlong(x.E, x.C, plan, {seed: SHIFT + 5, moves: 400, what: name, seen}); }
   for (const kind of ['omen', 'mark', 'reforge', 'socket', 'desecrate', 'reveal', 'essence_replace', 'essence_upgrade', 'rebuy', 'completed', 'mark', 'unrevealed', 'unknown', 'fractured', 'crafted', 'rune']) assert.ok(seen[kind] > 0, `${kind}: ${JSON.stringify(seen)}`);
+});
+
+const clash = (a, b) => a.id === b.id || a.groups.some(g => b.groups.includes(g)), usual = base => base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(t => t.weight > 0)), worst = m => m.tiers.length - 1;
+const FEW = {'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1, 'Orb of Alchemy': 0.5, 'Exalted Orb': 1, 'Chaos Orb': 12, 'Orb of Annulment': 20, 'Omen of Light': 15, 'Omen of Sinistral Necromancy': 9, 'Omen of Dextral Necromancy': 9, 'Omen of the Sovereign': 20, 'Omen of the Liege': 20, 'Omen of the Blackblooded': 20};
+
+test('a reveal that missed: with any desecrated mod of any base on the item the page goes on as the solver does, unless that mod keeps a wanted one off', async t => {
+  const E = page(), R = prng(SHIFT + 5), seen = {}, covered = new Set(); setPrices(E, FEW, {bone: 3});
+  for (const [id, base] of Object.entries(E.BASES)) {
+    const des = base.mods.filter(m => m.des); if (des.length < 2) continue;
+    // (And one that shares its group with another desecrated mod and with ordinary ones: what is left on the item then changes the odds, too.)
+    const third = des.find(w => des.some(d => d !== w && d.type === w.type && clash(w, d) && usual(base).some(m => clash(m, d)))); for (const want of new Set([des[0], des.at(-1), third].filter(Boolean))) {
+      const o = usual(base).find(m => !clash(m, want) && des.some(d => d !== want && clash(m, d))) || usual(base).find(m => !clash(m, want)), C = craft(E, base, {want: [E.flatten(want, 0), E.flatten(o, worst(o))], basePrice: 50, leftovers: true, desChance: 0.3}), plan = E.solvePlan(C, {maxStates: 4000}); assert.ok(plan.ok, base.name);
+      const p = asker(E, C, plan), J = judge(E, plan);
+      for (const d of des) if (d !== want) {
+        covered.add(`${id} ${d.id}`); const filler = usual(base).find(m => m.type !== d.type && ![d, o, want].some(x => clash(x, m)));
+        for (const more of [[], [filler], [o, filler]]) {
+          const mods = more.filter(Boolean).map(m => E.sMod(m, worst(m))), as = x => ({rarity: 'rare', mods: [x, ...mods], corrupted: false, sanctified: false, mirrored: false}), real = as(E.sMod(d, 0)); if (E.simStateError(real, C.cap)) continue;
+          const kind = await pasteOne(E, p, J, {item: as(E.context.desOther(d.type)), real, R, on: `${base.name}, wanted ${want.name} and ${o.name}`}); seen[kind] = (seen[kind] || 0) + 1;
+        }
+      }
+    }
+  }
+  t.diagnostic(`${covered.size} desecrated mods: ${JSON.stringify(seen)}`); assert.equal(covered.size, Object.values(E.BASES).reduce((n, b) => n + b.mods.filter(m => m.des).length, 0)); assert.ok(seen.chaos > 500 && seen.annul > 500 && seen['outside: blocks'] > 100, JSON.stringify(seen));
+});
+
+test('an orb that adds two mods: the odds of both together, on this very item', async () => {
+  const E = priced({'Exalted Orb': 1, 'Greater Exalted Orb': 4, 'Omen of Greater Exaltation': 0.5, 'Orb of Annulment': 200}), ring = baseNamed(E, 'Ring'), at = (name, ti) => E.sMod(modNamed(ring, name), ti), C = craft(E, ring, {want: [LIFE, COLD, FIRE].map(n => E.flatten(modNamed(ring, n), 4)), rarity: 'rare', keep: [E.flatten(modNamed(ring, '+# to Dexterity'), 3)], leftovers: true, startPrice: 30}), {plan} = answer(E, C, 0), p = asker(E, C, plan), J = judge(E, plan); let seen = 0;
+  for (const more of [[], [at(LIFE, 2)], [at(MANA, 3)], [at(LIFE, 2), at(MANA, 3)], [at(COLD, 1)], [at('+# to Accuracy Rating', 2), at(LIFE, 4)]]) {
+    const item = {rarity: 'rare', mods: [at('+# to Dexterity', 3), ...more], corrupted: false, sanctified: false, mirrored: false}, said = p.V.planStepFor(p.kept, {rarity: 'rare', runes: [], mods: item.mods.map(m => ({id: m.id, side: m.type, ti: m.ti}))}); if (!/Omen of Greater Exaltation/.test(said.step)) continue; seen++;
+    assert.equal(await pasteOne(E, p, J, {item, real: item, R: prng(1), on: 'two at once'}), 'exalt'); assert.ok(said.results.some(r => /; another|^2 other/.test(r.what)), JSON.stringify(said.results));
+  }
+  assert.ok(seen >= 2, `${seen}`);
+});
+
+test('two Forgemarks on one item: the Reforge turns both, and the card tells of both', async () => {
+  const E = priced({'Exalted Orb': 1, 'Chaos Orb': 400, 'Orb of Annulment': 900, 'Auric Gold': 0.5, 'Omen of Greater Exaltation': 900}), ring = baseNamed(E, 'Ring'), f = (name, ti) => E.flatten(modNamed(ring, name), ti), C = craft(E, ring, {keep: [f(COLD, 3), f(FIRE, 3)], remove: [f(MANA, 5), f('+# to Accuracy Rating', 4)], want: [f(LIFE, 3)], rarity: 'rare', leftovers: true, startPrice: 40}), {plan} = answer(E, C, 0), p = asker(E, C, plan), J = judge(E, plan), R = prng(3), two = x => !x.mods.some(m => m.fractured) && x.mods.filter(m => m.mark).length === 2;
+  let item = E.craftStart(J.S.C); for (let n = 0; n < 4000 && !two(item); n++) { const a = E.solverNextAction(J.S.C, J.policy, item); item = a.kind === 'terminal' ? E.craftStart(J.S.C) : E.craftResultState(item, E.craftDraw(J.S.C, item, a, R)); }
+  assert.ok(two(item)); assert.equal(await pasteOne(E, p, J, {item, real: item, R, on: 'two marks'}), 'reforge'); const read = await p.paste(itemText(ring, item, 82, R)), one = plan.steps.find(s => s.id === read.answer.id), hits = list => list.filter(r => r.what.includes(`hits ${f(LIFE, 3).name}`)).reduce((n, r) => n + r.chance, 0);
+  assert.match(text(p.V.askHTML(read, p.about, true)), /Then: \d+% a fractured mod that has to go · \d+% 2 other prefixes · \d+% hits \+60–79 to maximum Life; another prefix/);
+  assert.ok(hits(read.answer.results) > 1.2 * hits(one.results), 'the plan takes one mark after the other, so its own result is that of the first');
+});
+
+test('a found item with a desecrated mod that has to go: the plan made for it knows its first step', async t => {
+  const E = page(), R = prng(SHIFT + 6), seen = {}; let inTheWay = 0; setPrices(E, FEW, {bone: 3});
+  for (const base of Object.values(E.BASES)) for (const bone of [true, false]) {
+    const des = base.mods.filter(m => m.des), pairs = des.flatMap(d => usual(base).filter(o => clash(d, o)).map(o => [d, o])).slice(0, 1).concat(des.length ? [[des[0], usual(base).find(o => !clash(o, des[0]))]] : []);
+    for (const [d, o] of pairs) {
+      const want = bone && des.find(x => x !== d && !clash(x, o)); if (bone && !want) continue; const C = craft(E, base, {remove: [E.flatten(d, 0)], want: [E.flatten(o, worst(o)), ...(want ? [E.flatten(want, 0)] : [])], rarity: 'rare', leftovers: true, startPrice: 50, ...(want ? {desChance: 0.3} : {})}), plan = E.solvePlan(C, {maxStates: 4000}); if (!plan.ok) continue;
+      const item = E.craftStart(plan.solution.C), kind = await pasteOne(E, asker(E, C, plan), judge(E, plan), {item, real: item, R, on: `${base.name}, starts with ${d.name}, wanted ${o.name}`}); assert.doesNotMatch(kind, /outside/); seen[kind] = (seen[kind] || 0) + 1; if (clash(d, o)) inTheWay++;
+    }
+  }
+  t.diagnostic(`${inTheWay} in the way: ${JSON.stringify(seen)}`); assert.ok(inTheWay > 60, JSON.stringify(seen));
+});
+
+test('an item is only said to be lost when it is: one with a mod that an orb can take off never is, whatever mod it is', () => {
+  const E = page(), V = E.context.V; let items = 0, steps = 0; setPrices(E, FEW, {});
+  for (const base of Object.values(E.BASES)) for (const leftovers of [true, false]) {
+    const o = usual(base).find(m => base.mods.some(x => x !== m && clash(x, m))) || usual(base)[0], other = usual(base).find(m => !clash(m, o)), C = craft(E, base, {want: [o, other].map(m => E.flatten(m, worst(m))), basePrice: 50, leftovers}), plan = E.solvePlan(C, {maxStates: 3000}); assert.ok(plan.ok, base.name); const kept = V.planKeep(plan);
+    for (const m of base.mods) for (const more of [[], [other]]) {
+      if (m === o || m === other || more.some(x => clash(x, m))) continue; items++; const said = V.planStepFor(kept, {rarity: 'rare', runes: [], mods: [m, ...more].map(x => ({id: x.id, side: x.type, ti: worst(x), crafted: !!x.essOnly}))});
+      if (said.step) steps++; assert.ok(!said.step || !said.position.dead, `${base.name}: ${m.name}`); assert.ok(said.step || said.outside === 'unknown', `${base.name}: ${m.name}`);
+    }
+  }
+  assert.ok(items > 10000 && steps > 5000, `${items} items, ${steps} with a step`);
+});
+
+test('a plan that ran out of time, as on a slow computer, still has a step for every item that it comes to', async t => {
+  const seen = {}, crafts = {...CRAFTS, 'a random jewel': () => { const E = market(false), ruby = baseNamed(E, 'Ruby'), [des] = ruby.mods.filter(m => m.des); return {E, C: craft(E, ruby, {want: [E.flatten(des, 0), E.flatten(usual(ruby)[3], 0)], basePrice: 5, leftovers: true, desChance: 0.3, runeSteps: true})}; }}; let cut = 0;
+  // The clock is made up: every look at it is a millisecond. So a search is cut short at the same place on every computer.
+  for (const [name, make] of Object.entries(crafts)) for (const maxMs of [4, 6, 9, 13, 18, 24, 31]) {
+    const {E, C} = make(); let looks = 0; const plan = E.solvePlan(C, {maxStates: 6000, maxMs, now: () => ++looks}); if (!plan.ok || plan.converged) continue; cut++; await pasteAlong(E, C, plan, {seed: SHIFT + maxMs, moves: 120, what: `${name}, cut short after ${maxMs}`, seen});
+  }
+  t.diagnostic(`${cut} plans cut short: ${JSON.stringify(seen)}`); assert.ok(cut >= 5 && seen.items > 100, `${cut} ${JSON.stringify(seen)}`);
 });
 
 const ringOf = more => { const x = CRAFTS['Omen of Whittling on several mods'](), {plan} = answer(x.E, x.C, 0); return {...x, plan, ...asker(x.E, x.C, plan), ...more}; };
@@ -71,11 +115,16 @@ test('the omen: the card goes by the levels of the pasted mods themselves', asyn
   const x = ringOf(), read = await x.paste(ringItem(x.E, [[LIFE, 2], [MANA, 8], [STORM, 6], ['+# to Dexterity', 2]])), shown = text(x.V.askHTML(read, x.about, true)), level = (name, ti) => modNamed(baseNamed(x.E, 'Ring'), name).tiers[ti].ilvl;
   assert.match(read.answer.step, /with Omen of Whittling$/); const [low, name] = [[level(MANA, 8), 'maximum Mana'], [level(STORM, 6), 'Lightning Resistance']].sort((a, b) => a[0] - b[0])[0];
   assert.match(shown, new RegExp(`On your item that is “\\+\\d+%? to ${name}” \\(level ${low}\\)\\. Your own mods that could go are all level ${level(LIFE, 2)} or higher\\.`)); assert.match(shown, /hold the orb over the item and the game marks the mod that will go\. If it marks one of yours, stop\./);
-  assert.match(shown, /Still to get: \+31–35% to Cold Resistance\. Still to go: /); assert.match(shown, /Then: \d+% removes \+#%? to (maximum Mana|Lightning Resistance), the lowest in level, then /); assert.match(shown, /Read from your item: Rare item\. Yours: \+\d+ to maximum Life \(T3, level \d+\)\. Also on it: /);
+  assert.match(shown, /Still to get: \+31–35% to Cold Resistance\. Still to go: /); assert.match(shown, /Still to go: [^.]+\. Then: \d+% another (prefix|suffix) · /); assert.match(shown, /Read from your item: Rare item\. Yours: \+\d+ to maximum Life \(T3, level \d+\)\. Also on it: /);
   // A fractured one is out of its reach, however low it is.
   const ring = baseNamed(x.E, 'Ring'), f = (name, ti, more) => Object.assign(x.E.flatten(modNamed(ring, name), ti), more), C = craft(x.E, ring, {keep: [f(LIFE, 4, {fractured: true})], remove: [f(MANA, 4), f(STORM, 3)], want: [f(COLD, 2), f(FIRE, 2)], level: 75, rarity: 'rare', leftovers: true, startPrice: 400}), locked = asker(x.E, C, answer(x.E, C, 0).plan);
   const got = await locked.paste(ringItem(x.E, [[LIFE, 4, {fractured: true}], [COLD, 4], ['+# to Strength', 3], [FIRE, 2]], {level: 75})), words = text(locked.V.askHTML(got, locked.about, true)); assert.match(got.answer.step, /with Omen of Whittling$/); assert.ok(level(LIFE, 4) < level(COLD, 4)); assert.match(words, new RegExp(`On your item that is “\\+\\d+% to Cold Resistance” \\(level ${level(COLD, 4)}\\)\\. Your own mods that could go are all level ${level(FIRE, 2)} or higher\\.`));
-  assert.match(words, /Then: .*an item like this one again/); assert.doesNotMatch(words, /back to this card/);
+  // What comes of it goes by the mod that this item loses: here all suffixes are taken and the lowest is a prefix, so no suffix can come.
+  const full = await x.paste(ringItem(x.E, [[LIFE, 0], ['Adds # to # Physical Damage to Attacks', 4], ['+# to Accuracy Rating', 3], [STORM, 4], ['#% increased Cast Speed', 0], [FIRE, 3, {fractured: true}]])); assert.match(full.answer.step, /with Omen of Whittling$/); assert.match(text(x.V.askHTML(full, x.about, true)), /On your item that is “\+\d+ to Accuracy Rating” \(level 36\)/);
+  assert.ok(full.answer.results.length > 1 && full.answer.results.every(r => !/Cold|Lightning|suffix/.test(r.what)), JSON.stringify(full.answer.results)); assert.ok(Math.abs(full.answer.results.reduce((sum, r) => sum + r.chance, 0) - 1) < 1e-9);
+  // As often as the rules have it, with the orb's own lowest level (35).
+  const J = judge(x.E, x.plan), item = {rarity: 'rare', mods: [[LIFE, 0], ['Adds # to # Physical Damage to Attacks', 4], ['+# to Accuracy Rating', 3], [STORM, 4], ['#% increased Cast Speed', 0], [FIRE, 3, {fractured: true}]].map(([n, ti, more]) => x.E.sMod(modNamed(ring, n), ti, more)), corrupted: false, sanctified: false, mirrored: false};
+  const back = x.E.craftOutcomes(J.S.C, item, x.E.solverNextAction(J.S.C, J.policy, item)).filter(o => o.added.id === modNamed(ring, MANA).id).reduce((n, o) => n + o.p, 0), told = full.answer.results.find(r => /brings back \+# to maximum Mana/.test(r.what)).chance; assert.ok(Math.abs(told - back) < 0.02, `${told} ${back}`);
   // Two that are equally low are both named, and so is the risk when one of them is wanted.
   const twin = V => V.askHTML({text: {rarity: 'rare', runes: [], mods: []}, had: [], parts: ['a', 'b'].map(t => ({ask: 'mod', entry: {text: t}, options: [{id: modNamed(baseNamed(x.E, 'Ring'), MANA).id, side: 'prefix', ti: 8}]})), pick: [0, 0], answer: {...read.answer, goes: [0, 1], levels: [1, 1]}}, x.about, true); assert.match(text(twin(x.V)), /On your item that is “a” or “b” \(both level 1\)\. With the omen on/);
   const near = {text: {rarity: 'rare', runes: [], mods: []}, had: [], parts: [[LIFE, 2], [STORM, 4]].map(([n, ti]) => ({ask: 'mod', entry: {text: n}, options: [{id: modNamed(ring, n).id, side: modNamed(ring, n).type, ti}]})), pick: [0, 0], answer: {...read.answer, goes: [0, 1], levels: [38, 38]}}; assert.match(text(x.V.askHTML(near, x.about, true)), /\(both level 38\)\. You want “\+# to maximum Life”, so this can go wrong\. With the omen on/);
@@ -84,7 +133,7 @@ test('the omen: the card goes by the levels of the pasted mods themselves', asyn
 test('finished, lost, outside the plan, and an item that does not fit it: each is said, and a new plan is only offered', async () => {
   const x = ringOf(), show = async source => text(x.V.askHTML(await x.paste(source), x.about, true)), offer = /Plan from this item That is a new plan, under Finish My Item, with your item filled in\./;
   const done = await show(ringItem(x.E, [[LIFE, 1], [COLD, 2], [FIRE, 5]])); assert.match(done, /^Finished Your item has everything you asked for\. Stop here\. Read from your item: /); assert.doesNotMatch(done, offer);
-  assert.match(await show(ringItem(x.E, [[LIFE, 2], [COLD, 7, {fractured: true}]])), /^Start over: buy another one like the item you started with 400 ex This item can't be finished any more: a mod you need is gone for good, or one you can't keep is fractured\./);
+  assert.match(await show(ringItem(x.E, [[LIFE, 2], [COLD, 7, {fractured: true}]])), /^Start over: buy another one like the item you started with 400 ex The plan gives this item up: a mod you need is gone for good, or a fractured one is in the way\./);
   const level = await show(ringItem(x.E, [[LIFE, 2]], {level: 75})); assert.match(level, /^This item doesn't fit the plan The plan is for item level 60, and your item has item level 75\. The level decides which mods can come/); assert.match(level, offer);
   const amulet = baseNamed(x.E, 'Amulet'), base = await show(itemText(amulet, {rarity: 'rare', mods: []}, 60)); assert.match(base, /The plan is for the base “Ring”\. Your item is of the base “Amulet”\./); assert.match(base, offer);
   // Magic, where the plan buys a Rare ring and never comes to a Magic one.
@@ -95,7 +144,7 @@ test('finished, lost, outside the plan, and an item that does not fit it: each i
   // What a text brings along is shown as text, never as part of the page.
   const evil = '<img src=x onerror=alert(1)>'; for (const source of [ringItem(x.E, [[LIFE, 2]]).replace('Sapphire Ring', evil).replace('Item Class: Rings', 'Item Class: Wands'), ringItem(x.E, [[LIFE, 2]]).replace(/to maximum Life/, evil), ringItem(x.E, [[LIFE, 2]]).replace('Rarity: Rare', `Rarity: ${evil}`)]) { const html = x.V.askHTML(await x.paste(source), x.about, true); assert.doesNotMatch(html, /<img/); assert.match(html, /&lt;img/i); }
   // A jewel cannot be planned from, and neither can an item with a mark or a modifier that is not revealed.
-  assert.doesNotMatch(text(x.V.askHTML(await x.paste(ringItem(x.E, [[LIFE, 2]], {level: 75})), x.about, false)), offer); assert.match(await show(ringItem(x.E, [[LIFE, 2]], {level: 75}) + '\r\nDesecrated Suffix'), /To plan from this item, reveal its desecrated mod or do the Reforge first\./);
+  assert.doesNotMatch(text(x.V.askHTML(await x.paste(ringItem(x.E, [[LIFE, 2]], {level: 75})), x.about, false)), offer); assert.match(await show(ringItem(x.E, [[LIFE, 2]], {level: 75}) + '\r\nDesecrated Suffix'), /To plan from this item, reveal its desecrated mod first\./);
 });
 
 test('another item level fits where nothing starts or stops in between, and the solver makes the same plan for both', async t => {
@@ -142,23 +191,17 @@ test('a revealed desecrated mod that keeps a wanted one off: said so, unless the
   assert.deepEqual([...said].sort(), ['again', 'light', 'other']);
 });
 
-test('a reveal that missed on a jewel, where all desecrated mods are of one kind: the plan goes on', async () => {
-  const E = page(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Omen of Whittling': 30}, {orb: 1, omen: 40, ess: 6, bone: 3, rune: 60, mark: 20}); const ruby = baseNamed(E, 'Ruby'), named = re => ruby.mods.find(m => re.test(m.tiers[0].val)), [shield, warcry, plant] = [/^5–10% increased maximum Energy Shield, 4–8% increased Thorns/, /Warcry Cooldown Recovery Rate/, /Damage with Plant Skills/].map(named);
-  const C = craft(E, ruby, {want: [E.flatten(shield, 0), E.flatten(warcry, 0)], basePrice: 5, leftovers: true, desChance: 0.3}), {plan} = answer(E, C, 0), p = asker(E, C, plan), misses = ruby.mods.filter(m => m.des && m.type === shield.type && m !== shield); assert.ok(misses.length > 10);
-  for (const m of misses) { const read = await p.paste(itemText(ruby, {rarity: 'rare', mods: [warcry, plant, m].map(x => ({id: x.id, type: x.type, ti: 0}))}, 82, prng(2))); assert.equal(read.answer.step, 'Chaos Orb', `${m.name}: ${read.answer.outside}`); }
-});
-
 test('only what the text leaves open is asked, only where it matters, and one answer settles it', async () => {
   const x = CRAFTS['a step before the reveal'](), {plan} = answer(x.E, x.C, 0), p = asker(x.E, x.C, plan), jewel = baseNamed(x.E, 'Sapphire'), [shield, speed, shade] = ['5267', '5263', '7085'].map(id => jewel.mods.find(m => m.id === id)), mod = (m, more) => ({id: m.id, type: m.type, ti: 0, ...more});
-  const item = (...more) => itemText(jewel, {rarity: 'rare', mods: [mod(speed, {fractured: true}), mod(shade), {unrevealed: true, type: 'prefix'}, ...more]}, 75, prng(1)), source = item(mod(shield, {crafted: true})), read = await p.paste(source); assert.equal(read.parts[read.question].ask, 'bone'); assert.equal(p.tried.at(-1), 2);
+  const item = (...more) => itemText(jewel, {rarity: 'rare', mods: [mod(speed, {fractured: true}), mod(shade), {unrevealed: true, type: 'prefix'}, ...more]}, 75, prng(1)), source = item(mod(shield, {crafted: true})), read = await p.paste(source); assert.equal(read.parts[read.question].ask, 'bone'); assert.equal(p.tried.at(-1), 1, 'what another bone left there no plan can say');
   const q = p.V.askQuestion(read, p.about); assert.equal(q.text, 'Did the unrevealed mod come from the bone and the omens that this plan uses?'); assert.deepEqual(plain(q.labels), ['Yes', 'No, from another one']);
   assert.match(p.V.askHTML(read, p.about, false), /<h4>One question first<\/h4>.*<button class="btn sm ghost askoption" type="button" data-n="0">Yes<\/button> <button class="btn sm ghost askoption" type="button" data-n="1">No, from another one<\/button>/);
-  const yes = await p.pick(read, 0), no = await p.pick(read, 1); assert.equal(yes.question, undefined); assert.match(yes.answer.step, /^reveal/); assert.match(no.answer.step, /^Orb of Annulment with Omen of Light/); assert.match(text(p.V.askHTML(yes, p.about, false)), /an unrevealed desecrated prefix, from this plan's bone/);
+  const yes = await p.pick(read, 0), no = await p.pick(read, 1); assert.equal(yes.question, undefined); assert.match(yes.answer.step, /^reveal/); assert.match(text(p.V.askHTML(no, p.about, true)), /^Reveal the desecrated mod first That costs nothing at the Well of Souls, and before it nobody can say what the mod is\. Then copy the item again and paste it here\. Read from your item: /); assert.match(text(p.V.askHTML(yes, p.about, false)), /an unrevealed desecrated prefix, from this plan's bone/);
   // Once the player has said so, it is not asked again for this plan.
   const again = await p.V.askPlan(p.V.askRead(source, {...p.about, bone: true}), p.about, p.ask); assert.equal(again.question, undefined); assert.equal(again.answer.step, yes.answer.step);
-  // It is asked for what the card says, not only for the step: with this plan's bone there is a warning, with another one there is none.
-  const early = await p.paste(item()), cards = [text(p.V.askHTML(await p.pick(early, 0), p.about, false)), text(p.V.askHTML(await p.pick(early, 1), p.about, false))]; for (const c of cards) assert.match(c, /^Use Exalted Orb /);
-  assert.match(cards[0], /Don't reveal the desecrated mod yet\. .*⚠ Not confirmed in game: that this works before the desecrated mod is revealed/); assert.doesNotMatch(cards[1], /Don't reveal|Not confirmed/);
+  assert.match(text(p.V.askHTML(await p.pick(await p.paste(item()), 0), p.about, false)), /^Use Exalted Orb .*Don't reveal the desecrated mod yet\. .*⚠ Not confirmed in game: that this works before the desecrated mod is revealed/);
+  // A plan without a bone in it has nothing to ask about one.
+  const r0 = ringOf(), hidden = await r0.paste(ringItem(r0.E, [[LIFE, 2]]) + '\r\nDesecrated Suffix'); assert.equal(hidden.question, undefined); assert.equal(hidden.answer.outside, 'reveal'); assert.equal(r0.tried.length, 0);
   // A tier the text does not settle: asked where the tiers call for different steps, else not.
   const r = ringOf(), open = (mods, name) => r.paste(ringItem(r.E, mods).replace(new RegExp(`\\(Tier: \\d+\\)([^\\n]*\\n\\+)\\d+\\(\\d+-\\d+\\)(% to ${name} Resistance)`), '$19999(1-2)$2'));
   const cold = await open([[LIFE, 2], [COLD, 2]], 'Cold'); assert.equal(cold.parts[cold.question].ask, 'mod'); assert.match(r.V.askQuestion(cold, r.about).text, /^Which tier is “\+9999\(1-2\)% to Cold Resistance”\? Hold Alt over the item in the game to see it\.$/); assert.match(r.V.askQuestion(cold, r.about).labels[2], /^T3: \+31–35% to Cold Resistance$/);
@@ -168,10 +211,23 @@ test('only what the text leaves open is asked, only where it matters, and one an
 
 test('a mark whose side or whose mod is not told, and a wand of a kind that is not known', async () => {
   const x = CRAFTS['an Upgrading Forgemark'](), {plan} = answer(x.E, x.C, 0), p = asker(x.E, x.C, plan), ring = baseNamed(x.E, 'Ring'), mana = modNamed(ring, MANA), item = itemText(ring, {rarity: 'rare', mods: [{mark: 'upgrading', type: 'prefix'}, {id: mana.id, type: 'prefix', ti: 8}]}, 30, prng(2)), read = await p.paste(item);
-  assert.equal(read.parts[read.question].ask, 'under'); assert.deepEqual(plain(p.V.askQuestion(read, p.about)), {text: 'Which prefix did you put the Upgrading Forgemark on?', labels: ['The one for +60–79 to maximum Life', 'Another one']});
+  assert.equal(read.parts[read.question].ask, 'under'); assert.deepEqual(plain(p.V.askQuestion(read, p.about)), {text: 'Which prefix did you put the Upgrading Forgemark on?', labels: ['+40–59 to maximum Life (T5) or a better tier', 'Another one, or a lower tier']});
   assert.match((await p.pick(read, 0)).answer.step, /^reforge/);
-  // On a mod that nobody asked for: it will be fractured, so the solver gives the item up.
-  const lost = await p.pick(read, 1); assert.match(text(p.V.askHTML(lost, p.about, true)), /^Start over: buy another one .* This item can't be finished any more: .*Upgrading Forgemark on another mod/);
+  // After it: a result that leads to the same kind of item is told as that, as there is no card to go back to.
+  const again = text(p.V.askHTML(await p.paste(itemText(ring, {rarity: 'rare', mods: [{id: modNamed(ring, LIFE).id, type: 'prefix', ti: 3, fractured: true}, {id: mana.id, type: 'prefix', ti: 8}]}, 30, prng(3))), p.about, true)); assert.match(again, /^Use Chaos Orb .* · \d+% an item like this one again/); assert.doesNotMatch(again, /back to this card/);
+  // On a mod that nobody asked for: the plan doesn't go there. (The item is not lost: an orb can still take that mod off.)
+  const other = await p.pick(read, 1); assert.equal(other.answer.outside, 'unknown'); assert.match(text(p.V.askHTML(other, p.about, true)), /^This plan has no step for your item .* The planner can't plan from an item with a Forgemark on it\. .*Upgrading Forgemark on another mod/);
+  // The list has some mods twice, as one that rolls and as one that an essence gives. On the item they are the same: it is the one that the plan is about.
+  const S = priced({'Exalted Orb': 1, 'Chaos Orb': 5, 'Orb of Annulment': 20}), staff = baseNamed(S, 'Chaos Staff'), twice = staff.mods.filter(m => m.name === '#% increased Critical Hit Chance for Spells'), [rolls, given] = [false, true].map(ess => twice.find(m => !!m.essOnly === ess)), both = [rolls, given].map(m => m.tiers.findIndex(t => /^50–59%/.test(t.val))); assert.ok(both.every(ti => ti >= 0));
+  for (const [kept, ti] of [[rolls, both[0]], [given, both[1]]]) {
+    const K = craft(S, staff, {keep: [Object.assign(S.flatten(kept, ti), {crafted: true})], want: [lowest(S, modNamed(staff, MANA))], rarity: 'rare', leftovers: true, startPrice: 20}), k = asker(S, K, answer(S, K, 0).plan), own = await k.paste(itemText(staff, {rarity: 'rare', mods: [{id: kept.id, type: kept.type, ti, crafted: true}]}, 82, prng(4)));
+    // (Only where the numbers fit it, too.)
+    const best = k.V.askRead(itemText(staff, {rarity: 'rare', mods: [{id: rolls.id, type: rolls.type, ti: 0}]}, 82, prng(4)), k.about).parts[0].options; assert.deepEqual(plain(best.map(o => [o.id, o.ti])), [[rolls.id, 0]]);
+    assert.equal(own.question, undefined); assert.match(own.answer.step, /^Exalted Orb/); assert.match(text(k.V.askHTML(own, k.about, true)), /Yours: 5\d% increased Critical Hit Chance for Spells \(T\d, crafted, level 21\)/);
+  }
+  // One that rolled by itself is as good as the essence's: finished. Only where the plan never comes to such an item it goes by the other entry, as the solver does.
+  const F = priced({'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1, 'Exalted Orb': 1, 'Chaos Orb': 5, 'Lesser Essence of Seeking': 2}), rod = baseNamed(F, 'Chaos Staff'), rolled = {rarity: 'magic', mods: [F.sMod(rolls, both[0])], corrupted: false, sanctified: false, mirrored: false};
+  for (const [more, kind] of [[[], 'completed'], [[lowest(F, modNamed(rod, MANA))], 'restart']]) { const G = craft(F, rod, {want: [F.flatten(given, both[1]), ...more], basePrice: 5, leftovers: true}), {plan: g} = answer(F, G, 0); assert.equal(await pasteOne(F, asker(F, G, g), judge(F, g), {item: rolled, real: rolled, R: prng(9), on: 'rolled by itself'}), kind); }
   // A wand: "Is your ... a Fire Wand?"
   const E = priced({'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1}), wand = baseNamed(E, 'Fire Wand'), C = craft(E, wand, {want: [lowest(E, modNamed(wand, MANA))], basePrice: 5, leftovers: true}), w = asker(E, C, answer(E, C, 0).plan), odd = await w.paste(itemText(wand, {rarity: 'normal', mods: []}, 82).replace('Volatile Wand', 'Unheard-of Wand'));
   assert.deepEqual(plain(w.V.askQuestion(odd, w.about)), {text: 'Is your “Unheard-of Wand” a “Fire Wand”?', labels: ['Yes', 'No']}); assert.match((await w.pick(odd, 0)).answer.step, /^Orb of Transmutation/); assert.equal((await w.pick(odd, 1)).answer.outside, 'unknown');
@@ -212,5 +268,6 @@ test('on the page: a paste into the box, or next to it, is answered; the box is 
   // One "yes" about the bone holds for the plan.
   const y = CRAFTS['a step before the reveal'](), own = answer(y.E, y.C, 0).plan, p = asker(y.E, y.C, own), jewel = baseNamed(y.E, 'Sapphire'), mod = (id, more) => ({id, type: jewel.mods.find(m => m.id === id).type, ti: 0, ...more}), hidden = itemText(jewel, {rarity: 'rare', mods: [mod('5263', {fractured: true}), mod('7085'), {unrevealed: true, type: 'prefix'}]}, 75, prng(1));
   Object.assign(y.E.context, {$: sel => nodes[sel] || null, document: listen('page'), out}); out.style.display = 'block'; vm.runInContext(cut('let asked=null, askRun=0;', '// Plans from the pasted item'), y.E.context); p.V.set({plan: own, about: p.about, ask: p.ask}, null);
+  paste(hidden); await settle(); assert.match(says(), /^One question first Did the unrevealed mod/); await click('.askoption', 1); assert.match(says(), /^Reveal the desecrated mod first/);      // ("No" is for that item only)
   paste(hidden); await settle(); assert.match(says(), /^One question first Did the unrevealed mod/); await click('.askoption', 0); assert.match(says(), /^Use Exalted Orb/); paste(hidden); await settle(); assert.match(says(), /^Use Exalted Orb/);
 });

@@ -38,6 +38,8 @@ test('a range that is not in the planner\'s list: the tier the game names where 
 
 test('two modifiers that read alike are told apart by what the game says of them', () => {
   const wand = named('Wand'), read = kind => V.readMatches(wand, {lines: ['+3 to Level of all Spell Skills'], side: 'prefix', tier: null, crafted: false, desecrated: false, ...kind}, true).map(f => f.m.id).join(); assert.equal(read({crafted: true}), '5707'); assert.equal(read({}), '7094');
+  // Crafted, but with the numbers of the ordinary one: the numbers count first.
+  const odd = V.readMatches(wand, {lines: ['+2 to Level of all Spell Skills'], side: 'prefix', tier: 2, crafted: true, desecrated: false}, true); assert.deepEqual(plain(odd.map(f => [f.m.id, f.tiers, f.fits])).sort(), [['7094', [1], true]]);
   const mace = named('One Hand Mace'), pair = mace.mods.filter(m => /^Skills which create Fissures have a #% chance to create an additional Fissure$/.test(m.name)); assert.equal(pair.length, 2);
   for (const m of pair) assert.deepEqual(plain(V.readMatches(mace, {lines: modText(mace, {id: m.id, type: m.type, ti: 0}, () => 0.3).slice(1), side: m.type, tier: 1, crafted: false, desecrated: !!m.des}, true).map(f => f.m.id)), [m.id]);
 });

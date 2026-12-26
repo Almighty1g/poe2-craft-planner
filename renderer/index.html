@@ -1171,15 +1171,15 @@ document.addEventListener("paste",e=>{
 out.addEventListener("input",e=>{ if(e.target.id==="askitem" && /\n/.test(e.target.value.trim())) askPaste(e.target.value); });
 out.addEventListener("click",e=>{
   const pick=e.target.closest(".askoption");
-  if(pick && asked){ const {ask,options}=asked.parts[asked.question], o=options[+pick.dataset.n]; if(ask==="bone" && !o.lord) SOLVED.about.bone=true; askFor(askPick(asked,asked.question,+pick.dataset.n)); }      // (one answer on the bone is enough)
+  if(pick && asked){ const {ask,options}=asked.parts[asked.question], o=options[+pick.dataset.n]; if(ask==="bone" && !o.outside) SOLVED.about.bone=true; askFor(askPick(asked,asked.question,+pick.dataset.n)); }      // (one answer on the bone is enough)
   if(e.target.closest(".askfinish") && asked) askFinish(asked.source);
 });
 // Plans from the pasted item: the Finish tab with that item filled in, and with the goal of the plan that it did not fit. What is wanted
 // and on it stays, what is on it at a worse tier is to get better, what is missing is added. The rest is set to go, but for a fractured
 // one, which can't: the player's to change.
 function askFinish(source){
-  const goal=lastPlanned.ctx.craft, item=readItem(source), role=id=>modcols.querySelector(`select.rolesel[data-id="${id}"]`), tier=id=>modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-  if(!applyCraft(Object.assign({},goal,{base:readBases(item).ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
+  const goal=lastPlanned.ctx.craft, item=readItem(source), {ids,sure}=readBases(item), role=id=>modcols.querySelector(`select.rolesel[data-id="${id}"]`), tier=id=>modcols.querySelector(`select.tiersel[data-id="${id}"]`);
+  if(!applyCraft(Object.assign({},goal,{base:ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
   importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true}));
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
   modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
@@ -1190,7 +1190,7 @@ function askFinish(source){
     const must=flag(w.id,"must"); if(must) must.checked=w.must;
   }
   const never=wanted.filter(w=>!role(w.id)).length, goes=[...modcols.querySelectorAll("select.rolesel")].some(rs=>rs.value==="junk");
-  importMeta.note=`This is the item you pasted, with the goal of your last plan. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}`;
+  importMeta.note=`This is the item you pasted, with the goal of your last plan. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}${sure?"":" <b>Check the base above:</b> the planner doesn't know the name of yours."}`;
   updateConflicts(); renderImportReview(); $("#importreview").scrollIntoView({behavior:"smooth",block:"center"}); $("#go").focus({preventScroll:true});
 }
 $("#getprices").addEventListener("click",()=>getPrices(true));

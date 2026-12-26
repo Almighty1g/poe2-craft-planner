@@ -220,7 +220,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await screenshot('upgrading-forgemark.png', '.planview');
       // The text of a marked item does not say which mod the Forgemark is on. The one question about it is answered with the keyboard.
       assert.match(await pasteUnderPlan(copied(30, [{mark: 'upgrading', type: 'prefix'}], [ringMod('+# to maximum Mana'), 8])), /^One question first Which prefix did you put the Upgrading Forgemark on\?/);
-      assert.match(await page.evaluate(() => document.activeElement.textContent), /^The one for .* to maximum Life$/);
+      assert.match(await page.evaluate(() => document.activeElement.textContent), / to maximum Life \(T5\) or a better tier$/);
       await page.keyboard.press('Enter'); await page.waitForFunction(() => /^Reforge at/.test(document.querySelector('#askanswer').innerText)); await boxReady();
     });
 

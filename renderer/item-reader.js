@@ -57,9 +57,9 @@ function readWords(s){
 }
 const readKnown=new Map(), readVal=s=>{ let w=readKnown.get(s); if(!w) readKnown.set(s,w=readWords(s)); return w; };
 const readOrders=l=>l.length<2?[l]:l.length>4?[l]:l.flatMap((x,i)=>readOrders(l.filter((_,k)=>k!==i)).map(r=>[x,...r]));
-// The modifiers of a base that an entry can be: [{m, tiers}], tiers by place in its list, the ones that fit the numbers. (A modifier with
-// two lines can have them in either order.) Of two that read alike its kind decides, where the text has it: only an essence, an alloy or
-// a Liquid Emotion crafts one, and only the Well of Souls gives a desecrated one.
+// The modifiers of a base that an entry can be: [{m, tiers, fits}], tiers by place in its list, the ones that fit the numbers. (A modifier with
+// two lines can have them in either order.) Of several that read alike the numbers decide, then its kind, where the text has it: only an
+// essence, an alloy or a Liquid Emotion crafts one, and only the Well of Souls gives a desecrated one.
 function readMatches(base,entry,told){
   const texts=readOrders(entry.lines).map(l=>readWords(l.join(" "))), found=[];
   for(const m of base.mods){
@@ -70,10 +70,16 @@ function readMatches(base,entry,told){
     // The game's range is not in the list: the tier it names, where the roll fits that one; else every tier the roll fits.
     if(!tiers.length && told){ const near=fits(within); tiers=near.includes(entry.tier-1)?[entry.tier-1]:near; }
     if(tiers.length>1 && entry.tier && tiers.includes(entry.tier-1)) tiers=[entry.tier-1];
-    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[]});
+    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[],fits:tiers.length>0});
   }
-  const made=m=>(m.ess||[]).length>0, kind=told?found.filter(({m})=>!!m.des===entry.desecrated && (entry.crafted?made(m):!m.essOnly)):found.filter(({m})=>(!entry.desecrated||m.des) && (!entry.crafted||made(m)));
-  return kind.length?kind:found;
+  const made=m=>(m.ess||[]).length>0, close=found.some(x=>x.fits)?found.filter(x=>x.fits):found;
+  const kind=close.filter(told?({m})=>!!m.des===entry.desecrated && (entry.crafted?made(m):!m.essOnly):({m})=>(!entry.desecrated||m.des) && (!entry.crafted||made(m))); return kind.length?kind:close;
+}
+// The list has some modifiers twice, as one that rolls and as one that an essence gives. In the game they are the same: the words and the
+// numbers do not tell them apart. This gives the other entry of a modifier at one of its tiers, {m, ti}, if it is one of those asked for.
+function readTwin(base,m,ti,asked){
+  if(m.des || asked(m)) return null; const val=m.tiers[ti].val;
+  for(const x of base.mods) if(x!==m && !x.des && x.type===m.type && asked(x)){ const at=x.tiers.findIndex(t=>t.val===val); if(at>=0) return {m:x,ti:at}; } return null;
 }
 
 // ---------- which base of the planner a text means ----------
