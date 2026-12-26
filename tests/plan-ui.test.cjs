@@ -68,10 +68,10 @@ function fixture() {
     escapeSource,
     controllerSource,
     'globalThis.UI={planWithSim,autoSimHTML,cancelPendingSimulation,',
-    'state:()=>({STRAT,SIMRES,AUTOSIM,active:!!activeSimulation,planRun})};'
+    'state:()=>({STRAT,SIMRES,AUTOSIM,SOLVED,active:!!activeSimulation,planRun}),last:()=>lastPlanned};'
   ].join('\n'), context, {timeout: 3000});
   return {
-    UI: context.UI, requests, builds, renders, errors, out, node,
+    UI: context.UI, context, requests, builds, renders, errors, out, node,
     control: selector => controls[selector],
     emit(event, target) { (listeners[event] || []).forEach(fn => fn({target})); },
     ledger: () => ledger, resets: () => resetCount
@@ -216,4 +216,15 @@ test('current search failure renders an escaped error and no recommendation or s
   assert.equal(Object.keys(h.ledger()).length, 0);
   assert.equal(h.errors.length, 1);
   assertCleared(h);
+});
+
+test('a longer search keeps the tested strategies and gives the order of steps a minute', async () => {
+  const h = fixture(), asked = [], solved = aside => ({plan: {ok: true}, aside});
+  Object.assign(h.context, {setTimeout, solverForPage: () => solved(false)}); h.context.solveCraft = async (ctx, signal, options) => { asked.push(options && {...options}); return solved(true); };
+  const pending = h.UI.planWithSim({name: 'craft', runes: null}); h.requests[0].resolve(result()); await pending;
+  assert.equal(h.UI.state().SOLVED.longer, true); assert.deepEqual(asked, [undefined]);
+  const last = h.UI.last(), again = h.UI.planWithSim(last.ctx, last); assert.match(h.out.innerHTML, /Searching longer/); await again;
+  assert.equal(h.requests.length, 1, 'the strategies are not tested again'); assert.deepEqual(asked, [undefined, {maxMs: 60000}]);
+  assert.equal(h.UI.state().SOLVED.longer, false, 'once is enough'); assert.equal(h.renders.length, 2);
+  assert.match(html, /closest\("#searchlonger"\) && lastPlanned\) planWithSim\(lastPlanned\.ctx,lastPlanned\)/);
 });

@@ -82,17 +82,19 @@ test('both goal settings and the must-have marks are saved and loaded, and older
 });
 test('the craft is worked out in a worker, and on the page itself when a worker cannot run', async () => {
   const E = page(), C = ring(E, 5), code = cut('// Works the order out in a background worker', '// UI runs the same search');
-  const vm = require('node:vm'), run = (Worker, ctx, signal) => { Object.assign(E.context, {Worker}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', E.context); return E.context.solveCraft(ctx, signal); };
+  const vm = require('node:vm'), run = (Worker, ctx, signal, options) => { Object.assign(E.context, {Worker}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', E.context); return E.context.solveCraft(ctx, signal, options); };
   const recipe = {base: '1', rest: [82, C.start, C.targets, [], 'custom', {basePrice: 5}]};
   let sent, ended = 0;
   class Good { postMessage(m) { sent = m; setTimeout(() => this.onmessage({data: {id: 1, solved: {plan: {ok: true, expected: 1}}}}), 0); } terminate() { ended++; } }
   assert.equal((await run(Good, Object.assign(C, {recipe}))).plan.expected, 1); assert.equal(ended, 1);
   assert.equal(sent.args.base, '1'); assert.equal(sent.league, 'challenge'); assert.equal(sent.prices.basePrice, 5); assert.ok(sent.prices.byName['Regal Orb'] > 0);
+  // More time for a longer search goes along; only an answer from the worker may offer one, since on the page it would block.
+  assert.equal(sent.options, undefined); assert.equal((await run(Good, C, undefined, {maxMs: 60000})).aside, true); assert.equal(sent.options.maxMs, 60000); ended--;
   // Failing to start, failing to load and answering with an error all give the page's own answer.
   class NoStart { constructor() { throw Error('blocked'); } }
   class NoLoad { postMessage() { setTimeout(() => this.onerror({}), 0); } terminate() {} }
   class Broken { postMessage() { setTimeout(() => this.onmessage({data: {id: 1, error: 'x'}}), 0); } terminate() {} }
-  for (const W of [undefined, NoStart, NoLoad, Broken]) assert.ok((await run(W, C)).plan.expected > 50);
+  for (const W of [undefined, NoStart, NoLoad, Broken]) { const own = await run(W, C); assert.ok(own.plan.expected > 50); assert.equal(own.aside, undefined); }
   const stop = new AbortController(); class Slow { postMessage() {} terminate() { ended++; } }
   const waiting = run(Slow, C, stop.signal); stop.abort(); assert.equal(await waiting, null); assert.equal(ended, 2);
 });

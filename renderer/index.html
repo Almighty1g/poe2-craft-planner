@@ -970,34 +970,37 @@ function planAnswerHTML(recipe,desecration,shopping){
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`);
 }
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,
-// the page does the same work itself: slower to respond, same answer.
-function solveCraft(ctx,signal){
-  const here=()=>solverForPage(ctx);
+// the page does the same work itself: slower to respond, same answer. options: solverForPage's (more time for a longer search).
+// An answer from the worker says so (aside): only then can the page offer a search that takes a minute.
+function solveCraft(ctx,signal,options){
+  const here=()=>solverForPage(ctx,options);
   if(typeof Worker==="undefined"||!ctx.recipe) return Promise.resolve(here());
   return new Promise(resolve=>{
     let worker, over=false;
     const done=(value,fallback)=>{ if(over) return; over=true; if(worker) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
     try{
       worker=new Worker("solve-worker.js");
-      worker.onmessage=e=>done(e.data.solved,!e.data.solved);
+      worker.onmessage=e=>done(e.data.solved&&Object.assign(e.data.solved,{aside:true}),!e.data.solved);
       worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); done(null,true); };
       if(signal) signal.addEventListener("abort",()=>done(null,false),{once:true});
       const {loaded,byName,meta,rates,display,league,ts,basePrice}=PRICES;
-      worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice}});
+      worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice},options});
     }catch(error){ done(null,true); }
   });
 }
 // UI runs the same search in short async batches. A changed input cancels its stale result.
-async function planWithSim(ctx){
+// longer: the last craft and its tested strategies again (lastPlanned), to work the order out once more with a minute's time.
+let lastPlanned=null;
+async function planWithSim(ctx,longer){
   if(activeSimulation) activeSimulation.abort();
   const controller=new AbortController(), request=++planRun;
   activeSimulation=controller; STRAT=null; SIMRES=null; AUTOSIM=null; SOLVED=null; resetLedger();
   out.style.display="block";
-  out.innerHTML=`<div class="simbox"><h4>Testing crafting strategies…</h4><p class="legend" id="simprogress">Checking legal actions and comparing candidate policies.</p><button class="btn sm ghost" id="cancelsim">Cancel simulation</button></div>`;
+  out.innerHTML=`<div class="simbox"><h4>${longer?"Searching longer…":"Testing crafting strategies…"}</h4><p class="legend" id="simprogress">Checking legal actions and comparing candidate policies.</p><button class="btn sm ghost" id="cancelsim">Cancel simulation</button></div>`;
   const cancel=$("#cancelsim");
   if(cancel) cancel.onclick=()=>{controller.abort(); planRun++; activeSimulation=null; out.innerHTML=`<p class="legend">Simulation cancelled. Adjust the item or generate again.</p>`;};
   try{
-    const result=await autoSimulateAsync(ctx,{signal:controller.signal,onProgress:p=>{
+    const result=longer?longer.tested:await autoSimulateAsync(ctx,{signal:controller.signal,onProgress:p=>{
       if(request!==planRun||controller.signal.aborted)return;
       const node=$("#simprogress"); if(node) node.textContent=typeof p==="string"?p:"Testing strategies; you can cancel or change your inputs.";
     }});
@@ -1006,13 +1009,14 @@ async function planWithSim(ctx){
     // The order of steps worked out for this craft (craft-solver.js) becomes the answer; the tested strategy is kept
     // under it. The page gets one moment to show the note before the search starts.
     if(typeof solverForPage==="function"){
-      const note=$("#simprogress"); if(note) note.textContent="Working out the order of steps for this craft…";
+      const note=$("#simprogress"); if(note) note.textContent=`Working out the order of steps for this craft…${longer?" This can take up to a minute.":""}`;
       await new Promise(resolve=>setTimeout(resolve,0));
       if(request!==planRun||controller.signal.aborted)return;
-      const solved=await solveCraft(ctx,controller.signal);
+      const solved=await solveCraft(ctx,controller.signal,longer?{maxMs:60000}:undefined);
       if(request!==planRun||controller.signal.aborted)return;
-      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",
+      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",longer:!longer&&!!solved.aside,
         runes:ctx.runes===true?[...Object.values(AUGMENT_RUNES),ORBS.artificer.n]:[]});
+      lastPlanned={ctx,tested:result};
     }
     const choice=result.best||result.bestConditional;
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
@@ -1140,12 +1144,13 @@ $("#clearmine").addEventListener("click",()=>{
 });
 $("#pricesearch").addEventListener("input",renderPriceRows);
 $("#myprices").addEventListener("click",()=>{ const p=$("#pricebook"); p.style.display=p.style.display==="none"?"":"none"; renderPriceRows(); });
-// The button in an answer that opens the price boxes for what the plan had to skip.
+// The two buttons that can be in an answer: the price boxes for what it had to skip, and a longer search.
 out.addEventListener("click",e=>{
   if(e.target.closest(".typeprices")){
     $("#pricebook").style.display=""; $("#pricesearch").value=""; renderPriceRows();
     $("#pricebook").scrollIntoView({behavior:"smooth",block:"start"}); const box=$("#pricerows input"); if(box) box.focus({preventScroll:true});
   }
+  if(e.target.closest("#searchlonger") && lastPlanned) planWithSim(lastPlanned.ctx,lastPlanned);
 });
 $("#getprices").addEventListener("click",()=>getPrices(true));
 $("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; replan(); });
