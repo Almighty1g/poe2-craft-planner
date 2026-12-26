@@ -15,7 +15,8 @@ want. The export's config.json needs these tables:
     Mods                   columns Id, Level, GenerationType, Families
     ModFamily              column  Id
     Essences               column  BaseItemType
-    EssenceMods            columns Essence, OutcomeMods, OutcomeModWeights
+    EssenceMods            columns Essence, TargetItemCategory, Mod, OutcomeMods, OutcomeModWeights
+    EssenceTargetItemCategories  column ItemClasses
 
 Then run:
 
@@ -35,10 +36,12 @@ What is derived, and from where:
                    the side and the modifier families of what it adds (all of them are of modifier level 1)
     weightedEssences  EssenceMods: the essences that add one of several modifiers and for which the client has a weight
                    for each: the side and the modifier families of every outcome, with its weight
+    essences       EssenceMods: for each essence and alloy, by the item classes it is used on, what it adds: the side, the
+                   modifier level and the modifier families; where it adds one of several, each of them
 """
 import argparse, json, os, sys
 
-TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods"]
+TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories"]
 JEWELS = ["Ruby", "Emerald", "Sapphire", "Diamond"]
 SIDES = {1: "prefix", 2: "suffix"}      # Mods.GenerationType
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renderer", "client-facts.js")
@@ -83,7 +86,8 @@ def derive(export, patch):
     need(t["Mods"], "Mods", "Id", "Level", "GenerationType", "Families")
     need(t["ModFamily"], "ModFamily", "Id")
     need(t["Essences"], "Essences", "BaseItemType")
-    need(t["EssenceMods"], "EssenceMods", "Essence", "OutcomeMods", "OutcomeModWeights")
+    need(t["EssenceMods"], "EssenceMods", "Essence", "TargetItemCategory", "Mod", "OutcomeMods", "OutcomeModWeights")
+    need(t["EssenceTargetItemCategories"], "EssenceTargetItemCategories", "ItemClasses")
     item = lambda i: t["BaseItemTypes"][i]["Name"]
     cls = lambda i: t["ItemClasses"][i]["Name"]
 
@@ -133,6 +137,21 @@ def derive(export, patch):
             "weight": int(w),
         } for m, w in zip(r["OutcomeMods"], r["OutcomeModWeights"])]
 
+    def outcome(i):
+        m = t["Mods"][i]
+        return f'{SIDES[m["GenerationType"]]} {int(m["Level"])} {" + ".join(t["ModFamily"][f]["Id"] for f in m["Families"])}'
+
+    essences = {}
+    for r in t["EssenceMods"]:
+        on = ", ".join(cls(i) for i in t["EssenceTargetItemCategories"][r["TargetItemCategory"]]["ItemClasses"])
+        adds = [outcome(i) for i in ([r["Mod"]] if r["Mod"] is not None else r["OutcomeMods"])]
+        if not adds:
+            continue
+        row = essences.setdefault(item(t["Essences"][r["Essence"]]["BaseItemType"]), {})
+        if on in row:
+            sys.exit(f"EssenceMods: two rows for one essence and one kind of item ({on})")
+        row[on] = adds if len(adds) > 1 else adds[0]
+
     return {
         "patch": patch,
         "tables": TABLES,
@@ -142,6 +161,7 @@ def derive(export, patch):
         "bones": bones,
         "emotions": emotions,
         "weightedEssences": weighted,
+        "essences": {k: essences[k] for k in sorted(essences)},
     }
 
 

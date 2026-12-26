@@ -18,7 +18,7 @@ test('the facts file says where it came from: generator, patch and tables', () =
   assert.match(text, /Do not edit by hand/);
   assert.equal(F.patch, '1.0.0.5.3');
   assert.ok(text.includes('Patch ' + F.patch + '.'), 'the header names the same patch as the data');
-  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily', 'Essences', 'EssenceMods']));
+  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily', 'Essences', 'EssenceMods', 'EssenceTargetItemCategories']));
   assert.ok(fs.existsSync(path.join(repo, 'build_client_facts.py')), 'the generator is in the repository');
 });
 
@@ -115,6 +115,37 @@ test('essences that add one of several modifiers with a weight for each: the Aby
   const shown = Object.fromEntries(Object.entries(F.weightedEssences).map(([name, list]) => [name, [...list].map(o => `${o.side} ${o.families} ${o.weight}`)]));
   assert.deepEqual(shown, {'Essence of the Abyss': ['prefix EssenceAbyss 50', 'suffix EssenceAbyss 50'],
     'Perfect Essence of the Infinite': ['suffix PercentageStrength 50', 'suffix PercentageDexterity 50', 'suffix PercentageIntelligence 50']});
+});
+
+// What an essence or alloy adds to a base, by the client: [side, modifier level, families].
+const byClient = (name, base) => Object.entries(F.essences[name] || {}).filter(([on]) => on.split(', ').some(c => clientClass(base.name).includes(c))).flatMap(([, adds]) => [adds].flat()).map(x => { const [, side, level, families] = /^(\S+) (\d+) (.*)$/.exec(x); return {side, level: Number(level), families: families.split(' + ').sort().join(' + ')}; });
+
+test('every modifier that an essence or alloy gives is on the side, of the level and of the families that the client has for it', () => {
+  // The modifiers that only an essence gives come from nowhere else in the data, so a wrong side goes unnoticed: Perfect Essence of Sorcery
+  // was a suffix on 12 bases.
+  let outcomes = 0; const only = new Set(), wrong = [];
+  for (const base of Object.values(E.BASES)) { if (base.jewel) continue;
+    for (const m of base.mods) for (const e of m.ess || []) {
+      const mine = {side: m.type, level: e.lvl, families: [...m.groups].sort().join(' + ')}, client = byClient(e.n, base); outcomes++; if (m.essOnly) only.add(`${m.id} ${base.name}`);
+      if (!client.some(c => c.side === mine.side && c.level === mine.level && c.families === mine.families)) wrong.push(`${e.n} on ${base.name}: ${JSON.stringify(mine)}, by the client ${JSON.stringify(client)}`);
+    } }
+  assert.deepEqual(wrong, []); assert.ok(outcomes > 1900 && only.size > 580, `${outcomes} outcomes, ${only.size} modifiers that nothing else gives`);
+  const sorcery = Object.values(E.BASES).flatMap(b => b.mods.filter(m => (m.ess || []).some(e => e.n === 'Perfect Essence of Sorcery')).map(m => [b.name, m.type])); assert.equal(sorcery.length, 12); assert.ok(sorcery.every(([, side]) => side === 'prefix'));
+  // Known gaps, of no harm: outcomes the client has and the data has not. A plan does without them. (A trap is no base here.)
+  const have = new Set(Object.values(E.BASES).flatMap(b => b.mods.flatMap(m => (m.ess || []).flatMap(e => clientClass(b.name).map(c => `${e.n}|${c}`))))), gaps = Object.entries(F.essences).flatMap(([n, rows]) => Object.keys(rows).flatMap(on => on.split(', ')).filter(c => c !== 'Traps' && !have.has(`${n}|${c}`)).map(c => `${n}: ${c}`));
+  assert.deepEqual(sorted(gaps), sorted(['Essence of Hysteria: Gloves', ...['Lesser Essence of Sorcery', 'Essence of Sorcery', 'Greater Essence of Sorcery'].flatMap(n => ['Wands', 'Staves', 'Foci'].map(c => `${n}: ${c}`))]));
+});
+
+test('build_data.py holds those modifiers against the client facts itself, so a refresh keeps them right', {skip: spawnSync('python3', ['--version']).status !== 0 && 'no Python here'}, () => {
+  // (The script's own functions on a text given to it; nothing is written.)
+  const code = 'import sys, build_data as B\nsys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")\ntext = sys.stdin.read()\nprint("=====" + B.render(B.fix_essences(B.add_emotions(B.bases_of(text))), text.split("downloaded on ")[1][:10]), end="")';
+  const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8'), again = text => { const r = spawnSync('python3', ['-B', '-c', code], {cwd: repo, encoding: 'utf8', input: text, maxBuffer: 1 << 26}); assert.equal(r.status, 0, r.stderr); const [out, made] = r.stdout.split('====='); return {out, text: made}; };
+  assert.ok(again(data).text === data, 'the data in the repository is what the script makes of it');
+  // The three that Craft of Exile's file has wrong, put back as they are there.
+  const at = data.indexOf('const BASES = ') + 14, B = JSON.parse(data.slice(at, data.lastIndexOf(';'))), wand = Object.values(B).find(b => b.name === 'Wand'), ring = Object.values(B).find(b => b.name === 'Ring'), belt = Object.values(B).find(b => b.name === 'Belt');
+  const spells = wand.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Perfect Essence of Sorcery')); spells.type = 'suffix'; const swift = ring.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Swift Alloy')); swift.groups = ['IncreasedAttackSpeed'];
+  belt.mods.push({id: 'x', name: 'Flasks gain # charges per Second', type: 'suffix', groups: ['FlaskChargeGeneration'], tags: [], tiers: [{t: 'T1', ilvl: 45, weight: 0, val: 'Flasks gain 0.75–1 charges per Second'}], ess: [{n: 'Swift Alloy', lvl: 45, kind: 'r', alt: false, ti: 0}], essOnly: true});
+  const fixed = again(data.slice(0, at) + JSON.stringify(B) + ';\n'); const parsed = text => JSON.parse(text.slice(text.indexOf('const BASES = ') + 14, text.lastIndexOf(';'))); assert.deepEqual(parsed(fixed.text), parsed(data)); assert.match(fixed.out, /side from the client: \+# to Level of all Spell Skills on Wand: prefix, not suffix/); assert.match(fixed.out, /families from the client: #% increased Attack Speed on Ring/); assert.match(fixed.out, /left out, not in the client's table: Flasks gain # charges per Second on Belt/);
 });
 
 test('Orb of Alchemy text: a Normal or Magic item, and a Magic item loses its affixes', () => {
