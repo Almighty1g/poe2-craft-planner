@@ -591,6 +591,8 @@ test('an Unrevealed Desecrated modifier on the side where the wanted one cannot 
   // The step that puts it there says what it is; revealed, or taken away, it is an item like any other again.
   const M = G.M, mark = G.states.find(s => s !== 'dead' && s.am === 'prefix'), bone = [...G.menu].find(a => a.kind === 'desecrate' && a.side === 'mark'), [[, there, why]] = E.solverOutcomes(M, mark, bone); assert.deepEqual([there.u, there.hd, there.jd.prefix, there.am], [0, 1, 1, '']); assert.match(why, /an Unrevealed Desecrated prefix that was not asked for in place of the Mark/);
   for (const a of G.menu) for (const [p, u] of E.solverOutcomes(M, there, a) || []) if (u !== 'dead' && !['restart', 'rebuy'].includes(a.kind)) { assert.ok(p > 0); assert.equal(u.hd, u.jd.prefix + u.jd.suffix, `${E.solverStepText(a)}: gone with it`); }
+  // A revealed desecrated prefix in its place makes another item, and the search keeps them apart.
+  const shown = E.context.solverClone(there); shown.hd = 0; assert.notEqual(E.solverKey(shown), E.solverKey(there));
 });
 
 test('every step that changes an item before the reveal is marked as not confirmed, and no other', () => {
@@ -602,10 +604,10 @@ test('every step that changes an item before the reveal is marked as not confirm
   assert.ok(['exalt', 'chaos', 'annul', 'fracture', 'reveal', 'restart', 'rebuy'].every(k => kinds[k]), Object.keys(kinds).join(', '));
 });
 
-test('on random crafts that are after a desecrated modifier, with a chance for the reveal (until 30 have a plan), the plan plays out cleanly and lists what the rules give', t => {
+test('on random crafts that are after a desecrated modifier, with a chance for the reveal (until 30 have a plan and 20 steps with a bone, a reveal or Omen of Light were compared), the plan plays out cleanly and lists what the rules give', t => {
   // (About one random craft in sixteen has a desecrated modifier among its wanted ones; the others are passed over.)
   const E = engineFor('BUILTIN_LIKE'), tally = {}; let plans = 0, withBone = 0, exact = 0, desSteps = 0, drawn = 0;
-  for (let n = 0; n < 6000 && plans < 30; n++) {
+  for (let n = 0; n < 9000 && (plans < 30 || withBone < 15 || desSteps < 20); n++) {
     const seed = 9000 + n + SHIFT, craft = awkwardCraft(E, seed), R = prng(seed * 17 + 3);
     if (!craft.targets.some(x => x.des) && !craft.keepers.some(x => x.des)) continue;
     drawn++;

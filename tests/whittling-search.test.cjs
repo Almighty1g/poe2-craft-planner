@@ -51,7 +51,7 @@ test('an item says how the levels of its unwanted modifiers compare with those o
   // here again from the levels: the class of one or two unwanted modifiers whatever else is on the ring; of more of them the class of
   // the lowest, and how many are below each wanted modifier on the ring that can be removed.
   const R = prng(31 + SHIFT), at = (name, tier, extra) => E.sMod(ordinary(ring, name), tier, extra), wanted = [[], [at(FIRE, 0)], [at(COLD, 0)], [at(FIRE, 0), at(COLD, 2)], [at(FIRE, 0, {fractured: true})], [at(FIRE, 0), at(COLD, 1, {fractured: true})]];
-  const pool = ring.mods.filter(m => !m.des && !m.essOnly && ![FIRE, COLD].includes(m.name)).concat([ordinary(ring, COLD)]), says = mods => X.solverNoteData(M, X.solverPosition(M, rare(mods))), kinds = {}; let read = 0;
+  const pool = ring.mods.filter(m => !m.des && !m.essOnly && ![FIRE, COLD].includes(m.name)).concat([ordinary(ring, COLD)]), says = mods => X.solverNoteData(M, X.solverPosition(M, rare(mods))), kinds = {}, texts = new Map(), datas = new Map(); let read = 0, open = 0;
   while (read < 4000) {
     const on = pick(R, wanted), others = []; for (let n = 1 + Math.floor(R() * 4), k = 0; k < 20 && others.length < n; k++) { const m = pick(R, pool), tiers = m.tiers.map((t, i) => i).filter(i => m.tiers[i].ilvl <= 82 && (m.name !== COLD || i > 2)), o = E.sMod(m, pick(R, R() < 0.5 ? tiers.slice(0, 2) : tiers)); if (![...on, ...others].some(x => x.groups.some(g => o.groups.includes(g)))) others.push(o); }
     const mods = [...on, ...others]; if (E.simStateError(rare(mods), C.cap) || E.solverPosition(M, rare(mods)) === 'dead') continue; read++;
@@ -64,18 +64,24 @@ test('an item says how the levels of its unwanted modifiers compare with those o
     assert.equal(d.of, others.length, why); assert.deepEqual([...d.lowest].map(x => x.what).sort(), [...new Set(first.map(what))].sort(), why); assert.deepEqual({...d.range}, range(least), why);
     if (others.length < 3) { const mine = others.map(m => JSON.stringify({side: m.type, what: what(m), ...range(m)})).sort(); assert.deepEqual([...d.mods].map(m => JSON.stringify(m)).sort(), mine, why); assert.equal(d.counts, undefined); }
     else {
-      assert.equal(d.mods, undefined); assert.deepEqual([...d.counts].map(x => ({...x})), held.map(l => ({below: l, count: others.filter(m => lvl(m) < l).length})), why);
+      assert.equal(d.mods, undefined); assert.deepEqual([...d.counts].map(x => ({below: x.below, count: x.count})), held.map(l => ({below: l, count: others.filter(m => lvl(m) < l).length})), why);
+      // By kind as well: another prefix, another suffix, one in the way, one to be removed.
+      for (const x of d.counts) assert.deepEqual([...x.by].map(k => `${k.side} ${k.what}: ${k.count} of ${k.of}`).sort(), [...new Set(others.map(m => `${m.type} ${what(m)}`))].map(k => `${k}: ${others.filter(m => `${m.type} ${what(m)}` === k && lvl(m) < x.below).length} of ${others.filter(m => `${m.type} ${what(m)}` === k).length}`).sort(), why);
       if (held.length) assert.ok(text.startsWith(low.length === others.length ? `every unwanted modifier has a level below ${limit}` : low.length ? `${low.length} of ${others.length} unwanted modifiers ${low.length > 1 ? 'have' : 'has'} a level below ${limit}` : `no unwanted modifier has a level below ${limit}`), text); else assert.ok(text.startsWith('the lowest unwanted modifier '), text);
     }
     const kind = `${Math.min(3, others.length)}/${limit === Infinity ? 'none' : low.length ? 'low' : 'high'}`; kinds[kind] = (kinds[kind] || 0) + 1;
+    // Two items that read the same, or have the same data, are the same item to the plan.
+    const s = X.solverPosition(M, rare(mods)), key = E.solverKey(s), item = E.solverDescribe(M, s), data = key.split('~')[0] + JSON.stringify(d); if (/\(/.test(text) && d.counts && d.counts.some(x => x.count > 1 && x.count < others.length)) open++;
+    for (const [map, says] of [[texts, item], [datas, data]]) { if (!map.has(says)) map.set(says, key); assert.equal(map.get(says), key, `${says}: two items`); }
   }
+  assert.ok(open > 20, `${open} items on which it matters which modifiers are the low ones`);
   assert.ok(['1/none', '1/low', '1/high', '2/none', '2/low', '2/high', '3/none', '3/low', '3/high'].every(k => kinds[k] >= 10), JSON.stringify(kinds));
   // In words, for one and for two of them.
   const told = mods => X.solverNoteText(M, E.solverPosition(M, rare(mods)));
   assert.equal(told([at(FIRE, 0), at(MANA, 8)]), 'the unwanted prefix has a level below 60'); assert.equal(told([at(FIRE, 0), at(STORM, 1)]), 'the unwanted suffix has a level from 60 to 81'); assert.equal(told([at(COLD, 0), at(STORM, 1)]), 'the unwanted suffix has a level from 60 to 81');
   assert.equal(told([at(FIRE, 0), at(MANA, 8), at(STORM, 6)]), 'both unwanted modifiers have a level below 60'); assert.equal(told([at(FIRE, 0), at(MANA, 8), at(STORM, 0)]), 'the unwanted prefix has a level below 60, the unwanted suffix level 82 or higher'); assert.equal(told([at(FIRE, 0)]), '');
   const many = [at(MANA, 8), at(LIFE, 1), at(STORM, 1)]; assert.deepEqual(many.map(m => [X.modLevel(C, m) < 60, X.modLevel(C, m) < 82]), [[true, true], [true, true], [false, true]]);
-  assert.equal(told([at(FIRE, 0), at(COLD, 0), ...many]), `2 of 3 unwanted modifiers have a level below 60, all below 82; the lowest is another prefix or ${ordinary(ring, MANA).name}`); assert.equal(told([at(FIRE, 0), ...many]), `every unwanted modifier has a level below 82; the lowest has a level below 60 (another prefix or ${ordinary(ring, MANA).name})`); assert.equal(told(many), `the lowest unwanted modifier has a level below 60 (another prefix or ${ordinary(ring, MANA).name})`);
+  assert.equal(told([at(FIRE, 0), at(COLD, 0), ...many]), `2 of 3 unwanted modifiers have a level below 60 (another prefix, ${ordinary(ring, MANA).name}), all below 82; the lowest is another prefix or ${ordinary(ring, MANA).name}`); assert.equal(told([at(FIRE, 0), ...many]), `every unwanted modifier has a level below 82; the lowest has a level below 60 (another prefix or ${ordinary(ring, MANA).name})`); assert.equal(told(many), `the lowest unwanted modifier has a level below 60 (another prefix or ${ordinary(ring, MANA).name})`);
   // The search without levels knows nothing of it, and has no such step.
   assert.equal(G.M.lines, null); assert.ok(![...G.menu].some(whittles)); assert.ok([...H.menu].some(whittles)); assert.ok(H.positions > 2 * G.positions && H.positions < 15 * G.positions, `${G.positions} items, ${H.positions} with levels`);
 });
@@ -108,7 +114,7 @@ test('what a step makes of a note is what the levels behind it make of it: every
     const by = new Map(); for (const [c, p] of ways) { const n = N.noteOf(s, c, L); if (!by.has(n)) by.set(n, []); by.get(n).push([c, p]); }
     const rest = N.without(s, g), key = keys[pick(R, [0, 1])], fresh = key === keys[0] ? 0 : 1, wider = N.withOne(s, fresh), put = (c, x) => { const at = wider.kinds.indexOf(fresh); return [...c.slice(0, at), x, ...c.slice(at)]; };
     for (const [note, list2] of by) {
-      const classes = Array.from(N.fresh(s, note, key)); near(classes.reduce((a, b) => a + b, 0), 1, why, 1e-6); assert.ok(Array.from(draw(key).cls).every((q, x) => (q > 0) === (classes[x] > 0)), 'every class that can come by its weight is there');
+      const classes = Array.from(N.fresh(s, note, key).cls); near(classes.reduce((a, b) => a + b, 0), 1, why, 1e-6); assert.ok(Array.from(draw(key).cls).every((q, x) => (q > 0) === (classes[x] > 0)), 'every class that can come by its weight is there');
       const moved = new Map(), gone = new Map(), best = new Map(), came = new Map(), taken = new Map();
       for (const [c, p] of list2) {
         add(moved, N.noteOf(s, c, L2), p);
@@ -126,8 +132,8 @@ test('what a step makes of a note is what the levels behind it make of it: every
   assert.ok(checked > 400, `${checked} notes`);
   // Nothing an item has shown is forgotten. One or two unwanted modifiers keep their classes whatever comes or goes; of more of them the
   // class of the lowest stays, and how many lie below each wanted modifier that stays on the item.
-  const three = N.listOf([0, 0, 1]), wide = N.cutOf([1, 3]), narrow = N.cutOf([3]), note = N.noteOf(three, [2, 4, 5], wide); assert.deepEqual([...N.move(N.listOf([0, 1]), N.noteOf(N.listOf([0, 1]), [5, 4], narrow), narrow, wide)].map(x => [...x]), [[N.noteOf(N.listOf([0, 1]), [5, 4], wide), 1, true]]);
-  assert.deepEqual([...N.move(three, note, wide, narrow)].map(x => [...x]), [[N.noteOf(three, [2, 4, 5], narrow), 1, true]], 'the lower of the two wanted ones goes: the numbers below the other one are known'); for (const [n] of N.move(three, N.noteOf(three, [2, 4, 5], narrow), narrow, wide)) assert.equal(N.least(three, n), 2, 'and when it comes back the lowest one is still where it was');
+  const three = N.listOf([0, 0, 1]), wide = N.cutOf([1, 3]), narrow = N.cutOf([3]), note = N.noteOf(three, [2, 4, 5], wide); assert.deepEqual([...N.move(N.listOf([0, 1]), N.noteOf(N.listOf([0, 1]), [5, 4], narrow), narrow, wide)].map(x => [...x]), [[N.noteOf(N.listOf([0, 1]), [5, 4], wide), 1]]);
+  assert.deepEqual([...N.move(three, note, wide, narrow)].map(x => [...x]), [[N.noteOf(three, [2, 4, 5], narrow), 1]], 'the lower of the two wanted ones goes: the numbers below the other one are known'); for (const [n] of N.move(three, N.noteOf(three, [2, 4, 5], narrow), narrow, wide)) assert.equal(N.least(three, n), 2, 'and when it comes back the lowest one is still where it was');
   // One of the starting item's modifiers that are to be removed is most likely the very one it started with: a Lightning Resistance of level 13.
   const mine = M.btypes.findIndex(b => b.name === STORM); assert.ok(mine >= 0 && prior(mine + 2).cls[M.lv.classOf(13)] > 0.9);
   // Which of two in one class is the lower one: from their levels. By hand for the other prefixes and suffixes in the first class.
@@ -136,8 +142,10 @@ test('what a step makes of a note is what the levels behind it make of it: every
 
 // Every item of a small base with at most two unwanted modifiers, each of them on a side and a level that no other has (but for one pair
 // of the same level; and a tier of the wanted suffix that is too low is of one kind with another modifier of its group, w0): there the note says all there is to know, and the chances of the search have to be the rules' own to the last one.
+// The modifiers have very different weights. So the chance of a wanted one hangs on which others are on the item (with s0 on it, of weight
+// 300, more than twice that with s1), and the average that the search without levels takes would be wrong on every item.
 test('where a note tells the modifiers apart, every step has exactly the chances of the rules: what comes, what goes, and what the omen takes', () => {
-  const E = createEngine(), base = madeUpBase('Ring', [['p0', 'prefix', [[8, 100]]], ['p1', 'prefix', [[20, 100]]], ['p2', 'prefix', [[31, 100]]], ['p3', 'prefix', [[66, 100]]], ['s0', 'suffix', [[14, 100]]], ['s1', 'suffix', [[20, 100]]], ['s2', 'suffix', [[52, 100]]], ['s3', 'suffix', [[75, 100]]], ['W0', 'suffix', [[70, 50], [40, 100], [37, 80], [3, 200]], {groups: ['w0']}], ['w0', 'suffix', [[58, 40], [33, 60]], {groups: ['w0']}], ['W1', 'prefix', [[60, 80]]]]), marks = E.markToolsFor(base), mod = id => base.mods.find(m => m.id === id), flat = (id, tier = 0) => E.flatten(mod(id), tier);
+  const E = createEngine(), base = madeUpBase('Ring', [['p0', 'prefix', [[8, 100]]], ['p1', 'prefix', [[20, 250]]], ['p2', 'prefix', [[31, 100]]], ['p3', 'prefix', [[66, 40]]], ['s0', 'suffix', [[14, 300]]], ['s1', 'suffix', [[20, 20]]], ['s2', 'suffix', [[52, 100]]], ['s3', 'suffix', [[75, 60]]], ['W0', 'suffix', [[70, 50], [40, 100], [37, 80], [3, 200]], {groups: ['w0']}], ['w0', 'suffix', [[58, 40], [33, 60]], {groups: ['w0']}], ['W1', 'prefix', [[60, 80]]]]), marks = E.markToolsFor(base), mod = id => base.mods.find(m => m.id === id), flat = (id, tier = 0) => E.flatten(mod(id), tier);
   setPrices(E, {'Exalted Orb': 1, [OMEN]: 2, 'Orb of Annulment': 5, 'Omen of Dextral Annulment': 3, 'Chaos Orb': 1, 'Greater Chaos Orb': 2, 'Omen of Sinistral Erasure': 3, 'Fracturing Orb': 60, [marks.plain]: 5, [marks.greater]: 9}, {}); const C = Object.assign(E.planContext(base, [flat('W1')], [flat('p2')], [flat('W0', 1)], 82, 'rare', 'finish', {leftovers: true, startPrice: 40}), {league: 'challenge'}), {H, M} = withLevels(E, C);
   const at = (id, tier = 0, extra) => E.sMod(mod(id), tier, extra), unwanted = [at('p0'), at('p1'), at('p2'), at('p3'), at('s0'), at('s1'), at('s2'), at('s3'), at('W0', 2), at('W0', 3), at('w0', 0), at('w0', 1)], wanted = [[], [at('W1')], [at('W0', 0)], [at('W0', 1), at('W1')], [at('W1', 0, {fractured: true})], [at('W0', 0, {fractured: true}), at('W1')]], kinds = {}; let items = 0;
   for (const on of wanted) for (let i = 0; i < unwanted.length; i++) for (let k = i; k < unwanted.length; k++) {
@@ -155,14 +163,46 @@ test('where a note tells the modifiers apart, every step has exactly the chances
 // The same for a group with two modifiers: p3 and s4, one on either side, cannot be on one ring, nor can p1 and p5.
 test('a new modifier is none that the ring keeps away: with p3 on it, whose group has a suffix as well, that suffix does not come', () => {
   const E = createEngine(), base = madeUpBase('Ring', [['p0', 'prefix', [[8, 100]]], ['p1', 'prefix', [[20, 100]]], ['p3', 'prefix', [[66, 100]]], ['p5', 'prefix', [[35, 100]], {groups: ['gp1']}], ['s0', 'suffix', [[14, 100]]], ['s1', 'suffix', [[25, 100]]], ['s4', 'suffix', [[47, 100]], {groups: ['gp3']}], ['W', 'suffix', [[70, 50]]]]), flat = id => E.flatten(base.mods.find(m => m.id === id), 0); setPrices(E, {'Exalted Orb': 1, 'Chaos Orb': 1, [OMEN]: 2}, {});
-  const C = Object.assign(E.planContext(base, [], [], [flat('W')], 82, 'normal', 'custom', {leftovers: true, basePrice: 1}), {league: 'challenge'}), {M} = withLevels(E, C), N = M.notes, {classOf} = M.lv, key = E.context.solverDrawKey(M, 'suffix', 0, 0, 1), shares = on => N.fresh(N.listOf([0]), classOf(on), key), third = [14, 25, 47].map(l => [l, 1 / 3]);
+  const C = Object.assign(E.planContext(base, [], [], [flat('W')], 82, 'normal', 'custom', {leftovers: true, basePrice: 1}), {league: 'challenge'}), {M} = withLevels(E, C), N = M.notes, {classOf} = M.lv, key = E.context.solverDrawKey(M, 'suffix', 0, 0, 1), shares = on => N.fresh(N.listOf([0]), classOf(on), key).cls, third = [14, 25, 47].map(l => [l, 1 / 3]);
   for (const [l, p] of third) near(shares(8)[classOf(l)], p, `level ${l} beside p0`, 1e-6); for (const [l] of third) near(shares(66)[classOf(l)], l === 47 ? 0 : 1 / 2, `level ${l} beside p3`, 1e-6);
-  // Which levels can come whatever the others on the ring are (a plan must not wait for any other, see solverEnds): with nothing on it all
-  // three; with a prefix, which may be p3, not that of s4; with a suffix on it none, because it may be the only one of its level.
-  const sure = (kx, ky) => { const by = new Map([...N.add(N.listOf([]), 0, 1, E.context.solverDrawKey(M, 'suffix', 0, kx, ky), N.cutOf([]))].map(([c, , s]) => [c, s])); return third.map(([l]) => by.get(classOf(l))); }; assert.deepEqual([sure(0, 0), sure(0, 1), sure(1, 0)], [[true, true, true], [true, true, false], [false, false, false]]);
+  // (Not quite nothing: which groups go together through a third is not known here, and what is left out altogether no plan foresees.)
+  assert.ok(shares(66)[classOf(47)] > 0);
+  // A second prefix that the note does not list (it is crafted, or fractured): it may be p3, so s4 comes less often than s0 and s1. It takes
+  // nothing off the suffixes themselves. And the weight of all three is then less than with p0 alone.
+  const two = N.fresh(N.listOf([0]), classOf(8), E.context.solverDrawKey(M, 'suffix', 0, 0, 2)); near(two.cls[classOf(14)], two.cls[classOf(25)]); assert.ok(two.cls[classOf(47)] < 0.3 && two.cls[classOf(14)] > 0.35, [14, 25, 47].map(l => two.cls[classOf(l)]).join(' '));
+  // How much of the others is left, against the average (room): with p0 on the ring all three suffixes, with p3 two of them. The average, over
+  // the four prefixes by weight: 100 of 400 are p3.
+  near(N.fresh(N.listOf([0]), classOf(8), key).room, 300 / (300 - 100 / 4), 'p0', 1e-6); near(N.fresh(N.listOf([0]), classOf(66), key).room, 200 / (300 - 100 / 4), 'p3', 1e-6);
+  // Of which levels one comes for certain, whatever the others on the ring are (a plan must not wait for any other, see solverEnds): with
+  // nothing on it any of the three; with a prefix, which may be p3, not that of s4; with a suffix on it no single one, for it may be the only
+  // one of its level, but one of any two; with one on each side the two of s0 and s1, not those of s1 and s4, which may both be taken.
+  const sure = (kx, ky, ...levels) => { const good = []; for (const l of levels) good[classOf(l)] = true; return M.lv.comesFor(E.context.solverDrawKey(M, 'suffix', 0, kx, ky), [], good); }, each = (kx, ky) => [[14], [25], [47], [14, 25], [25, 47], [14, 25, 47]].map(l => sure(kx, ky, ...l));
+  assert.deepEqual([each(0, 0), each(0, 1), each(1, 0), each(1, 1)], [[true, true, true, true, true, true], [true, true, false, true, true, true], [false, false, false, true, true, true], [false, false, false, true, false, true]]);
   // And with p1, which the search follows by name because it is to be removed: p5 does not come beside it.
-  const D = Object.assign(E.planContext(base, [], [flat('p1')], [flat('W')], 82, 'rare', 'finish', {leftovers: true, startPrice: 10}), {league: 'challenge'}), {M: K} = withLevels(E, D), kind = K.btypes.findIndex(b => b.name === 'mod p1') + 2, top = E.context.solverDrawKey(K, 'prefix', 0, 0, 0), beside = K.notes.fresh(K.notes.listOf([kind]), K.lv.classOf(20), top), alone = K.notes.fresh(K.notes.listOf([]), 0, top); assert.ok(kind > 1);
+  const D = Object.assign(E.planContext(base, [], [flat('p1')], [flat('W')], 82, 'rare', 'finish', {leftovers: true, startPrice: 10}), {league: 'challenge'}), {M: K} = withLevels(E, D), kind = K.btypes.findIndex(b => b.name === 'mod p1') + 2, top = E.context.solverDrawKey(K, 'prefix', 0, 0, 0), beside = K.notes.fresh(K.notes.listOf([kind]), K.lv.classOf(20), top).cls, alone = K.notes.fresh(K.notes.listOf([]), 0, top).cls; assert.ok(kind > 1);
   for (const l of [8, 35, 66]) { near(alone[K.lv.classOf(l)], 1 / 3, `level ${l} on a ring without another prefix`, 1e-6); near(beside[K.lv.classOf(l)], l === 35 ? 0 : 1 / 2, `level ${l} beside p1`, 1e-6); }
+  // So no plan may wait for a prefix of level 35 while p1 is there; nor where a crafted modifier of the starting item keeps p5 out (held).
+  const one = K.notes.listOf([kind]), none = K.notes.listOf([]), waits = (list, held) => { const [asks] = K.notes.coming(list, K.lv.classOf(20), 0, top, K.notes.cutOf([]), note => note, 0, held); return asks(note => (list.n ? K.notes.pairOf(note)[0] : note) === K.lv.classOf(35)); };
+  assert.equal(one.gone.length, 1); assert.deepEqual([waits(none, []), waits(one, []), waits(none, one.gone)], [true, false, false]);
+  // The step's own chances know already that p1 keeps p5 out, so that is no part of the room.
+  near(K.notes.fresh(one, K.lv.classOf(20), top).room, 1, 'the room beside p1', 1e-6);
+});
+
+test('the levels that a note does not tell are guessed from the orbs that the plan rolls with, a tenth of them without a minimum', () => {
+  const {E, C, ring} = largeRing({'Greater Chaos Orb': 13, 'Greater Exalted Orb': 1.2, 'Omen of Greater Exaltation': undefined}), X = E.context, G = E.solverGraph(C), R = E.solverSolve(G, null, {}), rolls = Array.from(X.solverRolls(R)), levels = [...G.M.levels]; assert.deepEqual(levels, [0, 35, 44, 50, 70]);
+  // How often each orb is used, by the plan's own counts: each of them adds one modifier.
+  const counts = E.solvePlan(C, {levels: false}).expectedCounts, all = Object.entries(counts).filter(([n]) => /(Chaos|Exalted) Orb$/.test(n)), sum = all.reduce((s, [, v]) => s + v, 0), of = re => all.filter(([n]) => re.test(n)).reduce((s, [, v]) => s + v, 0) / sum; assert.ok(of(/^Greater /) > 0.2 && of(/^(Chaos|Exalted)/) > 0 && of(/^Perfect /) > 0, JSON.stringify(counts)); assert.ok(!Object.keys(counts).some(n => /Alchemy|Regal|Greater Exaltation/.test(n)));
+  near(rolls[0], 0.1 + 0.9 * of(/^(Chaos|Exalted)/)); near(rolls[1], 0.9 * of(/^Greater /)); near(rolls[3], 0.9 * of(/^Perfect /)); near(rolls.reduce((a, b) => a + b, 0), 1);
+  // The guess for another prefix, worked out here again: at each minimum level its share of the pool there, each draw by the plan's share of it.
+  const M = X.solverLines(G.M, 7, rolls), plain = X.solverLines(G.M, 7), own = ring.mods.filter(m => !m.des && !m.essOnly), others = own.filter(m => m.type === 'prefix' && !M.T.some(t => t.groups.some(g => m.groups.includes(g))) && !M.mustGo.has(m.id)), want = new Float64Array(M.lv.top + 1);
+  levels.forEach((L, k) => { const pool = own.reduce((s, m) => s + X.eligibleTiers(m, L, 82).reduce((q, {t}) => q + t.weight, 0), 0); for (const m of others) for (const {t} of X.eligibleTiers(m, L, 82)) want[M.lv.classOf(t.ilvl)] += rolls[k] * t.weight / pool; }); const total = want.reduce((a, b) => a + b, 0);
+  M.lv.prior(0).cls.forEach((p, c) => near(p, want[c] / total, `class ${c}`)); assert.ok(M.lv.prior(0).cls[1] < 0.9 * plain.lv.prior(0).cls[1], 'fewer low ones than plain orbs give'); assert.ok(M.lv.prior(0).cls[1] > 0);
+});
+test('one of the starting item\'s modifiers that the data does not know is among the others, and its level is taken to be above all lines', () => {
+  // Nobody knows the level of "old", so the omen must not count on it: it stands above every line, where no modifier of this base is.
+  const E = createEngine(), base = madeUpBase('Ring', [['p0', 'prefix', [[45, 100]]], ['p1', 'prefix', [[52, 100]]], ['s0', 'suffix', [[44, 100]]], ['s1', 'suffix', [[61, 100]]], ['W', 'suffix', [[70, 50]]]]), other = madeUpBase('Ring', [['old', 'suffix', [[3, 100]]]]), flat = (b, id) => E.flatten(b.mods.find(m => m.id === id), 0); setPrices(E, {'Exalted Orb': 1, 'Chaos Orb': 2, [OMEN]: 1, 'Orb of Annulment': 9}, {});
+  const C = Object.assign(E.planContext(base, [], [flat(other, 'old'), flat(base, 'p0'), flat(base, 'p1')], [flat(base, 'W')], 82, 'rare', 'finish', {leftovers: false, startPrice: 400}), {league: 'challenge'}), {M} = withLevels(E, C), top = M.lv.top, others = M.lv.draw(E.context.solverDrawKey(M, 'suffix', 0, 0, 0)).cls; assert.deepEqual([others[top], M.lv.classOf(E.context.modLevel(C, E.craftStart(C).mods.find(m => m.id === 'old')))], [0, top]); assert.ok(M.lv.prior(1).cls[top] > 0.05 && M.lv.prior(1).cls[top] < 0.2, `${M.lv.prior(1).cls}`);
+  const plan = E.solvePlan(C), real = onFullItems(E, C, plan); assert.deepEqual(real.endless, []); assert.ok(Math.abs(real.cost / plan.expected - 1) < 0.03, `${plan.expected} by the number, ${real.cost} on real items`);
 });
 
 // ---------- the step ----------
@@ -312,6 +352,21 @@ test('does a plan end whatever is hidden: any thing that can go or come may lead
   assert.equal(ends([[[[1]]]]), true, 'it leads to the finished one'); assert.equal(ends([[[[2]]]]), false, 'it leads back');
   assert.equal(ends([[[[2]]], [[[1]]]]), true, 'two things can come, and one of them leads on'); assert.equal(ends([[[[1]], [[2]]]]), false, 'the levels can lie in two ways, and one of them does not lead on');
   assert.equal(ends([[[[1], [2]]]]), true, 'two alike can go, and one of them leads on'); assert.equal(ends([[[[1, 2]]]]), false, 'two notes can follow, and one of them does not lead on'); assert.equal(ends([[]]), false);
+  // An entry of the first list can be a question instead: do the places that lead on take in one that comes for certain?
+  let asked = 0; assert.equal(ends([ok => { asked++; return ok(1) && !ok(2); }]), true); assert.ok(asked > 0); assert.equal(ends([ok => ok(2)]), false);
+});
+
+test('which of two alike the omen takes is as it is: the plan has to lead on from every one of them, not from any', () => {
+  const {E, C} = largeRing({[OMEN]: 60}), {H, M} = withLevels(E, C), {flat} = H, at = H.menu.findIndex(whittles); let several = 0, single = 0;
+  for (let i = 0; i < H.base.length; i++) for (let u = flat.from[i]; u < flat.from[i + 1]; u++) { if (flat.m[u] !== at) continue; const to = Array.from(flat.to.subarray(flat.edge[u], flat.edge[u + 1])).sort((a, b) => a - b), hidden = H.hidden(i, at); assert.deepEqual([hidden.length, hidden[0].length, hidden[0][0].length], [1, 1, 1]); const all = [...new Set(hidden[0][0][0])].sort((a, b) => a - b); assert.deepEqual(all, to); if (all.length > 1) several++; else single++; }
+  assert.ok(several > 100 && single > 100, `${several} items where the omen can take one of several, ${single} others`);
+});
+test('where a plan may not end whatever is left out, the last resort does without the omen on those items, and is no finished search', () => {
+  // The check is made to complain about one item with the omen again and again, five times in all.
+  const {E, C} = ringCraft({[OMEN]: 60}), X = E.context, real = X.solverEnds, free = E.solvePlan(C); assert.ok(uses(free) && free.converged); let asked = 0, last = null;
+  X.solverEnds = S => { asked++; if (asked > 5) return real(S); const on = [...S.taken.keys()].filter(i => S.choice[i] && whittles(S.menu[S.choice[i].m])); last = asked <= 5 && on.length ? on[0] : last; return on.slice(0, 1); };
+  const plan = E.solvePlan(C); X.solverEnds = real; assert.ok(asked > 5 && last != null, `${asked} times`); const S = plan.solution; assert.ok(S.flat, 'a plan of the search with levels');
+  assert.ok(S.choice[last] == null || !whittles(S.menu[S.choice[last].m]), 'not the omen there'); assert.deepEqual([plan.converged, plan.provenCheapest, S.converged], [false, false, false]); assert.deepEqual([...real(S)], []); assert.ok(plan.expected > free.expected && plan.expected < E.solvePlan(C, {levels: false}).expected * (1 + 1e-9));
 });
 
 // Small made-up rings: three or four other prefixes and suffixes of one weight and any level, one to three wanted modifiers.
@@ -323,6 +378,23 @@ function smallRing(R) {
   for (const m of base.mods) if (!m.id.startsWith('W') && R() < 0.5 && [...keep, ...junk].filter(x => x.type === m.type).length < 3) junk.push(flat(m.id)); if (!junk.length || ['prefix', 'suffix'].some(x => [...keep, ...add].filter(m => m.type === x).length > 3)) return null;
   const C = Object.assign(E.planContext(base, keep, junk, add, 82, 'rare', 'finish', {leftovers: R() < 0.6, startPrice: pick(R, [10, 60, 400])}), {league: 'challenge'}); return E.craftGoalError(C) ? null : {E, C, what: mods.map(([id, , t]) => `${id}:${t.map(x => x[0]).join('/')}`).join(' ')};
 }
+// The check that a plan ends (solverEnds) asks of a step whether it can lead on from an item, whatever the note does not say (hidden, in
+// solverLevelGraph). Here every ring of a small base stands for its note, with all that is on it: a step that leads to one of two places
+// for certain, as the check has it, has to lead to one of them from every ring with that note. (s1 is of one group with p2, and s3,
+// which reads like s0, with p0, which has to go and is followed by name. On a few rings nothing can come at all: no step leads on there.)
+test('what the check counts on is so on every real item, whatever the levels are that a note does not tell', () => {
+  const E = createEngine(), X = E.context, base = madeUpBase('Ring', [['p0', 'prefix', [[10, 100]]], ['p1', 'prefix', [[30, 100]]], ['p2', 'prefix', [[66, 100]]], ['s0', 'suffix', [[20, 100]]], ['s1', 'suffix', [[47, 100]], {groups: ['gp2']}], ['s2', 'suffix', [[55, 100]]], ['s3', 'suffix', [[20, 100]], {groups: ['gp0']}], ['W0', 'prefix', [[70, 50], [40, 100]]], ['W1', 'suffix', [[60, 60], [25, 200]]]]), raw = id => base.mods.find(m => m.id === id), flat = (id, tier = 0) => E.flatten(raw(id), tier);
+  setPrices(E, {'Exalted Orb': 1, 'Chaos Orb': 1, 'Orb of Annulment': 5, 'Omen of Dextral Annulment': 4, 'Omen of Sinistral Erasure': 3, [OMEN]: 2, ...NEVER}, {}); const C = Object.assign(E.planContext(base, [], [flat('p0'), flat('s2')], [flat('W0', 1), flat('W1', 1)], 82, 'rare', 'finish', {leftovers: true, startPrice: 60}), {league: 'challenge'});
+  const {H, M} = withLevels(E, C), one = (id, tier = 0) => E.sMod(raw(id), tier), side = list => list.reduce((all, choices) => all.flatMap(l => [l, ...choices.map(m => [...l, m])]), [[]]).filter(l => l.length <= 3), sides = [side([[one('p0')], [one('p1')], [one('p2')], [one('W0'), one('W0', 1)]]), side([[one('s0')], [one('s1')], [one('s2')], [one('s3')], [one('W1'), one('W1', 1)]])], rings = new Map();
+  const placeOf = st => { const s = E.solverPosition(M, st); return s === 'dead' ? -1 : H.index.get(E.solverKey(s)); }; for (const p of sides[0]) for (const q of sides[1]) { const st = {rarity: 'rare', mods: [...p, ...q], corrupted: false, sanctified: false, mirrored: false}; if (E.simStateError(st, C.cap)) continue; const i = placeOf(st); if (i == null || i < 0 || H.done[i]) continue; if (!rings.has(i)) rings.set(i, []); rings.get(i).push(st); }
+  const says = (h, ok) => h.some(all => typeof all === 'function' ? all(ok) : all.length > 0 && all.every(any => any.some(l => l.every(ok)))), leads = (i, at, set) => says(H.hidden(i, at), j => H.base[j] < 0 ? leads(j, 0, set) : set.has(j)), seen = {rings: 0, steps: 0, one: 0, two: 0, open: 0};
+  for (const [i, list] of rings) { seen.rings += list.length; if (list.length < 2) continue; for (let u = H.flat.from[i]; u < H.flat.from[i + 1]; u++) { const at = H.flat.m[u], a = H.menu[at]; if (!['chaos', 'exalt', 'annul'].includes(a.kind)) continue; seen.steps++;
+    const to = list.map(st => { const no = E.craftRefusal(C, st, a); if (no) { assert.equal(no, 'empty_eligible_pool', E.solverStepText(a)); return new Set(); } return new Set(E.craftOutcomes(C, st, a).filter(o => o.p > 0).map(o => placeOf(E.craftResultState(st, o)))); }), all = [...new Set(to.flatMap(x => [...x]))].filter(j => j >= 0), what = (...js) => `${E.solverDescribe(M, H.stateAt(i))}; ${E.solverStepText(a)}; ${js.map(j => E.solverDescribe(M, H.stateAt(j))).join(' or ')}`;
+    const sure = new Set(); for (const j of all) { if (!leads(i, at, new Set([j]))) continue; sure.add(j); seen.one++; assert.ok(to.every(x => x.has(j)), what(j)); }
+    for (const j of all) for (const k of all) { if (j >= k || sure.has(j) || sure.has(k)) continue; if (leads(i, at, new Set([j, k]))) { seen.two++; assert.ok(to.every(x => x.has(j) || x.has(k)), what(j, k)); } else seen.open++; } } }
+  assert.ok(seen.rings > 200 && seen.steps > 100 && seen.one > 100 && seen.two > 20 && seen.open > 100, JSON.stringify(seen));
+});
+
 // By the chances of the search every plan ends. This one does not on nine real rings, all of them full: the omen takes the low suffix, the
 // only suffixes that can come are low as well, and so it never takes a prefix, which the plan waits for. The check finds that, and the plan
 // that is given out ends from every item.
@@ -333,10 +405,57 @@ test('a plan that would go round for ever on some real rings is found, and anoth
   const plan = E.solvePlan(C), real = onFullItems(E, C, plan); assert.ok(uses(plan)); assert.deepEqual([[...E.context.solverEnds(plan.solution)], real.endless], [[], []]); assert.ok(Math.abs(real.cost / plan.expected - 1) < 0.02, `${plan.expected} by the number, ${real.cost} on real items`);
 });
 
+// Mod s1 of the starting mace has to go, and is of one group with p0, of which the plan only knows "another prefix". While p0 is on a full
+// mace s1 cannot come back, and s0, the only other suffix, comes back for ever: a plan that counts on s1 to come never ends there.
+test('a modifier to be removed cannot come back while another of its group is on the item, and no plan waits for it', () => {
+  const E = createEngine(), base = madeUpBase('One Hand Mace', [['p0', 'prefix', [[72, 180], [4, 120]]], ['p1', 'prefix', [[76, 5], [14, 20]]], ['s0', 'suffix', [[76, 60], [3, 40]]], ['s1', 'suffix', [[78, 60], [16, 240]], {groups: ['gp0']}], ['W0', 'prefix', [[70, 50], [40, 100], [3, 200]]], ['W1', 'prefix', [[75, 100]]], ['W2', 'prefix', [[70, 50], [40, 100], [3, 200]]]]), flat = (id, tier) => E.flatten(base.mods.find(m => m.id === id), tier);
+  setPrices(E, {'Exalted Orb': 1, [OMEN]: 1, 'Orb of Annulment': 5, 'Omen of Sinistral Annulment': 4, 'Chaos Orb': 1, 'Omen of Dextral Erasure': 3, 'Fracturing Orb': 60}, {}); const C = Object.assign(E.planContext(base, [flat('W0', 1)], [flat('p1', 1), flat('s0', 0), flat('s1', 1)], [flat('W1', 0), flat('W2', 0)], 82, 'rare', 'finish', {leftovers: false, startPrice: 10}), {league: 'challenge'});
+  const {G, H} = withLevels(E, C), S = E.solverSolve(H, null, {upper: H.costsOf(E.solverSolve(G, null, {}))}); assert.ok(onFullItems(E, C, {solution: S}).endless.length > 0, 'the plan without the check'); assert.ok(E.context.solverEnds(S).length > 0, 'which finds it');
+  const plan = E.solvePlan(C), real = onFullItems(E, C, plan); assert.ok(uses(plan)); assert.deepEqual([[...E.context.solverEnds(plan.solution)], real.endless], [[], []]); assert.ok(Math.abs(real.cost / plan.expected - 1) < 0.03, `${plan.expected} by the number, ${real.cost} on real items`);
+});
+
+// The steps that might not end are left out and the plan is worked out again. On this ring the check named items with a single step (a
+// modifier that an Orb of Alchemy still owes): p0 or p1 can come, whichever is not there yet, and neither for certain, but one of them
+// does. With that step gone the item had none, passed for a finished one, and the ring cost 3.52 ex where it cannot be had below 12.87.
+const NEVER = {'Greater Exalted Orb': 1e7, 'Perfect Exalted Orb': 1e7, 'Fracturing Orb': 1e7};      // (no step at such a price)
+test('no plan costs less than it can: an item keeps its last step, and a plan below its own lower limit is not used', () => {
+  const E = createEngine(), base = madeUpBase('Ring', [['p0', 'prefix', [[19, 300]]], ['p1', 'prefix', [[29, 100]]], ['s0', 'suffix', [[56, 100]]], ['s1', 'suffix', [[33, 100]]], ['W', 'prefix', [[60, 60], [20, 200]]]]); setPrices(E, {'Exalted Orb': 1, 'Chaos Orb': 1, 'Orb of Annulment': 2, 'Orb of Transmutation': 0.1, 'Orb of Augmentation': 0.1, 'Regal Orb': 0.4, 'Orb of Alchemy': 0.6, [OMEN]: 3, ...NEVER}, {});
+  const C = Object.assign(E.planContext(base, [], [], [E.flatten(base.mods[4], 0)], 82, 'normal', 'custom', {leftovers: true, basePrice: 6}), {league: 'challenge'}), plan = E.solvePlan(C), least = plan.whittling.atBest, real = onFullItems(E, C, plan);
+  assert.ok(least > 12.8 && least < 12.9 && plan.expected >= least, `${plan.expected} ex, at least ${least}`); assert.equal(plan.provenCheapest, false); assert.deepEqual(real.endless, []); assert.ok(Math.abs(real.cost / plan.expected - 1) < 0.01, `${plan.expected} by the number, ${real.cost} on real items`);
+  // By its own number the plan with the omen saves three parts in a thousand here. Held against the rules it is off by more than that, so
+  // the one without it is the plan.
+  const own = E.solvePlan(C, {weigh: false}), without = E.solvePlan(C, {levels: false}), dearer = onFullItems(E, C, own); assert.ok(uses(own) && own.expected < 0.998 * without.expected && dearer.cost > without.expected, `${own.expected} by the number, ${dearer.cost} on real items; without the omen ${without.expected}`); assert.ok(!uses(plan)); near(plan.expected, without.expected); assert.equal(plan.weighed, null);
+  // What the check says of this ring: nothing, one of the two comes for certain. And were it to name every step of every item, each would
+  // still have one, and none would cost nothing.
+  const {G, H} = withLevels(E, C), upper = H.costsOf(E.solverSolve(G, null, {})), S = E.solverSolve(H, null, {upper}); assert.deepEqual([...E.context.solverEnds(S)], []);
+  const none = E.solverSolve(H, null, {upper, skip: new Set(Array.from({length: H.flat.steps}, (_, u) => u))}); assert.ok(none.certain); near(none.expected, S.expected); assert.ok(none.taken.every((u, i) => H.done[i] || u >= 0));
+  // So where the check names an item with a single step there is nothing to leave out: the last resort comes at once. (Here it is made to
+  // name one, once.)
+  const X = E.context, check = X.solverEnds; let asked = 0, single = null; X.solverEnds = T => { if (asked++) return []; const {from} = T.flat; single = [...T.taken.keys()].find(i => T.base[i] >= 0 && T.taken[i] >= 0 && from[i + 1] - from[i] === 1); return [single]; };
+  try { const last = E.solvePlan(C, {weigh: false}); assert.ok(single != null); assert.deepEqual([asked, last.converged], [2, false]); } finally { X.solverEnds = check; }
+  // The two safeguards by themselves. An item without a step: no cost, no plan. A search with levels that comes to less than the limit: the
+  // plan without the omen, and it says that there was no other.
+  const lost = E.solverSolve(Object.assign(Object.create(Object.getPrototypeOf(H)), H, {flat: {...H.flat, from: H.flat.from.map(() => 0)}, safe: H.safe.map((x, i) => i === 1 ? 0 : x)}), null, {}); assert.deepEqual([lost.certain, lost.expected, lost.converged], [false, Infinity, false]);
+  const ring = ringCraft({[OMEN]: 60}), g = ring.E.solverGraph(ring.C), R = ring.E.solverSolve(g, null, {}), level = ring.E.context.solverLevelGraph(g, {lines: 7}); level.wanted = level.M.wanted; const honest = ring.E.context.solverWithOmen(g, R, {graphs: [level]}); assert.ok(honest.R !== R && honest.whittling.searched && !honest.whittling.refused);
+  level.done = level.done.map((x, i) => x || (i !== level.start && !level.through[i])); level.safe = level.safe.map(() => 1); const cheap = ring.E.context.solverWithOmen(g, R, {graphs: [level]}); assert.equal(cheap.R, R); assert.equal(cheap.whittling.refused, true);
+});
+test('small made-up rings from a fresh base: every plan costs at least what its own lower limit says, has a first step, and every try ends', t => {
+  const R = prng(7368 + SHIFT), tally = {crafts: 0, used: 0, limit: 0, refused: 0}, lvl = () => 1 + Math.floor(R() * 58), some = (p, v) => R() < p ? v : undefined;
+  while (tally.crafts < 250) {
+    const E = createEngine(), wants = pick(R, [1, 1, 2]), tiers = [], mods = [['p', 'prefix'], ['s', 'suffix']].flatMap(([x, side]) => Array.from({length: pick(R, [2, 3, 4])}, (_, i) => [x + i, side, [[lvl(), pick(R, [100, 300])]]])); for (let i = 0; i < wants; i++) { const two = R() < 0.5; mods.push(['W' + i, pick(R, ['prefix', 'suffix']), two ? [[60, 60], [20, 200]] : [[60, pick(R, [50, 100])]]]); tiers.push(two ? pick(R, [0, 1]) : 0); }
+    const base = madeUpBase('Ring', mods); setPrices(E, {'Exalted Orb': 1, 'Chaos Orb': pick(R, [1, 4]), 'Orb of Annulment': pick(R, [2, 12]), 'Orb of Transmutation': 0.1, 'Orb of Augmentation': 0.1, 'Regal Orb': 0.4, 'Orb of Alchemy': some(0.8, 0.6), [OMEN]: pick(R, [0.5, 3]), ...NEVER, 'Fracturing Orb': pick(R, [2, 60, 1e7]), 'Omen of Greater Exaltation': some(0.5, 1.5), 'Omen of Sinistral Annulment': some(0.3, 4), 'Omen of Dextral Annulment': some(0.3, 4)}, {});
+    const C = Object.assign(E.planContext(base, [], [], tiers.map((tier, i) => E.flatten(base.mods.find(m => m.id === 'W' + i), tier)), 82, 'normal', 'custom', {leftovers: R() < 0.7, basePrice: pick(R, [1, 6])}), {league: 'challenge'}); if (E.craftGoalError(C)) continue; const plan = E.solvePlan(C, {weigh: false}); if (!plan.ok) continue; tally.crafts++;
+    const what = mods.map(([id, , t]) => `${id}:${t.map(x => x.join('x')).join('/')}`).join(' '), S = plan.solution; assert.ok(S.choice[S.start] && plan.expected > 0, what); if (plan.whittling.refused) { tally.refused++; assert.ok(!uses(plan), what); } if (plan.whittling.atBest != null) { tally.limit++; assert.ok(plan.expected >= plan.whittling.atBest * (1 - 1e-9), `${what}: ${plan.expected} ex, at least ${plan.whittling.atBest}`); } if (uses(plan)) tally.used++;
+    const sim = E.solverSimulate(C, S, 20, tally.crafts, GUARD); assert.deepEqual(Object.keys(sim.reasons), ['targets_satisfied'], what);
+  }
+  t.diagnostic(`${tally.crafts} rings, ${tally.used} plans use the omen, ${tally.limit} state a lower limit, ${tally.refused} do without a plan far below it`); assert.ok(tally.used > 30 && tally.limit > 200 && tally.refused < 10, JSON.stringify(tally));
+});
+
 test('small made-up rings, every item listed: a craft that follows the plan ends from each of them, and costs what the plan says', t => {
+  // (weigh: false. It is the plan's own number that is looked at here.)
   const R = prng(4242 + SHIFT), tally = {crafts: 0, used: 0, off: 0, size: 0, open: 0, saved: 0, worst: 0};
-  while (tally.crafts < 40 || (!tally.open && tally.crafts < 250)) {
-    const x = smallRing(R); if (!x) continue; const {E, C, what} = x, plan = E.solvePlan(C); if (!plan.ok) continue; const plain = E.solvePlan(C, {levels: false}), real = onFullItems(E, C, plan); if (real.tooLarge) continue;
+  while (tally.crafts < 60) {
+    const x = smallRing(R); if (!x) continue; const {E, C, what} = x, plan = E.solvePlan(C, {weigh: false}); if (!plan.ok) continue; const plain = E.solvePlan(C, {levels: false}), real = onFullItems(E, C, plan); if (real.tooLarge) continue;
     assert.equal(real.stuck, undefined, what); assert.deepEqual(real.endless, [], what); tally.crafts++; if (!uses(plan)) continue; tally.used++;
     // (Not to the last digit: with three and more unwanted modifiers the note does not tell all of them apart.)
     const off = (real.cost - plan.expected) / plan.expected; tally.off += off; tally.size += Math.abs(off); if (Math.abs(off) > Math.abs(tally.worst)) tally.worst = off; tally.saved += 1 - real.cost / plain.expected;
@@ -344,7 +463,7 @@ test('small made-up rings, every item listed: a craft that follows the plan ends
     const G = E.solverGraph(C), first = E.solverSolve(G, null, {}), H = E.context.solverLevelGraph(G, {lines: 7}), S = E.solverSolve(H, null, {upper: H.costsOf(first)}); if (E.context.solverEnds(S).length) tally.open++;
   }
   t.diagnostic(`${tally.crafts} rings, ${tally.used} plans use the omen; their real cost is ${(100 * tally.off / tally.used).toFixed(2)} % above the number on average, ${(100 * tally.worst).toFixed(1)} % at worst, and ${(100 * tally.saved / tally.used).toFixed(1)} % below that of the plan without it; ${tally.open} would not have ended for certain without the check`);
-  assert.ok(tally.used >= 15, JSON.stringify(tally)); assert.ok(tally.size / tally.used < 0.02, JSON.stringify(tally)); assert.ok(tally.saved / tally.used > 0.05); assert.ok(tally.open > 0, 'the check is of use on some of them');
+  assert.ok(tally.used >= 15, JSON.stringify(tally)); assert.ok(tally.size / tally.used < 0.02, JSON.stringify(tally)); assert.ok(tally.saved / tally.used > 0.05); assert.ok(Math.abs(tally.worst) < 0.12, JSON.stringify(tally));
 });
 
 test('similar rings where the omen is not used: too dear, no price, or the unwanted modifier has the higher level', () => {
@@ -472,6 +591,12 @@ test('other prices: sensitivity and compare have the omen where it pays, also wh
   const all = ask({sensitivity: true, sensitivityMs: 0, compare: {tenth: {[OMEN]: 200}}}), none = ask({sensitivity: true, sensitivityMs: 1}); assert.ok(all.sensitivity.some(x => x.tool === OMEN)); assert.deepEqual(all.sensitivityLeftOut, []); assert.ok(all.compare[0].tools.includes(OMEN) && all.compare[0].expected < 0.8 * all.expectedExalted); assert.equal(all.compare[0].whittling.searched, true); assert.ok(none.sensitivityLeftOut.length > 5);
 });
 
+test('other prices: a search that told fewer levels apart is not taken for the one with all of them', () => {
+  const {E, C} = largeRing({[OMEN]: 60}), few = E.solvePlan(C, {maxStates: 5000}), full = E.solvePlan(C); assert.ok(few.whittling.linesOf === 4 && few.whittling.lines < 4 && !full.whittling.linesOf);
+  const [now] = E.solverCompare(few.solution, {now: {}}, {}); assert.deepEqual([now.whittling.lines, now.whittling.linesOf], [4, undefined]); near(now.expected, full.calculated, 'with room for all of them', 1e-6);
+  const [same] = E.solverCompare(few.solution, {now: {}}, {maxStates: 5000}); assert.equal(same.whittling.lines, few.whittling.lines); near(same.expected, few.calculated, 'with the room it had', 1e-6);
+});
+
 test('a larger craft: with loops of more than 400 items the visits still add up to its cost; the search ends with all levels told apart', () => {
   const {E, C} = largeRing(), plan = E.solvePlan(C), S = plan.solution, P = E.context.solverPassing(S), {chain} = P; assert.equal(plan.ok, true, plan.reason); assert.ok(uses(plan) && plan.converged && plan.whittling.lines === 4);
   assert.ok(Math.max(...[...E.context.solverLoops(chain.succ)].map(g => g.length)) > 400, 'too large for the elimination');
@@ -526,4 +651,72 @@ test('on random crafts with the omen priced, the solver\'s number agrees with th
   }
   t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans checked (${tally.telling} of them telling), ${tally.searched} searched with levels, ${tally.used} use the omen; without a plan: ${JSON.stringify(tally.reasons)}`);
   assert.ok(tally.telling >= 12 && tally.used >= 7, JSON.stringify(tally));
+});
+
+// ---------- is the number right? ----------
+
+// Two crafts of the second review. The planner took levels that a note does not tell to be those a plain orb gives, although the sceptre's plan
+// rolls with Greater orbs; and the chance of a wanted modifier to be the average, although the staff's note says which others are on it. So the
+// sceptre was said to cost 3,799 ex and cost 4,600, and the staff 727 and cost 800; and other plans were cheaper than these.
+const REVIEW = {
+  sceptre: {baseId: '17', itemLevel: 60, leftovers: true, atLeast: 4, startPrice: 5000, targets: [{id: '5043', tier: 4}, {id: '5135', tier: 3}], start: {rarity: 'rare', keep: [{id: '5143', tier: 2}, {id: '5035', tier: 5, fractured: true}], remove: [{id: '5133', tier: 4}]}, prices: {...MARKETS.CHEAP_OMENS, [OMEN]: 1}},
+  staff: {baseId: '21', itemLevel: 52, leftovers: true, startPrice: 100, targets: [{id: '5158', tier: 2}], start: {rarity: 'rare', keep: [{id: '5035', tier: 3}, {id: '7118', tier: 1}], remove: [{id: '7098', tier: 1}, {id: '7094', tier: 3}]}, prices: {...MARKETS.LIVE_LIKE, [OMEN]: 5}},
+};
+test('the sceptre and the staff of the second review cost what is said of them, and less than they did', () => {
+  for (const [name, craft, most] of [['sceptre', REVIEW.sceptre, 4350], ['staff', REVIEW.staff, 830]]) {
+    const r = planItem(createEngine(), {...craft, seed: 21, solver: {trials: 4000, maxMs: 0, simMs: 0}, search: {screenMs: 20, finalMs: 20}}).solver, m = r.simulated; assert.ok(r.tools.includes(OMEN) && m.completed === 4000, name);
+    // (Four standard errors, and no two hundredths on top: 4,000 tries tell a tenth from chance.)
+    assert.ok(Math.abs(m.meanExalted - r.expectedExalted) < 4 * m.standardErrorExalted, `${name}: ${r.expectedExalted} ex, played out ${m.meanExalted} +- ${m.standardErrorExalted}`); assert.equal(m.agrees, true); assert.ok(r.expectedExalted < most && m.meanExalted < most, `${name}: ${r.expectedExalted}, ${m.meanExalted}`); assert.ok(r.expectedExalted < 1.06 * r.calculatedExalted, 'and the plan\'s own calculation is close');
+  }
+});
+
+test('a plan held against the rules step by step: the error of its number comes out as it is, worked out on every item of small rings', t => {
+  const R = prng(5151 + SHIFT), tally = {rings: 0, off: 0, part: 0, most: 0};
+  while (tally.rings < 16) {
+    const x = smallRing(R); if (!x) continue; const {E, C, what} = x, plan = E.solvePlan(C, {weigh: false}); if (!plan.ok || !uses(plan)) continue; assert.equal(plan.weighed, null); near(plan.expected, plan.calculated); const real = onFullItems(E, C, plan); if (real.tooLarge || real.endless.length) continue; tally.rings++;
+    const S = plan.solution, w = E.context.solverWeigh(S, {steps: 1, seed: tally.rings}), off = real.cost / plan.expected - 1; assert.ok(w && w.tries >= 20, what); assert.ok(Math.abs(w.off - off) < 5 * w.margin + 1e-6, `${what}: ${w.off} +- ${w.margin}, by the equations ${off}`); tally.most = Math.max(tally.most, Math.abs(off)); if (Math.abs(off) > 0.005) tally.off++;
+    // A share of the steps only, as in a long craft: the same on average, less sharp. (An error that sits in one step of many can be missed.)
+    const part = E.context.solverWeigh(S, {steps: 60, seed: tally.rings}); assert.ok(Math.abs(part.off - off) < 5 * part.margin + 0.01, `${what}: a share of the steps, ${part.off} +- ${part.margin}, by the equations ${off}`); tally.part += part.off - off;
+  }
+  assert.ok(Math.abs(tally.part / tally.rings) < 0.003, `on average over the rings a share of the steps says ${tally.part / tally.rings} more`);
+  // And with a number that is wrong on purpose, by a tenth at every item: it is found.
+  const {E, C} = ringCraft({[OMEN]: 60}), S = E.solvePlan(C).solution, low = Object.assign(Object.create(Object.getPrototypeOf(S)), S, {V: S.V.map(v => 0.9 * v), expected: 0.9 * S.expected}), found = E.context.solverWeigh(low, {steps: 5}); assert.ok(Math.abs(found.off - 1 / 9) < 5 * found.margin + 0.02 && found.margin < 0.02, JSON.stringify(found));
+  // (With one step in three weighed, each counts for three.)
+  const third = E.context.solverWeigh(low, {steps: 60}); assert.ok(Math.abs(third.off - 1 / 9) < 5 * third.margin + 0.01 && third.margin < 0.01, JSON.stringify(third));
+  t.diagnostic(`${tally.rings} rings, ${tally.off} with a number that is off by more than half a hundredth, the most ${(100 * tally.most).toFixed(1)} %`);
+  // Time: a clock that moves on by one at every look, of which each step takes one. It ends when the time is over; but not before the first
+  // twelve tries, nor while the number seems too low and chance could be why, for up to two and a half times as long.
+  const run = (S, maxMs, steps) => { let n = 0; return {w: E.context.solverWeigh(S, {steps, maxMs, now: () => n++}), looks: n}; }, bent = x => Object.assign(Object.create(Object.getPrototypeOf(S)), S, {V: S.V.map((v, i) => i === S.start ? v * (1 - x) : v * (1 + 0.1 * (i % 3 - 1))), expected: S.expected * (1 - x)});      // (numbers that are wrong up and down, too)
+  const sharp = run(S, 400, 1), few = run(S, 20, 1); assert.ok(sharp.looks >= 400 && sharp.looks < 440 && sharp.w.tries >= 12, JSON.stringify(sharp)); assert.ok(few.looks > 20 && few.looks <= 52, JSON.stringify(few)); { let open = 0, shut = 0; for (let f = 0.002; f < 0.08; f += 0.004) { const x = run(bent(f), 300, 1), o = x.w && x.w.off; if (x.looks > 340) { open++; assert.ok(x.looks <= 752, JSON.stringify(x)); } else { shut++; assert.ok(o == null || o <= 0.01 || o > 2 * x.w.margin, JSON.stringify(x)); } } assert.ok(open > 0 && shut > 0, `${open} took the longer time, ${shut} did not`); }
+  // The same for the most steps it weighs, 6,000, where there is no limit of time.
+  { let open = 0; for (const f of [0, 0.03, 0.05]) { const x = run(bent(f), 0, 1), o = x.w.off; assert.ok(x.looks >= 6000 && x.looks < 15700, JSON.stringify(x)); if (x.looks > 6700) open++; else assert.ok(o <= 0.01 || o > 2 * x.w.margin, JSON.stringify(x)); } assert.ok(open > 0, 'some of them took more'); }
+  // No time, or a try that does not end well: no answer, and no fault.
+  assert.equal(E.context.solverWeigh(S, {steps: 5, maxMs: 1, now: (() => { let n = 0; return () => n++; })()}), null); const stuck = Object.assign(Object.create(Object.getPrototypeOf(S)), S, {choice: S.choice.map(() => null)}); assert.equal(E.context.solverWeigh(stuck, {steps: 5}), null);
+});
+
+test('where a plan surely costs more than its number the higher number is given out, with all that goes with it; and a plan that is then no better than the one without the omen is not used', () => {
+  const {E, C} = ringCraft({[OMEN]: 60}), X = E.context, weigh = X.solverWeigh, plain = E.solvePlan(C, {levels: false}), at = (off, margin, opts) => { X.solverWeigh = () => ({off, margin, tries: 100}); try { return E.solvePlan(C, opts); } finally { X.solverWeigh = weigh; } }, note = p => [...p.caveats].filter(c => /^The cost given is /.test(c)); const exact = at(0, 0.001); assert.ok(uses(exact) && exact.expected < 0.8 * plain.expected); near(exact.expected, exact.calculated); assert.deepEqual(note(exact), []);
+  const up = at(0.1, 0.02); near(up.calculated, exact.expected); near(up.expected, 1.1 * exact.expected); assert.deepEqual({...up.weighed}, {off: 0.1, margin: 0.02, tries: 100}); near(up.steps[0].toGo, up.expected, 'what is still to go on the first item'); near(up.steps[1].toGo, 1.1 * exact.steps[1].toGo); for (const n in exact.expectedCounts) near(up.expectedCounts[n], 1.1 * exact.expectedCounts[n], n); assert.equal(up.provenCheapest, false);
+  assert.equal(note(up).length, 1); assert.match(note(up)[0], /^The cost given is 10% above the plan's own calculation \(/); assert.equal(up.solution.expected, exact.expected, 'the solution itself is left as it was');
+  // Nor is it proven any more. (On this ring every other modifier lies below the wanted ones, and no use of the omen could cost less.)
+  const low = createEngine(), base = madeUpBase('Ring', [['p0', 'prefix', [[14, 300]]], ['p1', 'prefix', [[11, 300]]], ['s0', 'suffix', [[10, 300]]], ['s1', 'suffix', [[29, 300]]], ['s2', 'suffix', [[22, 300]]], ['s3', 'suffix', [[27, 300]]], ['W0', 'prefix', [[62, 100]]], ['W1', 'suffix', [[75, 100]]]]), flat = id => low.flatten(base.mods.find(m => m.id === id), 0); setPrices(low, {'Exalted Orb': 1, [OMEN]: 0.3, 'Orb of Annulment': 12, 'Chaos Orb': 1, ...NEVER}, {});
+  const D = Object.assign(low.planContext(base, [flat('W0')], [flat('p0'), flat('s0')], [flat('W1')], 82, 'rare', 'finish', {leftovers: false, startPrice: 400}), {league: 'challenge'}), proven = low.solvePlan(D); low.context.solverWeigh = () => ({off: 0.1, margin: 0.02, tries: 100}); const raised = low.solvePlan(D); assert.ok(uses(proven) && uses(raised)); near(raised.expected, 1.1 * proven.expected); assert.deepEqual([proven, raised].map(p => p.provenCheapest), [true, false]);
+  // Not when it is less than two standard errors or one part in a hundred, and never downwards.
+  for (const [off, margin] of [[0.1, 0.06], [0.009, 0.001], [-0.2, 0.01]]) { const same = at(off, margin); near(same.expected, exact.expected, `${off} +- ${margin}`); assert.equal(same.weighed.off, off); assert.deepEqual(note(same), []); }
+  // Dearer than the plan without the omen: that one.
+  const instead = at(plain.expected / exact.expected, 0.01); assert.ok(!uses(instead)); near(instead.expected, plain.expected); assert.deepEqual([instead.weighed, instead.whittling.searched, instead.solution.flat], [null, true, undefined]);
+  // How long it may take: a sixth of the whole time while there is time left, half of that when there is none; a plan without levels is not weighed.
+  const given = []; X.solverWeigh = (S, o) => { given.push(o.maxMs); return null; }; try { E.solvePlan(C, {maxMs: 60000}); E.solvePlan(C, {maxMs: 6000, now: () => 0}); E.solvePlan(C); E.solvePlan(C, {levels: false}); } finally { X.solverWeigh = weigh; } assert.deepEqual(given, [1500, 1000, 0]);
+  // The number the page shows is that of the plan, and the check of the tries is one of that number.
+  X.solverWeigh = () => ({off: 0.1, margin: 0.02, tries: 100}); try { const view = E.solverForPage(C, {maxMs: 0, trials: 200, simMs: 0}); near(view.plan.expected, 1.1 * exact.expected); near(view.check.difference, view.sim.mean - view.plan.expected); } finally { X.solverWeigh = weigh; }
+});
+
+test('steps[].unlike: at which levels the same item needs another step, taken from the whole plan', () => {
+  const {E, C} = largeRing({[OMEN]: 60}), plan = E.solvePlan(C), S = plan.solution, M = S.M; let seen = 0, none = 0; assert.ok(S.base);
+  // Worked out here again from every item the plan comes to: the same but for the levels, with another step.
+  const all = [...S.choice.keys()].filter(i => S.choice[i] && S.base[i] >= 0 && !S.through[i]).map(i => ({b: S.base[i], step: E.solverStepText(S.menu[S.choice[i].m]), d: E.context.solverNoteData(M, S.stateAt(i))})), says = x => JSON.stringify([x.step, x.range, x.lowest, x.mods || x.counts]);
+  for (const s of plan.steps) { if (!s.step) continue; const want = [...new Set(all.filter(x => x.b === S.base[s.id] && x.step !== s.step).map(x => says({step: x.step, ...x.d})))].sort(), got = [...(s.unlike || [])].map(says).sort(); assert.deepEqual(got, want, s.item); if (got.length) seen++; else { none++; assert.equal(s.unlike, undefined); } }
+  assert.ok(seen > 0 && none > 0, `${seen} listed items that need another step at other levels, ${none} that do not`); assert.ok(E.solvePlan(C, {levels: false}).steps.every(s => s.unlike === undefined));
+  // It is plain data: a worker can hand it on.
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.steps.map(s => s.unlike || 0))).length, plan.steps.length);
 });
