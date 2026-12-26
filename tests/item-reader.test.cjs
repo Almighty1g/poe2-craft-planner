@@ -1,0 +1,68 @@
+'use strict';
+// The reader of an item's text (renderer/item-reader.js): the game's own form since patch 0.5, and the bare lines from before.
+const test = require('node:test'), assert = require('node:assert/strict');
+const {plain, page} = require('./support/page-kit.cjs'), {prng} = require('./support/random-crafts.cjs'), {itemText, modText, REAL} = require('./support/item-text.cjs');
+const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
+const E = page(), V = E.context.V, named = name => Object.values(E.BASES).find(b => b.name === name), names = ids => ids.map(id => E.BASES[id].name);
+
+test('real items: what is on them, on which side, of what kind', () => {
+  const wand = V.readItem(REAL.wand), of = m => [m.side, m.tier, m.crafted, m.fractured, m.desecrated, m.lines.length];
+  assert.deepEqual([wand.itemClass, wand.rarity, wand.itemLevel, wand.told, wand.corrupted], ['Wands', 'rare', 84, true, false]); assert.deepEqual(plain(wand.runes), ['astrids']);
+  assert.deepEqual(plain(wand.mods.map(of)), [['prefix', 3, true, true, false, 1], ['prefix', 2, false, false, false, 1], ['suffix', 1, false, false, false, 1], ['suffix', 1, false, false, true, 1], ['suffix', null, true, false, false, 2]]);
+  assert.deepEqual(plain(V.readBases(wand)), {ids: [Object.keys(E.BASES).find(k => E.BASES[k].name === 'Physical Wand')], sure: true});
+  // On the mace the range tells the tier, whatever number the game gave it: in patch 0.2 they were counted from the other end.
+  const mace = V.readItem(REAL.mace), found = mace.mods.map(m => V.readMatches(named('One Hand Mace'), m, mace.told)); assert.ok(found.every(f => f.length === 1 && f[0].tiers.length === 1));
+  assert.deepEqual(plain(found.map(([{m, tiers}]) => m.tiers[tiers[0]].val)), ['135–154% increased Physical Damage', '65–74% increased Physical Damage, +150–174 to Accuracy Rating', '+61–84 to Accuracy Rating', 'Gain 36–45 Mana per enemy killed', '26–28% increased Attack Speed', 'Leeches 7–7.9% of Physical Damage as Mana']);
+  // The bare lines of an older copy: what they do not tell stays open.
+  const staff = V.readItem(REAL.staff); assert.equal(staff.told, false); assert.equal(staff.mods.length, 6); assert.deepEqual([staff.mods.at(-1).unrevealed, staff.mods.at(-1).side, staff.mods[1].side], [true, 'prefix', null]); assert.equal(names(V.readBases(staff).ids).join(), 'Ice Staff');
+});
+
+test('every modifier and tier of every base is read back as itself from the game\'s text', () => {
+  const R = prng(SHIFT + 11); let read = 0; const open = [];
+  for (const base of Object.values(E.BASES)) for (const m of base.mods) m.tiers.forEach((t, ti) => {
+    const crafted = !!m.essOnly, text = itemText(base, {rarity: 'rare', mods: [{id: m.id, type: m.type, ti, crafted}]}, 82, R), item = V.readItem(text), found = V.readMatches(base, item.mods[0], item.told); read++;
+    assert.equal(item.mods.length, 1, text); assert.ok(found.some(f => f.m === m && f.tiers.includes(ti)), `${base.name}: ${t.val}\n${text}`);
+    if (found.length !== 1 || found[0].tiers.length !== 1) open.push(`${base.name}: ${t.val}`);
+  });
+  assert.ok(read > 5000); assert.deepEqual([...new Set(open)], [], 'the text leaves nothing open');
+});
+
+test('a range that is not in the planner\'s list: the tier the game names where the roll fits it, else every tier it fits', () => {
+  const ring = named('Ring'), life = ring.mods.find(m => m.name === '+# to maximum Life'), tiers = (line, tier) => plain(V.readMatches(ring, {lines: [line], side: 'prefix', tier, crafted: false, desecrated: false}, true)[0].tiers), t = life.tiers[2], v = +/\d+/.exec(t.val)[0] + 1;
+  assert.deepEqual(tiers(`+${v}(1-2) to maximum Life`, 3), [2]); assert.deepEqual(tiers(`+${v}(1-2) to maximum Life`, null), [2]); assert.deepEqual(tiers('+9999(1-2) to maximum Life', 3), [], 'no roll of any tier: open');
+  // The range says more than the tier's number, and more than the roll where two tiers overlap.
+  const luck = {mods: [{id: 'x', type: 'prefix', name: '+# to Luck', groups: [], tiers: [{val: '+8–12 to Luck'}, {val: '+5–9 to Luck'}]}]}, lucky = (line, tier) => plain(V.readMatches(luck, {lines: [line], side: 'prefix', tier, crafted: false, desecrated: false}, true)[0].tiers); assert.deepEqual([lucky('+8(5-9) to Luck', null), lucky('+8(8-12) to Luck', null), lucky('+8(5-9) to Luck', 1), lucky('+8(1-2) to Luck', null), lucky('+8(1-2) to Luck', 2)], [[1], [0], [1], [0, 1], [1]]);
+  // With a single tier there is nothing to ask.
+  const mace = named('One Hand Mace'), only = mace.mods.find(m => m.tiers.length === 1 && /^\d+–\d+% /.test(m.name === m.tiers[0].val ? '' : m.tiers[0].val) && !m.des && !m.essOnly) || mace.mods.find(m => m.tiers.length === 1 && /\d–\d/.test(m.tiers[0].val)); assert.equal(V.readMatches(mace, {lines: [only.tiers[0].val.replace(/\d+–\d+/, '7777(1-2)')], side: only.type, tier: null, crafted: !!only.essOnly, desecrated: !!only.des}, true)[0].tiers.length, 1);
+});
+
+test('two modifiers that read alike are told apart by what the game says of them', () => {
+  const wand = named('Wand'), read = kind => V.readMatches(wand, {lines: ['+3 to Level of all Spell Skills'], side: 'prefix', tier: null, crafted: false, desecrated: false, ...kind}, true).map(f => f.m.id).join(); assert.equal(read({crafted: true}), '5707'); assert.equal(read({}), '7094');
+  const mace = named('One Hand Mace'), pair = mace.mods.filter(m => /^Skills which create Fissures have a #% chance to create an additional Fissure$/.test(m.name)); assert.equal(pair.length, 2);
+  for (const m of pair) assert.deepEqual(plain(V.readMatches(mace, {lines: modText(mace, {id: m.id, type: m.type, ti: 0}, () => 0.3).slice(1), side: m.type, tier: 1, crafted: false, desecrated: !!m.des}, true).map(f => f.m.id)), [m.id]);
+});
+
+test('words that the game and the planner\'s list put differently', () => {
+  const body = named('Body Armour (STR)'), text = (line, more) => V.readMatches(body, {lines: [line], side: 'suffix', tier: 1, crafted: false, desecrated: true, ...more}, true);
+  assert.equal(text('8(6-12)% increased Spirit Reservation Efficiency').length, 1); assert.equal(text('8(6-12)% increased Spirit Reservation Efficiency of Skills').length, 1);
+  assert.equal(V.readMatches(body, {lines: ['Allocates Sturdy Skin'], side: 'prefix', tier: null, crafted: true, desecrated: false}, true)[0].m.name, 'Allocates a random Notable Passive Skill');
+  assert.equal(V.readMatches(body, {lines: ['+5 to Imaginary Luck'], side: 'prefix', tier: 1}, true).length, 0);
+});
+
+test('lines that are no modifier, and the two that are something else: not revealed, and a Forgemark', () => {
+  const item = lines => V.readItem(['Item Class: Rings', 'Rarity: Rare', 'Dread Loop', 'Sapphire Ring', '--------', 'Quality (Life Modifiers): +20% (augmented)', '--------', 'Item Level: 70', '--------', '{ Implicit Modifier — Mana }', '+25(20-30) to maximum Mana', '--------', ...lines, '--------', 'Fractured Item', '--------', 'Note: ~price 5 divine'].join('\n'));
+  const life = ['{ Prefix Modifier "Hale" (Tier: 7, Lvl: 6) — Life }', '+22(20-29) to maximum Life — Unscalable Value', '(A line that explains)'], odd = m => [m.side, m.unrevealed || false, m.mark || null, m.lines.length];
+  assert.deepEqual(plain(item(life).mods.map(odd)), [['prefix', false, null, 1]]); assert.equal(item(life).itemLevel, 70);
+  // With or without a line in braces of their own.
+  assert.deepEqual(plain(item([...life, 'Desecrated Suffix']).mods.map(odd)), [['prefix', false, null, 1], ['suffix', true, null, 1]]); assert.deepEqual(plain(item(['{ Desecrated Suffix Modifier "" }', 'Desecrated Suffix', ...life]).mods.map(odd)), [['suffix', true, null, 1], ['prefix', false, null, 1]]); assert.deepEqual(plain(item(['{ Desecrated Prefix Modifier "" }']).mods.map(odd)), [['prefix', true, null, 0]]);
+  assert.deepEqual(plain(item(['{ Suffix Modifier "" }', 'Greater Forgemark', '{ Prefix Modifier "" }', 'Upgrading Forgemark', ...life, 'Forgemark']).mods.map(odd)), [['suffix', false, 'greater', 1], ['prefix', false, 'upgrading', 1], ['prefix', false, null, 1], [null, false, 'plain', 1]]);
+  for (const [line, key] of [['Corrupted', 'corrupted'], ['Twice Corrupted', 'corrupted'], ['Sanctified', 'sanctified'], ['Mirrored', 'mirrored'], ['Unidentified', 'unidentified']]) assert.equal(item([...life, '--------', line])[key], true, line);
+  assert.equal(V.readItem('hello').rarity, null); assert.equal(V.readItem('').mods.length, 0);
+});
+
+test('the base: by class, by the kinds of defence, and for wands and staves by name', () => {
+  for (const [id, base] of Object.entries(E.BASES)) for (const rarity of ['normal', 'magic', 'rare']) assert.deepEqual(plain(V.readBases(V.readItem(itemText(base, {rarity, mods: []}, 82)))), {ids: [id], sure: true}, `${rarity} ${base.name}`);
+  // A wand whose name is not known can be any kind of wand: that is said, not guessed.
+  const odd = V.readBases(V.readItem(REAL.wand.replace('Bone Wand', 'Unheard-of Wand'))); assert.equal(odd.sure, false); assert.equal(odd.ids.length, 6);
+  assert.equal(names(V.readBases(V.readItem('Item Class: Helmets\nRarity: Rare\nA\nB\n--------\nArmour: 10\nEvasion Rating: 5\nEnergy Shield: 5\n--------\nItem Level: 80')).ids).length, 0, 'the planner has no helmet with all three');
+});

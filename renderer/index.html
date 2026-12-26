@@ -269,6 +269,7 @@
 <script src="client-facts.js"></script>
 <script src="craft-engine.js"></script>
 <script src="craft-solver.js"></script>
+<script src="item-reader.js"></script>
 <script src="plan-view.js"></script>
 <script src="price-book.js"></script>
 <script>
@@ -435,20 +436,10 @@ function updateConflicts(){
 modcols.addEventListener("change",updateConflicts);
 
 // Item imports preserve uncertainty and provenance instead of turning missing information into T1.
-function normMod(s){
-  return s.replace(/\((\d+(?:\.\d+)?)\s*[–—-]\s*(\d+(?:\.\d+)?)\)/g,"#")
-    .replace(/\d+(?:\.\d+)?(?:\s*[–—]\s*\d+(?:\.\d+)?)?/g,"#")
-    .replace(/\s+/g," ").trim().toLowerCase();
-}
+// The one tier of a modifier that a line (or a number) can be, -1 when that is open.
 function bestTierFor(m,value){
-  const values=typeof value==="number"?[value]:(String(value).match(/[+-]?\d+(?:\.\d+)?/g)||[]).map(Number);
-  const candidates=[];
-  m.tiers.forEach((tier,i)=>{
-    const ranges=[...tier.val.matchAll(/([+-]?\d+(?:\.\d+)?)(?:\s*[–—-]\s*([+-]?\d+(?:\.\d+)?))?/g)]
-      .map(x=>[+x[1],x[2]==null?+x[1]:+x[2]]);
-    if(ranges.length===values.length && ranges.every((r,j)=>values[j]>=Math.min(...r) && values[j]<=Math.max(...r))) candidates.push(i);
-  });
-  return candidates.length===1?candidates[0]:-1;
+  const entry=typeof value==="number"?null:readLine(value), found=entry?readMatches({mods:[m]},entry,entry.told):[], tiers=entry?found.length?found[0].tiers:[]:m.tiers.map((t,i)=>i).filter(i=>{ const [r,...more]=readVal(m.tiers[i].val).nums; return r&&!more.length&&value>=r.lo&&value<=r.hi; });
+  return tiers.length===1?tiers[0]:-1;
 }
 // "Must have" matters only when fewer than all of the picks are needed.
 function readMust(id){
@@ -533,8 +524,7 @@ function unresolvedTierIds(){
     (ts.value==="" || !Number.isInteger(+ts.value) || +ts.value<0 || !BASES[baseSel.value].mods.find(m=>m.id===ts.dataset.id)?.tiers[+ts.value]))
     .map(ts=>ts.dataset.id);
 }
-function selectImportedMod(m,line,flags){
-  const ti=bestTierFor(m,line);
+function selectImportedMod(m,ti,flags){
   const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`);
   const cb=modcols.querySelector(`input[type=checkbox][data-id="${m.id}"]`);
   if(mode==="finish" && rs) rs.value="keep";
@@ -565,55 +555,37 @@ function resolveImportIssue(key,choice){
     const m=BASES[baseSel.value].mods.find(x=>x.id===choice);
     if(!m || (issue.candidates.length&&!issue.candidates.includes(choice))) return false;
     if(rowIsSelected(choice)){warn.textContent="That modifier is already selected. Resolve this line separately or explicitly skip it.";return false;}
-    selectImportedMod(m,issue.line,issue.flags);
+    selectImportedMod(m,bestTierFor(m,issue.line),issue.flags);
   }
   issue.resolution=choice;
   updateConflicts(); renderImportReview(); warn.textContent="";
   return true;
 }
-// The lines of the two runes in an item's text (their own words in the game).
-const RUNE_LINES={serles:/^\+1 Suffix Modifier allowed$/i,astrids:/^Can have 1 additional Crafted Modifier$/i};
 function importItemText(text){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
-  const b=BASES[baseSel.value], raw=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
-  const ilIndex=raw.findIndex(l=>/^Item Level:\s*\d+/i.test(l));
-  const il=ilIndex<0?null:+/^Item Level:\s*(\d+)/i.exec(raw[ilIndex])[1];
-  const rarityIndex=raw.findIndex(l=>/^Rarity:/i.test(l));
-  const rarity=rarityIndex<0?null:raw[rarityIndex].replace(/^Rarity:\s*/i,"").toLowerCase();
+  const b=BASES[baseSel.value], item=readItem(text), {itemLevel:il,rarity}=item;
   resetImportedState();
-  importMeta={source:"paste",itemLevel:il,rarity,corrupted:raw.some(l=>/^Corrupted$/i.test(l)),
-    sanctified:raw.some(l=>/^Sanctified$/i.test(l)),mirrored:raw.some(l=>/^Mirrored$/i.test(l)),unidentified:raw.some(l=>/^Unidentified$/i.test(l))};
+  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified};
   if(il!=null) $("#ilvl").value=String(il); else if(mode==="finish") $("#ilvl").value="";
   if(mode==="finish") $("#rarity").value=["magic","rare"].includes(rarity)?rarity:"unknown";
   modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{cb.checked=false;});
   modcols.querySelectorAll('select.rolesel').forEach(rs=>{rs.value="none";});
   modcols.querySelectorAll('select.tiersel').forEach(ts=>{ts.value="0"; delete ts.dataset.chosen;});
-  const metadata=/^(?:Item Class:|Rarity:|Item Level:|Requirements:?$|Level:|Str:|Dex:|Int:|Strength:|Dexterity:|Intelligence:|Quality:|Armour:|Evasion Rating:|Energy Shield:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Sockets:|Rune Sockets:|Stack Size:|Corrupted$|Sanctified$|Mirrored$|Unidentified$|Note:|Right click|Shift click|Place into)/i;
-  // Full item headers precede Item Level. A fragment without headers is treated as explicit lines.
-  const from=ilIndex>=0?ilIndex+1:rarityIndex>=0?rarityIndex+3:0;
-  let matched=0; const ambiguous=[],noTier=[],runes=[];
-  raw.slice(from).forEach(original=>{
-    if(/^[-─]+$/.test(original)||metadata.test(original)) return;
-    let line=original, annotation; const flags={};
-    while((annotation=/\s*\((fractured|crafted|desecrated|implicit|rune|enchant)\)\s*$/i.exec(line))){
-      flags[annotation[1].toLowerCase()]=true; line=line.slice(0,annotation.index).trim();
-    }
-    if(flags.rune) runes.push(...Object.keys(RUNE_LINES).filter(r=>RUNE_LINES[r].test(line)));
-    if(flags.implicit||flags.rune||flags.enchant) return;
-    let candidates=b.mods.filter(m=>normMod(m.name)===normMod(line) && (!flags.desecrated||m.des));
-    if(flags.crafted && candidates.some(m=>(m.ess||[]).length)) candidates=candidates.filter(m=>(m.ess||[]).length);      // (only an essence, alloy or emotion crafts one)
-    if(candidates.length!==1 || rowIsSelected(candidates[0]?.id)){
+  let matched=0; const ambiguous=[],noTier=[];
+  for(const entry of item.mods){
+    const line=entry.text, flags=Object.fromEntries(["crafted","fractured","desecrated"].filter(k=>entry[k]).map(k=>[k,true])), found=entry.unrevealed||entry.mark?[]:readMatches(b,entry,item.told);
+    if(found.length!==1 || rowIsSelected(found[0].m.id)){
       ambiguous.push(line);
-      importIssues.push({key:importIssues.length,line,flags,candidates:candidates.map(m=>m.id),resolution:null}); return;
+      importIssues.push({key:importIssues.length,line,flags,candidates:found.map(x=>x.m.id),resolution:null}); continue;
     }
-    const m=candidates[0], ti=bestTierFor(m,line);
+    const {m,tiers}=found[0], ti=tiers.length===1?tiers[0]:-1;
     if(ti<0) noTier.push(line);
     if(mode==="perfect" && ti<0){
-      importIssues.push({key:importIssues.length,line,flags,candidates:[m.id],resolution:null}); return;
+      importIssues.push({key:importIssues.length,line,flags,candidates:[m.id],resolution:null}); continue;
     }
-    selectImportedMod(m,line,flags); matched++;
-  });
-  setOwnRunes(runes);
+    selectImportedMod(m,ti,flags); matched++;
+  }
+  setOwnRunes(item.runes);
   updateConflicts(); renderImportReview();
   importItemText.ambiguous=ambiguous; importItemText.noTier=noTier;
   return matched;

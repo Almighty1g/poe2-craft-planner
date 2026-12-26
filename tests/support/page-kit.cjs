@@ -12,8 +12,8 @@ const plain = x => JSON.parse(JSON.stringify(x));
 
 // An engine with price-book.js, plan-view.js and the part of the page that puts an answer together. V: their functions.
 const NAMES = ['mergePrices', 'pricedNames', 'pricedTools', 'planForPage', 'planCards', 'planText', 'planStop', 'planViewHTML', 'planNoneHTML', 'planShoppingHTML', 'planAnswerHTML', 'cleanBases', 'basePriceExalted', 'baseProblem',
-  'pvExtras', 'pvLevels', 'pvShort', 'pvItem', 'pvStep', 'pvWhy', 'pvUnsure', 'pvAlsoText', 'PV_UNSURE'];
-const page = () => createEngine({extra: read('price-book.js') + read('plan-view.js') + cut("// The auto-simulator's verdict", '// UI runs the same search') +
+  'readItem', 'readMatches', 'readBases', 'pvExtras', 'pvLevels', 'pvShort', 'pvItem', 'pvStep', 'pvWhy', 'pvUnsure', 'pvAlsoText', 'PV_UNSURE'];
+const page = () => createEngine({extra: read('price-book.js') + read('item-reader.js') + read('plan-view.js') + cut("// The auto-simulator's verdict", '// UI runs the same search') +
   `\nglobalThis.V={${NAMES.join(',')},set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};`});
 // Functions of the page itself, run where the engine's are: inPage(E, 'function a', 'function c', 'a', {$: ...}).
 function inPage(E, from, to, name, globals = {}) { Object.assign(E.context, globals); return vm.runInContext(`(()=>{${cut(from, to)}; return ${name};})()`, E.context); }

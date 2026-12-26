@@ -9,7 +9,7 @@ const repo = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(repo, 'renderer/index.html'), 'utf8');
 const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8');
 const facts = fs.readFileSync(path.join(repo, 'renderer/client-facts.js'), 'utf8');   // the page loads it before the engine
-const engineSource = fs.readFileSync(path.join(repo, 'renderer/craft-engine.js'), 'utf8');
+const engineSource = fs.readFileSync(path.join(repo, 'renderer/craft-engine.js'), 'utf8') + fs.readFileSync(path.join(repo, 'renderer/item-reader.js'), 'utf8');
 function cut(start, end) {
   const a = html.indexOf(start), b = a < 0 ? -1 : html.indexOf(end, a + start.length);
   assert(a >= 0 && b > a, `Source markers changed: ${start} / ${end}`);
