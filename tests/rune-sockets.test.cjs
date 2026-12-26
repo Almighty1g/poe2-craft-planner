@@ -188,7 +188,7 @@ test('similar gloves where the goal can do without the rune: it buys a second tr
   assert.equal(cheap.steps[0].step, ORB); const x = at(1), sim = x.E.solverSimulate(x.C, cheap.solution, 4000, 6, GUARD); assert.ok(agrees(cheap.expected, sim), `${cheap.expected} and ${sim.mean}`);
   // A search that grows too large with a rune it could do without is made again without it, and says so.
   const y = at(1), size = E => E.solverGraph(y.C).positions, bare = gloves({}, {want}), small = bare.E.solverGraph(bare.C).positions; assert.ok(size(y.E) > small);
-  const tight = y.E.solvePlan(y.C, {maxStates: small}); assert.equal(tight.ok, true, tight.reason); near(tight.expected, plain.expected); assert.deepEqual([tight.runes, tight.runesDropped], [null, true]); assert.ok(tight.caveats.some(c => /^Socketing a rune was not considered for this craft/.test(c))); assert.equal(cheap.runesDropped, undefined);
+  const tight = y.E.solvePlan(y.C, {maxStates: small}); assert.equal(tight.ok, true, tight.reason); near(tight.expected, plain.expected); assert.deepEqual([tight.runes, tight.runesDropped], [null, true]); assert.ok(tight.caveats.some(c => /^Socketing a rune was not considered for this craft/.test(c))); assert.equal(cheap.runesDropped, undefined); assert.deepEqual([tight.converged, tight.provenCheapest, cheap.provenCheapest], [true, false, true]);
   const needed = gloves(); assert.equal(needed.E.solvePlan(needed.C, {maxStates: 20}).reason, 'search-limited', 'a rune the goal needs is not left out');
 });
 

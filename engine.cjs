@@ -195,7 +195,7 @@ function solverAnswer(E, C, seed, options) {
   catch (error) { return {ok: false, reason: 'error', detail: String(error && error.message || error)}; }
 }
 // The solver's answer for one craft, as plain data.
-function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, guessed = false, compare = null} = {}) {
+function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null} = {}) {
   const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
   if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut, goal: plan.goal, goalNote: plan.goalNote};
   const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
@@ -203,15 +203,18 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
   // agree, and when they do not, why (verdict and note; "cut-short" means only that the limits of time or of steps
   // cut tries off, which says nothing against the plan).
   const check = sim ? E.solverCheck(plan.expected, sim, () => E.solverSpread(plan.solution)) : null;
+  // Which prices decide the plan. That solves the craft again for every tool, so it has a time limit of its own (sensitivityMs, 0 for
+  // none); sensitivityLeftOut names the tools there was no time for.
+  const moved = sensitivity ? E.solverSensitivity(plan.solution, {maxMs: sensitivityMs, ...(maxStates ? {maxStates} : {})}) : null;
   return {ok: true, expectedExalted: plan.expected, positions: plan.positions, conditional: plan.conditional,
     simulated: sim && {asked: sim.asked, trials: sim.trials, completed: sim.completed, cut: sim.cut, allFinished: sim.allFinished,
       meanExalted: sim.mean, standardErrorExalted: sim.standardError, marginExalted: check.margin, reasons: sim.reasons, counts: sim.counts,
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
-    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, provenCheapest: plan.converged,
+    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, searchFinished: plan.converged, provenCheapest: plan.provenCheapest,
     oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,
-    steps: plan.steps, sensitivity: sensitivity ? E.solverSensitivity(plan.solution) : undefined,
-    compare: compare ? E.solverCompare(plan.solution, compare).map(({solution, ...rest}) => rest) : undefined};
+    steps: plan.steps, sensitivity: moved ? [...moved] : undefined, sensitivityLeftOut: moved ? [...moved.left] : undefined,
+    compare: compare ? E.solverCompare(plan.solution, compare, {...(maxMs > 0 ? {maxMs} : {}), ...(maxStates ? {maxStates} : {})}).map(({solution, ...rest}) => rest) : undefined};
 }
 
 module.exports = {createEngine, planItem, sources};
