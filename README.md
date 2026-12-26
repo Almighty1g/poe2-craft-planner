@@ -17,7 +17,7 @@ poe2-craft-planner-app/
 ├─ renderer/          the actual app (the web UI)
 │  ├─ index.html      the UI
 │  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
-│  ├─ craft-solver.js works out the order of steps for a craft: the cheapest step on every item that can come up (no DOM)
+│  ├─ craft-solver.js works out the order of steps for a craft: a step for every item that can come up, at the lowest cost it finds (no DOM)
 │  ├─ plan-view.js    turns that order into the page's cards, notes and shopping list (no DOM)
 │  ├─ price-book.js   the user's own prices merged with the live ones, and the list of everything that can have a price
 │  ├─ solve-worker.js runs the solver beside the page, so the window keeps responding
@@ -260,13 +260,20 @@ The page draws `solver.steps`, so a new step shows up by itself, but some of it 
   still says that part of the step is not confirmed, with the code; a test compares the two lists.
 - a new field of `steps[].position` needs words in `pvItem` or `pvExtras`. Without them two items that call for different
   steps can read the same on the page; a test draws random crafts and looks for that.
+- the levels of the mods nobody asked for (`position.levels`) are told on a card only where they decide. The plan lists the
+  likeliest items, so `planForPage` looks through the full table of positions for levels at which a listed item needs another
+  step (`steps[].unlike`). The words have to be exact: `tests/support/card-reader.cjs` plays a plan out as a player who knows
+  nothing but the cards, and it must come to the plan's step and see Omen of Whittling take the mod its card names. Words
+  that it does not know make it stop, so new ones are written there a second time.
 - a new currency gets its price box from the engine's own tables (`pricedTools` in `renderer/price-book.js`); a test walks
   through every step of every base. A tool without a price is never given one: the plan names it as skipped.
 
 What the page asks of the solver: `essencesBelowLevel` as the box says (ticked by default, like the engine);
 `startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"
-is ticked. A goal that needs a rune gets one without any box. The search has six seconds; when that was too short, or
-Omen of Whittling was left out for it, the answer says so and offers a longer search of up to a minute.
+is ticked. A goal that needs a rune gets one without any box. The search has six seconds. The heading says "Cheapest plan"
+only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and a line says
+why a cheaper one may exist and below which cost none does (`whittling.atBest`). When the time was too short, or Omen of Whittling was left out or told fewer levels apart
+for it (`tooLarge`, `linesOf`), the page offers a longer search of up to a minute.
 
 `node tests/browser-smoke.cjs` drives the real page in Chromium (it needs Playwright; see the top of the file).
 
