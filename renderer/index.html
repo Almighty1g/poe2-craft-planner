@@ -958,16 +958,22 @@ function planAnswerHTML(recipe,desecration,shopping){
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,
 // the page does the same work itself: slower to respond, same answer. options: solverForPage's (more time for a longer search).
 // An answer from the worker says so (aside): only then can the page offer a search that takes a minute.
+// The plan can then be asked about single items (ask: items -> a promise of answers, see planStepFor). It stays where it was made: the
+// worker is kept for that, until close.
 function solveCraft(ctx,signal,options){
-  const here=()=>planForPage(ctx,options);
+  const here=()=>{ const view=planForPage(ctx,options), kept=view.plan.ok?planKeep(view.plan):null; delete view.plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x))}); };
   if(typeof Worker==="undefined"||!ctx.recipe) return Promise.resolve(here());
   return new Promise(resolve=>{
-    let worker, over=false;
-    const done=(value,fallback)=>{ if(over) return; over=true; if(worker) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
+    let worker, over=false, last=1; const asked=new Map();
+    const done=(value,fallback)=>{ if(over) return; over=true; const stay=value&&value.plan.ok&&!(signal&&signal.aborted); if(worker&&!stay) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
+    const ask=items=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,ask:items}); });
     try{
       worker=new Worker("solve-worker.js");
-      worker.onmessage=e=>done(e.data.solved&&Object.assign(e.data.solved,{aside:true}),!e.data.solved);
-      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); done(null,true); };
+      worker.onmessage=({data})=>{
+        if(!over) return done(data.solved&&Object.assign(data.solved,{aside:true,ask,close:()=>worker.terminate()}),!data.solved);
+        const q=asked.get(data.id); asked.delete(data.id); if(q) data.answers?q.give(data.answers):q.fail(Error(data.error));
+      };
+      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); done(null,true); };
       if(signal) signal.addEventListener("abort",()=>done(null,false),{once:true});
       const {loaded,byName,meta,rates,display,league,ts,basePrice}=PRICES;
       worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice},options});
@@ -977,10 +983,11 @@ function solveCraft(ctx,signal,options){
 // UI runs the same search in short async batches. A changed input cancels its stale result.
 // longer: the last craft and its tested strategies again (lastPlanned), to work the order out once more with a minute's time.
 let lastPlanned=null;
+function dropPlan(){ if(SOLVED&&SOLVED.close) SOLVED.close(); SOLVED=null; }
 async function planWithSim(ctx,longer){
   if(activeSimulation) activeSimulation.abort();
   const controller=new AbortController(), request=++planRun;
-  activeSimulation=controller; STRAT=null; SIMRES=null; AUTOSIM=null; SOLVED=null; resetLedger();
+  activeSimulation=controller; STRAT=null; SIMRES=null; AUTOSIM=null; dropPlan(); resetLedger();
   out.style.display="block";
   out.innerHTML=`<div class="simbox"><h4>${longer?"Searching longer…":"Testing crafting strategies…"}</h4><p class="legend" id="simprogress">Checking legal actions and comparing candidate policies.</p><button class="btn sm ghost" id="cancelsim">Cancel simulation</button></div>`;
   const cancel=$("#cancelsim");
@@ -999,7 +1006,7 @@ async function planWithSim(ctx,longer){
       await new Promise(resolve=>setTimeout(resolve,0));
       if(request!==planRun||controller.signal.aborted)return;
       const solved=await solveCraft(ctx,controller.signal,longer?{maxMs:60000}:undefined);
-      if(request!==planRun||controller.signal.aborted)return;
+      if(request!==planRun||controller.signal.aborted){ if(solved&&solved.close) solved.close(); return; }
       SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",jewel:ctx.mode==="jewel",longer:!longer&&!!solved.aside,
         runes:ctx.runes===true?[...Object.values(AUGMENT_RUNES),ORBS.artificer.n]:[]});
       lastPlanned={ctx,tested:result};

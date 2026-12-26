@@ -98,26 +98,31 @@ test('both goal settings and the must-have marks are saved and loaded, and older
   // A must-have box is a flag, never a picked modifier.
   assert.equal(html.match(/input\[type=checkbox\]:checked"\)/g), null);
 });
-test('the craft is worked out in a worker, and on the page itself when a worker cannot run', async () => {
+test('the craft is worked out in a worker, which stays to be asked, and on the page itself when a worker cannot run', async () => {
   const E = page(), C = ring(E, 5), code = cut('// Works the order out in a background worker', '// UI runs the same search');
   const vm = require('node:vm'), run = (Worker, ctx, signal, options) => { Object.assign(E.context, {Worker}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', E.context); return E.context.solveCraft(ctx, signal, options); };
   const recipe = {base: '1', rest: [82, C.start, C.targets, [], 'custom', {basePrice: 5}]};
-  let sent, ended = 0;
-  class Good { postMessage(m) { sent = m; setTimeout(() => this.onmessage({data: {id: 1, solved: {plan: {ok: true, expected: 1}}}}), 0); } terminate() { ended++; } }
-  assert.equal((await run(Good, Object.assign(C, {recipe}))).plan.expected, 1); assert.equal(ended, 1);
+  let sent, ended = 0, found = true;
+  class Good { postMessage(m) { if (!m.ask) sent = m; setTimeout(() => this.onmessage({data: !m.ask ? {id: 1, solved: {plan: {ok: found, expected: 1}}} : m.ask[0] === 'bad' ? {id: m.id, error: 'x'} : {id: m.id, answers: m.ask.map(x => `for ${x}`)}}), m.ask && m.ask.length > 1 ? 5 : 0); } terminate() { ended++; } }
+  const first = await run(Good, Object.assign(C, {recipe})); assert.equal(first.plan.expected, 1); assert.equal(ended, 0, 'it stays');
+  // Each question gets its own answer, whichever comes first.
+  assert.deepEqual(plain(await Promise.all([first.ask(['a', 'b']), first.ask(['c'])])), [['for a', 'for b'], ['for c']]); await assert.rejects(first.ask(['bad'])); first.close(); assert.equal(ended, 1);
+  found = false; assert.equal((await run(Good, C)).plan.ok, false); assert.equal(ended, 2, 'without a plan there is nothing to ask'); found = true; ended = 1;
   assert.equal(sent.args.base, '1'); assert.equal(sent.league, 'challenge'); assert.equal(sent.prices.basePrice, 5); assert.ok(sent.prices.byName['Regal Orb'] > 0);
   // More time for a longer search goes along; only an answer from the worker may offer one, since on the page it would block.
-  assert.equal(sent.options, undefined); assert.equal((await run(Good, C, undefined, {maxMs: 60000})).aside, true); assert.equal(sent.options.maxMs, 60000); ended--;
+  assert.equal(sent.options, undefined); assert.equal((await run(Good, C, undefined, {maxMs: 60000})).aside, true); assert.equal(sent.options.maxMs, 60000);
   // Failing to start, failing to load and answering with an error all give the page's own answer.
   class NoStart { constructor() { throw Error('blocked'); } }
   class NoLoad { postMessage() { setTimeout(() => this.onerror({}), 0); } terminate() {} }
   class Broken { postMessage() { setTimeout(() => this.onmessage({data: {id: 1, error: 'x'}}), 0); } terminate() {} }
-  for (const W of [undefined, NoStart, NoLoad, Broken]) { const own = await run(W, C); assert.ok(own.plan.expected > 50); assert.equal(own.aside, undefined); }
+  for (const W of [undefined, NoStart, NoLoad, Broken]) { const own = await run(W, C); assert.ok(own.plan.expected > 50); assert.equal(own.aside, undefined); assert.equal(own.plan.solution, undefined); assert.match((await own.ask([{rarity: 'normal', runes: [], mods: []}]))[0].step, /^\S.*Orb of Transmutation/); }
   // That one too has what only the full table of positions shows (steps[].unlike).
   const x = CRAFTS['Omen of Whittling on several mods'](); Object.assign(x.E.context, {Worker: undefined}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', x.E.context);
   assert.ok((await x.E.context.solveCraft(x.C, undefined, {maxMs: 0, simMs: 0, trials: 0})).plan.steps.some(s => s.unlike));
   const stop = new AbortController(); class Slow { postMessage() {} terminate() { ended++; } }
   const waiting = run(Slow, C, stop.signal); stop.abort(); assert.equal(await waiting, null); assert.equal(ended, 2);
+  // A worker that breaks later on: what was asked is told so.
+  let live; class Later extends Good { constructor() { super(); live = this; } postMessage(m) { if (m.ask) setTimeout(() => this.onerror({}), 0); else super.postMessage(m); } } await assert.rejects((await run(Later, C)).ask(['a']), /the plan is gone/); assert.ok(live);
 });
 test('the worker loads the engine files in page order and gives the same answer', () => {
   const vm = require('node:vm'), files = [], out = []; const box = vm.createContext({setTimeout, clearTimeout, console, postMessage: m => out.push(m)});
@@ -129,6 +134,9 @@ test('the worker loads the engine files in page order and gives the same answer'
   box.onmessage({data: {id: 7, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}]}, league: 'challenge', prices: plain({loaded, byName, meta, rates, display, league, ts, basePrice})}});
   assert.equal(out[0].id, 7); assert.equal(out[0].error, undefined); assert.equal(out[0].solved.plan.expected, same.plan.expected); assert.equal(out[0].solved.sim.mean, same.sim.mean);
   assert.equal(out[0].solved.plan.solution, undefined); structuredClone(out[0].solved);
+  // It keeps the plan, and says what that does with single items: the same as on the page.
+  const V = E.context.V, kept = V.planKeep(same.plan), items = [{rarity: 'normal', runes: [], mods: []}, {rarity: 'magic', runes: [], mods: [{id: C.targets[0].id, side: C.targets[0].type, ti: 0}]}, {rarity: 'magic', runes: [], mods: [{id: C.targets[0].id, side: C.targets[0].type, ti: 0}, {id: C.targets[0].id, side: C.targets[0].type, ti: 0}]}];
+  box.onmessage({data: {id: 11, ask: items}}); const said = out.pop(); assert.equal(said.id, 11); structuredClone(said.answers); assert.deepEqual(plain(said.answers), plain(items.map(x => V.planStepFor(kept, x)))); assert.match(said.answers[0].step, /Orb of Transmutation/); assert.equal(said.answers[2].outside, 'illegal');
   // A desecrated target is not in the number, and the worker has to say so like the page does.
   const des = E.flatten(E.BASES['1'].mods.find(m => m.des), 0);
   box.onmessage({data: {id: 9, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}], desTargets: [des], plan: {targets: [...C.targets, des]}}, league: 'challenge', prices: {}}});

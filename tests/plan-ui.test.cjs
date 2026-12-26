@@ -226,5 +226,7 @@ test('a longer search keeps the tested strategies and gives the order of steps a
   const last = h.UI.last(), again = h.UI.planWithSim(last.ctx, last); assert.match(h.out.innerHTML, /Searching longer/); await again;
   assert.equal(h.requests.length, 1, 'the strategies are not tested again'); assert.deepEqual(asked, [undefined, {maxMs: 60000}]);
   assert.equal(h.UI.state().SOLVED.longer, false, 'once is enough'); assert.equal(h.renders.length, 2);
+  // The worker of a plan that is no longer shown is ended.
+  let closed = 0; h.UI.state().SOLVED.close = () => { closed++; }; const next = h.UI.planWithSim(last.ctx, last); assert.equal(closed, 1); await next; assert.equal(closed, 1);
   assert.match(html, /closest\("#searchlonger"\) && lastPlanned\) planWithSim\(lastPlanned\.ctx,lastPlanned\)/);
 });

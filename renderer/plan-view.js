@@ -25,6 +25,46 @@ function planForPage(C,options){
   });
   return view;
 }
+// What it takes to say what a solved plan does with single items (planStepFor), without the search's own tables, which are four times as
+// large: for every item the plan has a step for, that step, what is to go from there, and what can come of it, by the solver's key.
+function planKeep(plan){
+  const R=plan.solution, {C,M,menu,cost}=R, steps=new Map(), said=new Map([["",0]]), word=w=>{ if(!said.has(w)) said.set(w,said.size); return said.get(w); };
+  R.choice.forEach((a,id)=>{
+    if(!a || R.done[id] || R.through[id]) return;      // (through: an item in between, while an orb still owes a modifier)
+    const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?0:word(what); by.set(w,(by.get(w)||0)+chance); }      // ("": nothing has changed)
+    steps.set(solverKey(R.states[id]),{id,m:a.m,toGo:R.V[id],words:Uint32Array.from(by.keys()),chances:Float64Array.from(by.values())});
+  });
+  return {C,M,menu,cost,steps,said:[...said.keys()],locks:new Set(solverPlanMenu(R).filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
+}
+// What the plan does with one real item: an entry like those of plan.steps, or {done: true}, or {outside: why} where it has no step for
+// such an item. No search is made. (planForPage, planKeep and this are all that the page knows of the solver's insides.)
+// why: runes, it is not made for those in the item; illegal, no item can be so; unknown, it never comes to one; blocks, a desecrated
+// modifier on it (by) keeps wanted ones (blocks) off, and the step does not reckon with that.
+// item: {rarity, runes, mods}, each modifier {id, side, ti, crafted, fractured}, {side, unrevealed: true, lord, minLvl} or {side, mark:
+// its grade, keeps: {id, ti}} (keeps: the wanted modifier that an Upgrading Forgemark is on; without it, it is on another one). The
+// answer names modifiers by their place in that list: goes, the ones Omen of Whittling can take, with levels, that of each; on, the one
+// that a Forgemark goes on.
+function planStepFor(kept,item){
+  const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side));
+  const odd=[], mods=item.mods.map((x,k)=>{
+    if(x.unrevealed) return desUnrevealed(x.side,x.lord,x.minLvl);
+    if(x.mark) return forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark);
+    // (The plan counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way: odd.)
+    const m=raw(x); if(m.des && M.des && !M.T.some(t=>t.des && t.id===m.id)){ odd.push([k,m]); return desOther(m.type); } return sMod(m,x.ti,{crafted:!!x.crafted,fractured:!!x.fractured});
+  });
+  // (A rune that the plan takes to be in every item is no news to it.)
+  const given=C.runeSteps?C.runesFixed||[]:[C.extraSuffix&&"serles",C.extraCrafted&&"astrids"], runes=(item.runes||[]).filter(r=>!given.includes(r)), st={rarity:item.rarity,mods,corrupted:false,sanctified:false,mirrored:false,...(C.runeSteps||runes.length?{runes}:{})};
+  if(runes.length && !(C.runeSteps && runeSets(C).some(set=>set.length===runes.length && runes.every(r=>set.includes(r))))) return {outside:"runes"};
+  if(simStateError({rarity:st.rarity,mods},C.runeSteps?itemCap(C,st):C.cap)) return {outside:"illegal"};
+  const s=solverPosition(M,st), position=solverPositionData(M,s); if(s!==SOLVER_DEAD && solverDone(M,s)) return {done:true,position};
+  const own=kept.steps.get(solverKey(s)), step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null; if(!own || step.kind==="mark"&&!on) return {outside:"unknown",position};
+  const off=position.dead?[]:odd.map(([by,m])=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>t.name===n && sharesGroup([m],t)))})).filter(x=>x.blocks.length);
+  if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
+  const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
+  return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,
+    results:[...own.words].map((w,i)=>({chance:own.chances[i],what:kept.said[w],to:w?-1:own.id})).sort((x,y)=>y.chance-x.chance),...(open.length?{unconfirmed:open}:{}),
+    ...(on?{on:mods.indexOf(on)}:{}),...("omen:whittle" in step.ledger?{goes:mods.map((m,k)=>k).filter(k=>levels[k]===low && !mods[k].fractured),levels}:{})};
+}
 const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
 const pvBig=x=>x[0].toUpperCase()+x.slice(1);
 const pvJoin=list=>list.length<2?list.join(""):list.slice(0,-1).join(", ")+" and "+list[list.length-1];
