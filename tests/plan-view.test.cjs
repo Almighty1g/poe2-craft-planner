@@ -98,6 +98,7 @@ test('a longer search that had to leave something out looks at the craft without
   // Two searches of 15 seconds: half a minute is left. The cheaper plan is taken, and played out like any other.
   let got = run(runes, c => plan(50, c.runes ? {runesDropped: true} : {}), 15000, plan(30, {marksPerItem: 0}), minute); assert.deepEqual(asked, [[true, {maxMs: 30000, maxMarks: 0}]]); assert.equal(got.plan.expected, 30); assert.equal(got.sim.completed, 40); assert.ok(got.check && got.html);
   for (const other of [plan(60), {ok: false, reason: 'search-limited', detail: 'time'}]) { got = run(runes, c => plan(50, c.runes ? {runesDropped: true} : {}), 15000, other, minute); assert.equal(asked.length, 1); assert.equal(got.plan.expected, 50); }
+  const solve = E.context.solvePlan; E.context.solvePlan = () => { throw Error('x'); }; assert.equal(run(runes, c => plan(50, c.runes ? {runesDropped: true} : {}), 15000, null, minute).plan.expected, 50, 'a plan is not lost to a look at another'); E.context.solvePlan = solve;
   // Whatever it was that had no room beside the Forgemark, and also for a craft that takes no rune.
   for (const [C, make] of [[bare, () => plan(50, {whittling: omen({linesOf: 5})})], [bare, () => plan(50, {whittling: omen({searched: false, tooLarge: true})})], [runes, c => plan(c.runes ? 70 : 50)]]) { assert.equal(run(C, make, 10000, plan(30), minute).plan.expected, 30); assert.equal(asked.length, 1); }
   // Not where nothing was left out, or no Forgemark is in it; not with less than a quarter of the time; and never in the search of six seconds.

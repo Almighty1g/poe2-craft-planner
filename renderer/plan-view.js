@@ -36,7 +36,7 @@ function planBoth(C,options,maxMs,left){
 function planForPage(C,options){
   const began=Date.now(), {maxMs=6000}=options||{}, left=()=>maxMs-(Date.now()-began), best=C.runes===true&&maxMs>0?planBoth(C,options,maxMs,left):planSolved(C,options);
   const {plan}=best, omen=plan.whittling||{}; if(!(maxMs>6000) || left()<maxMs/4 || !plan.ok || !plan.marksPerItem || !plan.runesDropped && !plan.runesLate && !omen.linesOf && !omen.tooLarge) return best;
-  const other=solvePlan(C,{maxMs:left(),maxMarks:0}); return other.ok && other.expected<plan.expected?planPlayed(C,other,options):best;
+  try{ const other=solvePlan(C,{maxMs:left(),maxMarks:0}); return other.ok && other.expected<plan.expected?planPlayed(C,other,options):best; }catch(e){ return best; }      // (whatever comes of it: there is a plan already)
 }
 // What it takes to say what a solved plan does with single items (planStepFor), without the search's own tables, which are four times as
 // large: for every item the plan has a step for, that step, what is to go from there, and what can come of it, by the solver's key.
