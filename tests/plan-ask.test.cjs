@@ -57,6 +57,16 @@ test('a reveal that missed: with any desecrated mod of any base on the item the 
   t.diagnostic(`${covered.size} desecrated mods: ${JSON.stringify(seen)}`); assert.equal(covered.size, Object.values(E.BASES).reduce((n, b) => n + b.mods.filter(m => m.des).length, 0)); assert.ok(seen.chaos > 500 && seen.annul > 500 && seen['outside: blocks'] > 100, JSON.stringify(seen));
 });
 
+test('an item that has strayed: with another crafted mod than the craft began with, the odds are still those of this item', async t => {
+  // The solver knows which crafted mod the item began with, and that nothing of its group can roll beside it. On an item with another one that can roll.
+  const E = market(false), base = baseNamed(E, 'Body Armour (STR/INT)'), named = n => modNamed(base, n), began = named('#% reduced Attribute Requirements'), life = named('+# to maximum Life'), both = base.mods.find(m => /^#% increased Armour and Energy Shield, /.test(m.name) && !m.des), seen = {};
+  for (const [lifeTier, tier, prices] of [[4, 4, {basePrice: 5, startPrice: 20}], [worst(life), worst(both), {startPrice: 20}]]) { const C = craft(E, base, {keep: [E.flatten(life, lifeTier)], remove: [lowest(E, began, {crafted: true})], want: [E.flatten(both, tier)], level: 64, rarity: 'rare', leftovers: false, ...prices}), plan = E.solvePlan(C, {maxStates: 6000}); assert.ok(plan.ok, plan.reason); const p = asker(E, C, plan), J = judge(E, plan), R = prng(3);
+  for (const other of usual(base).filter(m => m.type === 'suffix')) for (const more of [[], [life], [both]]) {
+    const item = {rarity: 'rare', mods: [E.sMod(other, worst(other), {crafted: true}), ...more.map(m => E.sMod(m, m === life ? lifeTier : tier))], corrupted: false, sanctified: false, mirrored: false}, kind = await pasteOne(E, p, J, {item, real: item, bone: null, R, on: `crafted: ${other.name}`}); seen[kind] = (seen[kind] || 0) + 1;
+  } }
+  t.diagnostic(JSON.stringify(seen)); assert.ok(seen.exalt > 10 && seen.chaos > 10, JSON.stringify(seen));
+});
+
 test('an orb that adds two mods: the odds of both together, on this very item', async () => {
   const E = priced({'Exalted Orb': 1, 'Greater Exalted Orb': 4, 'Omen of Greater Exaltation': 0.5, 'Orb of Annulment': 200}), ring = baseNamed(E, 'Ring'), at = (name, ti) => E.sMod(modNamed(ring, name), ti), C = craft(E, ring, {want: [LIFE, COLD, FIRE].map(n => E.flatten(modNamed(ring, n), 4)), rarity: 'rare', keep: [E.flatten(modNamed(ring, '+# to Dexterity'), 3)], leftovers: true, startPrice: 30}), {plan} = answer(E, C, 0), p = asker(E, C, plan), J = judge(E, plan); let seen = 0;
   for (const more of [[], [at(LIFE, 2)], [at(MANA, 3)], [at(LIFE, 2), at(MANA, 3)], [at(COLD, 1)], [at('+# to Accuracy Rating', 2), at(LIFE, 4)]]) {

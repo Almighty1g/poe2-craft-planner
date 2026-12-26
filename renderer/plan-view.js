@@ -68,7 +68,17 @@ function planDraw(M,s,step,st,seen,goes,id){
   const tell=(u,what)=>{ const k=key(u), had=said.get(k); said.set(k,!had?what:had.split(" / ").includes(what)?had:`${had} / ${what}`); };
   if(goes) for(const k of goes){ const u=look(Object.assign({},st,{mods:st.mods.filter((m,i)=>i!==k)})); if(u===SOLVER_DEAD) tell(u,"loses a mod you need for good"); else for(const [,v,what] of solverAdd(M,u,M.sides,step.minLvl,"rare")||[]) tell(v,what); }
   else for(const [,u,what] of solverOutcomes(M,s,step)||[]) tell(u,what);
-  for(const o of craftOutcomes(M.C,st,step)){ const k=key(look(craftResultState(st,o))), what=k===key(s)?"":said.get(k); if(what==null) return null; by.set(what,(by.get(what)||0)+o.p); }
+  for(const o of craftOutcomes(M.C,st,step)){
+    const u=look(craftResultState(st,o)), k=key(u); let what=k===key(s)?"":said.get(k);
+    // (On an item that has strayed from the plan a roll can come that the solver has no words for: say, when the crafted modifier on it is not the
+    // one that the craft began with. Then it is said the way the solver does: what goes, and what has been added.)
+    if(what==null){
+      const rest=o.removed?look(Object.assign({},st,{mods:st.mods.filter(m=>m!==o.removed)})):s; if(rest===SOLVER_DEAD || u===SOLVER_DEAD) return null;
+      const gone=o.removed&&!goes?(solverRemove(M,s,M.sides)||[]).find(([,v])=>v!==SOLVER_DEAD && key(v)===key(rest)):null; if(o.removed && !goes && !gone) return null;
+      what=(gone?gone[2]+", then ":"")+solverAddedText(M,rest,u);
+    }
+    by.set(what,(by.get(what)||0)+o.p);
+  }
   return [...by].map(([what,chance])=>({chance,what,to:what?-1:id}));
 }
 // What the plan does with one real item: an entry like those of plan.steps, or {done: true}, or {outside: why} where it has no step for
