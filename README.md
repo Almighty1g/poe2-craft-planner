@@ -264,13 +264,16 @@ box above the cards: copy the item in the game, paste it, and the page shows the
    in the data by its words and its range. Import on the Finish My Item tab uses the same reader.
 2. `askRead` (`renderer/plan-ask.js`) holds it against the plan's base and item level, and lists every reading of what is open.
 3. `planStepFor(kept, item)` (`renderer/plan-view.js`) says what the solved plan does with an item. It never searches: it looks the item
-   up. `planKeep(plan)` is the part of the solution that this takes, a quarter of its size. The worker that solved the
-   craft holds it until the plan is dropped.
+   up, as it is and then as the plan sees it (a reveal that missed is any "desecrated modifier that was not asked for" to the plan).
+   Where the real item differs from what the plan reckons with, it says that the plan has no step. The plan's chances are an average over
+   items that are alike to it; those on this card are worked out by the rules for the item itself (`planDraw`). `planKeep(plan)` is the
+   part of the solution that all this takes, a quarter of its size. The worker that solved the craft holds it until the plan is dropped.
 4. `askPlan` asks for all readings at once. Only if the player would be told different things does it put a question, one at a time.
 
 An item outside the plan is said to be outside, with a button that fills it in under Finish My Item with the same goal: a
 new plan, never made without being asked for. `tests/plan-ask.test.cjs` plays plans out on full items, writes each one as the game's text and
-holds the answer against the solver's own step.
+pastes it. What the page has to say is worked out in `tests/support/paste-along.cjs`, from the solver's own step and from what the rules allow
+on the item as it really is, not from the page's code. Do not steer a test around an awkward item: that is where the mistakes were.
 
 ### When the engine learns a new step
 The page draws `solver.steps`, so a new step shows up by itself, but some of it needs words:
@@ -286,7 +289,7 @@ The page draws `solver.steps`, so a new step shows up by itself, but some of it 
 - a new currency gets its price box from the engine's own tables (`pricedTools` in `renderer/price-book.js`); a test walks
   through every step of every base. A tool without a price is never given one: the plan names it as skipped.
 - a new kind of modifier or mark on an item needs its line in `readItem`, its reading in `askRead` and its state in `planStepFor`. Only
-  `planForPage`, `planKeep` and `planStepFor` look into `plan.solution`.
+  `planForPage`, `planKeep`, `planStepFor` and `planDraw` know the solver's insides.
 
 What the page asks of the solver: `essencesBelowLevel` as the box says (ticked by default, like the engine);
 `startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"
