@@ -106,6 +106,12 @@ test('a bone on an item with the Mark takes the Mark\'s place, on its side, full
   assert.ok(why.includes('DE8'), why.join(', '));
 });
 
+test('an Ancient bone on the Mark keeps its minimum modifier level: what it leaves cannot turn into a modifier of a lower one', () => {
+  const E = createEngine(), ring = Object.values(E.BASES).find(b => b.name === 'Ring'), C = Object.assign(E.planContext(ring, [], [], [], 82, 'normal', 'custom', {}), {league: 'challenge'}), mark = ring.mods.find(m => m.groups.includes('EssenceAbyss') && m.type === 'suffix'), st = {rarity: 'rare', mods: [E.sMod(mark, 0, {crafted: true})], corrupted: false, sanctified: false, mirrored: false}, bones = E.craftMenu(C).filter(a => a.kind === 'desecrate' && a.side === 'mark' && !a.lord); let seen = 0;
+  for (const a of bones) { if (E.craftRefusal(C, st, a)) continue; const least = E.CLIENT_FACTS.bones[a.bone].minModLevel; for (const o of E.craftOutcomes(C, st, a)) { seen++; assert.equal(o.added.unrevealed, true); assert.equal(o.added.minLvl || 0, least, a.bone); assert.equal(o.added.type, 'suffix'); } }
+  assert.ok(seen >= 2 && bones.some(a => /^Ancient/.test(a.bone)), `${seen} bones`);
+});
+
 test('on random walks that go through the Mark the engine and the checker agree on every step', () => {
   const E = createEngine(), R = prng(4141 + SHIFT), bases = Object.values(E.BASES).filter(b => !b.jewel && b.mods.some(m => m.des)); let compared = 0, marked = 0, turned = 0;
   for (let n = 0; n < 150; n++) {
@@ -193,12 +199,14 @@ test('a similar ring where the essence is not used: a suffix slot open, so the b
   const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, ...PRICES}); const ring = baseNamed(E, 'Ring'), life = E.flatten(ordinary(ring, '+# to maximum Life'), 2), des = E.flatten(desOf(ring, 'suffix'), 0), of = (t, o) => E.solverGraph(Object.assign(E.planContext(ring, [], [], t, 82, 'normal', 'custom', {basePrice: 5, ...o}), {league: 'challenge'}));
   for (const G of [of([life], {}), of([life, des], {})]) { assert.ok(![...G.menu].some(a => a.abyss)); assert.equal(G.abyss, null); assert.ok(!G.leftOut.includes(ABYSS)); }
   // A lord's modifier: the bone on the Mark with the lich omen, which nobody has confirmed; the note says so.
-  const lord = ringCraft({}, {lord: 'Kurgal'}).plan(); assert.ok(uses(lord) && lord.tools.includes('Omen of the Blackblooded')); assert.ok(lord.caveats.some(c => /that a lich omen works on that bone/.test(c)));
+  const lord = ringCraft({}, {lord: 'Kurgal'}).plan(); assert.ok(uses(lord) && lord.tools.includes('Omen of the Blackblooded')); assert.ok(lord.caveats.some(c => /that a lich omen works on that bone \(one player reports that it did not\)/.test(c)));
 });
 
 test('a search that grows too large with the essence is made again without it, and says so', () => {
   const {E, C} = ringCraft(), size = o => E.solverGraph(C, o).positions, more = size({}), less = size({abyss: false}); assert.ok(more > less, `${more} items with the essence, ${less} without`);
   const tight = E.solvePlan(C, {maxStates: more - 1}), without = E.solvePlan(C, {abyss: false}); assert.equal(tight.ok, true, tight.reason); near(tight.expected, without.expected); assert.deepEqual([tight.abyss, tight.tools.includes(ABYSS)], [false, false]);
+  // Such a plan is not said to be the cheapest there is, although its search came to its end; nor is one that leaves the essence out on request.
+  assert.deepEqual([E.solvePlan(C), tight, without].map(p => [p.converged, p.provenCheapest]), [[true, true], [true, false], [true, false]]);
   assert.ok(tight.caveats.some(c => /^Essence of the Abyss was not considered for this craft: with it it has more items to work out/.test(c))); assert.ok(!tight.leftOut.includes(ABYSS), 'it has a price');
   assert.deepEqual([E.solvePlan(C, {maxStates: less - 1}).reason, E.solvePlan(C, {maxStates: more - 1, abyss: true}).reason], ['search-limited', 'search-limited']);
 });

@@ -595,6 +595,7 @@ function solverRemove(M,s,sideList){
     out.push([1,gone,"loses "+t.name]); count++;
   });
   M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.name?"removes "+b.name:"removes a blocker",M.track && b.flag!=="c" && b.flag!=="d"?{o:k+2}:null]); count+=s.b[k]; } });
+  if(s.u && sideList.includes(M.des.side)){ const u=solverClone(s); u.u=0; out.push([1,u,"removes the Unrevealed Desecrated modifier"]); count++; }
   if(s.am && sideList.includes(s.am)){ const u=solverClone(s); u.am=""; out.push([1,u,"removes the Mark of the Abyssal Lord"]); count++; }
   for(const x of sideList) for(const [bag,what] of [["j","another "+x],["jc","a crafted "+x],["jd","a desecrated "+x]]){
     if(s[bag][x]){ const u=solverClone(s); u[bag][x]--; out.push([s[bag][x],u,"removes "+what,M.track && bag==="j"?{o:x==="prefix"?0:1}:null]); count+=s[bag][x]; }
@@ -604,7 +605,7 @@ function solverRemove(M,s,sideList){
 }
 // How many modifiers on one side a removal could take (everything there that is not fractured).
 function solverRemovable(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side]+(s.am===side?1:0);
+  let c=s.j[side]+s.jc[side]+s.jd[side]+(s.am===side?1:0)+(s.u && M.des.side===side?1:0);
   M.T.forEach((t,i)=>{ if(s.t[i] && !s.f[i] && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
@@ -646,10 +647,9 @@ function solverOutcomes(M,s,a){
   // Modifiers the last orb still owes come first: the next one is drawn on the side and from the level noted.
   if(s!==SOLVER_DEAD && s.pend>0) return a.kind!=="roll"?null
     :solverAdd(M,Object.assign(solverClone(s),s.pend>1?{pend:s.pend-1}:{pend:0,os:"any",ol:0}),sidesOf(s.os),s.ol,"rare");
-  // With an Unrevealed Desecrated modifier on the item the plan reveals it at once. Nothing is gained by waiting: a
-  // removal can take it revealed or not, and no other step tells the two apart.
-  if(s!==SOLVER_DEAD && s.u && !solverMarked(s)){
-    if(a.kind!=="reveal") return null;
+  // An Unrevealed Desecrated modifier can be revealed at any time; until then it is a modifier like the others, on its side. (An
+  // essence before the reveal can be worth it: what it takes may be the unrevealed one, and then the reveal is saved.)
+  if(s!==SOLVER_DEAD && s.u && !solverMarked(s) && a.kind==="reveal"){
     const D=M.des, hit=solverBlocked(M,s,D.i)?0:a.echoes?1-(1-D.chance)*(1-D.chance):D.chance, out=[];
     if(hit>0){ const v=solverClone(s); v.u=0; v.t[D.i]=1; out.push([hit,v,"reveals "+M.T[D.i].name]); }
     if(hit<1){ const w=solverClone(s); w.u=0; w.jd[D.side]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
@@ -718,8 +718,9 @@ function solverOutcomes(M,s,a){
     }
     case "annul": {
       if(a.side!=="des") return s.r==="normal"?null:solverRemove(M,s,sidesOf(a.side));
-      // Omen of Light: the Annulment takes the desecrated modifier and nothing else. The plan uses it on one that
-      // has to go, never on the one that was asked for.
+      // Omen of Light: the Annulment takes the desecrated modifier and nothing else, whichever it is.
+      if(s.u){ const u=solverClone(s); u.u=0; return [[1,u,"removes the Unrevealed Desecrated modifier"]]; }
+      const mine=M.T.findIndex((t,i)=>t.des && s.t[i]); if(mine>=0){ if(M.T[mine].lost) return [[1,SOLVER_DEAD,"loses "+M.T[mine].name]]; const u=solverClone(s); u.t[mine]=0; return [[1,u,"removes "+M.T[mine].name]]; }
       for(const x of M.sides) if(s.jd[x]){ const u=solverClone(s); u.jd[x]--; return [[1,u,"removes the desecrated modifier"]]; }
       const k=M.btypes.findIndex((b,q)=>b.flag==="d" && s.b[q]>0);
       if(k>=0){ const u=solverClone(s); u.b[k]--; return [[1,u,"removes the desecrated modifier"]]; }
@@ -897,7 +898,7 @@ function solverGraphOf(C,opts){
   const words=(s,a,to)=>()=>{ const by=new Map(solverMerge(solverOutcomes(M,s,a)).map(([q,u,w])=>[index.get(solverKey(u)),w])); return Array.from(to,j=>by.get(j)); };
   const stepOf=(m,s)=>{
     const a=menu[m];
-    if(s!==SOLVER_DEAD && s.r==="rare" && !s.pend && !s.u && !solverMarked(s) && (a.kind==="exalt" || a.kind==="chaos") && C.itemLvl>=a.minLvl){
+    if(s!==SOLVER_DEAD && s.r==="rare" && !s.pend && !solverMarked(s) && (a.kind==="exalt" || a.kind==="chaos") && C.itemLvl>=a.minLvl){
       if(a.kind==="exalt"){ const e=adds(s,a.side,a.minLvl); return e&&Object.assign(new SolverStep(m,e.to,e.p,words(s,a,e.to)),M.track?{rec:e,chg:e.chg}:{}); }
       const less=solverRemove(M,s,sidesOf(a.removal)); if(!less) return null;
       if(M.track && a.removal==="any") lessOf[index.get(solverKey(s))]=less;
@@ -922,7 +923,7 @@ function solverGraphOf(C,opts){
             const u=states[act.to[k]]; if(u===SOLVER_DEAD){ to[k]=act.to[k]; continue; }
             // The item in between shares its modifiers with the item underneath (a position is never changed once
             // it is made), and remembers which item that is.
-            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,am:u.am,rn:u.rn,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
+            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,u:u.u,am:u.am,rn:u.rn,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
             to[k]=fresh(z); underOf.set(to[k],act.to[k]);
           }
           list.push(Object.assign(new SolverStep(m2,to,act.p,()=>act.why),M.track?{chg:act.chg}:{}));
@@ -1405,6 +1406,11 @@ function solverSolve(G,priceOf,opts){
     if(trace) trace.push({round:rounds,whole,exactMs:t1-t0,passesMs:clock()-t1,value,switchedFirst:first,switchedLater:more});
     if(!proof && (!first || last-value<=1e-6*value)){ if(opts.quick) break; proof=true; }
     whole=proof; last=value; rough=proof && first>live.length/500;
+  }
+  // An unrevealed modifier is revealed at once where that costs no more: a step before the reveal rests on a player's report only.
+  if(converged && G.M.des){
+    const asks=menu.map(a=>a.kind==="reveal"), itemOf=i=>G.flat?G.base[i]<0?null:G.G.states[G.base[i]]:G.states[i];
+    for(const i of live){ const s=itemOf(i); if(!s || s===SOLVER_DEAD || !s.u || asks[F.m[cu[i]]]) continue; for(let u=from[i];u<from[i+1];u++) if(asks[F.m[u]]){ let sum=uCost[u]; for(let e=edge[u];e<edge[u+1];e++) sum+=p[e]*V[to[e]]; if(sum<=V[i]*(1+1e-9)){ cu[i]=u; break; } } }
   }
   // The cost reported is that of the plan at the real prices.
   if(floored){ uCost=price(F.m,trueCost); exact(true,false); }
@@ -1956,6 +1962,8 @@ function solverBranches(R,opts,passing){
 //   two_runes       both runes in one item
 //   emotion_side    a Liquid Emotion on a jewel with no slot left on the new modifier's side: that the removal comes
 //                   from that side
+//   before_reveal   an orb or an essence on an item with an Unrevealed Desecrated modifier: that it works, and that it can
+//                   take that modifier (a player's report)
 //   whittle_level   Omen of Whittling on an item with a wanted crafted or desecrated modifier that could go as well: that it
 //                   counts with its own modifier level; or with a fractured one that may be the lowest: that it is
 //                   passed over
@@ -1965,9 +1973,12 @@ function solverUnconfirmed(M,s,a,locks){
   const lifted=!live?-1:a.kind==="mark"&&solverLifts(a)?(a.cls.up!=null?a.cls.up:a.cls.lock):a.kind==="reforge"&&s.up?solverNextUpgrade(M,s):-1;
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
   return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,
+    live && solverWaits(s,a)?"before_reveal":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null].filter(Boolean);
 }
+// A step that changes an item whose desecrated modifier is not revealed yet.
+const solverWaits=(s,a)=>!!s.u && !["reveal","restart","rebuy","reforge","roll"].includes(a.kind);
 // What nobody confirms about Omen of Whittling, on this item: crafted, desecrated: there is a wanted modifier of that sort that can
 // be removed (does it count with its own modifier level?); locked: there is a fractured one that can have a lower level than the
 // unwanted one that goes, whose class reaches up to the next line (does the omen pass over it?). That the omen can take a desecrated
@@ -2057,7 +2068,7 @@ function runeNote(C,runes){
 }
 // Said by a plan that uses Essence of the Abyss, or a bone on an item with its Mark (lich: with a lich omen).
 const abyssNote=lich=>"Essence of the Abyss puts the Mark of the Abyssal Lord on the item, as a prefix or a suffix with equal chances (the weights in the game's own table). The next bone always replaces the Mark (the game's glossary), so it needs no open slot and no Necromancy omen. Not confirmed in game: that the desecrated modifier comes on the Mark's side; that the Mark ends on the side the Crystallisation omen names when the other side has no slot left (players report that the game sometimes refuses the essence there and takes it on another try); "
-  +(lich?"that a lich omen works on that bone; ":"")+"and that the reveal then offers your modifier with the chance you typed (the glossary says the new modifier is “of a higher tier”).";
+  +(lich?"that a lich omen works on that bone (one player reports that it did not); ":"")+"and that the reveal then offers your modifier with the chance you typed (the glossary says the new modifier is “of a higher tier”).";
 const ESSENCE_REMOVAL_NOTE="A Perfect Essence, a Corrupted Essence or an Alloy removes one modifier before it adds its own: one on the side its Crystallisation omen names, or any one without an omen. Which one is assumed to be equally likely among those it can remove.";
 function solverCaveats(C,R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
@@ -2086,6 +2097,7 @@ function solverCaveats(C,R){
     if(menu.some(a=>a.kind==="desecrate" && a.side!=="mark")) out.push((onMark.length?"On an item without the Mark of the Abyssal Lord the plan":"The plan")+" names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented.");
     if(onMark.length || menu.some(a=>a.abyss)) out.push(abyssNote(onMark.some(a=>a.lord)));
     out.push("A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
+    if(solverHolds(R,(s,a)=>s!==SOLVER_DEAD && !!a && solverWaits(s,a))) out.push("On some items the plan uses an orb or an essence before it reveals the desecrated modifier. The game's texts neither allow nor forbid that; a player reports that an essence works there and can take the unrevealed modifier away, as the plan has it.");
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
     if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
