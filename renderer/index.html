@@ -140,6 +140,7 @@
   .step h4{margin:2px 0 5px;font-size:16px;color:var(--gold2)}
   .step p,.step-body{margin:0 0 6px}
   .step .why{color:var(--muted);font-size:13px}
+  .step .unsure{font-size:13px;background:#1c130a;border-left:3px solid var(--gold);border-radius:6px;padding:6px 10px} .step .unsure b{color:var(--gold2)}
   .tagline{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
   .chip{font-size:11px;background:#241a0d;border:1px solid var(--line);border-radius:20px;padding:2px 9px;color:var(--gold2);position:relative}
   .chip[data-tip]{cursor:help;border-bottom:1px dotted var(--gold)}
@@ -907,10 +908,12 @@ function autoSimHTML(res){
 // The worked-out plan leads. The older fixed recipe stays available, folded, or takes its place when there is no plan.
 function planAnswerHTML(recipe,desecration,shopping){
   const solved=SOLVED&&SOLVED.plan&&SOLVED.plan.ok, choice=AUTOSIM&&(AUTOSIM.best||AUTOSIM.bestConditional);
-  if(!solved) return (SOLVED?SOLVED.html:"")+autoSimHTML(AUTOSIM)+recipe+desecration+shopping;
+  // (The tested strategies cannot work without a rune that has no price: their table would only say so once more.)
+  const noRune=SOLVED&&SOLVED.plan&&SOLVED.plan.detail==="needs_a_rune_without_a_price";
+  if(!solved) return (SOLVED?planNoneHTML(SOLVED):"")+(noRune?"":autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true})+(planned?"":desecration)+planShoppingHTML(SOLVED.sim,PRICES.basePrice,startPrice)+
+  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,longer:SOLVED.longer})+(planned?"":desecration)+planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`);
 }
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,

@@ -1,17 +1,9 @@
 'use strict';
 // What the player sees: the worked-out plan as cards, its shopping list, the base price, and the older recipe under it.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
-const {createEngine} = require('../engine.cjs');
+const test = require('node:test'), assert = require('node:assert/strict');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {MARKETS} = require('./support/markets.cjs');
-const read = f => fs.readFileSync(path.join(__dirname, '../renderer', f), 'utf8');
-const html = read('index.html');
-const cut = (a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)));
-const page = () => createEngine({extra: read('price-book.js') + read('plan-view.js') + cut("// The auto-simulator's verdict", '// UI runs the same search') +
-  '\nglobalThis.V={mergePrices,planCards,planText,planStop,planViewHTML,planShoppingHTML,planAnswerHTML,cleanBases,basePriceExalted,baseProblem,set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};let SOLVED=null,AUTOSIM=null;'
-    .replace('let SOLVED=null,AUTOSIM=null;', '')});
-const text = s => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-const plain = x => JSON.parse(JSON.stringify(x));
+const {read, html, cut, text, plain, page, inPage} = require('./support/page-kit.cjs');
 function ring(E, basePrice) {
   const b = E.BASES['1'], pick = id => E.flatten(b.mods.find(m => m.id === id), 2);
   setPrices(E, MARKETS.LIVE_LIKE); E.PRICES.basePrice = basePrice;
@@ -39,7 +31,7 @@ test('the plan leads with its cost and its check, and asks for a base price only
 });
 test('the shopping list comes from the new plan, counts bases apart, and leaves the old plan\'s list alone', () => {
   const E = page(), V = E.context.V, view = E.solverForPage(ring(E, 5)), before = JSON.stringify(V.tally());
-  const shown = text(V.planShoppingHTML(view.sim, 5));
+  const shown = text(V.planShoppingHTML(view.plan, 5));
   assert.match(shown, /About \d+ bases in all, counting the first/); assert.match(shown, /Greater Orb of Transmutation/);
   assert.doesNotMatch(shown, /×\d+ 🦴 new/);
   assert.equal(JSON.stringify(V.tally()), before);
@@ -129,8 +121,8 @@ test('another item like the starting one: its own card, its own shopping row, an
   assert.match(shown, /average cost, from the item you have/);
   assert.match(shown, /Start over: buy another one like the item you started with/);
   assert.doesNotMatch(shown, /Tip:|Use start over|first base not counted/);
-  const list = text(V.planShoppingHTML(view.sim, null, 5));
-  assert.match(list, /About \d+ items like the one you start with, counting the first: ≈ \d+ ex at your price of 5 ex each/);
+  const list = text(V.planShoppingHTML(view.plan, null, 5));
+  assert.match(list, /About \d+ items like the one you start with, counting the first\. After the first: ≈ \d+ ex at your price of 5 ex each/);
   assert.doesNotMatch(list, /base:start|fresh base|No price|NaN/);
   assert.match(V.planText(view.plan, 'Ring'), /start over: buy another one like the item you started with/);
   const none = solve(null);
@@ -155,7 +147,7 @@ test('desecration: with a chance the bone and the reveal are on the cards; witho
   assert.match(shown, /an unrevealed desecrated mod/);
   assert.match(shown, /Reveal at the Well of Souls/); assert.doesNotMatch(shown, /Use reveal|isn't in this cost/);
   assert.match(shown, /Desecration:.*at the chance you typed/);
-  assert.match(text(V.planShoppingHTML(view.sim, 5)), /\w+ Collarbone/);
+  assert.match(text(V.planShoppingHTML(view.plan, 5)), /\w+ Collarbone/);
   assert.match(V.planText(view.plan, 'Ring'), /: reveal at the Well of Souls/);
   // Once the bone is on the cards, the older one-try section moves under the older recipe.
   V.set(Object.assign(view, {finish: false}), null);
@@ -225,7 +217,7 @@ test('the cards tell how to finish: the owner\'s mace names its essence, and a F
   const shown = text(V.planViewHTML(view, {basePrice: 4}));
   assert.match(shown, /Level of all Melee Skills.*Use Perfect Essence of Abrasion with Omen of Sinistral Crystallisation/);
   const step = {kind: 'reforge', step: 'reforge at the Reforging Bench', price: 0, toGo: 1, chance: 1, results: [], item: 'x',
-    position: {rarity: 'rare', on: [], fractured: [], crafted: [], toRemove: [], blockers: [], others: {prefix: {plain: 0, crafted: 0, desecrated: 0}, suffix: {plain: 0, crafted: 0, desecrated: 0}}, marks: {prefix: {plain: 0, Greater: 1, Perfect: 0}, suffix: {plain: 0, Greater: 0, Perfect: 0}}}};
+    position: {rarity: 'rare', on: [], fractured: [], crafted: [], toRemove: [], blockers: [], others: {prefix: {plain: 0, crafted: 0, desecrated: 0}, suffix: {plain: 0, crafted: 0, desecrated: 0}}, marks: {prefix: {plain: 0, greater: 1, perfect: 0}, suffix: {plain: 0, greater: 0, perfect: 0}}}};
   const words = V.planText({...view.plan, steps: [step]}, 'X');
-  assert.match(words, /a Forgemark in place of a prefix.*: reforge at the Reforging Bench/);
+  assert.match(words, /a Greater Forgemark in place of a prefix.*: reforge at the Reforging Bench/);
 });
