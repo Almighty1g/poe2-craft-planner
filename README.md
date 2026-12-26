@@ -311,24 +311,31 @@ The page draws `solver.steps`, so a new step shows up by itself, but some of it 
   still says that part of the step is not confirmed, with the code; a test compares the two lists.
 - a new field of `steps[].position` needs words in `pvItem` or `pvExtras`. Without them two items that call for different
   steps can read the same on the page; a test draws random crafts and looks for that.
-- the levels of the mods nobody asked for (`position.levels`) are told on a card only where they decide. The plan lists the
-  likeliest items, so `planForPage` looks through the full table of positions for levels at which a listed item needs another
-  step (`steps[].unlike`). The words have to be exact: `tests/support/card-reader.cjs` plays a plan out as a player who knows
-  nothing but the cards, and it must come to the plan's step and see Omen of Whittling take the mod its card names. Words
-  that it does not know make it stop, so new ones are written there a second time.
+- the levels of the mods nobody asked for (`position.levels`) are told on a card only where they decide: where two cards read
+  the same otherwise, or the same item needs another step at other levels (`steps[].unlike`). Then all of it has to be there, also
+  which kinds of mod are below a level (`counts[].by`), not only how many. `tests/support/card-reader.cjs` plays a plan out as a
+  player who knows nothing but the cards, and it must come to the plan's step and see Omen of Whittling take the mod its card
+  names. It counts the mods a card speaks of, too. Words that it does not know make it stop, so new ones are written there a second time.
+- one mod can be in two lists of a position: marked to remove, and in the way of a wanted one. `planSolved` notes that
+  (`blockers[].named`), so that a card names it once. The worker sends the plan off without its tables, so what the cards need
+  of those has to be put into the steps before that.
 - a new currency gets its price box from the engine's own tables (`pricedTools` in `renderer/price-book.js`); a test walks
   through every step of every base. A tool without a price is never given one: the plan names it as skipped.
 - a new kind of modifier or mark on an item needs its line in `readItem`, its reading in `askRead` and its state in `planStepFor`. Only
-  `planForPage`, `planKeep`, `planStepFor` and `planDraw` know the solver's insides.
+  `planSolved`, `planForPage`, `planKeep`, `planStepFor` and `planDraw` know the solver's insides.
 
 What the page asks of the solver: `essencesBelowLevel` as the box says (ticked by default, like the engine);
 `startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"
 is ticked, which it is by default; a saved craft keeps what its player chose. A goal that needs a rune gets one without any
-box. Runes make the search three to four times as large, so `solveWithRunes` works the craft out without them first and
-takes the cheaper plan: trying a rune never costs a player the plan. The search has six seconds. The heading says "Cheapest plan"
+box. Runes make the search three to four times as large, and for them it may leave out more than they are worth. So such a
+craft is worked out twice at the same time, in two workers, with the runes and without, and `planCheaper` takes the cheaper plan:
+trying a rune never costs a player anything but the longer of the two waits. When that is the one without (`runesLate`), the page says that a rune
+wasn't tried to the end, and it gives no limit below which there is no cheaper plan. The search has six seconds. The heading says "Cheapest plan"
 only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and a line says
-why a cheaper one may exist and below which cost none does (`whittling.atBest`). When the time was too short, or Omen of
-Whittling was left out or told fewer levels apart for it (`tooLarge`, `linesOf`), the page offers a longer search of up to a minute.
+why a cheaper one may exist and below which cost none does (`whittling.atBest`). Both hold by the planner's averages, and the page
+says that too. When the time was too short, or Omen of Whittling was left out or told fewer levels apart for it (`tooLarge`,
+`linesOf`), the page offers a longer search of up to a minute. A craft that is too much even without all that ends without
+a plan (`search-limited`); `planNoneHTML` says so and what the player can do.
 
 `node tests/browser-smoke.cjs` drives the real page in Chromium (it needs Playwright; see the top of the file).
 
