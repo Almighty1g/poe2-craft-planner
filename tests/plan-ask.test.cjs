@@ -31,7 +31,7 @@ test('on random crafts with everything priced: the pasted item gets the solver\'
 
 test('one plan per kind of step: the Abyss and its Mark, a bone, a reveal, a rune, marks and the omen all go through the text', async () => {
   const seen = {}; for (const [name, make] of Object.entries(CRAFTS)) { const x = make(), {plan} = answer(x.E, x.C, 0); await pasteAlong(x.E, x.C, plan, {seed: SHIFT + 5, moves: 400, what: name, seen}); }
-  for (const kind of ['omen', 'mark', 'reforge', 'socket', 'desecrate', 'reveal', 'essence_replace', 'essence_upgrade', 'rebuy', 'completed', 'mark', 'unrevealed', 'unknown', 'fractured', 'crafted', 'rune']) assert.ok(seen[kind] > 0, `${kind}: ${JSON.stringify(seen)}`);
+  for (const kind of ['omen', 'mark', 'reforge', 'socket', 'desecrate', 'reveal', 'essence_replace', 'essence_upgrade', 'rebuy', 'completed', 'mark', 'unrevealed', 'hidden: maybe yours', 'hidden: not yours', 'unknown', 'fractured', 'crafted', 'rune']) assert.ok(seen[kind] > 0, `${kind}: ${JSON.stringify(seen)}`);
 });
 
 const clash = (a, b) => a.id === b.id || a.groups.some(g => b.groups.includes(g)), usual = base => base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(t => t.weight > 0)), worst = m => m.tiers.length - 1;

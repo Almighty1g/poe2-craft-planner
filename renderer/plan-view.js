@@ -106,7 +106,7 @@ function planStop(plan){
 // your mods that the item has exactly one tier too low (pvShort).
 function pvExtras(p,named,short){
   const out=[], many=(n,one,more)=>n===1?one:`${n} ${more}`;
-  if(p.unrevealed) out.push("an unrevealed desecrated mod");
+  if(p.unrevealed) out.push(p.unrevealedWanted===false?`an unrevealed desecrated ${p.unrevealedSide} that can't be the one you want`:"an unrevealed desecrated mod");
   if(p.abyssalMark) out.push(`the Mark of the Abyssal Lord (a ${p.abyssalMark})`);
   for(const side of ["prefix","suffix"]) for(const [grade,n] of Object.entries(p.marks?p.marks[side]:{})) if(n){
     const mark=(grade==="plain"?"":pvBig(grade)+" ")+"Forgemark"; out.push(many(n,`a ${mark} in place of a ${side}`,`${mark}s in place of ${side}es`));
@@ -229,7 +229,7 @@ function planCards(plan){
       cards.set("dead",{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:s.chance||0,toGo:s.toGo,results:[],merged:1,items:[s],lost:[...ways]}); continue; }
     // One Reforge turns every Forgemark. The engine takes them one by one; the items in between are never in a player's hand.
     if(s.kind==="reforge" && (p.fractured.length || p.others.prefix.fractured || p.others.suffix.fractured)) continue;
-    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.abyssalMark||"",p.runes||[],p.marks||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
+    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.unrevealedWanted===false,p.abyssalMark||"",p.runes||[],p.marks||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
     const c=cards.get(key), w=s.chance||0;
     if(!c) cards.set(key,{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:w,toGo:s.toGo,results:s.results||[],merged:1,items:[s]});
     else {
@@ -256,7 +256,8 @@ const pvMarkSides=c=>["prefix","suffix"].filter(x=>pvWords(c).some(w=>w.endsWith
 const pvRune=c=>(Object.keys(c.ledger).find(k=>k.startsWith("rune:"))||"").slice(5);
 // What to do, as a sentence. A reveal and a reforge are things you do at a place, not things you use up.
 const pvStep=c=>PV_AGAIN[c.kind]||(c.kind==="reveal"||c.kind==="reforge"?pvBig(c.step):c.kind==="socket"?`Use ${ORBS.artificer.n} to add a socket, then put ${pvRune(c)} in it`:"Use "+c.step);
-// A step that is taken while a desecrated mod is still unrevealed, and whether it can take that mod.
+// A step that is taken while a desecrated mod is still unrevealed, and whether it can take that mod. (One that a bone left on the
+// other side, in the Mark's place, can't become the wanted mod: there is nothing to wait for, and nothing to reveal.)
 const pvWaits=c=>!!c.position.unrevealed && !PV_AGAIN[c.kind] && c.kind!=="reveal" && c.kind!=="reforge";
 const pvTakesHidden=c=>pvWords(c).some(w=>w.includes("Unrevealed Desecrated"));
 // Why a step is there, where its name does not say it: what the omen, the Mark, a rune or a Forgemark does here.
@@ -290,7 +291,7 @@ function pvReason(c){
   }
   return "";
 }
-const pvWhy=c=>[pvWaits(c)?`Don't reveal the desecrated mod yet. ${pvTakesHidden(c)?"This can take it away, and then the reveal would have been wasted.":"If this goes wrong, the reveal would have been wasted."}`:"",pvReason(c)].filter(Boolean).join(" ");
+const pvWhy=c=>[!pvWaits(c)?"":c.position.unrevealedWanted===false?"You don't need to reveal the desecrated mod: it can't be the one you want.":`Don't reveal the desecrated mod yet. ${pvTakesHidden(c)?"This can take it away, and then the reveal would have been wasted.":"If this goes wrong, the reveal would have been wasted."}`,pvReason(c)].filter(Boolean).join(" ");
 // What a step rests on that nobody has confirmed in the game, by the engine's codes (steps[].unconfirmed). Always shown: a
 // code that is not in this list still gets a line.
 const PV_UNSURE={
@@ -302,7 +303,8 @@ const PV_UNSURE={
     :"that the Mark goes to the side with room when the other side is full, and that the bone's mod then comes on that side. Players say the game may refuse the essence here and take it on another try.",
   two_runes:()=>"that one item can hold both Serle's Triumph and Astrid's Creativity.",
   emotion_side:()=>"which mod goes when the new mod's side is full. The plan takes it to be one from that side, as a player's guide says.",
-  before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence."),
+  before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence.")
+    +(c.position.unrevealedWanted===false?" If the game doesn't allow it, reveal the mod first: that costs nothing.":""),
   whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);

@@ -59,6 +59,10 @@ async function pasteOne(E, page, J, {item, real: pasted, bone, R, on, count = ()
   assert.equal(said.step, J.text(a), say + JSON.stringify(said).slice(0, 300)); assert.equal(said.id, due.id, say); assert.equal(said.price, S.cost[S.choice[due.id].m], say); assert.ok(Math.abs(said.results.reduce((sum, r) => sum + r.chance, 0) - 1) < 1e-9, say);
   // "Still to get" names the wanted mods that are not on this very item.
   if (!said.position.dead) assert.equal([...said.position.missing, ...said.position.blocked].sort().join(), J.M.T.filter(t => !real.mods.some(m => E.context.simSatisfies(m, t.flat))).map(t => t.name).sort().join(), say);
+  // An unrevealed modifier: whether a reveal could ever make it the wanted one, by the rules (so without what is on the item beside it, which may go
+  // first). Where it can't, the card says that there is no need to reveal it.
+  const hidden = real.mods.filter(m => m.unrevealed), reveal = hidden.length && S.menu.find(x => x.kind === 'reveal'); if (reveal && !J.again(a)) { const alone = {...real, mods: hidden}, could = E.craftOutcomes(C, alone, reveal).some(o => o.p > 0 && E.craftResultState(alone, o).mods.some(m => J.M.T.some(t => t.des && E.context.simSatisfies(m, t.flat)))), words = html.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'");
+    count(could ? 'hidden: maybe yours' : 'hidden: not yours'); assert.ok(words.includes(`an unrevealed desecrated ${hidden[0].type}`), say + words); assert.equal(/You don't need to reveal the desecrated mod: it can't be the one you want\./.test(words), !could && a.kind !== 'reveal' && a.kind !== 'reforge', say + words); if (!could) assert.doesNotMatch(words, /Don't reveal the desecrated mod yet|would have been wasted/, say); }
   if (J.again(a)) return a.kind;
   // The rules let the player do it on this very item. What the card says can be hit is what can come, as often as the rules make it. (A result
   // that loses the item is told as that and nothing else.)

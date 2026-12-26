@@ -194,6 +194,14 @@ test('Essence of the Abyss: a card that puts the Mark on, one for the bone that 
   assert.match(top, /Desecration: your desecrated mod is in this plan, at the chance you typed: 30% that one reveal offers it\./); assert.doesNotMatch(top, /Each try costs/);
 });
 
+test('a bone on the Mark on the wrong side: the card says that the hidden mod need not be revealed, and what to do if the game wants it', () => {
+  const {cards, view, V} = solved('a bone on the Mark on the wrong side'), wrong = cards.filter(c => /an unrevealed desecrated prefix that can't be the one you want/.test(c)), right = cards.filter(c => /an unrevealed desecrated mod/.test(c)); assert.ok(wrong.length > 0 && right.length > 0, cards.join('\n'));
+  for (const c of wrong) { assert.match(c, /Use Orb of Annulment with Omen of Light 14 ex You don't need to reveal the desecrated mod: it can't be the one you want\. .*⚠ Not confirmed in game: that this works before the desecrated mod is revealed, and that it can take that mod too\. One player saw an essence do that\. If the game doesn't allow it, reveal the mod first: that costs nothing\./); assert.doesNotMatch(c, /Don't reveal|would have been wasted/); }
+  for (const c of right) { assert.match(c, /Reveal at the Well of Souls/); assert.doesNotMatch(c, /can't be the one|You don't need to reveal/); }
+  // The two are never one card, also where the step is the same.
+  const step = plain(view.plan.steps.find(s => s.position.unrevealedWanted === false)), twin = {...step, id: -1, position: {...step.position, unrevealedSide: 'suffix', unrevealedWanted: true}}, two = V.planCards({steps: [step, twin]}); assert.equal(two.length, 2); assert.match(V.pvWhy(two[1]), /^Don't reveal the desecrated mod yet\./); assert.doesNotMatch(plain(V.pvUnsure(two[1])).join(), /costs nothing/);
+});
+
 test('the Mark on either side, and on the wrong one', () => {
   const V = page().context.V, position = more => ({rarity: 'rare', on: [], fractured: [], crafted: [], toRemove: [], blockers: [], others: {prefix: {plain: 0, crafted: 0, desecrated: 0, fractured: 0}, suffix: {plain: 0, crafted: 0, desecrated: 0, fractured: 0}}, ...more});
   const card = (kind, ledger, whats, more) => ({kind, ledger, position: position(more), items: [{results: whats.map(what => ({what, chance: 1 / whats.length}))}], unsure: ['abyss_mark']});
