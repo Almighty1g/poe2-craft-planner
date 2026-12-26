@@ -480,7 +480,7 @@ function goalProblem(ctx){
     at_least_more_than_fit_on_one_item:"That many of your picks can't be on one item together. Lower the number under “I need”, or pick a better mix of prefixes and suffixes.",
     musts_do_not_fit_on_one_item:"The mods you marked as must-haves can't all be on one item. Unmark one.",
     wanted_modifiers_share_a_group:"Two of your picks are the same kind of mod, so only one can be on the item. Drop one of them.",
-    more_crafted_only_modifiers_than_one_item_holds:`Too many of your picks only come from essences or alloys. An item holds one of those${rune?", or two with Astrid's Creativity":""}. Drop one.`,
+    more_crafted_only_modifiers_than_one_item_holds:`Too many of your picks only come from essences or alloys at this item level. An item holds one of those${rune?", or two with Astrid's Creativity":""}. Drop one${ctx.targets.some(t=>!t.isKeeper&&!t.des&&t.ilvl>ctx.itemLvl)?", or pick a lower tier":""}.`,
     too_many_wanted_modifiers:"Pick 16 mods or fewer."}[code]||null;
 }
 // What gives a modifier that never rolls: the essences and alloys that name it.

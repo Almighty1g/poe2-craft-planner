@@ -214,6 +214,9 @@ test('a mod that only an essence or alloy gives says so in the picker, and two o
   assert.match(goalProblem(ctx(b, apart(b, 3))), /An item holds one of those, or two with Astrid's Creativity\. Drop one\./);
   const ring = E.BASES['1'], two = apart(ring, 2); assert.equal(two.length, 2);
   assert.match(goalProblem(ctx(ring, two)), /An item holds one of those\. Drop one\.$/); assert.equal(goalProblem(ctx(ring, two, {atLeast: 1})), null);
+  // An ordinary mod counts too when its tier is above the item's level: then only an essence gives it.
+  const low = E.planContext(ring, [], [], [['+# to maximum Life', 2], ['+# to maximum Mana', 5]].map(([name, tier]) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier)), 30, 'normal', 'custom', {leftovers: true});
+  assert.match(goalProblem(low), /^Too many of your picks only come from essences or alloys at this item level\. An item holds one of those\. Drop one, or pick a lower tier\.$/);
   // A fourth suffix as well: the mace has room for one rune, body armour for both.
   const both = base => { const taken = new Set(), free = (type, n, list) => list.filter(m => m.type === type && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n); return [...free('prefix', 1, known(base)), ...free('suffix', 1, known(base)), ...free('suffix', 3, base.mods.filter(m => !m.des && !m.essOnly))]; };
   assert.match(goalProblem(ctx(b, both(b))), /need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune/);
