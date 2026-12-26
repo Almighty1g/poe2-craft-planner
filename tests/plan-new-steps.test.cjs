@@ -97,6 +97,16 @@ test('Omen of Whittling that was not worked out: the answer says so at the top, 
   for (const [plan, name] of [[{marksPerItem: 0}, 'Forgemarks'], [{abyss: false}, 'Essence of the Abyss'], [{runesDropped: true}, 'runes']]) assert.match(say(plan), new RegExp(`⚠ Left out: ${name}\\. With that this craft is too big`));
 });
 
+test('a step before the reveal: the card says to leave the desecrated mod alone, what it could cost, and that nobody has confirmed it', () => {
+  const {cards, view, V} = solved('a step before the reveal'), early = cards.filter(c => /Don't reveal the desecrated mod yet\./.test(c)), at = about => early.filter(c => about.test(c)); assert.equal(early.length, 4);
+  for (const c of at(/Use Diluted Liquid Ire/)) assert.match(c, /Don't reveal the desecrated mod yet\. This can take it away, and then the reveal would have been wasted\. .*⚠ Not confirmed in game: that this works before the desecrated mod is revealed, and that it can take that mod too\. One player saw an essence do that\./);
+  for (const c of at(/Use Exalted Orb/)) assert.match(c, /Don't reveal the desecrated mod yet\. If this goes wrong, the reveal would have been wasted\. .*⚠ Not confirmed in game: that this works before the desecrated mod is revealed\. So far there is only one player's report, of an essence\./);
+  assert.equal(at(/Use Diluted Liquid Ire/).length, 2); assert.equal(at(/Use Exalted Orb/).length, 2); assert.ok(early.every(c => /an unrevealed desecrated mod/.test(c)));
+  for (const c of cards) if (/Reveal at the Well of Souls/.test(c)) assert.doesNotMatch(c, /Don't reveal/);
+  // Next to it the reason that the step has of its own stays.
+  const s = plain(view.plan.steps.find(s => (s.unconfirmed || []).includes('before_reveal'))), socket = V.planCards({...view.plan, steps: [{...s, kind: 'socket', step: 'x', ledger: {"rune:Serle's Triumph": 1}}]})[0]; assert.match(V.pvWhy(socket), /^Don't reveal .* The item can then hold one more suffix\./);
+});
+
 test('Essence of the Abyss: a card that puts the Mark on, one for the bone that takes its place, and the reveal', () => {
   const {cards, list} = solved('Essence of the Abyss');
   const mark = cards.find(c => /Use Essence of the Abyss with Omen of Dextral Crystallisation 81 ex/.test(c)), bone = cards.filter(c => /Use Preserved Collarbone on the Mark of the Abyssal Lord/.test(c));

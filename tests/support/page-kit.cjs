@@ -71,5 +71,11 @@ const CRAFTS = {
     const byLevel = {mods: ring.mods.filter(m => top(m) <= 82).sort((a, b) => top(b) - top(a))}, keep = [...apart(byLevel, 'prefix', 3, taken), ...apart(byLevel, 'suffix', 2, taken)].map(m => E.flatten(m, 0));
     return {E, C: craft(E, ring, {keep, remove: [E.flatten(storm, 6)], want: [E.flatten(cold, 2)], rarity: 'rare', leftovers: true, startPrice: 5000}), startPrice: 5000, finish: true};
   },
+  // Section 7.4: a Sapphire whose plan uses an orb and a Liquid Emotion on items with an unrevealed desecrated mod.
+  'a step before the reveal'() {
+    const E = priced({'Preserved Cranium': 3, 'Diluted Liquid Ire': 6, 'Omen of Abyssal Echoes': 40, 'Omen of Light': 40, 'Omen of Sinistral Necromancy': 40, 'Orb of Alchemy': 0.5, 'Orb of Annulment': 123.9, 'Orb of Augmentation': 0.3, 'Chaos Orb': 12.1, 'Fracturing Orb': 20, 'Regal Orb': 1.5, 'Orb of Transmutation': 0.4}), jewel = baseNamed(E, 'Sapphire');
+    const want = ['5732', '5267', '5263', '7085'].map(id => E.flatten(jewel.mods.find(m => m.id === id), 0));      // (the first one is desecrated)
+    return {E, C: craft(E, jewel, {want, level: 75, basePrice: 5, desChance: 0.05, leftovers: false}), basePrice: 5};
+  },
 };
 module.exports = {read, html, cut, text, plain, page, inPage, priced, baseNamed, modNamed, craft, answer, apart, lowest, CRAFTS};

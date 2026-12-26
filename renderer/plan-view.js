@@ -120,10 +120,12 @@ const pvMarkSides=c=>["prefix","suffix"].filter(x=>pvWords(c).some(w=>w.endsWith
 const pvRune=c=>(Object.keys(c.ledger).find(k=>k.startsWith("rune:"))||"").slice(5);
 // What to do, as a sentence. A reveal and a reforge are things you do at a place, not things you use up.
 const pvStep=c=>PV_AGAIN[c.kind]||(c.kind==="reveal"||c.kind==="reforge"?pvBig(c.step):c.kind==="socket"?`Use ${ORBS.artificer.n} to add a socket, then put ${pvRune(c)} in it`:"Use "+c.step);
+// A step that is taken while a desecrated mod is still unrevealed, and whether it can take that mod.
+const pvWaits=c=>!!c.position.unrevealed && !PV_AGAIN[c.kind] && c.kind!=="reveal" && c.kind!=="reforge";
+const pvTakesHidden=c=>pvWords(c).some(w=>w.includes("Unrevealed Desecrated"));
 // Why a step is there, where its name does not say it: what the omen, the Mark, a rune or a Forgemark does here.
-function pvWhy(c){
-  if(c.position.dead) return "";
-  const p=c.position;
+function pvReason(c){
+  const p=c.position; if(p.dead) return "";
   if(pvUses(c,"omen:whittle")){
     // The one mod nobody asked for, as the card calls it; in general where the items on the card differ in it.
     const names=new Set(c.items.map(({position:q})=>q.toRemove.length?`“${q.toRemove[0]}”`:q.blockers.length?`the mod in the way of ${pvJoin(q.blockers[0].blocks)}`:`the other ${q.others.prefix.plain?"prefix":"suffix"}`));
@@ -151,6 +153,7 @@ function pvWhy(c){
   }
   return "";
 }
+const pvWhy=c=>[pvWaits(c)?`Don't reveal the desecrated mod yet. ${pvTakesHidden(c)?"This can take it away, and then the reveal would have been wasted.":"If this goes wrong, the reveal would have been wasted."}`:"",pvReason(c)].filter(Boolean).join(" ");
 // What a step rests on that nobody has confirmed in the game, by the engine's codes (steps[].unconfirmed). Always shown: a
 // code that is not in this list still gets a line.
 const PV_UNSURE={
@@ -162,6 +165,7 @@ const PV_UNSURE={
     :"that the Mark goes to the side with room when the other side is full, and that the bone's mod then comes on that side. Players say the game may refuse the essence here and take it on another try.",
   two_runes:()=>"that one item can hold both Serle's Triumph and Astrid's Creativity.",
   emotion_side:()=>"which mod goes when the new mod's side is full. The plan takes it to be one from that side, as a player's guide says.",
+  before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence."),
   whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
@@ -174,7 +178,7 @@ function pvResults(c){
 const pvMarks=p=>p.marks?(p.marks.upgrading||[]).length+["prefix","suffix"].reduce((n,x)=>n+Object.values(p.marks[x]).reduce((a,b)=>a+b,0),0):0;
 // Results are exact for one position; a merged card has several, so it only says what comes next. A Reforge of several
 // Forgemarks has more to it than the one the engine takes first. One certain result that the reason tells is not said twice.
-const pvOneResult=c=>c.merged===1 && !PV_AGAIN[c.kind] && c.results.length>0 && !(c.results.length===1 && pvWhy(c)) && !(c.kind==="reforge" && pvMarks(c.position)>1);
+const pvOneResult=c=>c.merged===1 && !PV_AGAIN[c.kind] && c.results.length>0 && !(c.results.length===1 && pvReason(c)) && !(c.kind==="reforge" && pvMarks(c.position)>1);
 // What tells the item on a card, next to its heading. (There is nothing to say of a fresh base.)
 const pvTell=c=>c.position.dead?(c.lost.length?`You get here when ${c.lost.length>4?"a mod you need is gone for good, or one you can't keep is fractured":c.lost.join(", or when ")}`:"")
   :c.position.pending>0||c.position.rarity==="normal"&&pvAlsoText(c)==="nothing else"?"":`Also on it: ${pvAlsoText(c)}`;
