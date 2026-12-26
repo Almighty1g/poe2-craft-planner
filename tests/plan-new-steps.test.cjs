@@ -52,7 +52,10 @@ function readAlong({E}, plan, seed, moves, what) {
     const id = S.index.get(E.solverKey(E.solverPosition(S.M, item))), s = listed.get(id), out = E.craftDraw(S.C, item, a, rng), mods = reader.unasked(item), on = `${what}: ${item.mods.map(m => `${m.name} (${m.type[0]}${E.context.modLevel(S.C, m)}${m.fractured ? ' fractured' : ''})`).join(', ')}`;
     if (a.kind !== 'roll' && a.kind !== 'reforge' && (s || like.has(S.base && S.base[id]))) {      // (half an Orb of Alchemy or half a Reforge is never in a player's hand)
       const found = reader.find(item, id), step = E.context.solverStepText(S.menu[S.choice[id].m]); if (s) { seen.listed++; assert.ok(found.length, `${on} has no card, and the plan lists it`); } else seen.levels++;
-      for (const c of found) assert.equal(c.step, step, `${on} fits the card of "${c.step}"`);
+      // (With three and more such mods the engine tells how many are below a level, not which. Two items can have the same words then, and
+      // need different steps. Between two that are listed that must not happen; others are counted: twins.)
+      const words = p => (p.levels || {}).text, own = words(E.context.solverPositionData(S.M, S.states[id]));
+      for (const c of found) if (!s && c.step !== step && c.items.some(x => words(x.position) === own)) seen.twins = (seen.twins || 0) + 1; else assert.equal(c.step, step, `${on} fits the card of "${c.step}"`);
     }
     if (a.kind === 'mark' && a.cls.up == null && a.cls.lock == null && s && s.position.levels) {
       const marked = item.mods.find(m => m.id === a.modId), own = mods.find(u => u.mod === marked), alike = mods.filter(u => own && u.kind === own.kind); if (alike.length > 1) { seen.marked = (seen.marked || 0) + 1; assert.ok(alike.every(u => u.level <= own.level), on); assert.match(E.context.V.pvWhy(reader.find(item, id)[0]), /mark the one with the highest mod level/, on); }

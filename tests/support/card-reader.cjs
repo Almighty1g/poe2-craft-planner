@@ -31,9 +31,10 @@ module.exports = function cardReader(E, plan) {
     if (odd.length && mods.length > 1) { const said = /^(?:the lowest that isn't ([a-z ]+): |leaving out the ([a-z ]+) ones?, )/.exec(words) || strange(`${words} (beside a ${odd} one)`); if (odd.some(kind => !(said[1] || said[2]).includes(kind))) strange(words); if (said[2]) words = words.slice(said[0].length); }
     const low = Math.min(...mods.map(u => u.level)), least = mods.filter(u => u.level === low), pair = f => mods.length === 2 && (f(mods[0], mods[1]) || f(mods[1], mods[0])); let m;
     if (mods.length === 1 && (m = /^(?:(.+): )?mod level ([^:]+)$/.exec(words))) return (!m[1] || /^the one that isn't /.test(m[1]) || called(mods[0], m[1])) && anyOf(low, m[2]);
+    // (Two that are equally low are both "the lowest": a card that names only one of them is not about this item.)
     if ((m = /^the lowest(?: that isn't [a-z ]+)?: (.+)$/.exec(words))) return m[1].split('; or ').some(part => {
       const [, who, levels] = /^(.*?)(?:, )?(?:mod level (.+))?$/.exec(part);
-      return (!who || who === 'any of them' || (who === 'either one' && mods.length === 2) || who.split(' or ').some(name => least.some(u => called(u, name)))) && (!levels || anyOf(low, levels)); });
+      return (!who || who === 'any of them' || (who === 'either one' && mods.length === 2) || least.every(u => who.split(' or ').some(name => called(u, name)))) && (!levels || anyOf(low, levels)); });
     return words.split('; or ').some(part => {
       if ((m = /^(both|all) mod level ([^:]+)$/.exec(part))) return (m[1] === 'both') === (mods.length === 2) && mods.every(u => within(u.level, m[2]));
       if ((m = /^one mod level (.+), the other (.+)$/.exec(part))) return pair((a, b) => within(a.level, m[1]) && within(b.level, m[2]));
