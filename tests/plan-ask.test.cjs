@@ -142,6 +142,12 @@ test('a revealed desecrated mod that keeps a wanted one off: said so, unless the
   assert.deepEqual([...said].sort(), ['again', 'light', 'other']);
 });
 
+test('a reveal that missed on a jewel, where all desecrated mods are of one kind: the plan goes on', async () => {
+  const E = page(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Omen of Whittling': 30}, {orb: 1, omen: 40, ess: 6, bone: 3, rune: 60, mark: 20}); const ruby = baseNamed(E, 'Ruby'), named = re => ruby.mods.find(m => re.test(m.tiers[0].val)), [shield, warcry, plant] = [/^5–10% increased maximum Energy Shield, 4–8% increased Thorns/, /Warcry Cooldown Recovery Rate/, /Damage with Plant Skills/].map(named);
+  const C = craft(E, ruby, {want: [E.flatten(shield, 0), E.flatten(warcry, 0)], basePrice: 5, leftovers: true, desChance: 0.3}), {plan} = answer(E, C, 0), p = asker(E, C, plan), misses = ruby.mods.filter(m => m.des && m.type === shield.type && m !== shield); assert.ok(misses.length > 10);
+  for (const m of misses) { const read = await p.paste(itemText(ruby, {rarity: 'rare', mods: [warcry, plant, m].map(x => ({id: x.id, type: x.type, ti: 0}))}, 82, prng(2))); assert.equal(read.answer.step, 'Chaos Orb', `${m.name}: ${read.answer.outside}`); }
+});
+
 test('only what the text leaves open is asked, only where it matters, and one answer settles it', async () => {
   const x = CRAFTS['a step before the reveal'](), {plan} = answer(x.E, x.C, 0), p = asker(x.E, x.C, plan), jewel = baseNamed(x.E, 'Sapphire'), [shield, speed, shade] = ['5267', '5263', '7085'].map(id => jewel.mods.find(m => m.id === id)), mod = (m, more) => ({id: m.id, type: m.type, ti: 0, ...more});
   const item = (...more) => itemText(jewel, {rarity: 'rare', mods: [mod(speed, {fractured: true}), mod(shade), {unrevealed: true, type: 'prefix'}, ...more]}, 75, prng(1)), source = item(mod(shield, {crafted: true})), read = await p.paste(source); assert.equal(read.parts[read.question].ask, 'bone'); assert.equal(p.tried.at(-1), 2);

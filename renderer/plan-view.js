@@ -39,7 +39,8 @@ function planKeep(plan){
 // What the plan does with one real item: an entry like those of plan.steps, or {done: true}, or {outside: why} where it has no step for
 // such an item. No search is made. (planForPage, planKeep and this are all that the page knows of the solver's insides.)
 // why: runes, it is not made for those in the item; illegal, no item can be so; unknown, it never comes to one; blocks, a desecrated
-// modifier on it (by) keeps wanted ones (blocks) off, and the step does not reckon with that.
+// modifier on it (by) keeps wanted ordinary ones (blocks) off, and the step does not reckon with that. (That it keeps the wanted
+// desecrated one off is no news to a plan: an item takes only one, so a reveal that missed is always cleared first.)
 // item: {rarity, runes, mods}, each modifier {id, side, ti, crafted, fractured}, {side, unrevealed: true, lord, minLvl} or {side, mark:
 // its grade, keeps: {id, ti}} (keeps: the wanted modifier that an Upgrading Forgemark is on; without it, it is on another one). The
 // answer names modifiers by their place in that list: goes, the ones Omen of Whittling can take, with levels, that of each; on, the one
@@ -58,7 +59,7 @@ function planStepFor(kept,item){
   if(simStateError({rarity:st.rarity,mods},C.runeSteps?itemCap(C,st):C.cap)) return {outside:"illegal"};
   const s=solverPosition(M,st), position=solverPositionData(M,s); if(s!==SOLVER_DEAD && solverDone(M,s)) return {done:true,position};
   const own=kept.steps.get(solverKey(s)), step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null; if(!own || step.kind==="mark"&&!on) return {outside:"unknown",position};
-  const off=position.dead?[]:odd.map(([by,m])=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>t.name===n && sharesGroup([m],t)))})).filter(x=>x.blocks.length);
+  const off=position.dead?[]:odd.map(([by,m])=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([m],t)))})).filter(x=>x.blocks.length);
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
   const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
   return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,
