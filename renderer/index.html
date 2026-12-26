@@ -966,31 +966,26 @@ function planAnswerHTML(recipe,desecration,shopping){
 // the page does the same work itself: slower to respond, same answer. options: solverForPage's (more time for a longer search).
 // An answer from the worker says so (aside): only then can the page offer a search that takes a minute.
 // The plan can then be asked about single items (ask: items -> a promise of answers, see planStepFor). It stays where it was made: the
-// worker is kept for that, until close. null: no worker could do it, or the signal came.
-function solveAside(ctx,signal,options,runes){
+// worker is kept for that, until close.
+function solveCraft(ctx,signal,options){
+  const here=()=>{ const view=planForPage(ctx,options), kept=view.plan.ok?planKeep(view.plan):null; delete view.plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x))}); };
+  if(typeof Worker==="undefined"||!ctx.recipe) return Promise.resolve(here());
   return new Promise(resolve=>{
-    let worker, over=false, last=1; const asked=new Map(), close=()=>{ if(worker) worker.terminate(); }, gone=()=>!!(signal&&signal.aborted);
-    const done=view=>{ if(over) return; over=true; if(!view || !view.plan.ok || gone()) close(); resolve(gone()?null:view); };
+    let worker, over=false, last=1; const asked=new Map();
+    const done=(value,fallback)=>{ if(over) return; over=true; const stay=value&&value.plan.ok&&!(signal&&signal.aborted); if(worker&&!stay) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
     const ask=items=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,ask:items}); });
     try{
       worker=new Worker("solve-worker.js");
       worker.onmessage=({data})=>{
-        if(!over) return done(data.solved?Object.assign(data.solved,{aside:true,ask,close}):null);
+        if(!over) return done(data.solved&&Object.assign(data.solved,{aside:true,ask,close:()=>worker.terminate()}),!data.solved);
         const q=asked.get(data.id); asked.delete(data.id); if(q) data.answers?q.give(data.answers):q.fail(Error(data.error));
       };
-      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); done(null); };
-      if(signal) signal.addEventListener("abort",()=>done(null),{once:true});
+      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); done(null,true); };
+      if(signal) signal.addEventListener("abort",()=>done(null,false),{once:true});
       const {loaded,byName,meta,rates,display,league,ts,basePrice}=PRICES;
-      worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice},options,runes});
-    }catch(error){ done(null); }
+      worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice},options});
+    }catch(error){ done(null,true); }
   });
-}
-// A craft that may use a rune is worked out with it and without at the same time, so the player waits for the longer of the two only.
-async function solveCraft(ctx,signal,options){
-  const here=()=>{ const view=planForPage(ctx,options), kept=view.plan.ok?planKeep(view.plan):null; delete view.plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x))}); };
-  const views=typeof Worker==="undefined"||!ctx.recipe?[]:await Promise.all((ctx.runes===true?[false,true]:[undefined]).map(runes=>solveAside(ctx,signal,options,runes)));
-  const gone=!!(signal&&signal.aborted), best=gone?null:views.length>1?planCheaper(...views):views[0]; for(const v of views) if(v && v!==best) v.close();
-  return gone?null:best||here();
 }
 // UI runs the same search in short async batches. A changed input cancels its stale result.
 // longer: the last craft and its tested strategies again (lastPlanned), to work the order out once more with a minute's time.
@@ -1005,6 +1000,14 @@ async function planWithSim(ctx,longer){
   const cancel=$("#cancelsim");
   if(cancel) cancel.onclick=()=>{controller.abort(); planRun++; activeSimulation=null; out.innerHTML=`<p class="legend">Simulation cancelled. Adjust the item or generate again.</p>`;};
   try{
+    // The search in the worker runs beside the test of the strategies, so the player waits for the longer of the two only. (Without a worker it
+    // would hold the page up, so then it comes after it.) No second worker beside it: all workers of a page share one heap of about 4 GB, a
+    // large search takes a good part of that, and a page whose heap is full is gone.
+    const search=()=>solveCraft(ctx,controller.signal,longer?{maxMs:60000}:undefined), ahead=typeof solverForPage==="function"&&typeof Worker!=="undefined"&&ctx.recipe?search():null;
+    if(ahead){
+      const over=ahead.then(v=>()=>{ if(v && v.close && v!==SOLVED) v.close(); },()=>()=>{});      // (when it fails that is told where it is waited for)
+      controller.signal.addEventListener("abort",()=>over.then(end=>end()));      // (an answer that came before the end and that nobody takes any more)
+    }
     const result=longer?longer.tested:await autoSimulateAsync(ctx,{signal:controller.signal,onProgress:p=>{
       if(request!==planRun||controller.signal.aborted)return;
       const node=$("#simprogress"); if(node) node.textContent=typeof p==="string"?p:"Testing strategies; you can cancel or change your inputs.";
@@ -1017,7 +1020,7 @@ async function planWithSim(ctx,longer){
       const note=$("#simprogress"); if(note) note.textContent=`Working out the order of steps for this craft…${longer?" This can take up to a minute.":""}`;
       await new Promise(resolve=>setTimeout(resolve,0));
       if(request!==planRun||controller.signal.aborted)return;
-      const solved=await solveCraft(ctx,controller.signal,longer?{maxMs:60000}:undefined);
+      const solved=await (ahead||search());
       if(request!==planRun||controller.signal.aborted){ if(solved&&solved.close) solved.close(); return; }
       SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",longer:!longer&&!!solved.aside,again:!!longer,
         about:solved.plan.ok&&solved.ask&&ctx.recipe?askAbout(ctx,solved.plan):null,
@@ -1029,6 +1032,7 @@ async function planWithSim(ctx,longer){
     else {resetLedger(); if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) renderPlan(""); else { out.innerHTML=planAnswerHTML("","",""); seeAnswer(); }}
   }catch(e){
     if(request!==planRun||controller.signal.aborted)return;
+    controller.abort();      // (ends the search beside it)
     resetLedger(); out.innerHTML=`<div class="simbox"><h4>Could not complete the simulation</h4><p>${escapeHTML(e.message||e)}</p><p>No crafting recommendation was generated. Check the inputs and try again.</p></div>`; seeAnswer();
     console.error("auto-simulation failed",e);
   }finally{if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}

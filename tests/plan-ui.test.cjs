@@ -226,6 +226,19 @@ test('the page goes to its answer, also when that is no plan or an error, but st
   assert.match(h.out.innerHTML, /^NO PLAN<details class="oldplan"><summary>[^<]+<\/summary><div class="simbox"><h4>No reliable strategy found/); assert.match(html, /function renderPlan\(html\)\{[^]*?seeAnswer\(\);[^]*?\n\}/);
 });
 
+test('the search in the worker runs beside the test of the strategies, and is ended with it', async () => {
+  const solved = () => ({plan: {ok: true}, aside: true, open: true, close() { this.open = false; }}), begin = (more, ctx) => { const h = fixture(), asked = []; Object.assign(h.context, {setTimeout, Worker: class {}, solverForPage: () => solved(), askAbout: () => null, ...more}); h.context.solveCraft = (c, signal, options) => new Promise((resolve, reject) => asked.push({signal, options, resolve, reject})); return {h, asked, pending: h.UI.planWithSim({name: 'craft', runes: null, recipe: {}, ...ctx})}; };
+  // It has begun before the strategies are through, once, and its answer is the page's, whichever comes first.
+  for (const early of [true, false]) { const {h, asked, pending} = begin(), answer = solved(); assert.equal(asked.length, 1); assert.equal(h.requests.length, 1); if (early) asked[0].resolve(answer); h.requests[0].resolve(result()); await new Promise(done => setTimeout(done, 5)); assert.equal(h.renders.length, early ? 1 : 0); if (!early) { assert.match(h.out.innerHTML, /cancelsim/); asked[0].resolve(answer); } await pending; assert.equal(asked.length, 1); assert.equal(h.UI.state().SOLVED, answer); assert.equal(answer.open, true); }
+  // Cancelled while the strategies are tested: the search is told, and an answer that is there already is not left behind in its worker.
+  for (const early of [true, false]) { const {h, asked, pending} = begin(), answer = solved(); if (early) asked[0].resolve(answer); h.UI.cancelPendingSimulation(); assert.equal(asked[0].signal.aborted, true); if (!early) asked[0].resolve(answer); h.requests[0].resolve(result()); await pending; await new Promise(done => setTimeout(done, 5)); assert.equal(answer.open, false); assert.equal(h.UI.state().SOLVED, null); }
+  // The strategies fail, or the search does: an error that is told, and nothing goes on behind it.
+  const a = begin(), late = solved(); a.asked[0].resolve(late); a.h.requests[0].reject(new Error('strategies')); await a.pending; await new Promise(done => setTimeout(done, 5)); assert.match(a.h.out.innerHTML, /Could not complete the simulation.*strategies/); assert.deepEqual([a.asked[0].signal.aborted, late.open], [true, false]);
+  const b = begin(); b.asked[0].reject(new Error('search')); b.h.requests[0].resolve(result()); await b.pending; assert.match(b.h.out.innerHTML, /Could not complete the simulation.*search/);
+  // Without a worker, or for a craft that a worker cannot be told, it would hold the page up: it comes after the strategies.
+  for (const [more, ctx] of [[{Worker: undefined}, {}], [{}, {recipe: undefined}]]) { const {h, asked, pending} = begin(more, ctx); assert.equal(asked.length, 0); h.requests[0].resolve(result()); await new Promise(done => setTimeout(done, 5)); assert.equal(asked.length, 1); asked[0].resolve(solved()); await pending; assert.equal(h.renders.length, 1); }
+});
+
 test('a longer search keeps the tested strategies and gives the order of steps a minute', async () => {
   const h = fixture(), asked = [], solved = aside => ({plan: {ok: true}, aside});
   Object.assign(h.context, {setTimeout, solverForPage: () => solved(false)}); h.context.solveCraft = async (ctx, signal, options) => { asked.push(options && {...options}); return solved(true); };

@@ -9,22 +9,34 @@ function planNamed(M,p){
   return p;
 }
 const pvBlocking=p=>p.blockers.filter(b=>!b.named);
-// The engine's answer to a craft, with that in the items of the plan.
-function planSolved(C,options){ const view=solverForPage(C,options), {plan}=view; if(plan.ok && plan.solution) for(const s of plan.steps) planNamed(plan.solution.M,s.position); return view; }
+const planAllNamed=plan=>{ if(plan.ok && plan.solution) for(const s of plan.steps) planNamed(plan.solution.M,s.position); return plan; };
+// The engine's answer to a craft, with that in the items of the plan; and the same for a plan that is there already, played out.
+function planSolved(C,options){ const view=solverForPage(C,options); planAllNamed(view.plan); return view; }
+function planPlayed(C,plan,options){
+  const {trials=300,simMs=1500,seed=12345}=options||{}, sim=trials>0?solverSimulate(C,planAllNamed(plan).solution,trials,seed,{maxMs:simMs}):null;
+  return {plan,sim,check:solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)),html:solverPlanHTML(plan,sim)};
+}
 // A craft that may use a rune whenever that is cheaper (C.runes) is worked out twice, with that and without. The runes make it three to
 // four times as large, and in the time there is the search may have to leave out more for them than they are worth. So the cheaper of
 // the two plans is taken: the runes never cost a player a plan. runesLate: that is the one without them. Since the other search has all
 // that this one has and more, it was not made to the end, and a plan with a rune may cost less than any limit that this one states.
+// (A search ends when hardly anything changes any more. So two that ran to their end can differ by some millionths.)
 function planCheaper(bare,full){
-  if(!bare || !bare.plan.ok || full && full.plan.ok && full.plan.expected<=bare.plan.expected*(1+1e-9)) return full||bare; const {plan}=bare;
+  if(!bare || !bare.plan.ok || full && full.plan.ok && full.plan.expected<=bare.plan.expected*(1+1e-4)) return full||bare; const {plan}=bare;
   Object.assign(plan,{runesLate:true,provenCheapest:false,caveats:plan.caveats.map(x=>x.replace(/, but (?:none|not) below [^:]*? by the planner's averages/,""))}); if(plan.whittling) plan.whittling=Object.assign({},plan.whittling,{atBest:null}); return bare;
 }
-// Both on this very thread, for a page without a worker: the one with runes gets the time that the other leaves.
+// Both, one after the other. Each gets the six seconds of a search: where a rune is worth it, both searches are mostly slow. (options.maxMs:
+// for a longer search. The one with the runes gets the rest of that, and six seconds at least.)
+function planBoth(C,options,maxMs,left){
+  const without=Object.assign({},C,{runes:null}), bare=planSolved(without,Object.assign({},options,{trials:0})), best=planCheaper(bare,planSolved(C,Object.assign({},options,{maxMs:Math.max(Math.min(maxMs,6000),left())})));
+  return best===bare&&best.plan.ok?planPlayed(without,best.plan,options):best;
+}
+// The plan for the page. A craft that is too large loses its runes, and levels that Omen of Whittling goes by, before its last Forgemark. That
+// can be the wrong way round. So a longer search with a quarter of its time left looks at the craft without Forgemarks as well.
 function planForPage(C,options){
-  const began=Date.now(), {maxMs=6000,trials=300,simMs=1500,seed=12345}=options||{}, without=Object.assign({},C,{runes:null}); if(C.runes!==true || !(maxMs>0)) return planSolved(C,options);
-  const bare=planSolved(without,Object.assign({},options,{trials:0})), left=maxMs-(Date.now()-began), best=planCheaper(bare,left>200||!bare.plan.ok?planSolved(C,Object.assign({},options,{maxMs:Math.max(200,left)})):null);
-  if(best!==bare || !best.plan.ok) return best; const {plan}=best, sim=trials>0?solverSimulate(without,plan.solution,trials,seed,{maxMs:simMs}):null;
-  return {plan,sim,check:solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)),html:solverPlanHTML(plan,sim)};
+  const began=Date.now(), {maxMs=6000}=options||{}, left=()=>maxMs-(Date.now()-began), best=C.runes===true&&maxMs>0?planBoth(C,options,maxMs,left):planSolved(C,options);
+  const {plan}=best, omen=plan.whittling||{}; if(!(maxMs>6000) || left()<maxMs/4 || !plan.ok || !plan.marksPerItem || !plan.runesDropped && !plan.runesLate && !omen.linesOf && !omen.tooLarge) return best;
+  const other=solvePlan(C,{maxMs:left(),maxMarks:0}); return other.ok && other.expected<plan.expected?planPlayed(C,other,options):best;
 }
 // What it takes to say what a solved plan does with single items (planStepFor), without the search's own tables, which are four times as
 // large: for every item the plan has a step for, that step, what is to go from there, and what can come of it, by the solver's key.
@@ -221,7 +233,7 @@ const pvLost=what=>/^loses /.test(what)?`${what.slice(6)} is gone and can't be p
 // "none of your mods > start over" once, not once for every kind of miss. (With Omen of Whittling only where the same mod
 // goes, so that the card can name it.)
 function planCards(plan){
-  const cards=new Map(), lost=new Set(plan.steps.filter(s=>s.position.dead).map(s=>s.id)); if(plan.solution) for(const s of plan.steps) planNamed(plan.solution.M,s.position);
+  const cards=new Map(), lost=new Set(plan.steps.filter(s=>s.position.dead).map(s=>s.id)); planAllNamed(plan);
   for(const s of plan.steps){
     if(s.done || !s.step) continue;
     const p=s.position;

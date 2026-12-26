@@ -328,10 +328,16 @@ What the page asks of the solver: `essencesBelowLevel` as the box says (ticked b
 `startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"
 is ticked, which it is by default; a saved craft keeps what its player chose. A goal that needs a rune gets one without any
 box. Runes make the search three to four times as large, and for them it may leave out more than they are worth. So such a
-craft is worked out twice at the same time, in two workers, with the runes and without, and `planCheaper` takes the cheaper plan:
-trying a rune never costs a player anything but the longer of the two waits. When that is the one without (`runesLate`), the page says that a rune
-wasn't tried to the end, and it gives no limit below which there is no cheaper plan. The search has six seconds. The heading says "Cheapest plan"
-only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and a line says
+craft is worked out twice, one after the other in one worker, without the runes and then with them, and `planCheaper` takes the cheaper plan:
+trying a rune costs a player time, never the plan. (Of 63 heavy crafts 17 are cheaper with a rune, by up to three quarters. Most of
+those are slow both ways, so neither search can be skipped, and each has six seconds. A longer search has a minute for both.) When it is the
+plan without a rune (`runesLate`), the page says that a rune wasn't tried to the end, and it gives no limit below which there is no
+cheaper plan. The worker runs beside the test of the older strategies. Do not give the second search a worker of its own: all workers of a
+page share one heap of about 4 GB, a large search takes one to two of them, and when the heap is full the whole page is gone.
+When a craft is too large the engine gives up runes, and levels that Omen of Whittling goes by, before the last Forgemark. That can be the wrong way
+round (a bow cost twice as much), so a longer search with time left looks at the craft without Forgemarks as well.
+
+The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and a line says
 why a cheaper one may exist and below which cost none does (`whittling.atBest`). Both hold by the planner's averages, and the page
 says that too. When the time was too short, or Omen of Whittling was left out or told fewer levels apart for it (`tooLarge`,
 `linesOf`), the page offers a longer search of up to a minute. A craft that is too much even without all that ends without
