@@ -186,8 +186,9 @@
     <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set" style="width:90px"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
-    <label id="serlesrow" class="ilvlrow" title="Serle's Triumph is an augment rune: '+1 Suffix Modifier allowed'. Socket it before or during crafting (it can't be removed). Not available on rings, amulets, belts, quivers or jewels, which have no augment socket."><input id="serles" type="checkbox"> Serle's Triumph socketed (+1 suffix · 4 suffixes max)</label>
-    <label id="astridsrow" class="ilvlrow" title="Astrid's Creativity is an augment rune: 'Can have 1 additional Crafted Modifier', so two essence modifiers can be on the item. It can't be removed, and only one item with it can be worn at a time."><input id="astrids" type="checkbox"> Astrid's Creativity socketed (2 crafted mods)</label>
+    <label id="esslevelrow" class="ilvlrow" title="An essence's mod has a level of its own. On: the planner also uses an essence when that level is above your item's. One player saw this work in patch 0.5, but nobody has confirmed it for this patch, so the plan marks those steps. Off: it only uses essences whose mod fits your item's level."><input id="esslevel" type="checkbox" checked> Allow essences above my item's level (not confirmed in game)</label>
+    <span id="hasrunerow" class="ilvlrow" style="display:none" title="Tick a rune that is in your item now, so the plan doesn't pay for it again.">Already socketed in my item: <label><input id="hasserles" type="checkbox">Serle's Triumph</label> <label><input id="hasastrids" type="checkbox">Astrid's Creativity</label></span>
+    <label id="runerow" class="ilvlrow" title="The plan sockets a rune by itself when your picks can't do without one: Serle's Triumph for a 4th suffix, Astrid's Creativity for a second mod from an essence. Tick this to let it use one whenever that's cheaper. A rune fills its socket for good."><input id="anyrune" type="checkbox"> Socket Serle's Triumph or Astrid's Creativity whenever that's cheaper</label>
     <label id="leftrow" class="ilvlrow" title="Off: the finished item has only the mods you pick. On: random extra mods may stay, which is usually much cheaper. A mod you marked 'remove' always goes."><input id="leftovers" type="checkbox"> Extra mods may stay on the item (usually much cheaper)</label>
     <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess: how often the Well of Souls shows the desecrated mod you want among its three choices. With it, the plan includes the desecration. Leave it empty and the plan stops before the bone and prices one try.">Chance a reveal offers my 🦴 mod <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess" style="width:90px"> %</label>
     <label id="atleastrow" class="ilvlrow" title="Pick every mod you'd be happy with, then say how many you really need.">I need <select id="atleast"><option value="">all of my picks</option><option value="1">at least 1 of my picks</option><option value="2">at least 2 of my picks</option><option value="3">at least 3 of my picks</option><option value="4">at least 4 of my picks</option><option value="5">at least 5 of my picks</option></select> <span id="musthint" class="legend" style="display:none">Tick “must have” on any you can't do without.</span></label>
@@ -283,7 +284,7 @@ let importIssues=[]; // an imported line must be mapped or explicitly skipped be
 const inputEscape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 function resetImportedState(){
-  importFlags={}; importMeta={}; importIssues=[]; clearStartPrice();
+  importFlags={}; importMeta={}; importIssues=[]; clearStartPrice(); setOwnRunes([]);
   const review=$("#importreview"); if(review){ review.innerHTML=""; review.style.display="none"; }
   const message=$("#pastemsg"); if(message) message.textContent="";
 }
@@ -307,14 +308,16 @@ function renderMods(){
   resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
-  const craftEls=[$("#base"), $("#ilvlrow"), $("#serlesrow"), $("#astridsrow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
+  const craftEls=[$("#base"), $("#ilvlrow"), $("#esslevelrow"), $("#runerow"), $("#hasrunerow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
   if(refMode) $("#pastebox").style.display="none";
   if(refMode){ modcols.innerHTML=renderReference(); warn.textContent=""; out.style.display="none"; return; }
 
   const b=BASES[baseSel.value];
-  $("#serlesrow").style.display=$("#astridsrow").style.display=canSocketAugment(b)?"":"none";   // only bases that can hold a rune
+  const shown=(row,yes)=>{ $(row).style.display=yes?"":"none"; };
+  shown("#runerow",canSocketAugment(b)); shown("#hasrunerow",canSocketAugment(b)&&mode==="finish");   // only bases that can hold a rune
+  shown("#esslevelrow",b.mods.some(m=>(m.ess||[]).some(e=>!e.alt&&(m.tiers[e.ti]||{}).ilvl>1)));      // not on jewels: every item level takes a Liquid Emotion
   const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
   const mustBox=m=>m.des?"":`<label class="mustlab"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="must"> must have</label>`;
@@ -445,15 +448,24 @@ function readDesChance(){
   const pct=bad?NaN:Number(raw);
   return pct>0&&pct<=100?{chance:pct/100}:{why:"Enter a reveal chance above 0 and up to 100, or leave it empty."};
 }
-// "At least N of my picks" with a longer list: can N of them be on one item at all? In the player's words, or null.
+// Can the picks be on one item at all, and can the planner get each of them? In the player's words, or null.
+// (Both runes count as ones that can be had here. That one is needed and has no price is for the plan to say.)
 function goalProblem(ctx){
-  const code=craftGoalError(ctx); if(ctx.atLeast==null && code!=="more_crafted_only_modifiers_than_one_item_holds") return null;
+  const never=ctx.targets.find(t=>!t.isKeeper&&!targetReachable(ctx,t));
+  if(never) return isAbyssMark(never)?"The Mark of the Abyssal Lord is only a step on the way to a desecrated mod. Pick the 🦴 mod you want instead."
+    :`The only essence that gives “${never.name}” adds one of several mods at random, and the planner can't plan with that. Drop it.`;
+  const code=craftGoalError(runeContext(ctx,()=>true)), rune=canSocketAugment(ctx.base);
+  if(!code) return null;
+  if(rune&&!craftGoalError(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true)}))) return "Your picks need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune. Drop one of your picks.";
+  // Without a number the checks before this one speak, but for what only this one knows.
+  if(ctx.atLeast==null && !["more_crafted_only_modifiers_than_one_item_holds","abyssal_mark_next_to_a_desecrated_modifier"].includes(code)) return null;
   // (With every pick a must-have, "at least" asks for all of them.)
-  return {illegal_affix_state:"The mods you marked as must-haves can't all be on one item. Unmark one.",
+  return {abyssal_mark_next_to_a_desecrated_modifier:"The next bone turns the Mark of the Abyssal Lord into your desecrated mod, so you can't keep both. Set the Mark to “remove”.",
+    illegal_affix_state:"The mods you marked as must-haves can't all be on one item. Unmark one.",
     at_least_more_than_fit_on_one_item:"That many of your picks can't be on one item together. Lower the number under “I need”, or pick a better mix of prefixes and suffixes.",
     musts_do_not_fit_on_one_item:"The mods you marked as must-haves can't all be on one item. Unmark one.",
     wanted_modifiers_share_a_group:"Two of your picks are the same kind of mod, so only one can be on the item. Drop one of them.",
-    more_crafted_only_modifiers_than_one_item_holds:"Two of your picks only come from essences or alloys, and an item holds one of those. Drop one, or tick Astrid's Creativity.",
+    more_crafted_only_modifiers_than_one_item_holds:`Too many of your picks only come from essences or alloys. An item holds one of those${rune?", or two with Astrid's Creativity":""}. Drop one.`,
     too_many_wanted_modifiers:"Pick 16 mods or fewer."}[code]||null;
 }
 // What gives a modifier that never rolls: the essences and alloys that name it.
@@ -463,7 +475,18 @@ function wantsDesecrated(list){ return list.some(m=>m.des); }
 // count: the ordinary picks. A desecrated mod to add counts as a pick once its chance is typed.
 function goalOptions(count,desToAdd){
   const n=$("#atleast").value===""?null:+$("#atleast").value, desChance=desToAdd?readDesChance().chance:null, all=count+(desChance!=null?1:0);
-  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance};
+  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance,essencesBelowLevel:$("#esslevel").checked};
+}
+// The two runes. The plan sockets one by itself where the picks need it, and with #anyrune wherever that is cheaper; on the
+// Finish tab the ones in the item can be ticked. suffixes: the most the item has or gets. The tested strategies know Serle's
+// Triumph only as a part of every item (extraSuffix), so they are told of it when a 4th suffix is asked for. Without a
+// price for it they are not: the plan would then count it as free.
+const ownRunes=()=>Object.keys(AUGMENT_RUNES).filter(r=>$("#has"+r).checked);
+function setOwnRunes(list){ for(const r of Object.keys(AUGMENT_RUNES)) $("#has"+r).checked=list.includes(r); }
+function runeOptions(suffixes){
+  if(!canSocketAugment(BASES[baseSel.value])) return {};
+  const priced=[AUGMENT_RUNES.serles,ORBS.artificer.n].every(n=>priceSource(n)!=="guess");
+  return {extraSuffix:suffixes>3&&priced,startRunes:mode==="finish"?ownRunes():[],...($("#anyrune").checked?{runeSteps:true}:{})};
 }
 function showGoal(){
   const some=$("#atleast").value!=="";
@@ -533,6 +556,8 @@ function resolveImportIssue(key,choice){
   updateConflicts(); renderImportReview(); warn.textContent="";
   return true;
 }
+// The lines of the two runes in an item's text (their own words in the game).
+const RUNE_LINES={serles:/^\+1 Suffix Modifier allowed$/i,astrids:/^Can have 1 additional Crafted Modifier$/i};
 function importItemText(text){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   const b=BASES[baseSel.value], raw=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
@@ -551,13 +576,14 @@ function importItemText(text){
   const metadata=/^(?:Item Class:|Rarity:|Item Level:|Requirements:?$|Level:|Str:|Dex:|Int:|Strength:|Dexterity:|Intelligence:|Quality:|Armour:|Evasion Rating:|Energy Shield:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Sockets:|Rune Sockets:|Stack Size:|Corrupted$|Sanctified$|Mirrored$|Unidentified$|Note:|Right click|Shift click|Place into)/i;
   // Full item headers precede Item Level. A fragment without headers is treated as explicit lines.
   const from=ilIndex>=0?ilIndex+1:rarityIndex>=0?rarityIndex+3:0;
-  let matched=0; const ambiguous=[],noTier=[];
+  let matched=0; const ambiguous=[],noTier=[],runes=[];
   raw.slice(from).forEach(original=>{
     if(/^[-─]+$/.test(original)||metadata.test(original)) return;
     let line=original, annotation; const flags={};
     while((annotation=/\s*\((fractured|crafted|desecrated|implicit|rune|enchant)\)\s*$/i.exec(line))){
       flags[annotation[1].toLowerCase()]=true; line=line.slice(0,annotation.index).trim();
     }
+    if(flags.rune) runes.push(...Object.keys(RUNE_LINES).filter(r=>RUNE_LINES[r].test(line)));
     if(flags.implicit||flags.rune||flags.enchant) return;
     const candidates=b.mods.filter(m=>normMod(m.name)===normMod(line) && (!flags.desecrated||m.des));
     if(candidates.length!==1 || rowIsSelected(candidates[0]?.id)){
@@ -571,6 +597,7 @@ function importItemText(text){
     }
     selectImportedMod(m,line,flags); matched++;
   });
+  setOwnRunes(runes);
   updateConflicts(); renderImportReview();
   importItemText.ambiguous=ambiguous; importItemText.noTier=noTier;
   return matched;
@@ -668,16 +695,18 @@ $("#go").addEventListener("click",()=>{
   if(reveal.why){warn.textContent=reveal.why;return;}
   const itemLvl=+$("#ilvl").value;
   if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100){warn.textContent="Enter an item level from 1 to 100; a found item needs its actual level.";return;}
-  const tooHigh=list=>list.find(m=>m.ilvl>itemLvl);   // desecrated targets too (their tier's level, e.g. 65)
+  // Above the item's level: a desecrated mod by its tier's level (e.g. 65); any other only when nothing the engine knows gets it there.
+  const essences=$("#esslevel").checked, tooHigh=list=>list.find(m=>m.des?m.ilvl>itemLvl:aboveItemLevel(m,itemLvl,essences));
 
   if(mode==="finish"){
     const rows=selectedFinish();
     const keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"), targets=rows.filter(r=>r.role==="add");
     if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
     const rarity=$("#rarity").value;
-    const extraSuffix=$("#serles").checked&&canSocketAugment(b), extraCrafted=$("#astrids").checked&&canSocketAugment(b);
-    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{extraSuffix,extraCrafted,jewel:!!b.jewel,atLeast:goalOptions(keepers.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)).atLeast}));
-    if(invalid){warn.textContent=invalid;return;}
+    const goal=goalOptions(keepers.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
+    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast}));
+    // (The engine's hints to socket a rune are left only for items that take none.)
+    if(invalid){warn.textContent=invalid.replace(/, or socket Serle's Triumph for a 4th suffix| \(two with Astrid's Creativity\)/,"");return;}
     const again=readStartPrice();
     if(again.why){warn.textContent=again.why;return;}
     lastDesTargets=targets.filter(m=>m.des);
@@ -686,7 +715,7 @@ $("#go").addEventListener("click",()=>{
       mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{extraSuffix,extraCrafted,...goalOptions(simTargets.length+simDes.length,wantsDesecrated(targets)),startPrice:again.ex});
+    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{...runeOptions(goal.atLeast==null?Math.max(suffixes([...keepers,...junk]),suffixes([...keepers,...targets])):0),...goal,startPrice:again.ex});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
     planWithSim(ctx); return;
@@ -694,20 +723,20 @@ $("#go").addEventListener("click",()=>{
 
   const sel=selected();
   const pre=sel.filter(m=>m.type==="prefix"), suf=sel.filter(m=>m.type==="suffix");
-  const cap = mode==="jewel" ? 2 : 3, extraSuffix=$("#serles").checked&&mode!=="jewel"&&canSocketAugment(b), extraCrafted=$("#astrids").checked&&mode!=="jewel"&&canSocketAugment(b), sufCap=cap+(extraSuffix?1:0);
+  const cap = mode==="jewel" ? 2 : 3, rune=canSocketAugment(b), sufCap=cap+(rune?1:0);   // a 4th suffix needs Serle's Triumph, and the plan sockets it
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
   const goal=goalOptions(sel.filter(m=>!m.des).length,wantsDesecrated(sel)), fewer=goal.atLeast!=null;   // fewer: some of the picks are enough, so the list may be longer than an item
   const orFewer=" Or keep them all and pick how many you need under “I need”.";
   if(!fewer&&pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes.${orFewer}`;return;}
-  if(!fewer&&suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${extraSuffix?" (with Serle's Triumph)":canSocketAugment(b)?" (socket Serle's Triumph for a 4th)":""}.${orFewer}`;return;}
+  if(!fewer&&suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${rune?", and the 4th needs Serle's Triumph":""}.${orFewer}`;return;}
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
   const th=tooHigh(sel);
-  if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.`;return;}
+  if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.${!essences&&!th.des&&(th.essence||th.replEssence)?` Or tick “Allow essences above my item's level”: ${th.essence||th.replEssence} gives it.`:""}`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{extraSuffix,extraCrafted,...goal});
+  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
   planWithSim(ctx);
@@ -733,7 +762,7 @@ function captureCraft(){
     });
   }
   return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
-    ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, serles:$("#serles").checked, astrids:$("#astrids").checked,
+    ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
     leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value),
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
 }
@@ -746,10 +775,14 @@ function applyCraft(c){
   }
   baseSel.value=c.base;
   $("#ilvl").value=c.ilvl==null?(c.version===2?"":String(DEFAULT_ILVL)):String(c.ilvl);
-  $("#serles").checked=!!c.serles; $("#astrids").checked=c.astrids===true;
+  $("#esslevel").checked=c.essencesBelowLevel!==false;
+  // Older crafts have a box per rune, "socketed". On a found item that is a rune in its socket; on a new one the plan may use a rune.
+  const boxes=["serles","astrids"].filter(r=>c[r]===true), runes=Array.isArray(c.runes)?c.runes:nextMode==="finish"?boxes:[];
+  $("#anyrune").checked=c.anyRune==null?nextMode!=="finish"&&boxes.length>0:c.anyRune===true;
   $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
   $("#deschance").value=typeof c.desChance==="number"&&c.desChance>0&&c.desChance<=100?String(c.desChance):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
+  setOwnRunes(runes);
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   if(nextMode==="finish"&&c.startPrice&&!baseProblem(c.startPrice.amount,c.startPrice.unit)){ $("#startprice").value=String(c.startPrice.amount); $("#startunit").value=c.startPrice.unit; }
   $("#modsearch").value=""; applyFilter();
@@ -958,7 +991,8 @@ async function planWithSim(ctx){
       if(request!==planRun||controller.signal.aborted)return;
       const solved=await solveCraft(ctx,controller.signal);
       if(request!==planRun||controller.signal.aborted)return;
-      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish"});
+      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",
+        runes:ctx.runes===true?[...Object.values(AUGMENT_RUNES),ORBS.artificer.n]:[]});
     }
     const choice=result.best||result.bestConditional;
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
@@ -970,7 +1004,7 @@ async function planWithSim(ctx){
   }finally{if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
-  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, .importresolve") || modcols.contains(e.target)))return;
+  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;
   cancelPendingSimulation();
 }));
 

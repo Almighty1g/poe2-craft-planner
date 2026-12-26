@@ -53,11 +53,12 @@ test('base prices: zero is a price, nonsense is not, other currencies need a rat
   assert.deepEqual(plain(V.cleanBases({L: {1: {amount: 5, unit: 'exalted'}, nope: {amount: 1, unit: 'exalted'}, 2: {amount: -1, unit: 'exalted'}}, M: 3})), {L: {1: {amount: 5, unit: 'exalted'}}});
   assert.deepEqual(plain(V.cleanBases(null)), {});
 });
-test('the page passes both runes to the engine, saves them, and has dropped the old jewel hint', () => {
-  assert.equal(html.match(/\{extraSuffix,extraCrafted,\.\.\.goal(Options\(|\})/g).length, 2);
-  assert.match(html, /\{extraSuffix,extraCrafted,jewel:!!b\.jewel,/);
-  assert.match(html, /astrids:\$\("#astrids"\)\.checked/); assert.match(html, /checked=c\.astrids===true/);
-  assert.doesNotMatch(html, /5th mod comes from/);
+test('the plan sockets a rune by itself: the old boxes are gone, and what is left says what is in the item and what the plan may do', () => {
+  assert.doesNotMatch(html, /id="(serles|astrids)(row)?"|5th mod comes from/);
+  assert.match(html, /<input id="anyrune" type="checkbox">/); assert.match(html, /<input id="hasserles" type="checkbox">/); assert.match(html, /<input id="hasastrids" type="checkbox">/);
+  // Both ways to Generate go through the same options (tests/input-state.test.cjs looks at what they give).
+  assert.equal(html.match(/\{\.\.\.runeOptions\([^\n]*\),\.\.\.goal[,}]/g).length, 2);
+  assert.match(html, /canSocket:canSocketAugment\(b\),essencesBelowLevel:essences,jewel:!!b\.jewel,/);
 });
 test('copied steps are the cards of the plan, as plain text', () => {
   const E = page(), V = E.context.V, {plan} = E.solverForPage(ring(E, 5)), copied = V.planText(plan, 'Craft: Ring');
@@ -130,7 +131,7 @@ test('another item like the starting one: its own card, its own shopping row, an
   assert.ok(none.plan.expected > view.plan.expected, 'buying again made this craft cheaper');
 });
 test('the page sends the price of another item to the engine, saves it with the craft, and forgets it for another item', () => {
-  assert.match(html, /"finish",\{extraSuffix,extraCrafted,\.\.\.goalOptions\([^{}]*\),startPrice:again\.ex\}/);
+  assert.match(html, /"finish",\{\.\.\.runeOptions\([^{}]*\),\.\.\.goal,startPrice:again\.ex\}/);
   assert.match(html, /startPrice:mode==="finish"\?startEntry\(\):null/);
   assert.match(html, /baseSel\.addEventListener\("change",\(\)=>\{ clearStartPrice\(\); .*applyBasePrice\(\); \}\)/);
   assert.match(cut('function setMode', '\n}\n'), /clearStartPrice\(\)/);
@@ -188,13 +189,13 @@ test('any three of these four: the page lets a longer list through when some are
     return Object.assign(E.planContext(b, [], [], T, 82, 'normal', 'custom', {leftovers: true, atLeast}), {league: 'challenge'});
   };
   const four = ['Fire', 'Cold', 'Lightning', 'Chaos'].map(x => `+#% to ${x} Resistance`);
-  const goalProblem = new Function('craftGoalError', cut('function goalProblem', 'function showDesRow') + '; return goalProblem;')(E.craftGoalError);
+  const goalProblem = inPage(E, 'function goalProblem', 'function showDesRow', 'goalProblem');
   assert.equal(goalProblem(ctx(four, 3)), null);
   assert.match(goalProblem(ctx([...four, '+# to Dexterity'], 4)), /can't be on one item together/);
   assert.match(goalProblem(ctx([...four, '+# to Dexterity'], 4, true)), /must-haves/);
   assert.equal(goalProblem(ctx(four, null)), null, 'without a number the old checks speak');
   assert.match(html, /!fewer&&pre\.length>cap/); assert.match(html, /!fewer&&suf\.length>sufCap/);
-  assert.match(html, /jewel:!!b\.jewel,atLeast:goalOptions\(/);
+  assert.match(html, /jewel:!!b\.jewel,atLeast:goal\.atLeast/);
 });
 
 test('a mod that only an essence or alloy gives says so in the picker, and two of them on one item are explained', () => {
@@ -203,10 +204,25 @@ test('a mod that only an essence or alloy gives says so in the picker, and two o
   assert.ok(only.length > 5); for (const m of only) assert.ok(essenceSources(m).length > 5, m.name);
   assert.match(essenceSources(only.find(m => /Damage as Extra Physical/.test(m.name))), /Perfect Essence of Abrasion/);
   assert.match(html, /only from \$\{escapeHTML\(essenceSources\(m\)\)\}/);
-  const goalProblem = new Function('craftGoalError', cut('function goalProblem', '// What gives a modifier that never rolls') + '; return goalProblem;')(E.craftGoalError);
-  const two = [only.find(m => m.type === 'prefix'), only.find(m => m.type === 'suffix')].map(m => E.flatten(m, 0));
-  const ctx = extra => Object.assign(E.planContext(b, [], [], two, 82, 'normal', 'custom', {leftovers: true, ...extra}), {league: 'challenge'});
-  assert.match(goalProblem(ctx({})), /Astrid's Creativity/); assert.equal(goalProblem(ctx({extraCrafted: true})), null);
+  const goalProblem = inPage(E, 'function goalProblem', '// What gives a modifier that never rolls', 'goalProblem');
+  const ctx = (base, picks, extra) => Object.assign(E.planContext(base, [], [], picks.map(m => E.flatten(m, m.tiers.length - 1)), 82, 'normal', 'custom', {leftovers: true, ...extra}), {league: 'challenge'});
+  const known = b => b.mods.filter(m => m.essOnly && m.ess.some(e => !e.alt)), apart = (b, n) => { const taken = new Set(); return known(b).filter(m => !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n); };
+  // Two of them need Astrid's Creativity, which the plan sockets by itself; where no rune goes, or with three, they are explained.
+  assert.equal(goalProblem(ctx(b, apart(b, 2))), null);
+  assert.match(goalProblem(ctx(b, apart(b, 3))), /An item holds one of those, or two with Astrid's Creativity\. Drop one\./);
+  const ring = E.BASES['1'], two = apart(ring, 2); assert.equal(two.length, 2);
+  assert.match(goalProblem(ctx(ring, two)), /An item holds one of those\. Drop one\.$/); assert.equal(goalProblem(ctx(ring, two, {atLeast: 1})), null);
+  // A fourth suffix as well: the mace has room for one rune, body armour for both.
+  const both = base => { const taken = new Set(), free = (type, n, list) => list.filter(m => m.type === type && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n); return [...free('prefix', 1, known(base)), ...free('suffix', 1, known(base)), ...free('suffix', 3, base.mods.filter(m => !m.des && !m.essOnly))]; };
+  assert.match(goalProblem(ctx(b, both(b))), /need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune/);
+  const body = Object.values(E.BASES).find(x => x.name === 'Body Armour (STR)'); assert.equal(goalProblem(ctx(body, both(body))), null);
+  // What an essence gives only as one of several: the Mark of the Abyssal Lord, and the attributes of Perfect Essence of the Infinite.
+  const mark = ring.mods.find(m => /Mark of the Abyssal Lord/.test(m.name)), amulet = E.BASES['2'];
+  assert.match(goalProblem(ctx(ring, [mark])), /only a step on the way to a desecrated mod\. Pick the 🦴 mod you want instead/);
+  assert.match(goalProblem(ctx(amulet, [amulet.mods.find(m => m.essOnly && /increased Strength/.test(m.name))])), /The only essence that gives “.*increased Strength” adds one of several mods at random/);
+  // The Mark on a found item cannot stay next to the desecrated modifier it turns into.
+  const des = E.flatten(ring.mods.find(m => m.des && m.type === 'suffix'), 0), kept = E.planContext(ring, [E.flatten(mark, 0)], [], [des], 82, 'rare', 'finish', {leftovers: true, desChance: 0.3});
+  assert.match(goalProblem(kept), /you can't keep both\. Set the Mark to “remove”/);
 });
 
 test('the cards tell how to finish: the owner\'s mace names its essence, and a Forgemark plan names the mark and the bench', () => {

@@ -19,7 +19,7 @@ function cut(start, end) {
 // Minimal form fixture. The importer, selection, validation, save/load, share
 // encoding, and Generate handler are original renderer code, not copies.
 function loadUI() {
-  const handlers = {}, elements = {}, calls = [];
+  const handlers = {}, elements = {}, calls = [], rowHandlers = [];
   function element(name) {
     return elements[name] ||= {
       value: '', textContent: '', innerHTML: '', style: {}, dataset: {},
@@ -28,7 +28,7 @@ function loadUI() {
       querySelectorAll() { return []; }, focus() {}, click() { handlers[`${name}:click`]?.(); }
     };
   }
-  element('#base').value = '2'; element('#ilvl').value = '82'; element('#rarity').value = 'rare';
+  element('#base').value = '2'; element('#ilvl').value = '82'; element('#rarity').value = 'rare'; element('#esslevel').checked = true;
   let rows = {};
   const ctx = vm.createContext({
     mode: 'finish', DEFAULT_ILVL: 82, $: element,
@@ -43,21 +43,23 @@ function loadUI() {
   });
   function rebuild() {
     rows = Object.fromEntries(engine.BASES[element('#base').value].mods.map(m => [m.id, {
-      role: {value: 'none', dataset: {id: m.id}},
-      tier: {value: '0', dataset: {id: m.id}},
+      role: {value: 'none', dataset: {id: m.id}, classList: {contains: c => c === 'rolesel'}},
+      tier: {value: '0', dataset: {id: m.id}, classList: {contains: c => c === 'tiersel'}},
+      up: {value: '0', dataset: {id: m.id}},
       pick: {checked: false, dataset: {id: m.id}},
       crafted: {checked: false, dataset: {id: m.id, flag: 'crafted'}},
       fractured: {checked: false, dataset: {id: m.id, flag: 'fractured'}}
     }]));
   }
   ctx.modcols = {
-    addEventListener() {},
+    addEventListener(event, fn) { rowHandlers.push(fn); },
     querySelector(selector) {
       const id = /data-id="([^"]+)"/.exec(selector)?.[1];
       const row = rows[id]; if (!row) return null;
       if (selector.includes('modflag')) return ctx.mode === 'finish' ? row[/data-flag="([^"]+)"/.exec(selector)[1]] : null;
       if (selector.includes('rolesel')) return ctx.mode === 'finish' ? row.role : null;
       if (selector.includes('tiersel')) return ctx.mode === 'perfect' ? null : row.tier;
+      if (selector.includes('uptier')) return ctx.mode === 'finish' ? row.up : null;
       if (selector.includes('checkbox')) return ctx.mode === 'finish' ? row.crafted : row.pick;
       throw new Error(`Unimplemented selector: ${selector}`);
     },
@@ -65,7 +67,7 @@ function loadUI() {
       if (selector === 'select.rolesel') return ctx.mode === 'finish' ? Object.values(rows).map(r => r.role) : [];
       if (selector === 'select.tiersel') return ctx.mode === 'perfect' ? [] : Object.values(rows).map(r => r.tier);
       if (selector === 'input[type=checkbox]') return Object.values(rows).flatMap(r => [r.pick, r.crafted, r.fractured]);
-      if (selector === 'input[type=checkbox]:checked') return Object.values(rows).map(r => r.pick).filter(x => x.checked);
+      if (selector.startsWith('input[type=checkbox]:checked')) return Object.values(rows).map(r => r.pick).filter(x => x.checked);
       throw new Error(`Unimplemented selector list: ${selector}`);
     }
   };
@@ -86,8 +88,11 @@ function loadUI() {
     'globalThis.UI={importItemText,selectedFinish,selected,captureCraft,applyCraft,craftCode,',
     'resolveImportIssue,bestTierFor,finishInputError,isPicked,state:()=>({importFlags,importMeta,importIssues})};'
   ].join('\n'), ctx, {timeout: 5000});
-  return {UI: ctx.UI, element, row: id => rows[id], calls,
+  return {UI: ctx.UI, element, row: id => rows[id], calls, context: ctx,
+    price(byName) { Object.assign(vm.runInContext('PRICES', ctx), {loaded: true, byName, meta: {}}); },
     generate() { element('#go').click(); },
+    // What a player does with a row: change one of its two lists by hand.
+    tag(id, role, tier) { for (const [list, value] of [['role', role], ['tier', tier]]) if (value != null) { rows[id][list].value = String(value); rowHandlers.forEach(fn => fn({target: rows[id][list]})); } return rows[id]; },
     import(lines, rarity = 'Rare', level = 82) {
       const text = [`Rarity: ${rarity}`, 'Test Name', 'Stellar Amulet', '--------',
         `Item Level: ${level}`, '--------', ...lines].join('\n');
@@ -261,4 +266,62 @@ test('tier inference checks all numbers and leaves overlapping tiers unresolved'
   assert.equal(h.UI.bestTierFor(damage, 'Adds 11 to 25 Physical Damage'), 1);
   assert.equal(h.UI.bestTierFor(damage, 'Adds 11 to 99 Physical Damage'), -1);
   assert.equal(h.UI.bestTierFor({tiers: [{val: '10–20% increased Armour'}, {val: '15–25% increased Armour'}]}, '18% increased Armour'), -1);
+});
+
+// ---------- what the plan can do with essences, runes and tiers ----------
+
+const byName = (base, name) => engine.BASES[base].mods.find(m => m.name === name && !m.des).id, GLOVES = Object.keys(engine.BASES).find(k => engine.BASES[k].name === 'Gloves (STR)');
+function pick(h, base, names, tier) { h.element('#base').value = base; h.context.setMode('custom'); for (const n of names) { const id = byName(base, n), m = engine.BASES[base].mods.find(x => x.id === id); h.row(id).pick.checked = true; h.row(id).tier.value = String(tier ?? m.tiers.length - 1); } }
+
+test('essences above the item\'s level: a pick that only an essence can give goes through while the box is ticked', () => {
+  // Ticked to begin with, like the engine's own default. The note on a card names the box as it is written here.
+  assert.match(html, /<input id="esslevel" type="checkbox" checked> Allow essences above my item's level \(not confirmed in game\)/);
+  assert.match(fs.readFileSync(path.join(repo, 'renderer/plan-view.js'), 'utf8'), /untick “Allow essences above my item's level”/);
+  assert.equal(engine.planContext(engine.BASES['1'], [], [], [], 30, 'normal', 'custom', {}).essencesBelowLevel, true);
+  const h = loadUI(); pick(h, '1', ['+# to maximum Life'], 2); h.element('#ilvl').value = '30';
+  h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls[0].essencesBelowLevel, true);
+  h.element('#esslevel').checked = false; h.generate(); assert.equal(h.calls.length, 1);
+  assert.match(h.element('#warn').textContent, /needs item level 38, but you set 30\..* Or tick “Allow essences above my item's level”: Essence of the Body gives it\./);
+  // The plan is told of the box too, not only the check of the picks.
+  h.row(byName('1', '+# to maximum Life')).tier.value = '4'; h.generate(); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].essencesBelowLevel, false);
+  // A tier that no essence gives is out of reach either way.
+  h.element('#esslevel').checked = true; h.row(byName('1', '+# to maximum Life')).tier.value = '0'; h.generate(); assert.equal(h.calls.length, 2); assert.match(h.element('#warn').textContent, /needs item level \d+, but you set 30\. Raise the item level or lower that tier\.$/);
+  // On a found item too.
+  const f = loadUI(); f.element('#ilvl').value = '30'; f.element('#base').value = '1'; f.context.setMode('finish'); f.tag(byName('1', '+# to maximum Mana'), 'keep', 8); f.tag(byName('1', '+# to maximum Life'), 'add', 2);
+  f.generate(); assert.equal(f.calls.length, 1, f.element('#warn').textContent); f.element('#esslevel').checked = false; f.generate(); assert.equal(f.calls.length, 1); assert.match(f.element('#warn').textContent, /needs item level 38, but your item is 30/);
+});
+
+test('a fourth suffix goes through where a rune fits, and the options say what the plan may do with runes', () => {
+  const four = ['+#% to Fire Resistance', '+#% to Cold Resistance', '+#% to Lightning Resistance', '+# to Strength'], h = loadUI(), last = () => h.calls.at(-1);
+  pick(h, GLOVES, four); h.generate(); assert.equal(h.element('#warn').textContent, '');
+  // (Without a price for the rune the tested strategies are not told of it, and the plan names what is missing.)
+  assert.deepEqual([last().extraSuffix, last().runes, [...last().startRunes]], [false, null, []]);
+  h.price({"Serle's Triumph": 170, "Artificer's Orb": 1});
+  h.generate(); assert.equal(last().extraSuffix, true); h.element('#anyrune').checked = true; h.generate(); assert.equal(last().runes, true);
+  h.element('#anyrune').checked = false; pick(h, GLOVES, four.slice(0, 3)); h.generate(); assert.deepEqual([last().extraSuffix, last().runes], [false, null]);
+  const fifth = engine.BASES[GLOVES].mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly && !four.includes(m.name)).name, before = h.calls.length;
+  pick(h, GLOVES, [...four, fifth]); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 4 suffixes, and the 4th needs Serle's Triumph/);
+  // A ring takes no rune, and is not told of one either.
+  pick(h, '1', ['+#% to Fire Resistance', '+#% to Cold Resistance', '+#% to Lightning Resistance', '+#% to Chaos Resistance']); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 3 suffixes\. Or keep/);
+  h.element('#base').value = '1'; h.context.setMode('finish'); for (const n of ['+#% to Fire Resistance', '+#% to Cold Resistance', '+#% to Lightning Resistance']) h.tag(byName('1', n), 'keep', 7); h.tag(byName('1', '+#% to Chaos Resistance'), 'add', 0); h.generate();
+  assert.equal(h.element('#warn').textContent, 'Keepers + target suffixes exceed 3. Remove or drop a target.');
+});
+
+test('a rune that is in the item: read from its text, passed on, saved, and forgotten with the item', () => {
+  const h = loadUI(), has = () => [h.element('#hasserles').checked, h.element('#hasastrids').checked]; h.element('#base').value = GLOVES; h.context.setMode('finish');
+  h.import(['+1 Suffix Modifier allowed (rune)', '+12% to Fire Resistance']); assert.deepEqual(has(), [true, false]); assert.equal(h.UI.state().importIssues.length, 0);
+  h.tag(byName(GLOVES, '+# to Strength'), 'add', 7); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.deepEqual([...h.calls[0].startRunes], ['serles']);
+  h.shareReload(); assert.deepEqual(has(), [true, false]); assert.deepEqual([...h.calls.at(-1).startRunes], ['serles']);
+  h.import(['Can have 1 additional Crafted Modifier (rune)', '+12% to Fire Resistance']); assert.deepEqual(has(), [false, true]);
+  h.import(['+12% to Fire Resistance']); assert.deepEqual(has(), [false, false]);
+});
+
+test('saved crafts keep the new settings, and older ones load: a rune box was a rune in a found item, or leave to use one', () => {
+  const h = loadUI(), box = id => h.element('#' + id).checked, old = {version: 2, base: GLOVES, mode: 'custom', ilvl: 82, serles: true, astrids: false, picks: [{id: byName(GLOVES, '+# to Strength'), ti: 0}]};
+  h.UI.applyCraft(old); assert.deepEqual([box('esslevel'), box('anyrune'), box('hasserles')], [true, true, false]);
+  h.UI.applyCraft({...old, mode: 'finish', picks: [{...old.picks[0], role: 'keep'}]}); assert.deepEqual([box('esslevel'), box('anyrune'), box('hasserles')], [true, false, true]);
+  h.UI.applyCraft({...old, serles: undefined}); assert.deepEqual([box('esslevel'), box('anyrune'), box('hasserles')], [true, false, false]);
+  h.element('#esslevel').checked = false; h.element('#anyrune').checked = true; const saved = JSON.parse(JSON.stringify(h.UI.captureCraft())); assert.deepEqual([saved.essencesBelowLevel, saved.anyRune, saved.runes], [false, true, []]);
+  h.UI.applyCraft(old); h.UI.applyCraft(saved); assert.deepEqual([box('esslevel'), box('anyrune')], [false, true]);
+  h.UI.applyCraft({...saved, mode: 'finish', runes: ['astrids', 'nonsense', 3], picks: []}); assert.deepEqual([box('hasserles'), box('hasastrids')], [false, true]);
 });
