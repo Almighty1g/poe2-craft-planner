@@ -40,6 +40,10 @@ test('two modifiers that read alike are told apart by what the game says of them
   const wand = named('Wand'), read = kind => V.readMatches(wand, {lines: ['+2 to Level of all Spell Skills'], side: 'prefix', tier: null, crafted: false, desecrated: false, ...kind}, true).map(f => f.m.id).join(); assert.equal(read({crafted: true}), '5707'); assert.equal(read({}), '7094');
   // Crafted, but with the numbers of the ordinary one: the numbers count first.
   const odd = V.readMatches(wand, {lines: ['+3 to Level of all Spell Skills'], side: 'prefix', tier: 1, crafted: true, desecrated: false}, true); assert.deepEqual(plain(odd.map(f => [f.m.id, f.tiers, f.fits])).sort(), [['7094', [0], true]]);
+  // The range is that of the ordinary one, the kind that of the alloy's, and the roll is in both: neither is right for certain. With any other roll, or the
+  // alloy's own range, or without the word, there is no doubt.
+  const staff = named('Staff'), effect = (line, crafted, tier) => V.readMatches(staff, {lines: [`${line}% increased Exposure Effect`], side: 'suffix', tier, crafted, desecrated: false}, true).map(f => `${f.m.id} T${f.tiers.map(t => t + 1)}`).sort().join();
+  assert.deepEqual([effect('40(25-40)', true, 2), effect('39(25-40)', true, 2), effect('40(25-40)', false, 2), effect('40(40-50)', true, 1), effect('45(41-55)', false, 1)], ['7051 T1,7118 T2', '7118 T2', '7118 T2', '7051 T1', '7118 T1']);
   const mace = named('One Hand Mace'), pair = mace.mods.filter(m => /^Skills which create Fissures have a #% chance to create an additional Fissure$/.test(m.name)); assert.equal(pair.length, 2);
   for (const m of pair) assert.deepEqual(plain(V.readMatches(mace, {lines: modText(mace, {id: m.id, type: m.type, ti: 0}, () => 0.3).slice(1), side: m.type, tier: 1, crafted: false, desecrated: !!m.des}, true).map(f => f.m.id)), [m.id]);
 });
