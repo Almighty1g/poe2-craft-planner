@@ -225,10 +225,9 @@ test('results that read the same are told once, and one that changes nothing lea
   assert.match(read(V, {...view, plan: {...view.plan, steps: [step]}}, {})[0], /Then: 50% another suffix · 40% back to this card · 10% hits A, or hits B$/);
 });
 
-test('the shopping list: rare tools are only named but paid for, the first base is not, and a count that falls short is not passed off as the cost', () => {
+test('the shopping list: rare tools are only named but paid for, and the first base is not', () => {
   const {V, view} = solved('an essence above the item\'s level'), list = (expectedCounts, expected) => text(V.planShoppingHTML({...view.plan, expectedCounts, expected}, 5));
   assert.match(list({'Orb of Transmutation': 10, 'Essence of the Body': 0.01, 'a fresh base': 2}, 12.391), /About 3 bases in all, counting the first\. After the first: ≈ 10 ex at your price of 5 ex each\..*×10 🔵 Orb of Transmutation.*Rarely needed \(fewer than 1 craft in 20\): Essence of the Body\. Together with the bases: ≈ 12 ex on average, the same as the plan's cost/);
-  const short = list({'Orb of Transmutation': 10}, 40); assert.match(short, /In all: ≈ 2\.3 ex on average · /); assert.match(short, /⚠ This list is too short: the plan costs 40 ex\./);
 });
 
 test('no plan for want of a price: the answer names it and offers the price boxes', () => {

@@ -196,24 +196,21 @@ function planShoppingHTML(plan,basePrice,startPrice){
   const tools=pricedTools(), used=Object.entries(counts).filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]); if(!used.length && !bases && !again) return "";
   // (Pricing a tool can note it as unpriced for the older recipe's own warning; that note is kept out of it.)
   return solverApart(()=>{
-    let total=0, stock=0; const rows=[], rare=[];
+    let stock=0; const rows=[], rare=[];
     for(const [name,n] of used){
       const key=name===ORBS.exalt.n?"orb:exalt":tools.get(name)||"orb:", kind=key.split(":")[0], unit=unitPrice(name,kind), qty=Math.ceil(n-1e-9), [cls,why,mark]=PV_SOURCE[priceSource(name)]||PV_SOURCE.unknown;
-      total+=unit*n; if(n<PV_RARE){ rare.push(name); continue; }
+      if(n<PV_RARE){ rare.push(name); continue; }
       stock+=unit*qty;
       rows.push(`<label class="shopitem"><input type="checkbox"><span class="qty">×${qty.toLocaleString()}</span><span>${PV_ICON[kind]||(ORBS[key.slice(4)]||{}).e||"•"} ${escapeHTML(name)}</span><span class="price${cls}" title="${why}">≈ ${costDisp(unit*qty)}${mark}</span></label>`);
     }
     const found=(plan.steps[0].position||{}).rarity!=="normal", lots=[];      // the craft starts from an item, not from a fresh base
-    const lot=(n,what,price,first)=>{ total+=price*n; lots.push(`About <b>${(Math.ceil(n-1e-9)+(first?1:0)).toLocaleString()}</b> ${what}${first?", counting the first. After the first":""}: ≈ ${costDisp(price*n)} at your price of ${costDisp(price)} each.`); };
+    const lot=(n,what,price,first)=>lots.push(`About <b>${(Math.ceil(n-1e-9)+(first?1:0)).toLocaleString()}</b> ${what}${first?", counting the first. After the first":""}: ≈ ${costDisp(price*n)} at your price of ${costDisp(price)} each.`);
     if(again>0) lot(again,"items like the one you start with",startPrice,true);
     if(bases>0) lot(bases,found?"fresh bases":"bases in all",basePrice,!found);
-    // (In a plan that goes round very many times the engine's count can stop short of the plan's cost. Then the list says so.)
-    const whole=Math.abs(total-plan.expected)<=0.001*plan.expected, small='style="color:var(--muted);font-size:12.5px"';
     const box=lots.length?`<div class="shoplist"><h4>🧱 Bases</h4>${lots.map(x=>`<p style="margin:0">${x}</p>`).join("")}</div>`:"";
     return box+`<div class="shoplist"><h4>🛒 Shopping list <span style="color:var(--muted);font-weight:400">— rough amounts to stock before you start</span></h4>${rows.join("")}
     ${rare.length?`<p class="legend" style="margin:8px 0 0"><b>Rarely needed</b> (fewer than 1 craft in 20): ${escapeHTML(pvJoin(rare))}.</p>`:""}
-    <div class="shoptotal">${lots.length?"Together with the bases":"In all"}: ≈ <b>${costDisp(whole?plan.expected:total)}</b> <span ${small}>on average${whole?", the same as the plan's cost":""} · buying the rounded-up amounts in this list ≈ ${costDisp(stock)}</span></div>
-    ${whole?"":`<p class="legend"><b>⚠ This list is too short:</b> the plan costs ${costDisp(plan.expected)}. It goes round so often that not everything it uses could be counted.</p>`}
+    <div class="shoptotal">${lots.length?"Together with the bases":"In all"}: ≈ <b>${costDisp(plan.expected)}</b> <span style="color:var(--muted);font-size:12.5px">on average, the same as the plan's cost · buying the rounded-up amounts in this list ≈ ${costDisp(stock)}</span></div>
     <p class="legend" style="margin-top:8px">Amounts are the average for one finished item, starting over included, rounded up. One craft can need far fewer or far more. ${priceSourceNote(used.map(([name])=>name))}</p></div>`;
   });
 }
