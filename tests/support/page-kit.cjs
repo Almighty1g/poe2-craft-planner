@@ -59,6 +59,18 @@ const CRAFTS = {
     const keep = [...apart(ring, 'prefix', 2, taken).map(m => lowest(E, m, {must: true})), ...apart(ring, 'suffix', 3, taken).map(m => lowest(E, m, {must: false}))];
     return {E, C: craft(E, ring, {keep, want: [Object.assign(E.flatten(des, 0), {must: true})], rarity: 'rare', leftovers: true, atLeast: 3, desChance: 0.3, startPrice: 50}), startPrice: 50, finish: true};
   },
+  // The same essence where no Crystallisation omen names the side: the Mark can come on either one, and a bone on the wrong one leaves an
+  // unrevealed modifier that cannot be the wanted one. Rare gloves with two prefixes to keep and two suffixes that have to go.
+  'a bone on the Mark on the wrong side'() {
+    const E = priced({'Essence of the Abyss': 1, 'Omen of Sinistral Crystallisation': 10, 'Omen of Dextral Crystallisation': 1, 'Preserved Rib': 6, 'Omen of Sinistral Necromancy': 25, 'Omen of Dextral Necromancy': 1, 'Omen of Light': 2, 'Orb of Annulment': 12, 'Chaos Orb': 40, 'Fracturing Orb': 60}), gloves = baseNamed(E, 'Gloves (STR)');
+    const des = gloves.mods.find(m => m.des && m.type === 'suffix'), taken = new Set(des.groups), of = (side, n) => apart(gloves, side, n, taken).map(m => lowest(E, m));
+    return {E, C: craft(E, gloves, {keep: of('prefix', 2), remove: of('suffix', 2), want: [E.flatten(des, 0)], rarity: 'rare', leftovers: false, desChance: 0.6, startPrice: 5}), startPrice: 5, finish: true};
+  },
+  // A belt on which Flask Mana Recovery has to go. It is in the way of the wanted Flask Life Recovery, and nothing else can be next to it (they share a group).
+  'a mod to remove that is in the way'() {
+    const E = priced({'Orb of Annulment': 12, 'Greater Exalted Orb': 4, 'Chaos Orb': 9}), belt = baseNamed(E, 'Belt'), named = n => modNamed(belt, n);
+    return {E, C: craft(E, belt, {keep: [lowest(E, named('+# to maximum Life'))], remove: [lowest(E, named('#% increased Flask Mana Recovery rate'))], want: [E.flatten(named('#% increased Flask Life Recovery rate'), 1)], rarity: 'rare', leftovers: true, startPrice: 30}), startPrice: 30, finish: true};
+  },
   // Section 5: Rare gloves with two resistances to keep, two more suffixes wanted: four in all.
   'a rune in a new socket'() {
     const E = priced({'Omen of Dextral Exaltation': 0.01, "Serle's Triumph": 174, "Artificer's Orb": 0.89, 'Greater Exalted Orb': 5000, 'Perfect Exalted Orb': 5000, 'Chaos Orb': 5000, 'Orb of Annulment': 5000, 'Fracturing Orb': 5000}), gloves = baseNamed(E, 'Gloves (STR)');

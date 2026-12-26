@@ -159,10 +159,13 @@ test('the worker loads the engine files in page order and gives the same answer'
   box.onmessage({data: {id: 9, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}], desTargets: [des], plan: {targets: [...C.targets, des]}}, league: 'challenge', prices: {}}});
   assert.equal(out[1].solved.plan.conditional, true);
   box.onmessage({data: {id: 8, args: {base: 'nope', rest: []}, prices: {}}}); assert.ok(out[2].error);
-  // Where the plan goes by mod levels, what only the full table of positions shows comes along (steps[].unlike).
-  const x = CRAFTS['Omen of Whittling on several mods'](), D = x.C, own = answer(x.E, D).plan, P = x.E.PRICES, limits = {maxMs: 0, simMs: 0, trials: 0};
-  box.onmessage({data: {id: 10, args: {base: '1', rest: [60, D.start, D.targets, [], 'finish', {leftovers: true, startPrice: 400}], plan: D.plan}, league: 'challenge', prices: {...plain({...P}), basePrice: null}, options: limits}});
-  const aside = out[3].solved.plan; assert.equal(aside.expected, own.expected); assert.deepEqual(plain([...aside.steps].map(s => s.unlike || null)), plain([...own.steps].map(s => s.unlike || null))); assert.ok(aside.steps.some(s => s.unlike));
+  // Its plan makes the same cards as one that was worked out on the page. What they need of the plan's own tables comes along: at which mod
+  // levels an item takes another step (steps[].unlike), and which mod in the way is one that has its name on the card already (blockers[].named).
+  const limits = {maxMs: 0, simMs: 0, trials: 0}; for (const [name, has] of [['Omen of Whittling on several mods', s => s.unlike], ['a mod to remove that is in the way', s => s.position.blockers.some(b => b.named)]]) {
+    const {E: F, C: D, startPrice} = CRAFTS[name](), base = Object.keys(F.BASES).find(k => F.BASES[k] === D.base), W = F.context.V, own = answer(F, D, 0).plan, cards = plan => plain(W.planCards(plan).map(c => [W.pvItem(c), c.extras, c.step, c.toGo]));
+    box.onmessage({data: {id: 10, args: {base, rest: [D.itemLvl, D.start, D.targets, [], 'finish', {leftovers: true, startPrice}], plan: D.plan}, league: 'challenge', prices: {...plain({...F.PRICES}), basePrice: null}, options: limits}});
+    const aside = structuredClone(out.pop().solved.plan); assert.equal(aside.expected, own.expected); assert.ok(aside.steps.some(s => !s.position.dead && has(s)), name); assert.deepEqual(plain(aside.steps.map(s => s.unlike || null)), plain(own.steps.map(s => s.unlike || null))); assert.deepEqual(cards(aside), cards(own), name);
+  }
 });
 
 test('another item like the starting one: its own card, its own shopping row, and a tip only where it helps', () => {

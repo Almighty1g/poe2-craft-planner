@@ -38,21 +38,33 @@ module.exports = function cardReader(E, plan) {
     return words.split('; or ').some(part => {
       if ((m = /^(both|all) mod level ([^:]+)$/.exec(part))) return (m[1] === 'both') === (mods.length === 2) && mods.every(u => within(u.level, m[2]));
       if ((m = /^one mod level (.+), the other (.+)$/.exec(part))) return pair((a, b) => within(a.level, m[1]) && within(b.level, m[2]));
-      if ((m = /^mod level ([^:]+): (only )?(.+?)(?:, (\d+) in all)?(, none lower)?((?:; (?:all|\d+ of the \d+) below .+)?)$/.exec(part))) {
+      if ((m = /^mod level ([^:]+): (only )?(.+?)(?:, (\d+) in all)?(, none lower)?((?:; (?:(?:all|\d+ of the \d+) below|below \d+:) .+)?)$/.exec(part))) {
         const inside = mods.filter(u => within(u.level, m[1])), left = new Set(inside);
         const there = m[3].split(/, | and (?=the |at least |other |mods |“|\d)/).every(name => {
           const [, some, kind] = /^(\d+|at least one) of the (.+)$/.exec(name) || (mods.some(u => u.kind === name && !u.kind.startsWith('“')) ? [0, 'at least one', name] : []), mine = inside.filter(u => some ? u.kind === kind : called(u, name)); mine.forEach(u => left.delete(u));
           return !some ? mine.length === 1 : some === 'at least one' ? mine.length > 0 : mine.length === +some; });
         return there && !left.size && !(m[2] && inside.length === mods.length) && (!m[4] || inside.length === +m[4]) && (!m[5] || low >= parseInt(m[1], 10))
-          && m[6].split(/; |, /).filter(Boolean).every(x => { const [, all, n, of, below] = /^(?:(all)|(\d+) of the (\d+)) below (\d+)$/.exec(x), count = mods.filter(u => u.level < +below).length; return all ? count === mods.length : count === +n && mods.length === +of; });
+          && m[6].split('; ').filter(Boolean).every(x => { let y;
+            if ((y = /^below (\d+): (.+)$/.exec(x))) {      // which ones: every kind that is named with its number, and no other mod
+              const low = mods.filter(u => u.level < +y[1]), left = new Set(low); return y[2].split(/, | and (?=the |both |all |other |mods |“|\d)/).every(name => { const [, how, kind] = /^(both|all \d+|\d+ of the \d+) ((?:other|mods) .+)$/.exec(name) || [], mine = low.filter(u => kind ? u.kind === kind : called(u, name)); mine.forEach(u => left.delete(u));
+                const [n, of] = !kind ? [1, 1] : how === 'both' ? [2, 2] : /^all/.test(how) ? [+how.slice(4), +how.slice(4)] : how.split(' of the ').map(Number); return mine.length === n && (!kind || mods.filter(u => u.kind === kind).length === of); }) && !left.size; }
+            const [, all, n, of, below] = /^(?:(all)|(\d+) of the (\d+)) below (\d+)$/.exec(x) || strange(x), count = mods.filter(u => u.level < +below).length; return all ? count === mods.length : count === +n && mods.length === +of; });
       }
       if ((m = /^(.+?): mod level (.+?), (.+): ([^:]+)$/.exec(part))) return pair((a, b) => called(a, m[1]) && within(a.level, m[2]) && called(b, m[3]) && within(b.level, m[4]));
       return strange(part);
     });
   }
+  // How many mods a card says are on the item beside the wanted ones. (Of the words about levels it has none yet.)
+  function counted(text) {
+    let n = 0; const rest = text.replace(/((?:§\d+§(?:, | and )?)+) \(marked to remove\)/g, (all, names) => { n += names.match(/§\d+§/g).length; return ''; }).replace(/ \((?:crafted|desecrated|fractured|\d+ [^)]*)\)/g, '')
+      .replace(/(an?|\d+) (?:mods? in the way of (?:ones? you want|§\d+§(?:(?:, | and )§\d+§)*)|mod one tier short of §\d+§|other (?:prefix|suffix)(?:es)?|(?:[A-Z][a-z]+ )?Forgemarks? (?:in place of (?:a )?(?:prefix|suffix)(?:es)?|on §\d+§)|unrevealed desecrated (?:mod|(?:prefix|suffix) that can't be the one you want))/g, (all, many) => { n += /^an?$/.test(many) ? 1 : +many; return ''; })
+      .replace(/the Mark of the Abyssal Lord \(a (?:prefix|suffix)\)/, () => { n++; return ''; }).replace(/nothing else/, '');
+    if (/[^, and]/.test(rest)) throw Error(`words about an item that this reader does not know: ${text} (${rest})`); return n;
+  }
   function find(item, id) {
     const position = solverPositionData(M, S.states[id]); if (position.dead) return cards.filter(c => c.position.dead);
-    const heading = V.pvItem({position}), mods = unasked(item), reads = [true, false].map(named => veil(V.pvExtras(position, named, short.get(id))));
+    const heading = V.pvItem({position}), mods = unasked(item), reads = [true, false].map(named => veil(V.pvExtras(V.planNamed(M, position), named, short.get(id))));
+    const more = item.mods.filter(m => m.mark || m.unrevealed || !M.T.some(t => simSatisfies(m, t.flat))).length; for (const text of reads) if (counted(text) !== more) throw Error(`"${text}" speaks of ${counted(text)} more mods, and the item has ${more}: ${item.mods.map(m => m.name || m.mark || 'hidden').join(' | ')}`);
     // (The words about levels stand in brackets after what is on the item, or inside the brackets it ends with.)
     const said = (words, own) => words === own ? null : words.startsWith(own + ' (') && words.endsWith(')') ? words.slice(own.length + 2, -1) : own.endsWith(')') && words.startsWith(own.slice(0, -1) + '; ') ? words.slice(own.length + 1, -1) : undefined;
     return cards.filter(c => !c.position.dead && V.pvItem(c) === heading && (c.any || c.extras.some(text => { const words = veil(text); return reads.some(own => { const levels = said(words, own); return levels === null || (levels !== undefined && !/^\d|^(crafted|desecrated|fractured)/.test(levels) && fits(levels, mods, uncounted(item))); }); })));

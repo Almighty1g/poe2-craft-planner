@@ -83,7 +83,7 @@ function planStepFor(kept,item){
   // The solver also calls an item dead when it has a modifier in a wanted one's place that the plan never meets. Lost is only one that is
   // dead with everything unwanted taken off that an orb can still take off.
   if(x.dead && solverPosition(M,at(stand.filter(m=>m.fractured||wanted(m))))===SOLVER_DEAD) x.own=kept.steps.get(solverKey(x.s));
-  const {st,s,own}=x, {mods}=st, position=solverPositionData(M,s); if(x.done) return {done:true,position};
+  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
   const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null; if(!own || step.kind==="mark"&&!on) return {outside:"unknown",position};
   const off=exact||x.dead?[]:odd.map(by=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([real[by]],t)))})).filter(o=>o.blocks.length);
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
@@ -113,8 +113,8 @@ function pvExtras(p,named,short){
   }
   for(const name of p.marks&&p.marks.upgrading||[]) out.push(`an Upgrading Forgemark on ${name}`);
   if((p.toRemove||[]).length) out.push(`${pvJoin(p.toRemove)} (marked to remove)`);
-  if(named) for(const b of p.blockers) out.push(b.blocks.length===1&&short&&short.has(b.blocks[0])?`a mod one tier short of ${b.blocks[0]}`:many(b.count,"a mod","mods")+` in the way of ${pvJoin(b.blocks)}`);
-  else if(p.blockers.length) out.push(many(p.blockers.reduce((n,b)=>n+(b.count||1),0),"1 mod in the way of one you want","mods in the way of ones you want"));
+  const blockers=pvBlocking(p); if(named) for(const b of blockers) out.push(b.blocks.length===1&&short&&short.has(b.blocks[0])?`a mod one tier short of ${b.blocks[0]}`:many(b.count,"a mod","mods")+` in the way of ${pvJoin(b.blocks)}`);
+  else if(blockers.length) out.push(many(blockers.reduce((n,b)=>n+(b.count||1),0),"1 mod in the way of one you want","mods in the way of ones you want"));
   for(const side of ["prefix","suffix"]){
     const o=p.others[side], kinds=["crafted","desecrated","fractured"].filter(k=>o[k]), n=o.plain+kinds.reduce((sum,k)=>sum+o[k],0);
     if(n) out.push(`${n} other ${side}${n>1?"es":""}${kinds.length?` (${n===1?kinds[0]:pvJoin(kinds.map(k=>o[k]+" "+k))})`:""}`);
@@ -137,7 +137,7 @@ function pvShort(plan){
 // one in the lowest range with a mod in it. With more than one kind, each has one there, and which is the lower one is not known.
 const pvSide=what=>(/^another (prefix|suffix)$/.exec(what)||[])[1], pvBlocks=what=>(/^a modifier that blocks (.+)$/.exec(what)||[])[1], pvOdd=o=>["crafted","desecrated","fractured"].filter(k=>o[k]);
 const pvLowest=p=>p.levels?[...new Set(p.levels.lowest.map(x=>x.what))].sort():[];
-const pvMany=(what,p)=>pvSide(what)?p.others[pvSide(what)].plain:p.blockers.reduce((sum,b)=>sum+(b.blocks.join(" and ")===pvBlocks(what)?b.count:0),0)||1;
+const pvMany=(what,p)=>pvSide(what)?p.others[pvSide(what)].plain:pvBlocking(p).reduce((sum,b)=>sum+(b.blocks.join(" and ")===pvBlocks(what)?b.count:0),0)||1;
 // A kind of mod, in the engine's words, as a card calls it on this item: "the other prefix", "one of the other suffixes", "the
 // mod in the way of ...", or its name. all: the text has already left out the ones that are not counted.
 function pvCalled(what,s,short,all){
@@ -154,21 +154,25 @@ function pvRange(items){
   return out.some(r=>r.from==null && r.below==null)?"":"mod level "+out.map(pvSpan).join(" or ");
 }
 // All that the plan knows of the levels on one item with several such mods: the lowest range with a mod in it and what is in
-// there, and how many are below the levels further up.
-const pvKinds=p=>["prefix","suffix"].filter(x=>p.others[x].plain).map(x=>"another "+x).concat(p.toRemove,p.blockers.map(b=>"a modifier that blocks "+b.blocks.join(" and ")));
+// there, and how many are below the levels further up. Where there is more than one kind it is told which (counts[].by): two items
+// can agree in the numbers and still need different steps.
+const pvKinds=p=>["prefix","suffix"].filter(x=>p.others[x].plain).map(x=>"another "+x).concat(p.toRemove,pvBlocking(p).map(b=>"a modifier that blocks "+b.blocks.join(" and ")));
 function pvExact(s,short){
   const p=s.position, {of,range,mods,counts}=p.levels, who=pvLowest(p);
   if(mods){
     const [a,b]=mods; if(a.from===b.from && a.below===b.below) return "both mod level "+pvSpan(a);
     return a.what===b.what?`one mod level ${pvSpan(a)}, the other ${pvSpan(b)}`:`${pvCalled(a.what,s,short,true)}: mod level ${pvSpan(a)}, ${pvCalled(b.what,s,short,true)}: ${pvSpan(b)}`;
   }
-  const known=(counts.find(x=>x.below===range.below)||{count:range.below==null?of:null}).count, several=who.filter(what=>pvMany(what,p)>1), up=counts.filter(x=>x.count>0 && x.below>range.below), end=up.findIndex(x=>x.count===of);
+  const here=counts.find(x=>x.below===range.below), known=(here||{count:range.below==null?of:null}).count, several=who.filter(what=>pvMany(what,p)>1), up=counts.filter(x=>x.count>0 && x.below>range.below), end=up.findIndex(x=>x.count===of);
   if(known===of) return "all mod level "+pvSpan(range);
   const only=known!=null || !pvKinds(p).every(what=>who.includes(what));
-  // (How many of a kind are in there is known when it is the only kind with several mods. Else it is "other suffixes", one or more.)
-  const call=what=>{ const n=known!=null&&several.length===1?known-(who.length-1):0, kind=pvSide(what)?`other ${pvSide(what)}es`:`mods in the way of ${pvBlocks(what)}`; return pvMany(what,p)<2?pvCalled(what,s,short,true):n?`${n} of the ${kind}`:only&&(who.length<2||several.length>1)?kind:`at least one of the ${kind}`; };
-  return `mod level ${pvSpan(range)}: ${only?"only ":""}${pvJoin(who.map(call))}${known!=null&&several.length>1?`, ${known} in all`:""}${range.from!=null?", none lower":""}`
-    +(up.length?`; ${(end<0?up:up.slice(0,end+1)).map(x=>`${x.count===of?"all":`${x.count} of the ${of}`} below ${x.below}`).join(", ")}`:"");
+  // (How many of a kind are in there is known when the plan tells the kinds apart at this level, or when it is the only kind with
+  // several mods. Else it is "other suffixes", one or more.)
+  const told=here&&here.by, call=what=>{ const n=told?(told.find(k=>k.what===what)||{}).count:known!=null&&several.length===1?known-(who.length-1):0, kind=pvSide(what)?`other ${pvSide(what)}es`:`mods in the way of ${pvBlocks(what)}`; return pvMany(what,p)<2?pvCalled(what,s,short,true):n?`${n} of the ${kind}`:only&&(who.length<2||several.length>1)?kind:`at least one of the ${kind}`; };
+  // Some of a kind, by how many of them there are: "the other prefix", "both other suffixes", "2 of the 3 mods in the way of ...".
+  const some=k=>{ const side=pvSide(k.what), blocks=pvBlocks(k.what), kind=side?`other ${side}es`:`mods in the way of ${blocks}`; return k.of===1?pvCalled(k.what,s,short,true):k.count<k.of?`${k.count} of the ${k.of} ${kind}`:`${k.of===2?"both":`all ${k.of}`} ${kind}`; };
+  const below=x=>x.count===of?`all below ${x.below}`:(x.by||[]).length>1?`below ${x.below}: ${pvJoin(x.by.filter(k=>k.count).map(some))}`:`${x.count} of the ${of} below ${x.below}`;
+  return `mod level ${pvSpan(range)}: ${only?"only ":""}${pvJoin(who.map(call))}${known!=null&&!told&&several.length>1?`, ${known} in all`:""}${range.from!=null?", none lower":""}${(end<0?up:up.slice(0,end+1)).map(x=>"; "+below(x)).join("")}`;
 }
 // What a card says of the levels on items that read the same otherwise. No item of others, which read the same too and take
 // another step, may fit it as well. So: the level of the lowest mod, or also which one that is, or all there is to know.
@@ -217,7 +221,7 @@ const pvLost=what=>/^loses /.test(what)?`${what.slice(6)} is gone and can't be p
 // "none of your mods > start over" once, not once for every kind of miss. (With Omen of Whittling only where the same mod
 // goes, so that the card can name it.)
 function planCards(plan){
-  const cards=new Map(), lost=new Set(plan.steps.filter(s=>s.position.dead).map(s=>s.id));
+  const cards=new Map(), lost=new Set(plan.steps.filter(s=>s.position.dead).map(s=>s.id)); if(plan.solution) for(const s of plan.steps) planNamed(plan.solution.M,s.position);
   for(const s of plan.steps){
     if(s.done || !s.step) continue;
     const p=s.position;

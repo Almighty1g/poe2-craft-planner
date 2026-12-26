@@ -52,10 +52,7 @@ function readAlong({E}, plan, seed, moves, what) {
     const id = S.index.get(E.solverKey(E.solverPosition(S.M, item))), s = listed.get(id), out = E.craftDraw(S.C, item, a, rng), mods = reader.unasked(item), on = `${what}: ${item.mods.map(m => `${m.name} (${m.type[0]}${E.context.modLevel(S.C, m)}${m.fractured ? ' fractured' : ''})`).join(', ')}`;
     if (a.kind !== 'roll' && a.kind !== 'reforge' && (s || like.has(S.base && S.base[id]))) {      // (half an Orb of Alchemy or half a Reforge is never in a player's hand)
       const found = reader.find(item, id), step = E.context.solverStepText(S.menu[S.choice[id].m]); if (s) { seen.listed++; assert.ok(found.length, `${on} has no card, and the plan lists it`); } else seen.levels++;
-      // (With three and more such mods the engine tells how many are below a level, not which. Two items can have the same words then, and
-      // need different steps. Between two that are listed that must not happen; others are counted: twins.)
-      const words = p => (p.levels || {}).text, own = words(E.context.solverPositionData(S.M, S.states[id]));
-      for (const c of found) if (!s && c.step !== step && c.items.some(x => words(x.position) === own)) seen.twins = (seen.twins || 0) + 1; else assert.equal(c.step, step, `${on} fits the card of "${c.step}"`);
+      for (const c of found) assert.equal(c.step, step, `${on} fits the card of "${c.step}"`); if (found.some(c => c.extras.some(x => /; below \d+: /.test(x)))) seen.which = (seen.which || 0) + 1;
     }
     if (a.kind === 'mark' && a.cls.up == null && a.cls.lock == null && s && s.position.levels) {
       const marked = item.mods.find(m => m.id === a.modId), own = mods.find(u => u.mod === marked), alike = mods.filter(u => own && u.kind === own.kind); if (alike.length > 1) { seen.marked = (seen.marked || 0) + 1; assert.ok(alike.every(u => u.level <= own.level), on); assert.match(E.context.V.pvWhy(reader.find(item, id)[0]), /mark the one with the highest mod level/, on); }
@@ -274,6 +271,14 @@ test('what else is on an item: the Mark, marks by grade, runes, and what kind th
   assert.equal(at({others: {prefix: {...none, crafted: 1}, suffix: {plain: 1, crafted: 0, desecrated: 1, fractured: 1}}}), '1 other prefix (crafted) and 3 other suffixes (1 desecrated and 1 fractured)');
   assert.equal(at({blockers: [{side: 'prefix', blocks: ['Life'], count: 1}, {side: 'suffix', blocks: ['Fire', 'Cold'], count: 2}]}), 'a mod in the way of Life and 2 mods in the way of Fire and Cold');
   assert.equal(V.pvItem({position: {rarity: 'rare', on: ['Life'], fractured: [], crafted: [], runes: ["Serle's Triumph", "Astrid's Creativity"]}}).replace(/&#39;/g, "'"), "Rare item with Life; Serle's Triumph and Astrid's Creativity socketed");
+});
+
+test('a mod marked to remove that is in the way of a wanted one is one mod on the card, not two', () => {
+  const {E, C, V, view} = solved('a mod to remove that is in the way'), belt = C.base, [life, mana] = ['Life', 'Mana'].map(x => modNamed(belt, `#% increased Flask ${x} Recovery rate`)), marked = '#% increased Flask Mana Recovery rate (marked to remove)', extras = plan => plain(V.planCards(plan).flatMap(c => c.extras)), told = extras(view.plan);
+  assert.ok(life.groups.some(g => mana.groups.includes(g)) && view.plan.steps.some(s => s.position.toRemove.length && s.position.blockers.length)); assert.ok(told.includes(marked), told.join('\n')); assert.ok(!told.some(x => x.includes(marked) && x.includes('in the way of')), told.join('\n'));
+  // The same on the card for a pasted item (where a mod in the way that has no mark is told as before), and in a plan that has not been through the page.
+  const kept = V.planKeep(E.solvePlan(C)), pasted = m => V.pvExtras(V.planStepFor(kept, {rarity: 'rare', mods: [modNamed(belt, '+# to maximum Life'), m].map(x => ({id: x.id, side: x.type, ti: x.tiers.length - 1}))}).position, true);
+  assert.equal(pasted(mana), marked); assert.equal(pasted(life), `a mod in the way of ${C.targets[0].name}`); assert.deepEqual(extras(E.solvePlan(C)), told);
 });
 
 test('items that differ in what a player can see on them are never one card, though the step is the same', () => {
