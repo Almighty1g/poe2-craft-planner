@@ -552,7 +552,7 @@ function renderImportReview(){
   const issueRows=importIssues.map(issue=>{
     if(issue.resolution) return `<li>${inputEscape(issue.line)} — ${issue.resolution==="ignore"?"explicitly skipped":`mapped to ${inputEscape(b.mods.find(m=>m.id===issue.resolution)?.name||issue.resolution)}`}</li>`;
     const candidates=(issue.candidates.length?issue.candidates:b.mods.map(m=>m.id)).map(id=>b.mods.find(m=>m.id===id)).filter(Boolean);
-    return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name)}</option>`).join("")}<option value="ignore">Skip this line explicitly</option></select></li>`;
+    return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name+(m.essOnly&&(m.ess||[]).length?` (only from ${essenceSources(m)})`:m.des?" (desecrated)":""))}</option>`).join("")}<option value="ignore">Skip this line explicitly</option></select></li>`;
   }).join("");
   el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${pending.length?`<p>${pending.length} imported line(s) need a decision before Generate. Match each to one modifier, or explicitly skip a line that is not part of this craft.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
   el.style.display="block";
@@ -600,7 +600,8 @@ function importItemText(text){
     }
     if(flags.rune) runes.push(...Object.keys(RUNE_LINES).filter(r=>RUNE_LINES[r].test(line)));
     if(flags.implicit||flags.rune||flags.enchant) return;
-    const candidates=b.mods.filter(m=>normMod(m.name)===normMod(line) && (!flags.desecrated||m.des));
+    let candidates=b.mods.filter(m=>normMod(m.name)===normMod(line) && (!flags.desecrated||m.des));
+    if(flags.crafted && candidates.some(m=>(m.ess||[]).length)) candidates=candidates.filter(m=>(m.ess||[]).length);      // (only an essence, alloy or emotion crafts one)
     if(candidates.length!==1 || rowIsSelected(candidates[0]?.id)){
       ambiguous.push(line);
       importIssues.push({key:importIssues.length,line,flags,candidates:candidates.map(m=>m.id),resolution:null}); return;
