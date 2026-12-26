@@ -1,11 +1,21 @@
 /* The planner's answer on the page: the order craft-solver.js worked out, as cards, with its shopping list.
  * Loaded after craft-solver.js. No DOM access: it turns a solved craft into HTML. */
 
+// The search of a craft that may use a rune whenever that is cheaper (C.runes). The runes make it three to four times as large. So the
+// craft is worked out without them first, and with them in the time that is left, and the cheaper plan is taken: the runes never
+// cost a player a plan. runesLate: that is the one without them, for want of time.
+function solveWithRunes(C,options){
+  const began=Date.now(), {maxMs=6000,trials=300,simMs=1500,seed=12345}=options||{}, without=Object.assign({},C,{runes:null}); if(C.runes!==true || !(maxMs>0)) return solverForPage(C,options);
+  const bare=solverForPage(without,Object.assign({},options,{trials:0})), left=maxMs-(Date.now()-began), full=left>200||!bare.plan.ok?solverForPage(C,Object.assign({},options,{maxMs:Math.max(200,left)})):null;
+  if(!bare.plan.ok || full && full.plan.ok && full.plan.expected<=bare.plan.expected*(1+1e-9)) return full;
+  const plan=Object.assign(bare.plan,{runesLate:true,provenCheapest:false}), sim=trials>0?solverSimulate(without,plan.solution,trials,seed,{maxMs:simMs}):null;
+  return {plan,sim,check:solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)),html:solverPlanHTML(plan,sim)};
+}
 // The planner's answer for the page: solverForPage's, with steps[].unlike. In a plan that goes by mod levels the same item can need
 // another step at another level. The plan lists the likeliest items only, so its list doesn't show that. The full table of
 // positions does (a worker doesn't hand it on): unlike has the levels, {range, lowest}, at which such an item takes another step.
 function planForPage(C,options){
-  const view=solverForPage(C,options), {plan}=view, R=plan.solution, listed=new Map(); if(!plan.ok || !R || !R.base) return view;
+  const view=solveWithRunes(C,options), {plan}=view, R=plan.solution, listed=new Map(); if(!plan.ok || !R || !R.base) return view;
   for(const s of plan.steps) if(s.step && s.position.levels){ const b=R.base[s.id]; if(!listed.has(b)) listed.set(b,[]); listed.get(b).push(s); }
   if(listed.size) R.base.forEach((b,i)=>{
     const like=R.choice[i]&&!R.done[i]&&listed.get(b); if(!like) return;
@@ -196,7 +206,7 @@ function pvReason(c){
     :`The bone takes the Mark away and puts an unrevealed desecrated ${p.abyssalMark} in its place. It needs no free slot and no Necromancy omen.`;
   if(c.kind==="socket"){
     const serles=pvRune(c)===AUGMENT_RUNES.serles;
-    return `The item can then hold ${serles?"one more suffix":"a second crafted mod, the kind essences give"}. The rune stays in for good.${serles?" Players say you can wear only one item with it.":""} If your item has a free socket, leave out the ${ORBS.artificer.n}.`;
+    return `The item can then hold ${serles?"one more suffix":"a second crafted mod, the kind essences give"}. The rune is permanent: you can't take it out or replace it, and nothing else fits in that socket.${serles?` Players report that you can wear only one item with ${AUGMENT_RUNES.serles}.`:""} If your item has a free socket, leave out the ${ORBS.artificer.n}.`;
   }
   if(c.kind==="mark" && Object.values(MARK_TOOLS).some(g=>g.upgrading && pvUses(c,"mark:"+g.upgrading))) return "At the Reforge this mod comes back one tier better and fractured, so nothing can remove it any more.";
   // (A plan that goes by mod levels counts on the lower ones staying, for Omen of Whittling.)
@@ -303,6 +313,7 @@ function planViewHTML(view,options){
   const known=whittling.atBest!=null&&!large.length, limit=!known?"":costDisp(whittling.atBest)===costDisp(plan.expected)?", but not by much":`, but none below ${costDisp(whittling.atBest)}`;
   const cut=[plan.converged?"":"The search ran out of time.",
     whittling.tooLarge?`${omen} wasn't tried, because that takes more time or room than the search had.`:"",
+    plan.runesLate?"A rune wasn't tried to the end, because that takes more time or room than the search had.":"",
     whittling.linesOf?`For ${omen} the plan only tells ${whittling.lines} of the ${whittling.linesOf} levels of your mods apart, so it uses the omen less than it could.`:""].filter(Boolean);
   if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
   else if(!plan.provenCheapest && !large.length) warn.push(whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`

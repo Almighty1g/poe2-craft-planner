@@ -86,7 +86,7 @@ test('a rune is a card of its own: the orb, the rune, what it is for; it is on t
   const {view, cards, list} = solved('a rune in a new socket');
   const socket = cards.filter(c => /Use Artificer's Orb to add a socket, then put Serle's Triumph in it 175 ex/.test(c));
   assert.equal(socket.length, 2, 'with either of the two suffixes that can come first');
-  for (const c of socket) { assert.match(c, /The item can then hold one more suffix\. The rune stays in for good\. Players say you can wear only one item with it\. If your item has a free socket, leave out the Artificer's Orb\./); assert.doesNotMatch(c, /socketed/); }
+  for (const c of socket) { assert.match(c, /The item can then hold one more suffix\. The rune is permanent: you can't take it out or replace it, and nothing else fits in that socket\. Players report that you can wear only one item with Serle's Triumph\. If your item has a free socket, leave out the Artificer's Orb\./); assert.doesNotMatch(c, /socketed/); }
   assert.ok(cards.some(c => /; Serle's Triumph socketed Also on it: nothing else\. Use Exalted Orb with Omen of Dextral Exaltation/.test(c)), 'the same item with the rune in it reads differently');
   assert.match(list, /×8 🔩 Artificer's Orb ≈ 7\.1 ex/); assert.match(list, /×8 🔷 Serle's Triumph ≈ 1,392 ex/);
   near(view.plan.expectedCounts["Serle's Triumph"], 7.5625, 'runes per finished pair of gloves');

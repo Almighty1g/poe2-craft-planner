@@ -58,10 +58,25 @@ test('base prices: zero is a price, nonsense is not, other currencies need a rat
 });
 test('the plan sockets a rune by itself: the old boxes are gone, and what is left says what is in the item and what the plan may do', () => {
   assert.doesNotMatch(html, /id="(serles|astrids)(row)?"|5th mod comes from/);
-  assert.match(html, /<input id="anyrune" type="checkbox">/); assert.match(html, /<input id="hasserles" type="checkbox">/); assert.match(html, /<input id="hasastrids" type="checkbox">/);
+  assert.match(html, /<input id="anyrune" type="checkbox" checked>/); assert.match(html, /<input id="hasserles" type="checkbox">/); assert.match(html, /<input id="hasastrids" type="checkbox">/);
   // Both ways to Generate go through the same options (tests/input-state.test.cjs looks at what they give).
   assert.equal(html.match(/\{\.\.\.runeOptions\([^\n]*\),\.\.\.goal[,}]/g).length, 2);
   assert.match(html, /canSocket:canSocketAugment\(b\),essencesBelowLevel:essences,jewel:!!b\.jewel,/);
+});
+test('a rune is tried by default, and trying it never costs the player a plan', () => {
+  const E = page(), own = E.solverForPage, C = Object.assign(ring(E, 5), {runes: true}), calls = []; let withRunes = null;
+  E.context.solverForPage = (c, options) => { calls.push([c.runes, options && options.maxMs, options && options.trials]); return c.runes === true && withRunes ? withRunes : own(c, options); };
+  const V = E.context.V, bare = own(ring(E, 5)).plan.expected, solve = (c, options) => { calls.length = 0; return V.planForPage(c, options); };
+  // Not allowed, or no limit of time: one search, as before.
+  solve(ring(E, 5), {maxMs: 4000}); assert.deepEqual(plain(calls), [[null, 4000, null]]); solve(C, {maxMs: 0}); assert.deepEqual(plain(calls), [[true, 0, null]]);
+  // First without a rune, then with one in the time that is left; the cheaper plan is taken.
+  withRunes = {plan: {ok: true, expected: bare / 2, steps: []}}; assert.equal(solve(C).plan.expected, bare / 2); assert.deepEqual([calls[0][0], calls[0][2], calls[1][0]], [null, 0, true]); assert.ok(calls[1][1] >= 200 && calls[1][1] <= 6000);
+  for (const worse of [{ok: true, expected: bare * 2, steps: []}, {ok: false, reason: 'search-limited', detail: 'time'}]) {
+    withRunes = {plan: worse}; const got = solve(C); assert.equal(got.plan.expected, bare); assert.deepEqual([got.plan.runesLate, got.plan.provenCheapest], [true, false]); assert.equal(got.sim.completed, 300); assert.equal(got.check.verdict !== 'differs', true);
+    const shown = text(V.planViewHTML(got, {basePrice: 5})); assert.match(shown, /^Best plan found for this craft/); assert.match(shown, /cheaper plan may exist\. A rune wasn't tried to the end, because that takes more time or room than the search had\./);
+  }
+  // Without a rune there is no plan at all: what the search with one says stands.
+  E.context.solverForPage = c => ({plan: {ok: false, detail: c.runes === true ? 'with' : 'without'}}); assert.equal(solve(C).plan.detail, 'with');
 });
 test('copied steps are the cards of the plan, as plain text', () => {
   const E = page(), V = E.context.V, {plan} = E.solverForPage(ring(E, 5)), copied = V.planText(plan, 'Craft: Ring');

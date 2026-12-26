@@ -316,13 +316,14 @@ test('a rune that is in the item: read from its text, passed on, saved, and forg
   h.import(['+12% to Fire Resistance']); assert.deepEqual(has(), [false, false]);
 });
 
-test('saved crafts keep the new settings, and older ones load: a rune box was a rune in a found item, or leave to use one', () => {
+test('saved crafts keep the new settings, and older ones load: a rune is used where that is cheaper, unless the player saved that it is not', () => {
   const h = loadUI(), box = id => h.element('#' + id).checked, old = {version: 2, base: GLOVES, mode: 'custom', ilvl: 82, serles: true, astrids: false, picks: [{id: byName(GLOVES, '+# to Strength'), ti: 0}]};
   h.UI.applyCraft(old); assert.deepEqual([box('esslevel'), box('anyrune'), box('hasserles')], [true, true, false]);
-  h.UI.applyCraft({...old, mode: 'finish', picks: [{...old.picks[0], role: 'keep'}]}); assert.deepEqual([box('esslevel'), box('anyrune'), box('hasserles')], [true, false, true]);
-  h.UI.applyCraft({...old, serles: undefined}); assert.deepEqual([box('esslevel'), box('anyrune'), box('hasserles')], [true, false, false]);
-  h.element('#esslevel').checked = false; h.element('#anyrune').checked = true; const saved = JSON.parse(JSON.stringify(h.UI.captureCraft())); assert.deepEqual([saved.essencesBelowLevel, saved.anyRune, saved.runes], [false, true, []]);
-  h.UI.applyCraft(old); h.UI.applyCraft(saved); assert.deepEqual([box('esslevel'), box('anyrune')], [false, true]);
+  h.UI.applyCraft({...old, mode: 'finish', picks: [{...old.picks[0], role: 'keep'}]}); assert.deepEqual([box('esslevel'), box('anyrune'), box('hasserles')], [true, true, true]);
+  h.UI.applyCraft({...old, serles: undefined}); assert.deepEqual([box('esslevel'), box('anyrune'), box('hasserles')], [true, true, false]);
+  h.element('#esslevel').checked = false; h.element('#anyrune').checked = false; const saved = JSON.parse(JSON.stringify(h.UI.captureCraft())); assert.deepEqual([saved.essencesBelowLevel, saved.anyRune, saved.runes], [false, false, []]);
+  h.UI.applyCraft(old); assert.equal(box('anyrune'), true); h.UI.applyCraft(saved); assert.deepEqual([box('esslevel'), box('anyrune')], [false, false]);
+  h.UI.applyCraft({...saved, anyRune: true}); assert.equal(box('anyrune'), true);
   h.UI.applyCraft({...saved, mode: 'finish', runes: ['astrids', 'nonsense', 3], picks: []}); assert.deepEqual([box('hasserles'), box('hasastrids')], [false, true]);
 });
 
