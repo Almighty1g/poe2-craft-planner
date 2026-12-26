@@ -1,7 +1,7 @@
 'use strict';
 // An item as the game copies it (Ctrl+C), written from the engine's own item. The form is that of real copies (REAL below): since patch
 // 0.5.0 every modifier has a line in braces with its side, its tier and what kind it is, and the range of the roll behind each number.
-const cap = s => s[0].toUpperCase() + s.slice(1);
+const {prng} = require('./random-crafts.cjs'), cap = s => s[0].toUpperCase() + s.slice(1);
 // One modifier's text as lines, rolled: "+80–99 to maximum Life" -> "+87(80-99) to maximum Life". A modifier with two stats has two lines; in
 // the planner's list they are one text with a comma, so what can start a line is given here.
 function lines(val, R) {
@@ -25,8 +25,11 @@ function baseText(base) {
   if (armour) return [armour[1] === 'Shield' ? (armour[2] === 'DEX' ? 'Bucklers' : 'Shields') : armour[1].replace(/([^s])$/, '$1s'), `Plated ${armour[1]}`, armour[2].split('/').map(a => defence[a])];
   return magic ? [magic[2] === 'Wand' ? 'Wands' : 'Staves', (magic[2] === 'Wand' ? WAND : STAFF)[magic[1] || ''], []] : [CLASS[base.name] || base.name + 's', base.name === 'Ring' ? 'Sapphire Ring' : base.name, []];
 }
-function itemText(base, item, level, R = Math.random, opts = {}) {
-  const [cls, type, defence] = baseText(base), rare = item.rarity === 'rare', runes = (item.runes || []).map(r => ({serles: '+1 Suffix Modifier allowed (rune)', astrids: 'Can have 1 additional Crafted Modifier (rune)'})[r]), mods = item.mods.map(m => modText(base, m, R, opts)).sort(() => R() - 0.5).flat();
+// (Drawn one by one: a sort with a random comparison takes as many numbers from R as the version of Node likes, and the same seed then
+// gives other items.)
+function shuffled(list, R) { const from = [...list], out = []; while (from.length) out.push(from.splice(Math.min(from.length - 1, Math.floor(R() * from.length)), 1)[0]); return out; }
+function itemText(base, item, level, R = prng(1), opts = {}) {
+  const [cls, type, defence] = baseText(base), rare = item.rarity === 'rare', runes = (item.runes || []).map(r => ({serles: '+1 Suffix Modifier allowed (rune)', astrids: 'Can have 1 additional Crafted Modifier (rune)'})[r]), mods = shuffled(item.mods.map(m => modText(base, m, R, opts)), R).flat();
   const parts = [[`Item Class: ${cls}`, `Rarity: ${cap(item.rarity)}`, ...(rare ? ['Dread Loop'] : []), item.rarity === 'magic' ? `Hale ${type} of the Fox` : type], defence, ['Requires: Level 65, 108 Int'], runes.length ? ['Sockets: S S '] : [], [`Item Level: ${level}`], runes, /Wand|Staff/.test(type) ? ['Grants Skill: Level 19 Mana Drain'] : [], base.name === 'Ring' ? ['{ Implicit Modifier — Elemental, Cold, Resistance }', '+25(20-30)% to Cold Resistance'] : [], mods, item.mods.some(m => m.fractured) ? ['Fractured Item'] : []];
   return parts.filter(p => p.length).map(p => p.join('\r\n')).join('\r\n--------\r\n');
 }
