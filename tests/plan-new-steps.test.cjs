@@ -139,6 +139,8 @@ test('levels are told where another one needs another step, also when the plan d
     position: {rarity: 'rare', on: [], fractured: [], crafted: [], toRemove: [], blockers: [{side: 'prefix', blocks: [name], count: 1}], others: {prefix: none, suffix: none}, levels: {of: 1, lowest: [{what: `a modifier that blocks ${name}`}], range}}});
   const ways = more => plain(V.planCards({steps: [way('A', 1, low, more), way('B', 2, high), way('C', 3, low), way('D', 4, high)]})[0].extras);
   assert.deepEqual(ways(high), ['a mod in the way of A (mod level below 60)', 'a mod in the way of B', 'a mod in the way of C', 'a mod in the way of D']); assert.deepEqual(ways(), ['1 mod in the way of one you want']);
+  // Two cards that read the same are told apart by the levels also where the table was not looked through.
+  const near = plain(V.planCards({steps: [way('A', 1, low), {...way('A', 2, high), step: 'Orb of Annulment'}]}).map(c => c.extras)); assert.deepEqual(near, [['a mod in the way of A (mod level below 60)'], ['a mod in the way of A (mod level 60 or higher)']]);
   // A card with the omen never takes "anything else": it holds for these levels only.
   const four = ledger => V.planCards({steps: ['A', 'B', 'C', 'D'].map((name, i) => ({...way(name, i, low), ledger, position: {...way(name, i, low).position, blockers: [{side: 'prefix', blocks: ['A'], count: 1}], others: {prefix: none, suffix: {...none, fractured: i}}, levels: {of: 1, lowest: [{what: 'a modifier that blocks A'}], range: low}}}))})[0];
   assert.equal(four({'orb:chaos': 1}).any, true); assert.equal(four({'orb:chaos': 1, 'omen:whittle': 1}).any, false); assert.ok(four({'orb:chaos': 1, 'omen:whittle': 1}).extras.every(x => /mod level below 60/.test(x)));
