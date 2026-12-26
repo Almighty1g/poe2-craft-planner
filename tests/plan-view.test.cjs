@@ -76,6 +76,14 @@ test('a rune is tried by default, and trying it never costs the player a plan', 
     withRunes = {plan: worse}; const got = solve(C); assert.equal(got.plan.expected, bare); assert.deepEqual([got.plan.runesLate, got.plan.provenCheapest], [true, false]); assert.equal(got.sim.completed, 300); assert.equal(got.check.verdict !== 'differs', true);
     const shown = text(V.planViewHTML(got, {basePrice: 5})); assert.match(shown, /^Best plan found for this craft/); assert.match(shown, /cheaper plan may exist\. A rune wasn't tried to the end, because that takes more time or room than the search had\./);
   }
+  // A lower limit is one for plans without a rune then: it is not stated, in none of the engine's sentences either.
+  const x = CRAFTS['Omen of Whittling on several mods'](), W = x.E.context.V, omen = () => { const {solution, ...plan} = x.E.solvePlan(x.C, {trials: 0}); return plan; }, number = c => /below [\d,.]+ ex/.test(c), about = p => p.caveats.filter(number), one = omen(); assert.ok(one.whittling.atBest > 0 && about(one).length === 1, one.caveats.join('\n'));
+  const late = W.planCheaper({plan: one}, null).plan; assert.equal(late.whittling.atBest, null); assert.equal(about(late).length, 0); assert.match(late.caveats.join('\n'), /With Omen of Whittling a cheaper plan than this one may exist: the planner goes by/); assert.doesNotMatch(text(W.planViewHTML({plan: late, sim: null, check: null}, {startPrice: 400, finish: true})), /below [\d,.]+ ex/);
+  const cut = x.E.solvePlan(x.C, {trials: 0, maxStates: 1500}); assert.equal(about(cut).length, 1); assert.ok(cut.whittling.linesOf); assert.equal(about(W.planCheaper({plan: cut}, null).plan).length, 0);
+  // (Those are two of the engine's sentences with such a limit. All of them say it in the words that planCheaper takes out.)
+  const said = read('craft-solver.js').match(/[^`]*\$\{least\}[^`]*/g); assert.ok(said.length >= 4); for (const words of said) assert.match(words, /^, but (?:none|not) below \$\{least\}$/); assert.match(read('craft-solver.js'), /least=[^,]*\?`\$\{costDisp\(whittling\.atBest\)\} by the planner's averages`:null/);
+  // Which one is taken: the cheaper; at the same cost the one that had the runes; and the one that is there.
+  const view = (ok, expected, name) => ({name, plan: {ok, expected, caveats: []}}), took = (a, b) => (V.planCheaper(a, b) || {}).name; assert.deepEqual([took(view(true, 5, 'bare'), view(true, 4, 'full')), took(view(true, 5, 'bare'), view(true, 5, 'full')), took(view(true, 5, 'bare'), view(true, 6, 'full')), took(view(true, 5, 'bare'), view(false, 0, 'full')), took(view(true, 5, 'bare'), null), took(view(false, 0, 'bare'), view(true, 9, 'full')), took(view(false, 0, 'bare'), view(false, 0, 'full')), took(null, view(true, 9, 'full')), took(view(false, 0, 'bare'), null), took(null, null)], ['full', 'full', 'bare', 'bare', 'bare', 'full', 'full', 'full', 'bare', undefined]);
   // Without a rune there is no plan at all: what the search with one says stands.
   E.context.solverForPage = c => ({plan: {ok: false, detail: c.runes === true ? 'with' : 'without'}}); assert.equal(solve(C).plan.detail, 'with');
 });
@@ -117,7 +125,15 @@ test('the craft is worked out in a worker, which stays to be asked, and on the p
   class NoLoad { postMessage() { setTimeout(() => this.onerror({}), 0); } terminate() {} }
   class Broken { postMessage() { setTimeout(() => this.onmessage({data: {id: 1, error: 'x'}}), 0); } terminate() {} }
   for (const W of [undefined, NoStart, NoLoad, Broken]) { const own = await run(W, C); assert.ok(own.plan.expected > 50); assert.equal(own.aside, undefined); assert.equal(own.plan.solution, undefined); assert.match((await own.ask([{rarity: 'normal', runes: [], mods: []}]))[0].step, /^\S.*Orb of Transmutation/); }
-  // That one too has what only the full table of positions shows (steps[].unlike).
+  // A craft that may use a rune goes to two workers at the same time, one of them without the runes. The cheaper plan stays, the other worker is ended.
+  const R = Object.assign(ring(E, 5), {recipe, runes: true}), made = [], pair = costs => class { constructor() { made.push(this); this.open = true; } postMessage(m) { if (m.ask) return setTimeout(() => this.onmessage({data: {id: m.id, answers: [this.runes === false ? 'without' : 'with']}}), 0); this.runes = m.runes; const cost = costs[m.runes === false ? 0 : 1]; if (cost !== 'never') setTimeout(() => cost === 'broken' ? this.onerror({}) : this.onmessage({data: {id: 1, solved: {plan: {ok: cost > 0, expected: cost, caveats: [], reason: 'search-limited'}}}}), m.runes === false ? 0 : 3); } terminate() { this.open = false; } };
+  for (const [costs, cost, who, late] of [[[7, 5], 5, 'with'], [[7, 7], 7, 'with'], [[7, 9], 7, 'without', true], [[7, 0], 7, 'without', true], [[7, 'broken'], 7, 'without', true], [['broken', 9], 9, 'with'], [[0, 9], 9, 'with']]) {
+    made.length = 0; const got = await run(pair(costs), R); assert.deepEqual(made.map(w => w.runes), [false, true]); assert.deepEqual([got.plan.expected, !!got.plan.runesLate, got.aside], [cost, !!late, true]); assert.deepEqual(plain(await got.ask([{}])), [who]); assert.deepEqual(made.map(w => w.open), [who === 'without', who === 'with'], String(costs)); got.close(); assert.ok(made.every(w => !w.open));
+  }
+  made.length = 0; assert.equal((await run(pair([0, 0]), R)).plan.ok, false); assert.ok(made.every(w => !w.open)); assert.ok((await run(pair(['broken', 'broken']), R)).plan.expected > 50, 'the page itself, when no worker can');
+  // Cancelled while one of them is through already: both are ended.
+  made.length = 0; const halt = new AbortController(), half = run(pair([7, 'never']), R, halt.signal); await new Promise(done => setTimeout(done, 20)); halt.abort(); assert.equal(await half, null); assert.deepEqual(made.map(w => w.open), [false, false]);
+  // The page's own answer has what only the full table of positions shows, too (steps[].unlike).
   const x = CRAFTS['Omen of Whittling on several mods'](); Object.assign(x.E.context, {Worker: undefined}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', x.E.context);
   assert.ok((await x.E.context.solveCraft(x.C, undefined, {maxMs: 0, simMs: 0, trials: 0})).plan.steps.some(s => s.unlike));
   const stop = new AbortController(); class Slow { postMessage() {} terminate() { ended++; } }

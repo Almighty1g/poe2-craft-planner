@@ -962,26 +962,31 @@ function planAnswerHTML(recipe,desecration,shopping){
 // the page does the same work itself: slower to respond, same answer. options: solverForPage's (more time for a longer search).
 // An answer from the worker says so (aside): only then can the page offer a search that takes a minute.
 // The plan can then be asked about single items (ask: items -> a promise of answers, see planStepFor). It stays where it was made: the
-// worker is kept for that, until close.
-function solveCraft(ctx,signal,options){
-  const here=()=>{ const view=planForPage(ctx,options), kept=view.plan.ok?planKeep(view.plan):null; delete view.plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x))}); };
-  if(typeof Worker==="undefined"||!ctx.recipe) return Promise.resolve(here());
+// worker is kept for that, until close. null: no worker could do it, or the signal came.
+function solveAside(ctx,signal,options,runes){
   return new Promise(resolve=>{
-    let worker, over=false, last=1; const asked=new Map();
-    const done=(value,fallback)=>{ if(over) return; over=true; const stay=value&&value.plan.ok&&!(signal&&signal.aborted); if(worker&&!stay) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
+    let worker, over=false, last=1; const asked=new Map(), close=()=>{ if(worker) worker.terminate(); }, gone=()=>!!(signal&&signal.aborted);
+    const done=view=>{ if(over) return; over=true; if(!view || !view.plan.ok || gone()) close(); resolve(gone()?null:view); };
     const ask=items=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,ask:items}); });
     try{
       worker=new Worker("solve-worker.js");
       worker.onmessage=({data})=>{
-        if(!over) return done(data.solved&&Object.assign(data.solved,{aside:true,ask,close:()=>worker.terminate()}),!data.solved);
+        if(!over) return done(data.solved?Object.assign(data.solved,{aside:true,ask,close}):null);
         const q=asked.get(data.id); asked.delete(data.id); if(q) data.answers?q.give(data.answers):q.fail(Error(data.error));
       };
-      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); done(null,true); };
-      if(signal) signal.addEventListener("abort",()=>done(null,false),{once:true});
+      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); done(null); };
+      if(signal) signal.addEventListener("abort",()=>done(null),{once:true});
       const {loaded,byName,meta,rates,display,league,ts,basePrice}=PRICES;
-      worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice},options});
-    }catch(error){ done(null,true); }
+      worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice},options,runes});
+    }catch(error){ done(null); }
   });
+}
+// A craft that may use a rune is worked out with it and without at the same time, so the player waits for the longer of the two only.
+async function solveCraft(ctx,signal,options){
+  const here=()=>{ const view=planForPage(ctx,options), kept=view.plan.ok?planKeep(view.plan):null; delete view.plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x))}); };
+  const views=typeof Worker==="undefined"||!ctx.recipe?[]:await Promise.all((ctx.runes===true?[false,true]:[undefined]).map(runes=>solveAside(ctx,signal,options,runes)));
+  const gone=!!(signal&&signal.aborted), best=gone?null:views.length>1?planCheaper(...views):views[0]; for(const v of views) if(v && v!==best) v.close();
+  return gone?null:best||here();
 }
 // UI runs the same search in short async batches. A changed input cancels its stale result.
 // longer: the last craft and its tested strategies again (lastPlanned), to work the order out once more with a minute's time.

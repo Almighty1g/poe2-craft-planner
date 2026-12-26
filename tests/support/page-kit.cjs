@@ -11,7 +11,7 @@ const text = s => s.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/&qu
 const plain = x => JSON.parse(JSON.stringify(x));
 
 // An engine with price-book.js, plan-view.js and the part of the page that puts an answer together. V: their functions.
-const NAMES = ['mergePrices', 'pricedNames', 'pricedTools', 'planForPage', 'planCards', 'planText', 'planStop', 'planViewHTML', 'planNoneHTML', 'planShoppingHTML', 'planAnswerHTML', 'cleanBases', 'basePriceExalted', 'baseProblem',
+const NAMES = ['mergePrices', 'pricedNames', 'pricedTools', 'planForPage', 'planCheaper', 'planNamed', 'planCards', 'planText', 'planStop', 'planViewHTML', 'planNoneHTML', 'planShoppingHTML', 'planAnswerHTML', 'cleanBases', 'basePriceExalted', 'baseProblem',
   'planKeep', 'planStepFor', 'readItem', 'readMatches', 'readTwin', 'readBases', 'askRead', 'askPlan', 'askPick', 'askQuestion', 'askHTML', 'askAbout', 'askSameLevel', 'pvExtras', 'pvLevels', 'pvShort', 'pvItem', 'pvStep', 'pvWhy', 'pvUnsure', 'pvAlsoText', 'PV_UNSURE'];
 const page = () => createEngine({extra: read('price-book.js') + read('item-reader.js') + read('plan-view.js') + read('plan-ask.js') + cut("// The auto-simulator's verdict", '// UI runs the same search') +
   `\nglobalThis.V={${NAMES.join(',')},set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};`});

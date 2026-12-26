@@ -130,8 +130,9 @@ test('Omen of Whittling with several mods nobody asked for: the card names the l
 });
 
 test('levels are told where another one needs another step, also when the plan does not list that item', () => {
-  const {E, C, view, V} = solved('Omen of Whittling on several mods'), bare = E.solvePlan(C), cards = V.planCards(view.plan), without = V.planCards(bare);
-  assert.ok(bare.steps.every(s => !s.unlike) && view.plan.steps.some(s => s.unlike)); assert.equal(cards.length, without.length);
+  // (The engine says where that is: steps[].unlike. Without it the cards would not know.)
+  const {E, view, V} = solved('Omen of Whittling on several mods'), cards = V.planCards(view.plan), without = V.planCards({...view.plan, steps: view.plan.steps.map(({unlike, ...s}) => s)});
+  assert.ok(view.plan.steps.some(s => s.unlike)); assert.equal(cards.length, without.length);
   const levels = list => list.map(c => /mod level/.test((c.extras || []).join())), told = levels(cards), before = levels(without); assert.ok(before.every((x, i) => !x || told[i])); assert.ok(told.filter(Boolean).length > before.filter(Boolean).length);
   // Where every level takes the same step, none is told.
   const S = view.plan.solution, stepOf = i => E.context.solverStepText(S.menu[S.choice[i].m]);

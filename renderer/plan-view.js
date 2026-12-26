@@ -1,38 +1,40 @@
 /* The planner's answer on the page: the order craft-solver.js worked out, as cards, with its shopping list.
  * Loaded after craft-solver.js. No DOM access: it turns a solved craft into HTML. */
 
-// The search of a craft that may use a rune whenever that is cheaper (C.runes). The runes make it three to four times as large. So the
-// craft is worked out without them first, and with them in the time that is left, and the cheaper plan is taken: the runes never
-// cost a player a plan. runesLate: that is the one without them, for want of time.
-function solveWithRunes(C,options){
-  const began=Date.now(), {maxMs=6000,trials=300,simMs=1500,seed=12345}=options||{}, without=Object.assign({},C,{runes:null}); if(C.runes!==true || !(maxMs>0)) return solverForPage(C,options);
-  const bare=solverForPage(without,Object.assign({},options,{trials:0})), left=maxMs-(Date.now()-began), full=left>200||!bare.plan.ok?solverForPage(C,Object.assign({},options,{maxMs:Math.max(200,left)})):null;
-  if(!bare.plan.ok || full && full.plan.ok && full.plan.expected<=bare.plan.expected*(1+1e-9)) return full;
-  const plan=Object.assign(bare.plan,{runesLate:true,provenCheapest:false}), sim=trials>0?solverSimulate(without,plan.solution,trials,seed,{maxMs:simMs}):null;
-  return {plan,sim,check:solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)),html:solverPlanHTML(plan,sim)};
+// A mod that is marked to remove can be in the way of one you want, too. The engine has it in both of its lists then (toRemove and
+// blockers), and on the item it is one mod: blockers[].named says which one it is, and the cards go by its name.
+function planNamed(M,p){
+  for(const k of p.dead?[]:M.btypes) if(k.name && k.mask.length && p.toRemove.includes(k.name) && !p.blockers.some(b=>b.named===k.name)){
+    const same=p.blockers.find(b=>!b.named && b.hasToGo && b.count===1 && b.side===k.side && b.blocks.join()===k.mask.map(i=>M.T[i].name).join()); if(same) same.named=k.name; }
+  return p;
 }
-// The planner's answer for the page: solverForPage's, with steps[].unlike. In a plan that goes by mod levels the same item can need
-// another step at another level. The plan lists the likeliest items only, so its list doesn't show that. The full table of
-// positions does (a worker doesn't hand it on): unlike has the levels, {range, lowest}, at which such an item takes another step.
+const pvBlocking=p=>p.blockers.filter(b=>!b.named);
+// The engine's answer to a craft, with that in the items of the plan.
+function planSolved(C,options){ const view=solverForPage(C,options), {plan}=view; if(plan.ok && plan.solution) for(const s of plan.steps) planNamed(plan.solution.M,s.position); return view; }
+// A craft that may use a rune whenever that is cheaper (C.runes) is worked out twice, with that and without. The runes make it three to
+// four times as large, and in the time there is the search may have to leave out more for them than they are worth. So the cheaper of
+// the two plans is taken: the runes never cost a player a plan. runesLate: that is the one without them. Since the other search has all
+// that this one has and more, it was not made to the end, and a plan with a rune may cost less than any limit that this one states.
+function planCheaper(bare,full){
+  if(!bare || !bare.plan.ok || full && full.plan.ok && full.plan.expected<=bare.plan.expected*(1+1e-9)) return full||bare; const {plan}=bare;
+  Object.assign(plan,{runesLate:true,provenCheapest:false,caveats:plan.caveats.map(x=>x.replace(/, but (?:none|not) below [^:]*? by the planner's averages/,""))}); if(plan.whittling) plan.whittling=Object.assign({},plan.whittling,{atBest:null}); return bare;
+}
+// Both on this very thread, for a page without a worker: the one with runes gets the time that the other leaves.
 function planForPage(C,options){
-  const view=solveWithRunes(C,options), {plan}=view, R=plan.solution, listed=new Map(); if(!plan.ok || !R || !R.base) return view;
-  for(const s of plan.steps) if(s.step && s.position.levels){ const b=R.base[s.id]; if(!listed.has(b)) listed.set(b,[]); listed.get(b).push(s); }
-  if(listed.size) R.base.forEach((b,i)=>{
-    const like=R.choice[i]&&!R.done[i]&&listed.get(b); if(!like) return;
-    const step=solverStepText(R.menu[R.choice[i].m]), other=like.filter(s=>s.step!==step); if(!other.length) return;
-    const {range,lowest}=solverPositionData(R.M,R.states[i]).levels, same=x=>JSON.stringify([x.range,x.lowest]);
-    for(const s of other){ s.unlike=s.unlike||[]; if(!s.unlike.some(x=>same(x)===same({range,lowest}))) s.unlike.push({range,lowest}); }
-  });
-  return view;
+  const began=Date.now(), {maxMs=6000,trials=300,simMs=1500,seed=12345}=options||{}, without=Object.assign({},C,{runes:null}); if(C.runes!==true || !(maxMs>0)) return planSolved(C,options);
+  const bare=planSolved(without,Object.assign({},options,{trials:0})), left=maxMs-(Date.now()-began), best=planCheaper(bare,left>200||!bare.plan.ok?planSolved(C,Object.assign({},options,{maxMs:Math.max(200,left)})):null);
+  if(best!==bare || !best.plan.ok) return best; const {plan}=best, sim=trials>0?solverSimulate(without,plan.solution,trials,seed,{maxMs:simMs}):null;
+  return {plan,sim,check:solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)),html:solverPlanHTML(plan,sim)};
 }
 // What it takes to say what a solved plan does with single items (planStepFor), without the search's own tables, which are four times as
 // large: for every item the plan has a step for, that step, what is to go from there, and what can come of it, by the solver's key.
 function planKeep(plan){
-  const R=plan.solution, {C,M,menu,cost}=R, steps=new Map(), said=new Map([["",0]]), word=w=>{ if(!said.has(w)) said.set(w,said.size); return said.get(w); };
+  // (The cost that a plan gives out can be higher than its own calculation. What is still to go on an item goes with it.)
+  const R=plan.solution, more=plan.expected/plan.calculated, {C,M,menu,cost}=R, steps=new Map(), said=new Map([["",0]]), word=w=>{ if(!said.has(w)) said.set(w,said.size); return said.get(w); };
   R.choice.forEach((a,id)=>{
     if(!a || R.done[id] || R.through[id]) return;      // (through: an item in between, while an orb still owes a modifier)
     const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?0:word(what); by.set(w,(by.get(w)||0)+chance); }      // ("": nothing has changed)
-    steps.set(solverKey(R.states[id]),{id,m:a.m,toGo:R.V[id],words:Uint32Array.from(by.keys()),chances:Float64Array.from(by.values())});
+    steps.set(solverKey(R.states[id]),{id,m:a.m,toGo:more*R.V[id],words:Uint32Array.from(by.keys()),chances:Float64Array.from(by.values())});
   });
   return {C,M,menu,cost,steps,said:[...said.keys()],locks:new Set(solverPlanMenu(R).filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
 }
