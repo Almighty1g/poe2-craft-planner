@@ -240,7 +240,7 @@
     <div id="pricebook" style="display:none;margin-top:12px">
       <p class="legend">Type what an item costs you in this league. Your price is used instead of the live one until you clear it.</p>
       <div class="savebar">
-        <input id="pricesearch" class="search" placeholder="find an orb, omen, essence or bone…" autocomplete="off">
+        <input id="pricesearch" class="search" placeholder="find an orb, omen, essence, bone, rune or Forgemark currency…" autocomplete="off">
         <button class="btn sm ghost" id="clearmine">Clear all my prices</button>
       </div>
       <div id="pricerows"></div>
@@ -871,7 +871,7 @@ function renderPlan(html){
     `<span class="copymsg" id="copymsg"></span></div>`+
     itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)+planAnswerHTML(html,desecrationSection(lastBase,lastDesTargets),shoppingListHTML());
   out.style.display="block";
-  out.scrollIntoView({behavior:"smooth",block:"start"});
+  if(!$("#pricebook").contains(document.activeElement)) out.scrollIntoView({behavior:"smooth",block:"start"});   // stay with someone who is typing prices
   attachShareHandlers();
   // tick off steps as you craft — click a step's number to strike it through
   out.querySelectorAll(".step .num").forEach(n=>n.onclick=()=>n.closest(".step").classList.toggle("done"));
@@ -1041,9 +1041,11 @@ function renderPriceRows(){
   priceNames=priceNames||pricedNames();
   const mine=manualAll[league()]||{}, live=(liveSaved()||{}).byName||{};
   const terms=$("#pricesearch").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const inPlan=new Set(Object.keys(craftTally).map(k=>keyName(k).name));
+  // Without a search: what the plan had to skip for lack of a price, the user's own prices, what the plan uses.
+  const plan=(SOLVED&&SOLVED.plan)||{}, skipped=[...(plan.leftOut||[]),...((SOLVED&&SOLVED.runes)||[])].filter(n=>priceSource(n)==="guess"||mine[n]).sort();
+  const inPlan=new Set([...Object.keys(craftTally).map(k=>keyName(k).name),...(plan.tools||[])]);
   const show=(terms.length?priceNames.filter(n=>terms.every(t=>n.toLowerCase().includes(t)))
-    :[...new Set([...Object.keys(mine),...priceNames.filter(n=>inPlan.has(n)),...["Divine Orb","Chaos Orb","Orb of Annulment"]])]).slice(0,40);
+    :[...new Set([...skipped,...Object.keys(mine),...priceNames.filter(n=>inPlan.has(n)),...["Divine Orb","Chaos Orb","Orb of Annulment"]])]).slice(0,60);
   $("#pricerows").innerHTML=show.map(n=>{
     const m=mine[n], u=m?m.unit:"exalted";
     return `<div class="pricerow" data-name="${escapeHTML(n)}"><span class="pn">${escapeHTML(n)}</span>
@@ -1081,6 +1083,13 @@ $("#clearmine").addEventListener("click",()=>{
 });
 $("#pricesearch").addEventListener("input",renderPriceRows);
 $("#myprices").addEventListener("click",()=>{ const p=$("#pricebook"); p.style.display=p.style.display==="none"?"":"none"; renderPriceRows(); });
+// The button in an answer that opens the price boxes for what the plan had to skip.
+out.addEventListener("click",e=>{
+  if(e.target.closest(".typeprices")){
+    $("#pricebook").style.display=""; $("#pricesearch").value=""; renderPriceRows();
+    $("#pricebook").scrollIntoView({behavior:"smooth",block:"start"}); const box=$("#pricerows input"); if(box) box.focus({preventScroll:true});
+  }
+});
 $("#getprices").addEventListener("click",()=>getPrices(true));
 $("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; replan(); });
 $("#leaguesel").addEventListener("change",()=>{ try{ localStorage.setItem(LEAGUE_LS,league()); }catch(e){} priceProblem=""; applyPrices(); renderPriceRows(); replan(); if(window.poeapi) getPrices(); });
