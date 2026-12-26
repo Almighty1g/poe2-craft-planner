@@ -59,6 +59,8 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     await page.locator('#go').click();
     await page.waitForFunction(() => activeSimulation === null, null, {timeout: 30000});
     assert.equal((await page.locator('#warn').innerText()).trim(), '', 'Input validation unexpectedly rejected the fixture');
+    // The older recipe is folded under the worked-out plan: open it, so that both are on the screen.
+    await page.evaluate(() => document.querySelectorAll('#out details').forEach(d => { d.open = true; }));
     return page.locator('#out').innerText();
   }
   async function screenshot(name, target) {
@@ -155,7 +157,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       const result = await generated();
       assert.match(result, /Starting state:\s*magic/);
       assert.match(result, /Essence of Hysteria/);
-      assert.match(await page.locator('.shoplist').innerText(), /Essence of Hysteria/);
+      assert.match(await page.locator('.oldplan .shoplist').innerText(), /Essence of Hysteria/);
       assert.match(result, /Omen of Sinistral Crystallisation/);
       assert.doesNotMatch(result, /No reliable strategy found/);
       await screenshot('magic-boots-policy.png', '#out');
@@ -168,7 +170,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       const result = await generated();
       assert.match(result, /ordinary crafting stage|Ordinary crafting stage|Ordinary-stage/);
       assert.match(result, /full craft.*unknown|Full craft.*unknown/);
-      assert.match(await page.locator('.shoplist').innerText(), /Omen of Sinistral Necromancy/);
+      assert.match(await page.locator('.oldplan .shoplist').innerText(), /Omen of Sinistral Necromancy/);
       const verdict = await page.evaluate(() => ({full: !!AUTOSIM.best, conditional: !!AUTOSIM.bestConditional}));
       assert.deepEqual(verdict, {full: false, conditional: true});
       await screenshot('desecration-conditional.png', '#out');
@@ -182,6 +184,27 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#go').click();
       assert.match(await page.locator('#warn').innerText(), /fractured modifier cannot be removed/);
       assert.equal(await page.evaluate(() => window.__smokeRuns.length), before);
+    });
+
+    await check('a tier to lift: tagged in one row, its currency priced in the box the answer offers, both steps marked as not confirmed', async () => {
+      const id = await page.evaluate(() => Object.fromEntries(['+# to maximum Life', '+# to maximum Mana', '+#% to Cold Resistance'].map(n => [n, BASES['1'].mods.find(m => m.name === n && !m.des).id])));
+      await finish('1');
+      await page.locator('#ilvl').fill('30'); await page.locator('#startprice').fill('20');
+      await page.locator(role(id['+# to maximum Life'])).selectOption('up');
+      assert.equal(await page.locator(tier(id['+# to maximum Life'])).inputValue(), '-1', 'a mod on the item asks for its tier');
+      await page.locator(tier(id['+# to maximum Life'])).selectOption('4');
+      assert.equal(await page.locator(`select.uptier[data-id="${id['+# to maximum Life']}"]`).inputValue(), '3');
+      await select(id['+# to maximum Mana'], 'junk', 8); await select(id['+#% to Cold Resistance'], 'add', 7);
+      assert.match(await generated(), /Skipped because there's no price: .*Sanguar Oil/);
+      await page.locator('#out .typeprices').first().click();
+      const oil = page.locator('#pricerows .pricerow[data-name="Sanguar Oil"]');
+      assert.match(await oil.innerText(), /no live price/);
+      await oil.locator('input').fill('5'); await oil.locator('input').press('Tab');
+      await page.waitForFunction(() => activeSimulation === null && document.querySelector('.planview .step'), null, {timeout: 30000});
+      assert.equal(await page.locator('.planview .step .unsure').count(), 2);
+      assert.match(await page.locator('.planview').innerText(), /Use Sanguar Oil on the tier just below/);
+      assert.match(await page.locator('#out > .shoplist').last().innerText(), /Sanguar Oil/);
+      await screenshot('upgrading-forgemark.png', '.planview');
     });
 
     await check('Cancel stays responsive and the settled old run cannot overwrite the cancellation', async () => {

@@ -18,6 +18,9 @@ poe2-craft-planner-app/
 │  ├─ index.html      the UI
 │  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
 │  ├─ craft-solver.js works out the order of steps for a craft: the cheapest step on every item that can come up (no DOM)
+│  ├─ plan-view.js    turns that order into the page's cards, notes and shopping list (no DOM)
+│  ├─ price-book.js   the user's own prices merged with the live ones, and the list of everything that can have a price
+│  ├─ solve-worker.js runs the solver beside the page, so the window keeps responding
 │  ├─ data.js         mod database (from Craft of Exile)
 │  └─ client-facts.js facts read from the game client: Standard-only items, minimum modifier levels, bones (generated)
 ├─ engine.cjs         runs the same engine in Node (used by tests and other tools)
@@ -231,6 +234,22 @@ The crafting rules themselves can be asked directly. With `C = E.planContext(...
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`
 says why an action cannot be used, `E.craftOutcomes(C, item, action)` gives every result with its exact chance,
 and `E.craftResultState(item, result)` gives the item afterwards.
+
+### When the engine learns a new step
+The page draws `solver.steps`, so a new step shows up by itself, but some of it needs words:
+- a new code in `steps[].unconfirmed` needs a sentence in `PV_UNSURE` (`renderer/plan-view.js`). Until it has one the card
+  still says that part of the step is not confirmed, with the code; a test compares the two lists.
+- a new field of `steps[].position` needs words in `pvItem` or `pvExtras`. Without them two items that call for different
+  steps can read the same on the page; a test draws random crafts and looks for that.
+- a new currency gets its price box from the engine's own tables (`pricedTools` in `renderer/price-book.js`); a test walks
+  through every step of every base. A tool without a price is never given one: the plan names it as skipped.
+
+What the page asks of the solver: `essencesBelowLevel` as the box says (ticked by default, like the engine);
+`startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"
+is ticked. A goal that needs a rune gets one without any box. The search has six seconds; when that was too short, or
+Omen of Whittling was left out for it, the answer says so and offers a longer search of up to a minute.
+
+`node tests/browser-smoke.cjs` drives the real page in Chromium (it needs Playwright; see the top of the file).
 
 ### Changing the engine without changing what it does
 - `npm test` includes `tests/golden-traces.test.cjs`: 20 crafts, 4,000 simulated trials, every step pinned.

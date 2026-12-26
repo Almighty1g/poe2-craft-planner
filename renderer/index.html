@@ -256,7 +256,7 @@
   <div class="note">
     <b>About this build:</b> the crafting <b>logic</b> (every orb &amp; omen behavior + the recommended sequence) is
     updated for <b>patch 1.0</b> (the 1.0 Fracturing rule: four fracturable mods, desecrated mods can't be fractured;
-    the 1.0 Forgemark league crafting is not modelled yet). The <b>mod data</b> — 61 gear bases with their real
+    Forgemarks are planned too, Bloodmarks not yet). The <b>mod data</b> — 61 gear bases with their real
     prefixes/suffixes (spawn weights, tiers, tags, Essence mappings) <b>plus 200+ desecrated mods</b>
     (Amanamu/Ulaman/Kurgal) — is generated from
     <a href="https://www.craftofexile.com/?game=poe2" target="_blank" rel="noopener">Craft of Exile</a>'s 1.0 dataset,
@@ -371,13 +371,25 @@ function renderReference(){
   const omenRow=k=>OMENS[k]?`<tr><td class="rn">🃏 <b>${OMENS[k].n}</b>${desPrice(OMENS[k].n)}</td><td>${OMENS[k].d}</td></tr>`:"";
   const sec=(title,sub,keys,fn)=>`<div class="refsec"><h3>${title} ${sub?`<span style="color:var(--muted);font-weight:400;font-size:12.5px">${sub}</span>`:""}</h3><table><tbody>${keys.map(fn).join("")}</tbody></table></div>`;
   const boneRows=Object.values(BONES).map(x=>`<tr><td class="rn">🦴 <b>Preserved ${x.bone}</b>${desPrice("Preserved "+x.bone)}</td><td>desecrates a Rare ${x.slot}</td></tr>`).join("");
+  const textRow=(name,text,key)=>`<tr><td class="rn">${name}${key?desPrice(key):""}</td><td>${text}</td></tr>`, textSec=(title,sub,rows)=>`<div class="refsec"><h3>${title} <span style="color:var(--muted);font-weight:400;font-size:12.5px">${sub}</span></h3><table><tbody>${rows.join("")}</tbody></table></div>`;
+  const markRows=[["weapon","Weapons and quivers"],["armour","Armour and belts"],["jewellery","Amulets and rings"],["jewel","Jewels"]].map(([kind,on])=>
+    textRow(`🔨 <b>${on}</b>`,Object.entries(MARK_TOOLS[kind]).map(([grade,n])=>`${grade==="plain"?"Plain":pvBig(grade)}: <b>${n}</b>${desPrice(n)}`).join(" · ")));
   const nOrb=Object.keys(ORBS).length, nOm=Object.keys(OMENS).length;
   const priced = typeof PRICES!=="undefined" && PRICES.loaded;
   return `<div class="refwrap">
-    <p class="legend" style="margin:0 0 12px">Everything the planner's logic uses: <b>${nOrb}</b> currency orbs, <b>${nOm}</b> omens, and the desecration bones. Prices ${priced?`shown for ${escapeHTML(PRICES.league)}: yours where you typed one, live from poe.ninja otherwise`:`appear once they load (Get prices on any craft tab)`}. <b>If something's missing, tell me and I'll add it.</b></p>
+    <p class="legend" style="margin:0 0 12px">Everything the planner's logic uses: <b>${nOrb}</b> currency orbs, <b>${nOm}</b> omens, essences, bones, Forgemarks and two runes. Prices ${priced?`shown for ${escapeHTML(PRICES.league)}: yours where you typed one, live from poe.ninja otherwise`:`appear once they load (Get prices on any craft tab)`}. <b>If something's missing, tell me and I'll add it.</b></p>
     ${sec("💱 Currency — base orbs","the core affix currency",["transmute","augment","regal","alch","exalt","chaos","annul","divine","essence","fracture","vaal"],orbRow)}
-    ${sec("🌟 Greater / ✨ Perfect orbs","minimum-modifier-level variants → fewer low tiers, never a guaranteed tier",["gexalt","pexalt","gregal","pregal","gchaos","pchaos","paug","ptransmute"],orbRow)}
-    ${sec("🔮 Crafting tools","",["hinekora"],orbRow)}
+    ${sec("🌟 Greater / ✨ Perfect orbs","minimum-modifier-level variants → fewer low tiers, never a guaranteed tier",["gexalt","pexalt","gregal","pregal","gchaos","pchaos","gaug","paug","gtransmute","ptransmute"],orbRow)}
+    ${sec("🔮 Crafting tools","",["hinekora","artificer"],orbRow)}
+    ${textSec("🟢 Essences, alloys and Liquid Emotions","each adds a mod you know beforehand. It counts as crafted, and an item holds one crafted mod",[
+      textRow("🟢 <b>Lesser, plain and Greater Essences</b>","Magic → Rare. The plan uses the cheapest grade that gives your tier"),
+      textRow("🟢 <b>Perfect and Corrupted Essences, Alloys</b>","swap one random mod of a Rare item for their own"),
+      textRow("🟢 <b>Liquid Emotions</b>","the same on a Rare jewel. In the Jewels tab each mod names the emotion that gives it"),
+      textRow(`🟢 <b>${ABYSS_ESSENCE}</b>`,"swaps one random mod of a Rare item for the Mark of the Abyssal Lord. The next bone turns that Mark into a desecrated mod",ABYSS_ESSENCE)])}
+    ${textSec("🔨 Forgemarks","go in place of a mod you choose. The Reforging Bench turns each into a new mod that is fractured",markRows.concat([
+      textRow("Grades","Plain: item level 64 or lower, jewels any · Greater: new mod of level 35+ · Perfect: level 50+ · Upgrading: item level 35 or lower, the mod comes back one tier better")]))}
+    ${textSec("🔷 Runes","fill a socket for good. The plan sockets one when your picks need it",[
+      textRow(`🔷 <b>${AUGMENT_RUNES.serles}</b>`,"one more suffix on the item",AUGMENT_RUNES.serles),textRow(`🔷 <b>${AUGMENT_RUNES.astrids}</b>`,"one more crafted mod on the item, the kind essences give",AUGMENT_RUNES.astrids)])}
     ${sec("🃏 Omens — Exaltation","direct/upgrade the next Exalt",["sin_exalt","dex_exalt","greater_exalt","homog_exalt"],omenRow)}
     ${sec("🃏 Omens — Annulment","direct the next Annulment",["sin_annul","dex_annul","greater_annul"],omenRow)}
     ${sec("🃏 Omens — Chaos / removal","direct the next Chaos",["whittle","sin_erase","dex_erase"],omenRow)}
