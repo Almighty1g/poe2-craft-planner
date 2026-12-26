@@ -18,9 +18,11 @@ poe2-craft-planner-app/
 │  ├─ index.html      the UI
 │  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
 │  ├─ craft-solver.js works out the order of steps for a craft: a step for every item that can come up, at the lowest cost it finds (no DOM)
+│  ├─ item-reader.js  reads an item's text as the game copies it: its base, its modifiers and their tiers (no DOM)
 │  ├─ plan-view.js    turns that order into the page's cards, notes and shopping list (no DOM)
+│  ├─ plan-ask.js     "paste your item, get the next step": what the plan does with exactly that item (no DOM)
 │  ├─ price-book.js   the user's own prices merged with the live ones, and the list of everything that can have a price
-│  ├─ solve-worker.js runs the solver beside the page, so the window keeps responding
+│  ├─ solve-worker.js runs the solver beside the page, so the window keeps responding, and then answers for pasted items
 │  ├─ data.js         mod database (from Craft of Exile)
 │  └─ client-facts.js facts read from the game client: Standard-only items, minimum modifier levels, bones (generated)
 ├─ engine.cjs         runs the same engine in Node (used by tests and other tools)
@@ -254,6 +256,22 @@ The crafting rules themselves can be asked directly. With `C = E.planContext(...
 says why an action cannot be used, `E.craftOutcomes(C, item, action)` gives every result with its exact chance,
 and `E.craftResultState(item, result)` gives the item afterwards.
 
+### The next step for a pasted item
+The plan has a step for every item it can come to, thousands of them; the page lists the likeliest. For the others there is the
+box above the cards: copy the item in the game, paste it, and the page shows the step for exactly that item. How it goes:
+1. `readItem` (`renderer/item-reader.js`) reads the text. Since patch 0.5.0 the game always copies the advanced form, with the side, the
+   tier and the range of every modifier, so the text settles nearly everything. `readMatches` finds the modifier and its tiers
+   in the data by its words and its range. Import on the Finish My Item tab uses the same reader.
+2. `askRead` (`renderer/plan-ask.js`) holds it against the plan's base and item level, and lists every reading of what is open.
+3. `planStepFor(kept, item)` (`renderer/plan-view.js`) says what the solved plan does with an item. It never searches: it looks the item
+   up. `planKeep(plan)` is the part of the solution that this takes, a quarter of its size. The worker that solved the
+   craft holds it until the plan is dropped.
+4. `askPlan` asks for all readings at once. Only if the player would be told different things does it put a question, one at a time.
+
+An item outside the plan is said to be outside, with a button that fills it in under Finish My Item with the same goal: a
+new plan, never made without being asked for. `tests/plan-ask.test.cjs` plays plans out on full items, writes each one as the game's text and
+holds the answer against the solver's own step.
+
 ### When the engine learns a new step
 The page draws `solver.steps`, so a new step shows up by itself, but some of it needs words:
 - a new code in `steps[].unconfirmed` needs a sentence in `PV_UNSURE` (`renderer/plan-view.js`). Until it has one the card
@@ -267,13 +285,17 @@ The page draws `solver.steps`, so a new step shows up by itself, but some of it 
   that it does not know make it stop, so new ones are written there a second time.
 - a new currency gets its price box from the engine's own tables (`pricedTools` in `renderer/price-book.js`); a test walks
   through every step of every base. A tool without a price is never given one: the plan names it as skipped.
+- a new kind of modifier or mark on an item needs its line in `readItem`, its reading in `askRead` and its state in `planStepFor`. Only
+  `planForPage`, `planKeep` and `planStepFor` look into `plan.solution`.
 
 What the page asks of the solver: `essencesBelowLevel` as the box says (ticked by default, like the engine);
 `startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"
-is ticked. A goal that needs a rune gets one without any box. The search has six seconds. The heading says "Cheapest plan"
+is ticked, which it is by default; a saved craft keeps what its player chose. A goal that needs a rune gets one without any
+box. Runes make the search three to four times as large, so `solveWithRunes` works the craft out without them first and
+takes the cheaper plan: trying a rune never costs a player the plan. The search has six seconds. The heading says "Cheapest plan"
 only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and a line says
-why a cheaper one may exist and below which cost none does (`whittling.atBest`). When the time was too short, or Omen of Whittling was left out or told fewer levels apart
-for it (`tooLarge`, `linesOf`), the page offers a longer search of up to a minute.
+why a cheaper one may exist and below which cost none does (`whittling.atBest`). When the time was too short, or Omen of
+Whittling was left out or told fewer levels apart for it (`tooLarge`, `linesOf`), the page offers a longer search of up to a minute.
 
 `node tests/browser-smoke.cjs` drives the real page in Chromium (it needs Playwright; see the top of the file).
 
