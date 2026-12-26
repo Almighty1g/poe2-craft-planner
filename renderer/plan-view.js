@@ -278,9 +278,9 @@ function planShoppingHTML(plan,basePrice,startPrice){
 const PV_LONGER='<button class="btn sm ghost" type="button" id="searchlonger">⏳ Search longer (up to a minute)</button>';
 // The tools a plan had to do without, and the way to type a price for them.
 const pvSkipped=names=>names.length?`<p class="legend"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. Add one under My prices to include it. <button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p>`:"";
-// view: {plan, sim, check} from solverForPage. options: {basePrice, startPrice, finish, runes, longer}. runes: the names a craft
-// may socket whenever that is cheaper (the engine only names one without a price when the item cannot do without it).
-// longer: the page can search again with more time.
+// view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, jewel, runes, longer}. jewel: the page can't
+// plan from one that is found. runes: the names a craft may socket whenever that is cheaper (the engine only names one without a
+// price when the item cannot do without it). longer: the page can search again with more time.
 function planViewHTML(view,options){
   const {plan,sim}=view, o=options||{}, hasBase=Number.isFinite(o.basePrice)&&o.basePrice>=0, whittling=plan.whittling||{};
   const bought=Number.isFinite(o.startPrice);
@@ -296,11 +296,17 @@ function planViewHTML(view,options){
   if(plan.builtinPrices.length) warn.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
   const thin=sim&&sim.completed?thinPrices(sim.counts):[];
   if(thin.length) warn.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
-  const least=whittling.atBest!=null?costDisp(whittling.atBest):null, more=whittling.tooLarge||!plan.converged;
-  if(whittling.tooLarge) warn.push(`<b>⚠ ${OMENS.whittle.n} wasn't tried:</b> this craft needs more time for that. The omen could make it cheaper${least?`, but not below ${least}`:""}.`);
-  if(!plan.converged) warn.push(`<b>⚠ Stopped early:</b> this plan works, but a ${whittling.narrow&&least?`cheaper one may exist, though not below ${least}`:"much cheaper one may exist"}.`);
-  if(more&&o.longer) warn.push(PV_LONGER+" Worth it before you spend anything.");
-  const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean);
+  // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Else a line says
+  // why there may be a cheaper one, and below which cost there is none. (That limit doesn't cover what was left out for size.)
+  const cheapest=plan.provenCheapest && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length;
+  const large=[plan.marksPerItem===0?"Forgemarks":plan.marksPerItem===1?"a second Forgemark on the same item":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean), omen=OMENS.whittle.n;
+  const known=whittling.atBest!=null&&!large.length, limit=!known?"":costDisp(whittling.atBest)===costDisp(plan.expected)?", but not by much":`, but none below ${costDisp(whittling.atBest)}`;
+  const cut=[plan.converged?"":"The search ran out of time.",
+    whittling.tooLarge?`${omen} wasn't tried, because that takes more time or room than the search had.`:"",
+    whittling.linesOf?`For ${omen} the plan only tells ${whittling.lines} of the ${whittling.linesOf} levels of your mods apart, so it uses the omen less than it could.`:""].filter(Boolean);
+  if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
+  else if(!plan.provenCheapest && !large.length) warn.push(whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`
+    :`<b>${omen} could save a little more,</b> but less than 1%, so it wasn't tried.`);
   if(large.length) warn.push(`<b>⚠ Left out:</b> ${pvJoin(large)}. With ${large.length>1?"them":"that"} this craft is too big to work out.`);
   if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
   // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)
@@ -311,14 +317,14 @@ function planViewHTML(view,options){
   if(o.finish){ if(!bought) warn.push("<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item."); }
   else if(!hasBase) warn.push("<b>Tip:</b> type what a new base costs, next to the prices above. Starting over is often much cheaper than fixing a bad item.");
   const left=[...new Set([...plan.leftOut,...(o.runes||[]).filter(n=>priceSource(n)==="guess")])].sort();
-  return `<div class="simbox planview"><h4>Cheapest plan for this craft</h4>
+  return `<div class="simbox planview"><h4>${cheapest?"Cheapest plan for this craft":"Best plan found for this craft"}</h4>
     <div class="simgrid"><div class="simstat hl"><b>${costDisp(plan.expected)}</b><span>average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span></div></div>
     <p class="legend">${check} Any one craft can cost much less or much more.</p>
     ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
     <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>
     <p style="margin:14px 0 0"><b>After every step, look at your item, find the card that matches, and do what it says.</b></p>
     ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
-    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
+    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.jewel?"":" If no card fits your item, paste it under Finish My Item and plan on from there."}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
     ${pvSkipped(left)}<ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
 }
 // No plan. Where a price is all that is missing the page says which one, and where it was time (view.longer: there can be

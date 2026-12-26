@@ -222,7 +222,7 @@ test('a longer search keeps the tested strategies and gives the order of steps a
   const h = fixture(), asked = [], solved = aside => ({plan: {ok: true}, aside});
   Object.assign(h.context, {setTimeout, solverForPage: () => solved(false)}); h.context.solveCraft = async (ctx, signal, options) => { asked.push(options && {...options}); return solved(true); };
   const pending = h.UI.planWithSim({name: 'craft', runes: null}); h.requests[0].resolve(result()); await pending;
-  assert.equal(h.UI.state().SOLVED.longer, true); assert.deepEqual(asked, [undefined]);
+  assert.equal(h.UI.state().SOLVED.longer, true); assert.equal(h.UI.state().SOLVED.jewel, false); assert.deepEqual(asked, [undefined]);
   const last = h.UI.last(), again = h.UI.planWithSim(last.ctx, last); assert.match(h.out.innerHTML, /Searching longer/); await again;
   assert.equal(h.requests.length, 1, 'the strategies are not tested again'); assert.deepEqual(asked, [undefined, {maxMs: 60000}]);
   assert.equal(h.UI.state().SOLVED.longer, false, 'once is enough'); assert.equal(h.renders.length, 2);

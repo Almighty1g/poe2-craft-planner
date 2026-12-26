@@ -20,8 +20,12 @@ function checkAnswer({E, C, basePrice, startPrice, finish}, view, what) {
   // The list adds up to the plan's cost: the plan's own count of every tool at the prices of this test, and as printed.
   const cost = name => name === 'a fresh base' ? basePrice : name === 'another item like the starting one' ? startPrice : name === 'Exalted Orb' ? 1 : E.ledgerPrice({[V.pricedTools().get(name)]: 1});
   near(Object.entries(plan.expectedCounts).reduce((sum, [name, n]) => sum + n * cost(name), 0), plan.expected, `${what}: the list and the plan`);
-  const total = text(list).match(/(?:Together with the bases|In all): ≈ ([\d,.]+ ex) on average, the same as the plan's cost/), head = text(V.planViewHTML(view, options)).match(/^Cheapest plan for this craft ([\d,.]+ ex) average cost/);
-  assert.ok(total && head, `${what}: ${text(list).slice(-400)}`); assert.equal(total[1], head[1], what);
+  const total = text(list).match(/(?:Together with the bases|In all): ≈ ([\d,.]+ ex) on average, the same as the plan's cost/), top = text(V.planViewHTML(view, options)), head = top.match(/^(Cheapest plan for|Best plan found for) this craft ([\d,.]+ ex) average cost/);
+  assert.ok(total && head, `${what}: ${text(list).slice(-400)}`); assert.equal(total[1], head[2], what);
+  // Only a plan that is proven to be the cheapest is called that, and any other says why there may be a cheaper one. (Proven with odds
+  // or a price that are only guessed is not proven.)
+  const guessed = plan.oddsBasis === 'placeholder' || !plan.reliable, lines = top.split('After every step')[0]; assert.equal(guessed, /⚠ The odds for this base aren't known|⚠ Rests on a guess/.test(lines), what);
+  assert.equal(head[1] === 'Cheapest plan for', plan.provenCheapest && !guessed, what); assert.equal(/cheaper plan may exist|could save a little more|⚠ Left out: /.test(lines), !plan.provenCheapest, what);
   for (const [name, n] of Object.entries(plan.expectedCounts)) if (!/^a(nother)? /.test(name)) assert.ok(text(list).includes(name), `${what}: ${name} (${n}) is in the list`);
   // Every step that rests on something says so on its card and in the copied text; no other card does.
   cards.forEach((c, i) => {
@@ -140,14 +144,22 @@ test('levels are told where another one needs another step, also when the plan d
   assert.equal(four({'orb:chaos': 1}).any, true); assert.equal(four({'orb:chaos': 1, 'omen:whittle': 1}).any, false); assert.ok(four({'orb:chaos': 1, 'omen:whittle': 1}).extras.every(x => /mod level below 60/.test(x)));
 });
 
-test('Omen of Whittling that was not worked out: the answer says so at the top, with the lowest it could cost and a longer search', () => {
-  const {V, view} = solved('Omen of Whittling'), say = (plan, longer) => text(V.planViewHTML({...view, plan: {...view.plan, ...plan}}, {startPrice: 5000, finish: true, longer}));
-  const cut = say({whittling: {searched: false, atBest: 87047, tooLarge: true}}, true);
-  assert.match(cut, /⚠ Omen of Whittling wasn't tried: this craft needs more time for that\. The omen could make it cheaper, but not below 87,047 ex\./); assert.match(cut, /Search longer/);
-  assert.match(say({converged: false, whittling: {searched: true, narrow: true, atBest: 87047}}, true), /⚠ Stopped early: this plan works, but a cheaper one may exist, though not below 87,047 ex\./);
-  assert.match(say({converged: false}), /a much cheaper one may exist/); assert.doesNotMatch(say({converged: false}), /Search longer/, 'only where the page can');
-  assert.doesNotMatch(say({}, true), /wasn't tried|Stopped early|Search longer/);
-  for (const [plan, name] of [[{marksPerItem: 0}, 'Forgemarks'], [{abyss: false}, 'Essence of the Abyss'], [{runesDropped: true}, 'runes']]) assert.match(say(plan), new RegExp(`⚠ Left out: ${name}\\. With that this craft is too big`));
+test('the heading claims the cheapest plan only where that is proven; else the answer says why not, and below which cost there is none', () => {
+  const {V, view} = solved('Omen of Whittling'), say = (plan, longer) => text(V.planViewHTML({...view, plan: {...view.plan, ...plan}}, {startPrice: 5000, finish: true, longer})), omen = more => ({searched: true, atBest: 87047, lines: 4, ...more});
+  assert.match(say({}, true), /^Best plan found for this craft .* A cheaper plan may exist, but none below 87,047 ex\. You can see more of the mod levels on your item than this plan goes by\./); assert.doesNotMatch(say({}, true), /⚠ A cheaper|Search longer/, 'more time would not help');
+  assert.match(say({provenCheapest: true}), /^Cheapest plan for this craft /); assert.doesNotMatch(say({provenCheapest: true}).split('After every step')[0], /cheaper plan may exist/);
+  for (const more of [{oddsBasis: 'placeholder'}, {guessedPrices: ['Chaos Orb'], reliable: false}]) assert.match(say({provenCheapest: true, ...more}), /^Best plan found for this craft /, 'proven with odds or prices that nobody knows');
+  // Cut short: the reason at the top, and more time where the page can give it.
+  assert.match(say({whittling: {searched: false, atBest: 87047, tooLarge: true}}, true), /⚠ A cheaper plan may exist, but none below 87,047 ex\. Omen of Whittling wasn't tried, because that takes more time or room than the search had\. ⏳ Search longer/);
+  assert.match(say({converged: false, whittling: omen({lines: 3, linesOf: 5})}, true), /⚠ A cheaper plan may exist, but none below 87,047 ex\. The search ran out of time\. For Omen of Whittling the plan only tells 3 of the 5 levels of your mods apart, so it uses the omen less than it could\. ⏳ Search longer/);
+  assert.match(say({converged: false, whittling: omen({atBest: null})}), /⚠ A much cheaper plan may exist\. The search ran out of time\./); assert.doesNotMatch(say({converged: false}), /Search longer/, 'only where the page can');
+  // So little to gain that it was not tried, or too little to show.
+  assert.match(say({whittling: {searched: false, atBest: view.plan.expected * 0.995}}, true), /Omen of Whittling could save a little more, but less than 1%, so it wasn't tried\./); assert.match(say({whittling: omen({atBest: view.plan.expected * (1 - 1e-6)})}), /A cheaper plan may exist, but not by much\./);
+  // Left out for size. The engine's limit is one for plans without it, so it is not told.
+  for (const [plan, name] of [[{marksPerItem: 0}, 'Forgemarks'], [{marksPerItem: 1}, 'a second Forgemark on the same item'], [{abyss: false}, 'Essence of the Abyss'], [{runesDropped: true}, 'runes']]) { const said = say(plan); assert.match(said, new RegExp(`^Best plan .*⚠ Left out: ${name}\\. With that this craft is too big`)); assert.doesNotMatch(said.split('After every step')[0], /none below/); }
+  assert.match(say({converged: false, marksPerItem: 0}), /⚠ A much cheaper plan may exist\. The search ran out of time\. ⚠ Left out: Forgemarks\./);
+  // A real search with little room: it tells fewer levels apart.
+  const x = solved('Omen of Whittling on several mods'), small = x.E.solvePlan(x.C, {maxStates: 1500}); assert.ok(small.ok && small.whittling.linesOf > small.whittling.lines, JSON.stringify(small.whittling)); assert.match(text(x.V.planViewHTML({plan: small, sim: null, check: null}, {startPrice: 400, finish: true})), /^Best plan found for .* the plan only tells \d of the \d levels of your mods apart/);
 });
 
 test('a step before the reveal: the card says to leave the desecrated mod alone, what it could cost, and that nobody has confirmed it', () => {

@@ -26,6 +26,9 @@ test('the plan leads with its cost and its check, and asks for a base price only
   assert.match(shown, /^Cheapest plan for this craft 8\d ex average cost, start to finish/);
   assert.match(shown, /Checked by playing it 300 times: \d+ ex on average, give or take \d/);
   assert.doesNotMatch(shown, /Tip:/);
+  // An item that no card fits can be planned from, but the page takes no jewel that is found.
+  assert.match(shown, /situations you'll meet most often\. If no card fits your item, paste it under Finish My Item and plan on from there\. Stop when/); assert.match(html, /id="tab-finish">🔍 Finish My Item</);
+  assert.match(text(V.planViewHTML(view, {basePrice: 5, jewel: true})), /situations you'll meet most often\. Stop when/);
   const none = E.solverForPage(ring(E, null));
   assert.match(text(V.planViewHTML(none, {basePrice: null})), /first base not counted.*Tip: type what a new base costs/);
 });
@@ -40,7 +43,7 @@ test('the older recipe is folded under a plan, and is the answer when there is n
   const E = page(), V = E.context.V, view = E.solverForPage(ring(E, 5));
   V.set(view, null);
   const led = V.planAnswerHTML('<i>OLD STEPS</i>', '', '<i>OLD LIST</i>');
-  assert.ok(led.indexOf('Cheapest plan') < led.indexOf('<details class="oldplan">') && led.indexOf('<details') < led.indexOf('OLD STEPS'));
+  assert.ok(led.includes('Cheapest plan') && led.indexOf('Cheapest plan') < led.indexOf('<details class="oldplan">') && led.indexOf('<details') < led.indexOf('OLD STEPS'));
   V.set({plan: {ok: false}, html: '<i>NO PLAN</i>'}, null);
   const old = V.planAnswerHTML('<i>OLD STEPS</i>', '', '<i>OLD LIST</i>');
   assert.match(old, /NO PLAN.*OLD STEPS.*OLD LIST/); assert.doesNotMatch(old, /<details/);

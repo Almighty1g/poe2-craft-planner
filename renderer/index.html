@@ -382,7 +382,7 @@ function renderReference(){
     ${sec("🌟 Greater / ✨ Perfect orbs","minimum-modifier-level variants → fewer low tiers, never a guaranteed tier",["gexalt","pexalt","gregal","pregal","gchaos","pchaos","gaug","paug","gtransmute","ptransmute"],orbRow)}
     ${sec("🔮 Crafting tools","",["hinekora","artificer"],orbRow)}
     ${textSec("🟢 Essences, alloys and Liquid Emotions","each adds a mod you know beforehand. It counts as crafted, and an item holds one crafted mod",[
-      textRow("🟢 <b>Lesser, plain and Greater Essences</b>","Magic → Rare. The plan uses the cheapest grade that gives your tier"),
+      textRow("🟢 <b>Lesser, plain and Greater Essences</b>","Magic → Rare. A higher grade gives a better tier, and the plan weighs that against its price"),
       textRow("🟢 <b>Perfect and Corrupted Essences, Alloys</b>","swap one random mod of a Rare item for their own"),
       textRow("🟢 <b>Liquid Emotions</b>","the same on a Rare jewel. In the Jewels tab each mod names the emotion that gives it"),
       textRow(`🟢 <b>${ABYSS_ESSENCE}</b>`,"swaps one random mod of a Rare item for the Mark of the Abyssal Lord. The next bone turns that Mark into a desecrated mod",ABYSS_ESSENCE)])}
@@ -979,7 +979,7 @@ function planAnswerHTML(recipe,desecration,shopping){
   if(!solved) return (SOLVED?planNoneHTML(SOLVED):"")+(noRune?"":autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,longer:SOLVED.longer})+(planned?"":desecration)+planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)+
+  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,jewel:SOLVED.jewel,runes:SOLVED.runes,longer:SOLVED.longer})+(planned?"":desecration)+planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`);
 }
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails,
@@ -1027,7 +1027,7 @@ async function planWithSim(ctx,longer){
       if(request!==planRun||controller.signal.aborted)return;
       const solved=await solveCraft(ctx,controller.signal,longer?{maxMs:60000}:undefined);
       if(request!==planRun||controller.signal.aborted)return;
-      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",longer:!longer&&!!solved.aside,
+      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",jewel:ctx.mode==="jewel",longer:!longer&&!!solved.aside,
         runes:ctx.runes===true?[...Object.values(AUGMENT_RUNES),ORBS.artificer.n]:[]});
       lastPlanned={ctx,tested:result};
     }
