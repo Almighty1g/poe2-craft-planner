@@ -394,7 +394,7 @@ function planViewHTML(view,options){
   else if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
   else if(!plan.provenCheapest && !large.length) warn.push(whittling.refused?`<b>A cheaper plan may exist${limit}.</b> ${omen} could help, but the search found no plan with it that is sure to finish.`:whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`
     :`<b>${omen} could save a little more,</b> but less than 1%, so it wasn't tried.`);
-  if(large.length) warn.push(`<b>⚠ Left out:</b> ${pvJoin(large)}. With ${large.length>1?"them":"that"} this craft is too big to work out.`);
+  if(large.length) warn.push(`<b>⚠ Left out:</b> ${pvJoin(large)}. With ${large.length>1||/^(Forgemarks|runes)$/.test(large[0])?"them":"that"} this craft is too big to work out.`);
   if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
   // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)
   const des=plan.desecration, has=name=>plan.tools.includes(name);

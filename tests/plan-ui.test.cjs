@@ -19,7 +19,7 @@ assert.ok(escapeSource, 'engine escapeHTML must exist');
 // It does not claim to exercise Chromium, Electron, layout, or the real worker timing.
 function fixture() {
   const listeners = {}, requests = [], builds = [], renders = [], errors = [];
-  let ledger = {stale: 99}, resetCount = 0, markup = '', controls = {};
+  let ledger = {stale: 99}, resetCount = 0, markup = '', controls = {}, typing = false;
   const node = (id, classes = [], insideMods = false) => ({
     id, classes, insideMods, textContent: '', onclick: null,
     matches(selectors) {
@@ -30,7 +30,7 @@ function fixture() {
       });
     }
   });
-  const out = {style: {}};
+  const out = {style: {}, seen: [], scrollIntoView() { this.seen.push(markup); }};
   Object.defineProperty(out, 'innerHTML', {
     get: () => markup,
     set(value) {
@@ -46,7 +46,7 @@ function fixture() {
     PRICES: {loaded: false}, costDisp: n => `${n} ex`,
     document: {addEventListener(event, fn) { (listeners[event] ||= []).push(fn); }},
     modcols: {contains: target => target.insideMods === true},
-    $: selector => controls[selector] || null,
+    $: selector => controls[selector] || (selector === '#pricebook' ? {contains: () => typing} : null),
     console: {error(...args) { errors.push(args); }},
     resetLedger() { ledger = {}; resetCount++; },
     autoSimulateAsync(C, options) {
@@ -71,7 +71,7 @@ function fixture() {
     'state:()=>({STRAT,SIMRES,AUTOSIM,SOLVED,active:!!activeSimulation,planRun}),last:()=>lastPlanned};'
   ].join('\n'), context, {timeout: 3000});
   return {
-    UI: context.UI, context, requests, builds, renders, errors, out, node,
+    UI: context.UI, context, requests, builds, renders, errors, out, node, typing: on => { typing = on; },
     control: selector => controls[selector],
     emit(event, target) { (listeners[event] || []).forEach(fn => fn({target})); },
     ledger: () => ledger, resets: () => resetCount
@@ -216,6 +216,14 @@ test('current search failure renders an escaped error and no recommendation or s
   assert.equal(Object.keys(h.ledger()).length, 0);
   assert.equal(h.errors.length, 1);
   assertCleared(h);
+});
+
+test('the page goes to its answer, also when that is no plan or an error, but stays with someone who is typing prices', async () => {
+  const none = {plan: {ok: false, reason: 'search-limited', detail: 'time'}, html: '', aside: true}, run = async (solved, fail, typing) => { const h = fixture(); Object.assign(h.context, {setTimeout, solverForPage: () => none, planNoneHTML: () => 'NO PLAN'}); h.context.solveCraft = async () => solved; h.typing(!!typing); const pending = h.UI.planWithSim({name: 'craft', runes: null}); if (fail) h.requests[0].reject(new Error('x')); else h.requests[0].resolve(result(null)); await pending; return h; };
+  const h = await run(none); assert.equal(h.out.seen.length, 1); assert.match(h.out.seen[0], /^NO PLAN/); assert.equal((await run(none, false, true)).out.seen.length, 0);
+  const failed = await run(none, true); assert.equal(failed.out.seen.length, 1); assert.match(failed.out.seen[0], /Could not complete the simulation/);
+  // Under a craft that was too big the table of the tested strategies is folded. (A plan is drawn by renderPlan, which goes there too.)
+  assert.match(h.out.innerHTML, /^NO PLAN<details class="oldplan"><summary>[^<]+<\/summary><div class="simbox"><h4>No reliable strategy found/); assert.match(html, /function renderPlan\(html\)\{[^]*?seeAnswer\(\);[^]*?\n\}/);
 });
 
 test('a longer search keeps the tested strategies and gives the order of steps a minute', async () => {

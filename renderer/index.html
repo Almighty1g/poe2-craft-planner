@@ -914,13 +914,15 @@ function renderPlan(html){
     `<span class="copymsg" id="copymsg"></span></div>`+
     itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)+planAnswerHTML(html,desecrationSection(lastBase,lastDesTargets),shoppingListHTML());
   out.style.display="block";
-  if(!$("#pricebook").contains(document.activeElement)) out.scrollIntoView({behavior:"smooth",block:"start"});   // stay with someone who is typing prices
+  seeAnswer();
   attachShareHandlers();
   // tick off steps as you craft — click a step's number to strike it through
   out.querySelectorAll(".step .num").forEach(n=>n.onclick=()=>n.closest(".step").classList.toggle("done"));
 }
 // The auto-simulator's verdict describes a tested policy, including incomplete and unknown outcomes.
 let AUTOSIM=null, SOLVED=null, activeSimulation=null, planRun=0;   // SOLVED: the order worked out by craft-solver.js
+// The answer is further down than the button. Go there, whatever it is, but stay with someone who is typing prices.
+const seeAnswer=()=>{ if(!$("#pricebook").contains(document.activeElement)) out.scrollIntoView({behavior:"smooth",block:"start"}); };
 function cancelPendingSimulation(){
   if(!activeSimulation)return;
   activeSimulation.abort(); activeSimulation=null; planRun++;
@@ -952,7 +954,9 @@ function planAnswerHTML(recipe,desecration,shopping){
   const solved=SOLVED&&SOLVED.plan&&SOLVED.plan.ok, choice=AUTOSIM&&(AUTOSIM.best||AUTOSIM.bestConditional);
   // (The tested strategies cannot work without a rune that has no price: their table would only say so once more.)
   const noRune=SOLVED&&SOLVED.plan&&SOLVED.plan.detail==="needs_a_rune_without_a_price";
-  if(!solved) return (SOLVED?planNoneHTML(SOLVED,!!choice):"")+(noRune?"":autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
+  // (Under a craft that was too big, a table of what did not work is no answer: it is folded.)
+  const tooBig=SOLVED&&SOLVED.plan&&SOLVED.plan.reason==="search-limited"&&AUTOSIM&&!choice;
+  if(!solved) return (SOLVED?planNoneHTML(SOLVED,!!choice):"")+(noRune?"":tooBig?`<details class="oldplan"><summary>Show how the older fixed recipes did</summary>${autoSimHTML(AUTOSIM)}</details>`:autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
   return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,longer:SOLVED.longer,ask:!!SOLVED.about})+(planned?"":desecration)+planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)+
@@ -1022,10 +1026,10 @@ async function planWithSim(ctx,longer){
     }
     const choice=result.best||result.bestConditional;
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
-    else {resetLedger(); if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) renderPlan(""); else out.innerHTML=planAnswerHTML("","","");}
+    else {resetLedger(); if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) renderPlan(""); else { out.innerHTML=planAnswerHTML("","",""); seeAnswer(); }}
   }catch(e){
     if(request!==planRun||controller.signal.aborted)return;
-    resetLedger(); out.innerHTML=`<div class="simbox"><h4>Could not complete the simulation</h4><p>${escapeHTML(e.message||e)}</p><p>No crafting recommendation was generated. Check the inputs and try again.</p></div>`;
+    resetLedger(); out.innerHTML=`<div class="simbox"><h4>Could not complete the simulation</h4><p>${escapeHTML(e.message||e)}</p><p>No crafting recommendation was generated. Check the inputs and try again.</p></div>`; seeAnswer();
     console.error("auto-simulation failed",e);
   }finally{if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}
 }
