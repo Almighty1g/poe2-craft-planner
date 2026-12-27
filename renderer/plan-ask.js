@@ -129,7 +129,7 @@ const askBoxHTML=()=>`<div class="askbox"><label for="askitem"><b>After every st
 const askLine=(text,cls="why")=>text?`<p${cls&&` class="${cls}"`}>${text}</p>`:"", askCard=(title,body,cls)=>`<div class="asked step${cls?" "+cls:""}"><div><h4>${title}</h4>${body}</div></div>`;
 // What the plan says to the item as it was read (more: what goes under it).
 function askSays(read,about,more=""){
-  const {answer:a}=read, line=askLine, esc=escapeHTML, q=a.quality, has=q?`${q.pct}% quality (${q.name} Modifiers)`:"";
+  const {answer:a}=read, line=askLine, esc=escapeHTML, q=a.quality, has=q?`${q.pct}% quality (${q.name||q.tag} Modifiers)`:"";
   // The quality that is on the item (planStepFor): counted where the item is finished with it, else left out, and said either way.
   if(q) more=(q.counted?line(`<b>⚠ Not confirmed in game:</b> ${esc(`This counts the ${has} on your item. How much larger quality makes a value is not in the game's texts, so check the value on the item.`)}`,"unsure")
     :line(esc(q.fewer?`Your item has ${has} on it already, so it takes fewer catalysts than the price here counts.`:q.fewer===false?`Your item has ${has} on it. These catalysts put their own kind in its place.`

@@ -461,6 +461,11 @@ function planNoneHTML(view,recipe){
   const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview"><h4>${title}</h4><p>${text}</p>`;
   if(plan.detail==="needs_a_rune_without_a_price") return box("Your picks need a rune",`They only fit on one item with a rune in it, and there's no price for ${escapeHTML(pvJoin(left))}. Type what ${left.length>1?"they cost":"it costs"} under My prices and the plan will include ${left.length>1?"them":"it"}.`)
     +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+  // A mod that was asked for by value (craft-engine.js, wantValue): only quality makes it that large here and the catalysts have no price; or
+  // nothing makes it that large.
+  if(plan.detail==="needs_quality_without_a_price") return box("Your value needs catalysts",`Only quality makes that mod as large as you asked for on this item, and there's no price for ${escapeHTML(pvJoin(left))}. Type what it costs under My prices and the plan will include it.`)
+    +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+  if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item).")+"</div>";
   if(plan.reason==="search-limited"){
     const time=plan.detail==="time", ways=[time&&view.longer?PV_LONGER:"","Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks.",
       time?"Close what keeps your PC busy, then press Generate again.":""].filter(Boolean);

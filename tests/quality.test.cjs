@@ -383,6 +383,13 @@ test('the search counts quality on an item only as that of the craft\'s own cata
   assert.equal(bare.solverPosition(N, item('rare', [bare.sMod(mod(named(bare, 'Ring'), LIFE), 2)], {quality: {tag: 'life', pct: 20}})).q, 0);
 });
 
+test('the page says why there is no plan: catalysts without a price, and a value out of reach', () => {
+  const E = priced({...MARKETS.LIVE_LIKE}), V = E.context.V, ring = named(E, 'Ring'), belt = named(E, 'Belt'), says = C => { const view = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(view.plan.ok, false); const html = V.planNoneHTML(view);
+    assert.doesNotMatch(html, /undefined|NaN|\[object/); assert.equal((html.match(/<div/g) || []).length, (html.match(/<\/div>/g) || []).length); return html.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim(); };
+  assert.equal(says(lifeRing(E, 135)), "Your value needs catalysts Only quality makes that mod as large as you asked for on this item, and there's no price for Flesh Catalyst. Type what it costs under My prices and the plan will include it. ✏️ Type prices");
+  for (const C of [lifeRing(E, 145), craft(E, belt, {want: [E.wantValue(mod(belt, LIFE), 500)], leftovers: true, basePrice: 1})]) assert.match(says(C), /^That value is out of reach No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% \(40% with “\+20% to Maximum Quality” on the item\)\.$/);
+});
+
 test('an Upgrading Forgemark is no step on a modifier that is asked for by value', () => {
   // A ring of item level 30 takes Upgrading Forgemarks. The mark lifts a tier; which tier has the value is another question, so the search leaves the two apart.
   const E = engine({[FLESH]: 0.05, 'Sanguar Oil': 5}), ring = named(E, 'Ring'), life = mod(ring, LIFE), lifts = a => a.kind === 'mark' && a.cls && (a.cls.up != null || a.cls.lock != null);
