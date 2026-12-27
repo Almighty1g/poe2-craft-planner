@@ -396,6 +396,8 @@ a plan (`search-limited`); `planNoneHTML` says so and what the player can do.
 - `node tests/tools/engine-diff.cjs --old <older craft-engine.js>` compares two engine builds on seeded random
   crafts; add `--scripted` to compare them on random items and random action lists, which reaches the
   failure paths no real plan takes.
+- A search that is changed has to be held against `tests/bench/results.json`: 217 crafts with their price, time, memory and proof. `node tests/bench/run.cjs . out.jsonl page 0 4096 . 2`
+  measures them (two at a time, some 20 minutes), and `node tests/bench/table.cjs out.jsonl` says how often a craft is dearer than the best price that is known.
 
 ### Changing a crafting rule
 `tests/checker/rules.cjs` states the rules a second time, from the game's own texts, without loading the engine.
