@@ -267,7 +267,8 @@ function pvItem(c){
   const rarity=pvBig(p.rarity), runes=(p.runes||[]).length?`; ${escapeHTML(pvJoin(p.runes))} socketed`:"";
   if(p.rarity==="normal") return "A fresh Normal base"+runes;
   if(p.pending>0) return `${rarity} item, partway through an Orb of Alchemy`+runes;
-  const mark=n=>escapeHTML(n)+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"");
+  // (needsQuality: at a tier that has the value asked for only with the quality that the plan's catalysts add at the end.)
+  const mark=n=>escapeHTML(n)+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"")+((p.needsQuality||[]).includes(n)?p.quality?" (with the quality)":" (only with the quality still to add)":"");
   return `${rarity} item with ${p.on.length?pvJoin(p.on.map(mark)):"none of your mods"}${runes}`;
 }
 // The two ways to give an item up: a step of the player's, not a currency.
@@ -328,6 +329,7 @@ const PV_UNSURE={
   before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence.")
     +(c.position.unrevealedWanted===false?" If the game doesn't allow it, reveal the mod first: that costs nothing.":""),
   whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
+  catalyst_quality:c=>`that each 1% of quality makes the mod's value 1% larger, rounded down, and how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. Guides say so; the game's texts don't. Check the value on the item when you are done.`,
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
 // What can come out of the step on a card of one item, likeliest first. Results that read the same are told once, with their

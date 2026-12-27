@@ -61,6 +61,12 @@ whatever the item's level is. That is **not confirmed in patch 1.0** (one player
 game's numbers; the game's texts do not say), every plan that relies on it says so, and `essencesBelowLevel: false`
 keeps essences to items of at least their modifier's level.
 
+A wanted modifier can be asked for by value instead of by tier: `targets: [{id, minValue: 120}]` is "+120 or more to maximum
+Life" (a modifier whose text has one number). The wanted tier is then the lowest one that has the value whatever it rolls. On a
+ring or amulet the solver also knows the catalysts (see Quality below); `qualityTag: 'life'` names the kind to plan with (a key of
+`E.CATALYSTS`), by default the one that helps most. Where no tier has the value by itself the answer is
+`{ok: false, reason: 'value-needs-quality', message, solver}`: the tested strategies know no catalysts, and the plan is the solver's.
+
 Prices for one call: `prices: {'Orb of Annulment': 124, ...}` (Exalted Orbs, by in-game name; they count as the
 caller's own prices and are gone after the call) and `basePrice: 5`, what a fresh base of the same kind costs.
 Without a base price the planner never starts over. The page sets the same through `PRICES.basePrice`.
@@ -176,7 +182,7 @@ modifier which cannot become the wanted one, because the bone took the place of 
 A step that adds more than one modifier (an Orb of Alchemy: four; an Exalted Orb with Omen of Greater Exaltation:
 two) is listed once, with the items it ends on. The omen is used only when two slots are open, on the side omen's
 side when one is used with it; players report that the orb is refused otherwise, and a plan that uses the omen says
-which parts of that are not confirmed in game. Omen of Catalysing Exaltation is not part of the planner yet.
+which parts of that are not confirmed in game. Omen of Catalysing Exaltation is not part of the planner yet (see Quality below).
 `positions` counts the items between steps.
 
 Perfect Essences, Corrupted Essences and Alloys are steps of the search as the game has them: on a Rare item one
@@ -271,9 +277,30 @@ text of the game says). Where a craft asks for both runes and the item has one s
 if the goal can be met with it, else the other, and names the one it leaves out. Both runes in one item are **not confirmed in
 game**, whether the plan sockets them or takes them to be there: a sentence says so, and the step carries the code `two_runes`.
 
+Quality on rings and amulets is part of the search in a craft that asks for a modifier by value. Thirteen catalysts each add
+quality that makes one kind of modifier larger (Life, Mana, Defence, Physical, Fire, Cold, Lightning, Chaos, Attack, Caster, Speed,
+Attribute, Minion: the game's own table), up to 20%, or 40% with "+20% to Maximum Quality" (Essence of the Breach) on the item. So a
+worse tier can be good enough: Life of 80 to 99 is "96 or more" with 20% quality, and "+3 to Level of all Spell Skills" is +4 with
+40%. The search takes the tier that needs the quality as a result of its own (`steps[].position.needsQuality` names such
+modifiers), and the catalysts are the last step of such an item (`steps[].kind: "quality"`, "Flesh Catalyst until the item has 20%
+quality"): on an item that has everything else, and nothing follows them. Their price decides whether a plan aims for them.
+`solver.quality` is `{tag, tool, percent, count, used}`, or null where no value is asked for or no catalyst helps.
+**Not confirmed in game**, and said by every plan that uses them (code `catalyst_quality` on the step): that each 1% of quality
+makes a value 1% larger (three guides; no text of the game), that the value is rounded down, and how much one catalyst adds (guides
+say 1 to 2%, more on a low item level; the plan counts 1%, so it never buys too few). What another step leaves of an item's
+quality is not documented either: that is why the catalysts come last, and why quality that a starting item already has is not
+counted. The plan goes by the lowest value a tier can roll, so what it calls good enough is so whatever the modifier rolled; a
+lucky roll of a worse tier is not planned with. A value that only the quality gives needs a price for the catalysts
+(`impossible-goal`, `needs_quality_without_a_price`, with their names); one that no tier reaches with it is `value_out_of_reach`.
+Belts take no catalyst, the Refined catalysts for jewels are not modelled, and Omen of Catalysing Exaltation is not part of the
+planner.
+
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
 `E.solverForPage(C)`, which never throws and returns `{plan, sim, html}`.
+
+`E.wantValue(modifier, value)` makes the wanted modifier for a value, and `E.craftQuality(C)` says what the craft's catalysts do
+for it (the kind, the percentage, and per wanted modifier the lowest tier that is good enough without the quality and with it).
 
 A method of your own can be priced against the plan: `E.solverFollow(plan.solution, rule)` asks
 `rule(item, steps, id)` for a step on every item the method can come to and returns its expected cost, or says that
