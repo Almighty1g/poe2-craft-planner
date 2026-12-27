@@ -26,10 +26,16 @@ function judge(E, plan) {
   // Some modifiers are in the planner's list twice, as one that rolls and as one that an essence gives. In the game they are the same, so an
   // item that has the other entry has what was asked for: where the plan knows such an item, that is what it has to go by.
   const raw = m => C.base.mods.find(x => x.id === m.id && x.type === m.type), twin = m => {
-    if (m.des || m.mark || m.unrevealed || M.T.some(t => t.id === m.id && t.side === m.type)) return m; const {val} = raw(m).tiers[m.ti];
+    if (m.des || m.mark || m.unrevealed || m.unknown || M.T.some(t => t.id === m.id && t.side === m.type)) return m; const {val} = raw(m).tiers[m.ti];
     for (const t of M.T) if (!t.des && t.side === m.type) { const at = raw(t.flat).tiers.findIndex(x => x.val === val); if (at >= 0) return E.sMod(raw(t.flat), at, {crafted: !!m.crafted, fractured: !!m.fractured}); } return m;
   };
+  // An item with quality on it that is not finished with it: the plan goes by the item without the quality, and says that it was not counted.
+  const bare = x => { const {quality, ...rest} = x; return rest; };
   function due(item, real, bone) {
+    if (item.quality) { const d = dueOf(item, real, bone), b = bare(item); return d.done ? d : dueOf(b, real === item ? b : bare(real), bone); }
+    return dueOf(item, real, bone);
+  }
+  function dueOf(item, real, bone) {
     if (item.mods.some(m => twin(m) !== m)) { const as = x => ({...x, mods: x.mods.map(twin)}), mine = as(item), d = plain(mine, real === item ? mine : as(real), bone); if (d.done || d.action) return d; }
     return plain(item, real, bone);
   }
@@ -85,13 +91,14 @@ async function pasteAlong(E, C, plan, {seed = 1, moves = 300, wrong = 0, what = 
   let item = E.craftStart(X), shown = null, bone = null, strayed = false; const fresh = () => { item = E.craftStart(X); shown = bone = null; strayed = false; };
   for (let n = 0; n < moves; n++) {
     // A reveal that missed: any desecrated modifier that the rules let on this item. It stays the same one until it is gone.
-    const hole = item.mods.find(m => m.unknown), as = m => ({...item, mods: item.mods.map(x => x === hole ? E.sMod(m, 0) : x)}), fits = m => m.type === hole.type && !E.simStateError(as(m), E.context.itemCap(X, item));
+    // (Not a modifier that the planner does not know, unknownMod: that one is on the item as the line it was read from.)
+    const hole = item.mods.find(m => m.unknown && m.des && !/^unknown:/.test(m.id)), as = m => ({...item, mods: item.mods.map(x => x === hole ? E.sMod(m, 0) : x)}), fits = m => m.type === hole.type && !E.simStateError(as(m), E.context.itemCap(X, item));
     if (!hole) shown = null; else if (!shown || !fits(shown)) shown = pick(R, desecrated.filter(fits)) || null;
     const real = hole && shown ? as(shown) : item, a = E.solverNextAction(X, J.policy, item);
     // Never in a player's hand: half an Orb of Alchemy, or the inside of a Reforge (the rules take no Forgemark beside a fractured mod).
     const half = a.kind === 'roll' || item.pending > 0 || item.mods.some(m => m.mark) && item.mods.some(m => m.fractured) || hole && !shown, id = `${J.key(item)} ${real.mods.map(m => `${m.id}.${m.ti}`).sort()} ${bone}`; if (hole && !shown) count('no such mod');
     if (!half && !once.has(id)) {
-      once.add(id); count('items'); count(listed.has(S.index.get(J.key(item))) ? 'listed' : 'unlisted'); for (const m of item.mods) for (const k of ['mark', 'unrevealed', 'unknown', 'crafted', 'fractured']) if (m[k]) count(k); if ((item.runes || []).length) count('rune');
+      once.add(id); count('items'); count(listed.has(S.index.get(J.key(item))) ? 'listed' : 'unlisted'); for (const m of item.mods) for (const k of ['mark', 'unrevealed', 'unknown', 'crafted', 'fractured']) if (m[k]) count(k); if ((item.runes || []).length) count('rune'); if (item.quality) count('quality on it');
       const kind = await pasteOne(E, page, J, {item, real, bone, R, on: what, count}); count(kind); assert.ok(strayed || kind !== 'outside: unknown' && kind !== 'outside: reveal', `${what}: the plan has a step for every item that it comes to`);
     }
     if (a.kind === 'terminal') { fresh(); continue; }

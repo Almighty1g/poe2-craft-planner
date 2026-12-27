@@ -18,7 +18,9 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck','solverSpread',
-  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext'];
+  'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext',
+  // quality (catalysts)
+  'CATALYSTS','wantValue','tierFloor','withQuality','craftQuality','takesCatalysts','unknownMod'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -97,7 +99,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, solver = {}}) {
+function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, qualityTag = null, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -108,9 +110,28 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
     return Object.assign(E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {}, must != null ? {must} : {});
   };
-  const mods = targets.map(({id, tier, must}) => flat({id, tier, must}));
+  // A wanted modifier can be asked for by value instead of by tier: {id, minValue: 120} is "+120 or more to maximum Life" (a modifier
+  // whose text has one number). The lowest tier that always has the value is then the wanted tier; on a ring or amulet the solver
+  // may take a worse tier and the catalysts that make it good enough (see README, Quality). qualityTag names the kind of catalyst
+  // to plan with (a key of E.CATALYSTS); by default the one that helps most.
+  const byValue = ({id, minValue, must}) => {
+    const raw = base.mods.find(m => m.id === id && !m.des);
+    if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
+    if (!(typeof minValue === 'number' && Number.isFinite(minValue) && minValue > 0)) throw Error(`minValue of ${id} must be a number above 0`);
+    if (E.tierFloor(raw, 0) == null) throw Error(`${raw.name} cannot be asked for by value: its text has more than one number, or none`);
+    if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
+    return E.wantValue(raw, minValue, must != null ? {must} : {});
+  };
+  if (qualityTag != null && !E.CATALYSTS[qualityTag]) throw Error('qualityTag must be one of: ' + Object.keys(E.CATALYSTS).join(', '));
+  const mods = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must}));
   if (start != null && (typeof start !== 'object' || Array.isArray(start))) throw Error('start must be an object');
   const keepers = start ? (start.keep || []).map(flat) : [], junk = start ? (start.remove || []).map(flat) : [];
+  // start.unknown: modifiers of the starting item that are in no list of this base, [{side, fractured, crafted, desecrated, text}].
+  // Each stays on the item as an unnamed modifier that holds its place (see README, "A modifier that the planner does not know").
+  const others = start && start.unknown != null ? start.unknown : [];
+  if (!Array.isArray(others) || others.some(o => !o || (o.side !== 'prefix' && o.side !== 'suffix') || ['fractured', 'crafted', 'desecrated'].some(k => o[k] != null && typeof o[k] !== 'boolean')))
+    throw Error('start.unknown holds {side: "prefix" or "suffix", fractured, crafted, desecrated, text}');
+  const unknown = others.map(o => ({type: o.side, fractured: o.fractured === true, crafted: o.crafted === true, des: o.desecrated === true, name: typeof o.text === 'string' ? o.text.slice(0, 300) : undefined}));
   const rarity = start ? start.rarity : 'normal';
   if (mode == null) mode = start ? 'finish' : 'custom';
   const conflict = E.findConflict(mods);
@@ -130,17 +151,21 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
   if (desChance != null && !(typeof desChance === 'number' && desChance > 0 && desChance <= 1)) throw Error('desChance must be a number above 0 and up to 1');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {})};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
-    const invalid = E.finishInputError(keepers, junk, mods, rarity, itemLevel, {...flags, ...runes, jewel: !!base.jewel, canSocket: runeSteps !== false && E.canSocketAugment(base)});
+    // (A wanted modifier that is asked for by value is checked at the worst tier that has the value with quality: the item's level may
+    // allow that one and not the tier that has the value by itself.)
+    const q = E.craftQuality({base, targets: mods, qualityTag}), loose = m => { const x = q && q.tag && m.minValue != null ? q.tiers.get(m.id + '|' + m.type) : null; return x && x.loose > x.strict ? E.flatten(base.mods.find(r => r.id === m.id && !r.des), x.loose) : m; };
+    const invalid = E.finishInputError(keepers, junk, mods.map(loose), rarity, itemLevel, {...flags, ...runes, jewel: !!base.jewel, canSocket: runeSteps !== false && E.canSocketAugment(base)});
     if (invalid) return {ok: false, reason: 'invalid-item', message: invalid};
   }
   const C = E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, runes);
-  C.league = league;
+  C.league = league; if (qualityTag) C.qualityTag = qualityTag;
   // A target that can never come onto this item is refused here, with the reason, instead of being searched for.
-  const stuck = C.targets.filter(t => !t.isKeeper && !E.targetReachable(C, t));
+  // (One that is asked for by value is the solver's to judge: with the quality a worse tier may do, see solverPlanOf.)
+  const stuck = C.targets.filter(t => !t.isKeeper && t.minValue == null && !E.targetReachable(C, t));
   if (stuck.length) return {ok: false, reason: 'target-cannot-roll',
     targets: stuck.map(t => ({id: t.id, name: t.name, tier: t.tierLabel, needsItemLevel: t.ilvl})),
     message: stuck.map(t => t.ilvl > itemLevel
@@ -152,6 +177,12 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
   if (start && E.simStateError(C.start, E.context.limitsWith(base, has('serles') || serlesTriumph, has('astrids') || astridsCreativity)))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
   const solved = solver === false ? undefined : solverAnswer(E, C, seed, solver || {});
+  // A value that no tier has without quality: the tested strategies know no catalysts, so they have no plan for it. The solver's answer stands alone.
+  const needs = C.targets.filter(t => t.valueNeedsQuality);
+  if (needs.length) return JSON.parse(JSON.stringify({ok: false, reason: 'value-needs-quality', base: base.name, itemLevel, league,
+    message: `${needs.map(t => t.name).join(' and ')}: no tier has that value by itself. Only quality (catalysts on a ring or amulet) can make it, and only the order worked out per craft plans with it: see solver.`,
+    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {})})),
+    solver: solved, solverSha256: E.solverSha256, goal: E.craftGoal(C), engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
   // The tested strategies know no sockets: they take a rune to be on every item or on none. For an item that has one they take it
   // to be there. (They work on that one item and never start over, so a fresh base, which has none, does not come up.)
   const more = (has('serles') && !serlesTriumph) || (has('astrids') && !astridsCreativity);
@@ -174,7 +205,7 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
   // JSON round trip: callers get plain data, not objects tied to the engine's VM context.
   const shown = m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.crafted ? {crafted: true} : {}), ...(m.fractured ? {fractured: true} : {})});
   return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, itemLevel, league,
-    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel})),
+    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {})})),
     start: start ? {rarity, keep: keepers.map(shown), remove: junk.map(shown)} : undefined,
     strategy: summary, budgetExalted: E.finalBudget(), recipeHtml,
     // What the numbers rest on: 'community' weights (Craft of Exile's) or 'placeholder' (none known for this base),
@@ -211,9 +242,10 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
       meanExalted: sim.mean, standardErrorExalted: sim.standardError, marginExalted: check.margin, reasons: sim.reasons, counts: sim.counts,
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
-    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, searchFinished: plan.converged, provenCheapest: plan.provenCheapest,
+    leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, quality: plan.quality, searchFinished: plan.converged, provenCheapest: plan.provenCheapest,
     oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,
-    steps: plan.steps, sensitivity: moved ? [...moved] : undefined, sensitivityLeftOut: moved ? [...moved.left] : undefined,
+    // (How many of each tool a finished craft uses on average, restarts included: the README has named it since the list of steps was rebuilt.)
+    steps: plan.steps, expectedCounts: plan.expectedCounts, sensitivity: moved ? [...moved] : undefined, sensitivityLeftOut: moved ? [...moved.left] : undefined,
     compare: compare ? E.solverCompare(plan.solution, compare, {...(maxMs > 0 ? {maxMs} : {}), ...(maxStates ? {maxStates} : {})}).map(({solution, ...rest}) => rest) : undefined};
 }
 

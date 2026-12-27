@@ -10,11 +10,14 @@ function itemOf(E, C, st) {
   return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: has('serles'), plusCrafted: has('astrids'), ...(steps ? {runesAreSteps: true, fixedSuffix: fixed.includes('serles') ? 1 : 0, fixedCrafted: fixed.includes('astrids') ? 1 : 0} : {}), pending: st.pending || 0,
     owed: st.pending > 0 && st.owed ? {side: st.owed.side === 'any' ? null : st.owed.side, minLevel: st.owed.minLvl} : null,
     corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
+    // (Quality that the craft's catalysts have put on the item: the kind of modifier it enhances, and how much.)
+    quality: st.quality && st.quality.pct > 0 ? {kind: st.quality.tag, percent: st.quality.pct} : null,
     mods: st.mods.map(modOf)};
 }
 // One modifier. The engine's stand-ins (an Unrevealed Desecrated modifier, a revealed one that was not asked for, a
 // Forgemark) become the checker's.
 const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: false, ...(m.keeps ? {keeps: {id: m.keeps.id, tier: m.keeps.ti}} : {})} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
+  : m.unknown && /^unknown:/.test(m.id) ? {stranger: true, side: m.type, desecrated: !!m.des, crafted: !!m.crafted, fractured: !!m.fractured, n: m.id}
   : m.unknown ? {unknownDesecrated: true, side: m.type, crafted: !!m.crafted, fractured: !!m.fractured} : {id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured};
 // The in-game names of what a step uses up, from the engine's ledger of that step. Four steps use up no currency:
 // a further modifier that the last orb owes (kind "roll", empty ledger), a fresh base (ledger "base:new"), another
@@ -33,18 +36,20 @@ function toolsOf(E, ledger, kind) {
 // What the checker is told about the craft besides the item: the league, the item the craft started from (for the
 // step that takes another one like it), and the desecrated modifier the craft is after (for the reveal).
 // For a Forgemark also the modifier that was chosen (item: the checker's item; modId: the engine's id of the choice).
-const chosenOn = (item, modId) => modId == null ? null : item.mods.find(m => m.mark ? String(modId).startsWith('forgemark:' + m.mark + ':') : m.id === modId) || null;
-const optionsOf = (E, C, item, modId) => { const wanted = E.craftDesWanted(C), tier = wanted && (Number.isInteger(wanted.tierIdx) ? wanted.tierIdx : wanted.ti || 0);
-  return {league: C.league || 'challenge', start: itemOf(E, C, E.craftStart(C)), wanted: wanted ? {id: wanted.id, tier} : null, chosen: item ? chosenOn(item, modId) : null}; };
+const chosenOn = (item, modId) => modId == null ? null : item.mods.find(m => m.mark ? String(modId).startsWith('forgemark:' + m.mark + ':') : m.stranger ? m.n === modId : m.id === modId) || null;
+// For catalysts also the quality that the step is to bring the item to (quality).
+const optionsOf = (E, C, item, modId, quality) => { const wanted = E.craftDesWanted(C), tier = wanted && (Number.isInteger(wanted.tierIdx) ? wanted.tierIdx : wanted.ti || 0);
+  return {league: C.league || 'challenge', start: itemOf(E, C, E.craftStart(C)), wanted: wanted ? {id: wanted.id, tier} : null, chosen: item ? chosenOn(item, modId) : null, ...(quality != null ? {quality} : {})}; };
 // A modifier as one word, the same for the engine's and the checker's: its id and tier, or which stand-in it is.
-const modKey = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.unknown || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier == null ? m.ti : m.tier}`;
-const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ') + (item.runesAreSteps ? ` runes ${item.plusSuffix}${item.plusCrafted}` : '');
+const modKey = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.stranger || /^unknown:/.test(m.id || '') ? 'nobody-named:' + (m.n || m.id)
+  : m.unknownDesecrated || m.unknown || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier == null ? m.ti : m.tier}`;
+const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.stranger ? `nobody-named ${m.side} ${m.n}${m.desecrated ? ' d' : ''}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ') + (item.runesAreSteps ? ` runes ${item.plusSuffix}${item.plusCrafted}` : '') + (item.quality ? ` quality ${item.quality.kind} ${item.quality.percent}` : '');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
 const marks = m => (m.crafted ? 'c' : '') + (m.fractured ? 'f' : '');
-const SOCKETED = {serles: 'plusSuffix', astrids: 'plusCrafted'}, rune = r => r.socketed ? ' ' + (SOCKETED[r.socketed] || r.socketed) : '';
+const SOCKETED = {serles: 'plusSuffix', astrids: 'plusCrafted'}, rune = r => (r.socketed ? ' ' + (SOCKETED[r.socketed] || r.socketed) : '') + (r.quality ? ` quality ${r.quality.kind || r.quality.tag} ${r.quality.percent || r.quality.pct}` : '');
 const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ') + rune(r);
-const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? r.fractured.id : '-'].join(' ') + rune(r);
+const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? r.fractured.id || r.fractured.n : '-'].join(' ') + rune(r);
 
 // Replay one traced trial through the checker. Returns every step the checker would not have allowed,
 // every result it says cannot happen, and every item that differs from the one it works out itself.
@@ -55,12 +60,12 @@ function replayTrial(E, C, trial) {
   start.forEach(p => found.push({step: -1, rule: 'start:' + p.rule, text: p.text}));
   trial.trace.forEach((step, i) => {
     // (For a mark the checker is told which modifier was chosen: the one the engine's step replaced.)
-    const tools = toolsOf(E, step.ledger, step.kind), verdict = checker.use(item, tools, optionsOf(E, C, item, step.kind === 'mark' && step.removed ? step.removed.id : null));
+    const tools = toolsOf(E, step.ledger, step.kind), verdict = checker.use(item, tools, optionsOf(E, C, item, step.kind === 'mark' && step.removed ? step.removed.id : null, step.kind === 'quality' ? step.state.quality.pct : null));
     const where = {step: i, kind: step.kind, tools};
     if (verdict.refused) found.push({...where, rule: verdict.rule, text: verdict.refused});
     else if (verdict.unsettled) found.push({...where, rule: 'unsettled:' + verdict.rule, text: verdict.unsettled});
     else {
-      const did = engineResultKey({rarity: step.state.rarity, removed: step.removed, added: step.added, fractured: step.fractured, socketed: step.socketed});
+      const did = engineResultKey({rarity: step.state.rarity, removed: step.removed, added: step.added, fractured: step.fractured, socketed: step.socketed, quality: step.kind === 'quality' ? step.state.quality : null});
       const match = verdict.results.find(r => checkerResultKey(r) === did);
       if (!match) found.push({...where, rule: 'impossible-result', text: `the engine's result (${did}) is not one of the ${verdict.results.length} results the rules allow`});
       else if (itemKey(checker.after(item, match)) !== itemKey(itemOf(E, C, step.state)))
@@ -79,7 +84,7 @@ function replayTrial(E, C, trial) {
 //   chances-differ            both allow it and disagree on the results or their chances
 function compareAction(E, C, st, action) {
   const item = itemOf(E, C, st), tools = toolsOf(E, action.ledger, action.kind);
-  const verdict = checker.use(item, tools, optionsOf(E, C, item, action.kind === 'mark' ? action.modId : null));
+  const verdict = checker.use(item, tools, optionsOf(E, C, item, action.kind === 'mark' ? action.modId : null, action.kind === 'quality' ? action.to : null));
   const league = C.league || 'challenge';
   const engineReason = Object.keys(action.ledger || {}).some(k => !E.toolAvailable(k, league)) ? 'tool_unavailable_in_league' : E.craftRefusal(C, st, action);
   const base = {tools, engineReason, rule: verdict.rule || null, text: verdict.refused || verdict.unsettled || null};

@@ -285,11 +285,14 @@ const baseSel=$("#base"), modcols=$("#modcols"), warn=$("#warn"), out=$("#out");
 let mode="custom";   // "custom" | "perfect" | "finish" | "jewel" | "ref"
 let importFlags={};  // per-mod provenance; edited through the Finish rows and saved with the item
 let importMeta={};   // recognized item properties, separate from target modifiers
-let importIssues=[]; // an imported line must be mapped or explicitly skipped before Generate
+let importIssues=[]; // an imported line that can be more than one modifier is matched by the player before Generate
+let importOthers=[]; // the pasted item's modifiers that the planner does not know, [{line,type,fractured,crafted,des}]: they stay on the item (unknownMod)
+let importRead=[];   // every modifier of the pasted item as it was read, for the review box
+let importAsWish=false;   // the next import stays on the Custom tab: the player asked for the item's mods as a wish list
 const inputEscape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 function resetImportedState(){
-  importFlags={}; importMeta={}; importIssues=[]; clearStartPrice(); setOwnRunes([]);
+  importFlags={}; importMeta={}; importIssues=[]; importOthers=[]; importRead=[]; clearStartPrice(); setOwnRunes([]);
   const review=$("#importreview"); if(review){ review.innerHTML=""; review.style.display="none"; }
   const message=$("#pastemsg"); if(message) message.textContent="";
 }
@@ -539,22 +542,38 @@ function selectImportedMod(m,ti,flags){
 }
 function renderImportReview(){
   const el=$("#importreview"); if(!el) return;
-  if(!importMeta.source && !importIssues.length){el.innerHTML="";el.style.display="none";return;}
+  if(!importMeta.source && !importIssues.length && !importOthers.length){el.innerHTML="";el.style.display="none";return;}
   const b=BASES[baseSel.value], pending=importIssues.filter(x=>!x.resolution), tiers=unresolvedTierIds();
+  // What was read of the item, mod by mod, with what the game's text says of each: so the player sees that it was understood.
+  const said=r=>[r.side||"",r.tier?"T"+r.tier:"",r.fractured?"Fractured":"",r.crafted?"Crafted":"",r.desecrated?"Desecrated":"",r.increased?`${r.increased}% larger by the item's quality`:""].filter(Boolean).join(" · ");
+  const readRows=importRead.map(r=>`<li>${r.unknown?"•":r.kind?"!":"✓"} ${inputEscape(r.line.replace(/(\d)\([^)]*\)/g,"$1"))}${said(r)?` <span class="legend">(${inputEscape(said(r))})</span>`:""}${
+    r.kind==="unrevealed"?" — not revealed yet: reveal it at the Well of Souls first, which costs nothing":r.kind==="mark"?" — a Forgemark: reforge the item first":
+    r.unknown?` — the planner doesn't know this mod. It stays on your item as it is${r.fractured?"":", and it can be removed like any other mod"}.`:""}</li>`).join("");
+  // A fractured mod never leaves the item. One that the planner doesn't know is no pick of the player's, so it is an extra mod: the plan allows for it.
+  const stays=importOthers.filter(o=>o.fractured).map(o=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(o.line.replace(/(\d)\([^)]*\)/g,"$1"))}. The plan goes around it.</p>`).join("")+(importMeta.stays||[]).map(n=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(n)}. It is set to “keep”.</p>`).join("");
+  const quality=importMeta.quality?`<p>Quality: +${importMeta.quality.pct}% (${inputEscape(importMeta.quality.name)} modifiers).</p>`:"";
   const status=[importMeta.corrupted?"Corrupted":null,importMeta.sanctified?"Sanctified":null,importMeta.mirrored?"Mirrored":null,importMeta.unidentified?"Unidentified":null].filter(Boolean);
   const issueRows=importIssues.map(issue=>{
-    if(issue.resolution) return `<li>${inputEscape(issue.line)} — ${issue.resolution==="ignore"?"explicitly skipped":`mapped to ${inputEscape(b.mods.find(m=>m.id===issue.resolution)?.name||issue.resolution)}`}</li>`;
-    const candidates=(issue.candidates.length?issue.candidates:b.mods.map(m=>m.id)).map(id=>b.mods.find(m=>m.id===id)).filter(Boolean);
-    return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name+(m.essOnly&&(m.ess||[]).length?` (only from ${essenceSources(m)})`:m.des?" (desecrated)":""))}</option>`).join("")}<option value="ignore">Skip this line explicitly</option></select></li>`;
+    if(/^other:/.test(issue.resolution)) return `<li>${inputEscape(issue.line)} — kept as a ${issue.resolution.slice(6)} that the planner doesn't know</li>`;
+    if(issue.resolution) return `<li>${inputEscape(issue.line)} — ${issue.resolution==="ignore"?"left out: no mod of the item":`mapped to ${inputEscape(b.mods.find(m=>m.id===issue.resolution)?.name||issue.resolution)}`}</li>`;
+    // A line that fits several mods of the list: the player says which. One that fits none and has no side in the text (a copy without the
+    // game's own notes): the player says which side it is on, or that it is no mod of the item. A mod is never left out silently.
+    const candidates=issue.candidates.map(id=>b.mods.find(m=>m.id===id)).filter(Boolean), sides=issue.side?[issue.side]:["prefix","suffix"];
+    return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name+(m.essOnly&&(m.ess||[]).length?` (only from ${essenceSources(m)})`:m.des?" (desecrated)":""))}</option>`).join("")}${
+      sides.map(x=>`<option value="other:${x}">${candidates.length?"None of these: a":"A"} ${x} that the planner doesn't know</option>`).join("")}${issue.side?"":`<option value="ignore">This line is no mod of the item</option>`}</select></li>`;
   }).join("");
-  el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${pending.length?`<p>${pending.length} imported line(s) need a decision before Generate. Match each to one modifier, or explicitly skip a line that is not part of this craft.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
+  el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${quality}${readRows?`<p>Read from your item:</p><ul>${readRows}</ul>`:""}${stays}${pending.length?`<p>${pending.length} line(s) can be more than one thing. Say which before Generate.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
   el.style.display="block";
   el.querySelectorAll("select.importresolve").forEach(sel=>sel.addEventListener("change",()=>resolveImportIssue(+sel.dataset.issue,sel.value)));
   el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); });
+  const wish=el.querySelector("#importaswish"); if(wish) wish.addEventListener("click",()=>{ importAsWish=true; setMode("custom"); $("#pasteimport").click(); });
 }
 function resolveImportIssue(key,choice){
   const issue=importIssues.find(x=>x.key===key); if(!issue||!choice) return false;
-  if(choice!=="ignore"){
+  // (A mod that the planner doesn't know: it stays on the item, on the side that was named.)
+  if(/^other:(prefix|suffix)$/.test(choice)){ if(issue.side && choice!=="other:"+issue.side) return false; importOthers.push({line:issue.line,type:choice.slice(6),fractured:!!issue.flags.fractured,crafted:!!issue.flags.crafted,des:!!issue.flags.desecrated}); }
+  else if(choice==="ignore"){ if(issue.side) return false; }      // (the game's own text says that it is a mod: it is not left out)
+  else {
     const m=BASES[baseSel.value].mods.find(x=>x.id===choice);
     if(!m || (issue.candidates.length&&!issue.candidates.includes(choice))) return false;
     if(rowIsSelected(choice)){warn.textContent="That modifier is already selected. Resolve this line separately or explicitly skip it.";return false;}
@@ -568,7 +587,9 @@ function importItemText(text){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   const b=BASES[baseSel.value], item=readItem(text), {itemLevel:il,rarity}=item;
   resetImportedState();
-  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified};
+  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,
+    // (unrevealed, marks: an Unrevealed Desecrated mod or a Forgemark on the item. Nobody can say what it will be, so the item is not planned from before it is.)
+    unrevealed:item.mods.filter(m=>m.unrevealed).length,marks:item.mods.filter(m=>m.mark).length,quality:item.quality||null};
   if(il!=null) $("#ilvl").value=String(il); else if(mode==="finish") $("#ilvl").value="";
   if(mode==="finish") $("#rarity").value=["magic","rare"].includes(rarity)?rarity:"unknown";
   modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{cb.checked=false;});
@@ -577,16 +598,21 @@ function importItemText(text){
   let matched=0; const ambiguous=[],noTier=[];
   for(const entry of item.mods){
     const line=entry.text, flags=Object.fromEntries(["crafted","fractured","desecrated"].filter(k=>entry[k]).map(k=>[k,true])), found=entry.unrevealed||entry.mark?[]:readMatches(b,entry,item.told);
+    const read=Object.assign({line,side:entry.side,tier:entry.tier,increased:entry.increased||0},flags);
+    if(entry.unrevealed||entry.mark){ importRead.push(Object.assign(read,{kind:entry.unrevealed?"unrevealed":"mark"})); continue; }
+    // A line that is in no list of this base, with the side that the game's text names: a mod that the planner doesn't know. It stays on
+    // the item as it is, and nothing is asked. (On a wish list for a new item it is only shown: it can't be asked for.)
+    if(!found.length && entry.side){ importOthers.push({line,type:entry.side,fractured:!!entry.fractured,crafted:!!entry.crafted,des:!!entry.desecrated}); importRead.push(Object.assign(read,{unknown:true})); continue; }
     if(found.length!==1 || rowIsSelected(found[0].m.id)){
       ambiguous.push(line);
-      importIssues.push({key:importIssues.length,line,flags,candidates:found.map(x=>x.m.id),resolution:null}); continue;
+      importIssues.push({key:importIssues.length,line,flags,side:entry.side||null,candidates:found.map(x=>x.m.id),resolution:null}); continue;
     }
     const {m,tiers}=found[0], ti=tiers.length===1?tiers[0]:-1;
     if(ti<0) noTier.push(line);
     if(mode==="perfect" && ti<0){
-      importIssues.push({key:importIssues.length,line,flags,candidates:[m.id],resolution:null}); continue;
+      importIssues.push({key:importIssues.length,line,flags,side:entry.side||null,candidates:[m.id],resolution:null}); continue;
     }
-    selectImportedMod(m,ti,flags); matched++;
+    selectImportedMod(m,ti,flags); matched++; importRead.push(read);
   }
   setOwnRunes(item.runes);
   updateConflicts(); renderImportReview();
@@ -616,8 +642,13 @@ $("#pasteitembtn").addEventListener("click",()=>{ const pb=$("#pastebox"); const
 $("#pasteimport").addEventListener("click",()=>{
   const txt=$("#pasteitem").value, msg=$("#pastemsg");
   if(!txt.trim()){msg.textContent="Paste an item's text first.";return;}
-  const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length;
-  msg.textContent=`Matched ${n} modifier(s)${mode==="finish"?" as existing keepers":""}. ${unresolved?"Resolve the imported lines and tiers below before Generate.":"Review the item and mark any unwanted mods as remove."}`;
+  // An item that is already made is an item to finish: its fractured, crafted and desecrated mods only show there. The player can have its
+  // mods as a wish list for a new item instead (importAsWish, one click in the review box).
+  const made=readItem(txt), switched=mode==="custom" && !importAsWish && ["magic","rare"].includes(made.rarity) && made.mods.length>0 && !BASES[baseSel.value].jewel; importAsWish=false;
+  if(switched){ setMode("finish"); $("#pasteitem").value=txt; }
+  const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length, unknown=importOthers.length;
+  if(switched){ importMeta.note=`Your item is already made, so this is now <b>Finish My Item</b>: the mods on it are set to “keep”. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead</button>`; renderImportReview(); }
+  msg.textContent=`Matched ${n} modifier(s)${mode==="finish"?" as existing keepers":""}${unknown?`, and ${unknown} that the planner doesn't know stay${unknown>1?"":"s"} on the item`:""}. ${unresolved?"Say which mod the lines below are, and choose the tiers, before Generate.":mode==="finish"?"Review the item and mark any unwanted mods as remove.":"Review the picks."}`;
 });
 
 renderMods();
@@ -694,7 +725,7 @@ $("#go").addEventListener("click",()=>{
   lastBase=b; lastDesTargets=[]; lastItemMods=[];
   warn.textContent="";
   out.style.display="none";
-  if(importIssues.some(x=>!x.resolution)){warn.textContent="Resolve every imported line below before Generate; none has been guessed.";return;}
+  if(importIssues.some(x=>!x.resolution)){warn.textContent="Say which mod each line below is before Generate; none has been guessed.";return;}
   if(unresolvedTierIds().length){warn.textContent="Choose an actual tier for every selected modifier before Generate.";return;}
   const reveal=readDesChance();
   if(reveal.why){warn.textContent=reveal.why;return;}
@@ -705,13 +736,22 @@ $("#go").addEventListener("click",()=>{
 
   if(mode==="finish"){
     const rows=selectedFinish();
-    const keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"), targets=rows.filter(r=>r.role==="add");
-    if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
+    let keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"); const targets=rows.filter(r=>r.role==="add");
+    // A fractured mod can never leave the item. One that was set to “remove” stays: it is kept, and the review box says so.
+    const stuck=junk.filter(m=>m.fractured&&!m.up);
+    if(stuck.length){
+      for(const m of stuck){ const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`); if(rs) rs.value="keep"; m.role="keep"; }
+      keepers=keepers.concat(stuck); junk=junk.filter(m=>!stuck.includes(m)); importMeta.stays=[...new Set([...(importMeta.stays||[]),...stuck.map(m=>m.name)])]; importMeta.source=importMeta.source||"rows"; renderImportReview();
+    }
+    if(!junk.length && !targets.length){warn.textContent=keepers.length||importOthers.length?"Nothing is left to do: every mod on your item is set to “keep” and no other is asked for. To go on, set a mod to “remove” or “have it, want it better”, or pick a mod to add.":"Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
     const same=junk.find(j=>j.up&&targets.some(t=>t.id===j.id&&t.tierIdx>=j.tierIdx));
     if(same){warn.textContent=`“${same.name}” (${same.tierLabel}): pick a better tier than the one you have, or tag it “keep”.`;return;}
     const rarity=$("#rarity").value;
-    const goal=goalOptions(keepers.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
-    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast}));
+    const goal=goalOptions(keepers.length-stuck.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
+    if(goal.atLeast!=null) goal.atLeast+=stuck.length;      // (a mod that stays whatever happens is none of the picks that "I need N of" counts)
+    // A fractured mod that the planner doesn't know is an extra mod that stays for good: the plan allows extra mods for it, as the review box says.
+    if(importOthers.some(o=>o.fractured)) goal.leftovers=true;
+    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast,others:importOthers}));
     // (The engine's hints to socket a rune are left only for items that take none.)
     if(invalid){warn.textContent=invalid.replace(/, or socket Serle's Triumph for a 4th suffix| \(two with Astrid's Creativity\)/,"");return;}
     const again=readStartPrice();
@@ -719,10 +759,12 @@ $("#go").addEventListener("click",()=>{
     lastDesTargets=targets.filter(m=>m.des);
     lastItemMods=[...keepers,...targets];   // the finished item = kept mods + added targets
     const start={rarity,corrupted:!!importMeta.corrupted,sanctified:!!importMeta.sanctified,mirrored:!!importMeta.mirrored,
-      mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
+      mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted})).concat(importOthers.map((o,n)=>unknownMod(o.type,{fractured:o.fractured,crafted:o.crafted,des:o.des,name:o.line},n)))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{...runeOptions(goal.atLeast==null?Math.max(suffixes([...keepers,...junk]),suffixes([...keepers,...targets])):0),...goal,startPrice:again.ex});
+    // (For a 4th suffix the mods that the planner doesn't know count like the others: one that is on the item, and a fractured one on the finished item too.)
+    const strange=list=>importOthers.filter(o=>o.type==="suffix" && (!list||o.fractured)).length;
+    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{...runeOptions(goal.atLeast==null?Math.max(suffixes([...keepers,...junk])+strange(),suffixes([...keepers,...targets])+strange(true)):0),...goal,startPrice:again.ex});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
     planWithSim(ctx); return;
@@ -771,7 +813,7 @@ function captureCraft(){
   return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
     leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value),
-    importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
+    importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))}};
 }
 
 function applyCraft(c){
@@ -796,12 +838,18 @@ function applyCraft(c){
   $("#modsearch").value=""; applyFilter();
   const stored=c.importState||{}, meta=stored.meta||{};
   importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
-    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true};
+    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true,
+    unrevealed:Number.isInteger(meta.unrevealed)?meta.unrevealed:0,marks:Number.isInteger(meta.marks)?meta.marks:0,
+    quality:meta.quality&&typeof meta.quality.tag==="string"&&Number.isInteger(meta.quality.pct)?{tag:meta.quality.tag,pct:meta.quality.pct,name:String(meta.quality.name||meta.quality.tag).replace(/[^A-Za-z ]/g,"")}:null};
+  const side=x=>x==="prefix"||x==="suffix", line=x=>String(x||"a mod that the planner doesn't know").slice(0,300);
+  importOthers=nextMode==="finish"&&Array.isArray(stored.others)?stored.others.filter(o=>o&&side(o.type)).slice(0,8).map(o=>({line:line(o.line),type:o.type,fractured:o.fractured===true,crafted:o.crafted===true,des:o.des===true})):[];
+  importRead=(Array.isArray(stored.read)?stored.read:[]).filter(r=>r&&typeof r.line==="string").slice(0,16).map(r=>({line:line(r.line),side:side(r.side)?r.side:null,tier:Number.isInteger(r.tier)?r.tier:null,increased:Number.isInteger(r.increased)?r.increased:0,
+    fractured:r.fractured===true,crafted:r.crafted===true,desecrated:r.desecrated===true,unknown:r.unknown===true,...(r.kind==="unrevealed"||r.kind==="mark"?{kind:r.kind}:{})}));
   const b=BASES[c.base], known=id=>b.mods.some(m=>m.id===id);
   importIssues=(Array.isArray(stored.issues)?stored.issues:[]).map((issue,key)=>({key,line:String(issue.line||"Unresolved saved line"),
     candidates:(Array.isArray(issue.candidates)?issue.candidates:[]).filter(known),
-    flags:{crafted:issue.flags?.crafted===true,fractured:issue.flags?.fractured===true},
-    resolution:issue.resolution==="ignore"||known(issue.resolution)?issue.resolution:null}));
+    flags:{crafted:issue.flags?.crafted===true,fractured:issue.flags?.fractured===true,desecrated:issue.flags?.desecrated===true},side:side(issue.side)?issue.side:null,
+    resolution:issue.resolution==="ignore"||/^other:(prefix|suffix)$/.test(issue.resolution)||known(issue.resolution)?issue.resolution:null}));
   const seen=new Set();
   c.picks.forEach(p=>{
     const m=b.mods.find(m=>m.id===p.id);

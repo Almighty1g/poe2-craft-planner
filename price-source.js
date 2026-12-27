@@ -19,25 +19,29 @@ const goodName = s => typeof s === 'string' && s.length > 0 && s.length <= 80 &&
 class Refused extends Error {}
 
 // One category → {prices:{name: Exalted}, rates:{divine, chaos}} with rates in Exalted. Throws on an unknown format.
-// The feed quotes every line in core.primary (Divine); core.rates gives Exalted and Chaos per Divine.
+// The feed quotes every line in core.primary, and core.rates says how many of each other currency one of it buys. For the
+// challenge league that is Divine (rates: Exalted and Chaos per Divine). For Standard it is Exalted (rates: Divine and Chaos
+// per Exalted; every category, seen on 27 December 2026). Any other unit is not taken.
 function parseOverview(json) {
   const core = json && json.core;
   if (!core || !Array.isArray(json.lines) || !Array.isArray(json.items)) throw Error('unknown price format');
   if (!json.lines.length) return {prices: {}, traded: {}, rates: null};
-  if (core.primary !== 'divine' || !core.rates || !goodNumber(core.rates.exalted) || !goodNumber(core.rates.chaos)) throw Error('unknown price format');
+  const per = core.rates || {}, inEx = core.primary === 'exalted' ? 1 : core.primary === 'divine' ? per.exalted : NaN;   // Exalted for one of the unit
+  const divine = core.primary === 'divine' ? inEx : inEx / per.divine, chaos = inEx / per.chaos;                          // one Divine, one Chaos, in Exalted
+  if (!goodNumber(inEx) || !goodNumber(divine) || !goodNumber(chaos)) throw Error('unknown price format');
   const names = new Map();
   for (const it of json.items) if (it && typeof it.id === 'string' && goodName(it.name)) names.set(it.id, it.name);
   const prices = {}, traded = {};
   for (const line of json.lines) {
     if (!line || !names.has(line.id) || !goodNumber(line.primaryValue)) continue;
-    const ex = line.primaryValue * core.rates.exalted;
+    const ex = line.primaryValue * inEx;
     if (!goodNumber(ex) || ex > MAX_PRICE_EX) continue;
     prices[names.get(line.id)] = ex;
-    // The feed gives the value traded, in Divine. Over the price that is roughly how many changed hands.
+    // The feed gives the value traded, in the same unit. Over the price that is roughly how many changed hands.
     if (goodNumber(line.volumePrimaryValue)) traded[names.get(line.id)] = line.volumePrimaryValue / line.primaryValue;
   }
   if (!Object.keys(prices).length) throw Error('no usable prices');
-  return {prices, traded, rates: {divine: core.rates.exalted, chaos: core.rates.exalted / core.rates.chaos}};
+  return {prices, traded, rates: {divine, chaos}};
 }
 
 function parseLeagues(json) {

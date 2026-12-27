@@ -21,6 +21,25 @@ test('prices are converted from Divine to Exalted, with exchange rates', () => {
   assert.deepEqual(r.prices, {'Orb of Annulment': 120, 'Chaos Orb': 12});
   assert.deepEqual(r.rates, {divine: 300, chaos: 12});
 });
+test('Standard is quoted in Exalted: the prices are taken as they are, and the rates are turned round', () => {
+  // The shape of the feed for Standard: one Exalted buys 0.04 Divine and 1.6 Chaos.
+  const standard = rows => page(rows, {primary: 'exalted', rates: {divine: 0.04, chaos: 1.6}}), r = S.parseOverview(standard([['Orb of Annulment', 120], ['Divine Orb', 25], ['Chaos Orb', 0.625]]));
+  assert.deepEqual(r.prices, {'Orb of Annulment': 120, 'Divine Orb': 25, 'Chaos Orb': 0.625});
+  assert.deepEqual(r.rates, {divine: 25, chaos: 0.625});
+  // The same market quoted in Divine gives the same prices and rates.
+  const league = S.parseOverview(page([['Orb of Annulment', 4.8], ['Divine Orb', 1], ['Chaos Orb', 0.025]], {rates: {exalted: 25, chaos: 40}}));
+  assert.deepEqual(league.rates, r.rates); for (const [name, ex] of Object.entries(r.prices)) assert.ok(Math.abs(league.prices[name] - ex) < 1e-9, name);
+  // How many were traded does not depend on the unit: the value traded over the price.
+  const traded = standard([['Flesh Catalyst', 20]]); traded.lines[0].volumePrimaryValue = 300; assert.deepEqual(S.parseOverview(traded).traded, {'Flesh Catalyst': 15});
+  // Without the rates that this unit needs it is an unknown format, as before.
+  for (const rates of [{}, {divine: 0.04}, {chaos: 1.6}, {divine: 0, chaos: 1.6}, {exalted: 25, chaos: 40}]) assert.throws(() => S.parseOverview(page([['A', 1]], {primary: 'exalted', rates})), /unknown price format/);
+});
+test('a whole pass for Standard: every category in Exalted, and the rates come from the Currency list', async () => {
+  const standard = u => ({json: page(typeOf(u) === 'Currency' ? [['Divine Orb', 25], ['Chaos Orb', 0.625]] : typeOf(u) === 'Expedition' ? [] : [[typeOf(u) + ' thing', 7]], {primary: 'exalted', rates: {divine: 0.04, chaos: 1.6}})});
+  const t = setup({answer: standard}), r = await t.src.prices('Standard');
+  assert.equal(r.error, undefined); assert.deepEqual(r.missed, []); assert.deepEqual(r.rates, {divine: 25, chaos: 0.625});
+  assert.equal(r.byName['Divine Orb'], 25); assert.equal(r.byName['Breach thing'], 7); assert.equal(Object.keys(r.byName).length, S.CATEGORIES.length);      // (the empty category adds nothing)
+});
 test('unknown formats are refused and bad lines are dropped, never used', () => {
   for (const bad of [null, {}, {core: {}, lines: []}, page([['A', 1]], {primary: 'chaos'}), page([['A', 1]], {rates: {exalted: 0, chaos: 1}}),
     page([['A', 1]], {rates: {exalted: 1}}), page([['A', 0], ['B', -1], ['C', '5'], ['D', NaN], ['E', Infinity], ['F', 1e300]])]) assert.throws(() => S.parseOverview(bad));

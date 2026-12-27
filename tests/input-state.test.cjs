@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const engine = require('./harness.cjs').load();
-const {itemText} = require('./support/item-text.cjs'), {prng} = require('./support/random-crafts.cjs');
+const {itemText, REAL} = require('./support/item-text.cjs'), {prng} = require('./support/random-crafts.cjs');
 const repo = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(repo, 'renderer/index.html'), 'utf8');
 const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8');
@@ -88,13 +88,19 @@ function loadUI() {
     cut('const craftCode=', 'refreshSavedList();'),
     'let lastPlanned=null;', cut('function askFinish(', '$("#getprices")'),
     'globalThis.UI={askFinish,planned:craft=>{lastPlanned={ctx:{craft}};},importItemText,selectedFinish,selected,captureCraft,applyCraft,craftCode,',
-    'resolveImportIssue,bestTierFor,finishInputError,isPicked,state:()=>({importFlags,importMeta,importIssues})};'
+    'resolveImportIssue,bestTierFor,finishInputError,isPicked,state:()=>({importFlags,importMeta,importIssues,importOthers,importRead})};'
   ].join('\n'), ctx, {timeout: 5000});
   return {UI: ctx.UI, element, row: id => rows[id], calls, context: ctx,
     price(byName) { Object.assign(vm.runInContext('PRICES', ctx), {loaded: true, byName, meta: {}}); },
     generate() { element('#go').click(); },
     // What a player does with a row: change one of its two lists by hand.
     tag(id, role, tier) { for (const [list, value] of [['role', role], ['tier', tier]]) if (value != null) { rows[id][list].value = String(value); rowHandlers.forEach(fn => fn({target: rows[id][list]})); } return rows[id]; },
+    // A whole item as the game copies it, pasted on the tab that is open (mode) with the base chosen (by its name).
+    paste(text, baseName, mode) {
+      if (mode) ctx.setMode(mode);
+      if (baseName) { element('#base').value = Object.keys(engine.BASES).find(id => engine.BASES[id].name === baseName); rebuild(); vm.runInContext('resetImportedState()', ctx); }
+      element('#pasteitem').value = text; element('#pasteimport').click();
+    },
     import(lines, rarity = 'Rare', level = 82) {
       const text = [`Rarity: ${rarity}`, 'Test Name', 'Stellar Amulet', '--------',
         `Item Level: ${level}`, '--------', ...lines].join('\n');
@@ -142,12 +148,21 @@ test('a crafted provenance checkbox does not turn a junk row into a final target
   assert.equal(h.UI.isPicked(row), false);
 });
 
-test('Generate rejects removing an imported fractured modifier', () => {
+test('a fractured modifier that was set to "remove" stays: it is kept, the review box says so, and the plan is made', () => {
   const h = loadUI();
-  h.import(['+32 to Dexterity (fractured)']); h.row('5034').role.value = 'junk';
+  h.import(['+32 to Dexterity (fractured)']); h.row('5034').role.value = 'junk'; addTarget(h);
   h.generate();
-  assert.match(h.element('#warn').textContent, /fractured modifier cannot be removed/);
-  assert.equal(h.calls.length, 0);
+  assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1);
+  assert.equal(h.row('5034').role.value, 'keep', 'the row shows what the plan does');
+  assert.match(h.element('#importreview').innerHTML, /<b>This mod is fractured, so it stays:<\/b> \+31–33 to Dexterity\. It is set to “keep”\./);
+  const C = h.calls[0]; assert.equal(C.start.mods.find(m => m.id === '5034').fractured, true); assert.deepEqual(JSON.parse(JSON.stringify(C.plan.keepers.map(k => k.id))), ['5034']); assert.equal(C.plan.junk.length, 0);
+  // With "I need at least 1 of my picks" the mod that stays anyway is none of the picks that are counted: one more is asked for.
+  const g = loadUI(); g.import(['+32 to Dexterity (fractured)']); g.row('5034').role.value = 'junk'; addTarget(g); addTarget(g, '5038'); g.element('#atleast').value = '1'; g.generate();
+  assert.equal(g.calls.length, 1); assert.equal(g.calls[0].atLeast, 2);
+  // Nothing else to do: it says so instead of asking for tags.
+  const k = loadUI(); k.import(['+32 to Dexterity (fractured)']); k.row('5034').role.value = 'junk'; k.generate();
+  assert.match(k.element('#warn').textContent, /^Nothing is left to do: every mod on your item is set to “keep” and no other is asked for\. To go on, set a mod to “remove” or “have it, want it better”, or pick a mod to add\.$/); assert.equal(k.calls.length, 0);
+  const none = loadUI(); none.generate(); assert.match(none.element('#warn').textContent, /^Tag the mods already on your item/);
 });
 
 test('Generate checks crafted caps on the starting and finished item separately', () => {
@@ -203,21 +218,69 @@ test('ambiguous rarity import remains blocked until one specific modifier is cho
   const h = loadUI();
   h.import(['18% increased Rarity of Items found']); addTarget(h);
   assert.equal(h.row('5057').role.value, 'none'); assert.equal(h.row('5058').role.value, 'none');
-  h.generate(); assert.match(h.element('#warn').textContent, /Resolve every imported line/);
+  h.generate(); assert.match(h.element('#warn').textContent, /Say which mod each line below is before Generate/);
   assert.equal(h.UI.resolveImportIssue(0, '5058'), true);
   assert.equal(h.row('5058').role.value, 'keep'); assert.equal(h.row('5057').role.value, 'none');
   h.generate(); assert.equal(h.calls.length, 1);
 });
 
-test('unknown imported lines are not fabricated or silently discarded', () => {
+test('a line that is in no list and has no side in the text: the player says which side it is on, or that it is no mod; it is never left out silently', () => {
   const h = loadUI();
   h.import(['42% increased Imaginary Luck']); addTarget(h);
   assert.equal(h.UI.selectedFinish().filter(m => m.role === 'keep').length, 0);
   h.shareReload();
-  assert.match(h.element('#warn').textContent, /Resolve every imported line/);
+  assert.match(h.element('#warn').textContent, /Say which mod each line below is before Generate/);
   assert.equal(h.calls.length, 0);
-  h.UI.resolveImportIssue(0, 'ignore'); h.generate();
+  assert.match(h.element('#importreview').innerHTML, /<option value="other:prefix">A prefix that the planner doesn't know<\/option><option value="other:suffix">A suffix that the planner doesn't know<\/option><option value="ignore">This line is no mod of the item<\/option>/);
+  assert.equal(h.UI.resolveImportIssue(0, 'other:suffix'), true); h.generate();
   assert.equal(h.calls.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].start.mods.filter(m => m.unknown).map(m => [m.id, m.type, m.fractured, m.name]))), [['unknown:0', 'suffix', false, '42% increased Imaginary Luck']]);
+  assert.match(h.element('#importreview').innerHTML, /42% increased Imaginary Luck — kept as a suffix that the planner doesn't know/);
+  // It goes through sharing with the item.
+  h.shareReload(); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].start.mods.filter(m => m.unknown).length, 1);
+  // "No mod of the item" leaves the line out, because the player said so.
+  const g = loadUI(); g.import(['42% increased Imaginary Luck']); addTarget(g); assert.equal(g.UI.resolveImportIssue(0, 'ignore'), true); g.generate();
+  assert.equal(g.calls.length, 1); assert.ok(!g.calls[0].start.mods.some(m => m.unknown));
+});
+
+test('an item with an unrevealed desecrated mod or a Forgemark on it is not planned from: the page says what to do first, and nothing can be skipped', () => {
+  const ring = Object.values(engine.BASES).find(b => b.name === 'Ring'), life = ring.mods.find(m => m.name === '+# to maximum Life' && !m.des), R = prng(7);
+  for (const [mods, said, shown] of [[[engine.sMod(life, 3), {unrevealed: true, type: 'suffix'}], /^Your item has an unrevealed desecrated mod\. Reveal it at the Well of Souls first \(that costs nothing\), then copy the item and paste it again\.$/, /! Desecrated Suffix <span class="legend">\(suffix · Desecrated\)<\/span> — not revealed yet: reveal it at the Well of Souls first, which costs nothing/],
+    [[engine.sMod(life, 3), {mark: 'greater', type: 'suffix'}], /^Your item has a Forgemark on it\. Reforge the item first, then copy it and paste it again: the planner can't plan from an item with a mark on it\.$/, /! Greater Forgemark <span class="legend">\(suffix\)<\/span> — a Forgemark: reforge the item first/]]) {
+    const h = loadUI(); h.paste(itemText(ring, {rarity: 'rare', mods}, 82, R), 'Ring'); h.tag('5037', 'add', 3);
+    assert.equal(h.UI.state().importIssues.length, 0); assert.match(h.element('#importreview').innerHTML, shown); assert.doesNotMatch(h.element('#importreview').innerHTML, /importresolve/);
+    h.generate(); assert.match(h.element('#warn').textContent, said); assert.equal(h.calls.length, 0);
+  }
+});
+
+test('the owner\'s ring, pasted as it is: no question, all six places taken, both fractured mods and the quality shown, and the suffix that the planner does not know stays', () => {
+  const h = loadUI(); h.paste(REAL.ring, 'Ring', 'custom');
+  // It was pasted on the Custom tab. An item that is already made is one to finish, so the Finish tab is open now, and the box says so.
+  assert.equal(h.context.mode, 'finish'); const review = () => h.element('#importreview').innerHTML, st = h.UI.state();
+  assert.match(review(), /Your item is already made, so this is now <b>Finish My Item<\/b>: the mods on it are set to “keep”\. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead<\/button>/);
+  assert.equal(st.importIssues.length, 0, 'nothing is asked'); assert.match(h.element('#pastemsg').textContent, /^Matched 5 modifier\(s\) as existing keepers, and 1 that the planner doesn't know stays on the item\. Review the item/);
+  assert.deepEqual(JSON.parse(JSON.stringify(st.importOthers)), [{line: 'Enemies in your Storms have -23(-25--15)% to all Elemental Resistances', type: 'suffix', fractured: true, crafted: false, des: false}]);
+  // Every mod as it was read: its side and tier, Fractured, Crafted, Desecrated, and what the quality acts on.
+  for (const line of [/✓ 18% increased Rarity of Items found <span class="legend">\(prefix · T1 · Fractured\)<\/span><\/li>/, /✓ \+107 to maximum Mana <span class="legend">\(prefix · T4 · 20% larger by the item&#39;s quality\)<\/span>/, /✓ 6% increased maximum Mana <span class="legend">\(prefix · T1 · Crafted · 20% larger by the item&#39;s quality\)<\/span>/,
+    /• Enemies in your Storms have -23% to all Elemental Resistances <span class="legend">\(suffix · T1 · Fractured\)<\/span> — the planner doesn't know this mod\. It stays on your item as it is\.<\/li>/, /✓ 18% increased Rarity of Items found <span class="legend">\(suffix · T1\)<\/span>/, /✓ 12% increased Cooldown Recovery Rate <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/,
+    /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/, /<p><b>This mod is fractured, so it stays:<\/b> Enemies in your Storms have -23% to all Elemental Resistances\. The plan goes around it\.<\/p>/]) assert.match(review(), line);
+  assert.doesNotMatch(review(), /importresolve|need a decision|can be more than one thing/);
+  assert.deepEqual(['5058', '5043', '5699', '5057', '5850'].map(id => [h.row(id).role.value, h.row(id).tier.value, h.row(id).fractured.checked, h.row(id).crafted.checked]), [['keep', '0', true, false], ['keep', '3', false, false], ['keep', '0', false, true], ['keep', '0', false, false], ['keep', '0', false, false]]);
+  // Everything is kept and nothing is asked for: that is said, not "tag the mods".
+  h.generate(); assert.match(h.element('#warn').textContent, /^Nothing is left to do: every mod on your item is set to “keep”/); assert.equal(h.calls.length, 0);
+  // The Rarity suffix is to become a Fire Resistance: a plan is asked for, from the item with all six mods on it.
+  h.tag('5057', 'junk'); h.tag('5037', 'add', 3); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1);
+  const C = h.calls[0], sides = side => C.start.mods.filter(m => m.type === side).length; assert.deepEqual([sides('prefix'), sides('suffix')], [3, 3]);
+  assert.deepEqual(JSON.parse(JSON.stringify(C.start.mods.filter(m => m.fractured).map(m => [m.id, m.type, !!m.unknown]))), [['5058', 'prefix', false], ['unknown:0', 'suffix', true]]);
+  assert.equal(C.start.mods.find(m => m.unknown).name, 'Enemies in your Storms have -23(-25--15)% to all Elemental Resistances'); assert.deepEqual(JSON.parse(JSON.stringify([C.plan.junk.map(m => m.id), C.plan.targets.map(m => m.id)])), [['5057'], ['5037']]);
+  // "Extra mods may stay" was not ticked. The fractured suffix that the planner does not know can never leave, so the plan allows for it.
+  assert.equal(h.element('#leftovers').checked, undefined); assert.equal(C.leftovers, true);
+  // Saved and loaded again, the item is whole.
+  h.shareReload(); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].start.mods.length, 6); assert.equal(h.calls[1].start.mods.filter(m => m.unknown && m.fractured).length, 1);
+  assert.match(review(), /• Enemies in your Storms have -23% to all Elemental Resistances/); assert.match(review(), /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/);
+  // The other way: the same text as a wish list for a new item. The planner can't ask for a mod it does not know, and says so.
+  const w = loadUI(); w.context.mode = 'custom'; vm.runInContext('importAsWish=true', w.context); w.paste(REAL.ring, 'Ring');
+  assert.equal(w.context.mode, 'custom'); assert.equal(w.row('5043').pick.checked, true); assert.match(w.element('#importreview').innerHTML, /• Enemies in your Storms have -23% to all Elemental Resistances/);
 });
 
 for (const status of ['Corrupted', 'Sanctified', 'Mirrored']) {

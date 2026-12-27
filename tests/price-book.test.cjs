@@ -48,6 +48,8 @@ test('the price list covers every orb, omen, bone and essence the engine can spe
   const {E, B} = make(), names = new Set(B.pricedNames());
   for (const o of [...Object.values(E.ORBS), ...Object.values(E.OMENS)]) if (o.n !== 'Exalted Orb' && o.n !== 'Essence') assert.ok(names.has(o.n), o.n);
   for (const n of ['Preserved Collarbone', 'Essence of the Body']) assert.ok(names.has(n), n);
+  // The three grades of Essence of Sorcery came into the data from the client's table; a tool without a price box could not be planned with.
+  for (const n of ['Lesser Essence of Sorcery', 'Essence of Sorcery', 'Greater Essence of Sorcery', 'Essence of Hysteria']) assert.equal(B.pricedTools().get(n), 'ess:' + n);
 });
 test('every tool that any step can use has a price box, with the kind the engine gives it: the Forgemark currencies too', () => {
   const {E, B} = make(), tools = B.pricedTools(), names = new Set(B.pricedNames()), missing = new Set();

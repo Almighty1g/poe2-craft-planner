@@ -92,7 +92,8 @@ function planDraw(M,s,step,st,seen,goes,id){
 // each; on, the one that a Forgemark goes on.
 function planStepFor(kept,item){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
-  const real=item.mods.map((x,k)=>x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
+  // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
+  const real=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
   // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
   const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   // (A rune that the plan takes to be in every item is no news to it.)
@@ -100,20 +101,43 @@ function planStepFor(kept,item){
   if(runes.length && !(C.runeSteps && runeSets(C).some(set=>set.length===runes.length && runes.every(r=>set.includes(r))))) return {outside:"runes"};
   if(simStateError({rarity:item.rarity,mods:stand},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
   // The item as it is, which the plan knows when the craft began with such a modifier; else with the plan's unknown one in its place.
-  const look=mods=>{ const st=at(mods), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
+  const look=(mods,more)=>{ const st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
   let x=look(real); const exact=!odd.length||!!x.own||x.done; if(!exact) x=look(stand);
   // The solver also calls an item dead when it has a modifier in a wanted one's place that the plan never meets. Lost is only one that is
   // dead with everything unwanted taken off that an orb can still take off.
   if(x.dead && solverPosition(M,at(stand.filter(m=>m.fractured||wanted(m))))===SOLVER_DEAD) x.own=kept.steps.get(solverKey(x.s));
+  // The item's own quality (a ring or amulet that has had catalysts; craft-engine.js, CATALYSTS). A wanted modifier that is asked for by
+  // value counts with it at a tier that then has the value: an item that is finished with its quality is finished. Any other item the
+  // plan takes without its quality and says so (counted: false): what a step leaves of quality is not documented, which is why the plan's
+  // own catalysts come last.
+  const byValue=m=>m.unrevealed||m.mark?null:M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number");
+  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
+  if(q && !x.done){
+    // (How much the quality acts on a modifier: what the item's own text says of it, "— 20% Increased", where it says so of any; else by the
+    // modifier's kind in the planner's list.)
+    const told=item.mods.some(o=>o.increased>0), acts=m=>{ const k=x.st.mods.indexOf(m), o=item.mods[k]; return told?(o&&o.increased)||0:(raw({id:m.id,side:m.type}).tags||[]).includes(q.tag)?q.pct:0; };
+    const has=(m,t)=>withQuality(tierFloor(raw({id:m.id,side:m.type}),m.ti),acts(m))>=t.flat.minValue;
+    // (One that has the value of itself at a better tier stands as that tier; one that no tier has without quality counts as the plan's own
+    // catalysts would make it count, and only where every such modifier on the item has its value.)
+    const as=x.st.mods.map(m=>{ const t=byValue(m); return t && t.strict>=0 && m.ti>t.strict && has(m,t)?sMod(raw({id:m.id,side:m.type}),t.strict,{crafted:!!m.crafted,fractured:!!m.fractured}):m; });
+    const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null);
+    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
+  }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
-  const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null; if(!own || step.kind==="mark"&&!on) return {outside:"unknown",position};
+  // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
+  // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
+  const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null;
+  const stranger=real.findIndex(m=>m.unknown && String(m.id).indexOf(UNKNOWN_MOD)===0 && !m.crafted && !m.des && (m.fractured?!M.leftovers:!M.btypes.some(b=>b.flag==="x" && b.side===m.type)));
+  if(!own || step.kind==="mark"&&!on) return stranger>=0?{outside:"stranger",by:stranger,position}:{outside:"unknown",position};
   const off=exact||x.dead?[]:odd.map(by=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([real[by]],t)))})).filter(o=>o.blocks.length);
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
   const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
   const goes="omen:whittle" in step.ledger?mods.map((m,k)=>k).filter(k=>levels[k]===low && !mods[k].fractured):null;
   const results=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id)||[...own.words].map((w,i)=>({chance:own.chances[i],what:kept.said[w],to:w?-1:own.id}));
   return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),
-    ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{})};
+    ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
+    // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
+    ...(q?{quality:Object.assign(says(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
 }
 const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
 const pvBig=x=>x[0].toUpperCase()+x.slice(1);
@@ -140,6 +164,8 @@ function pvExtras(p,named,short){
   for(const side of ["prefix","suffix"]){
     const o=p.others[side], kinds=["crafted","desecrated","fractured"].filter(k=>o[k]), n=o.plain+kinds.reduce((sum,k)=>sum+o[k],0);
     if(n) out.push(`${n} other ${side}${n>1?"es":""}${kinds.length?` (${n===1?kinds[0]:pvJoin(kinds.map(k=>o[k]+" "+k))})`:""}`);
+    // (One that the planner doesn't know and that can go. A fractured, crafted or desecrated one is among the others above.)
+    if(o.unknown) out.push(o.unknown>1?`${o.unknown} ${side}es that the planner doesn't know`:`1 ${side} that the planner doesn't know`);
   }
   return out.length?pvJoin(out):"nothing else";
 }
@@ -267,7 +293,8 @@ function pvItem(c){
   const rarity=pvBig(p.rarity), runes=(p.runes||[]).length?`; ${escapeHTML(pvJoin(p.runes))} socketed`:"";
   if(p.rarity==="normal") return "A fresh Normal base"+runes;
   if(p.pending>0) return `${rarity} item, partway through an Orb of Alchemy`+runes;
-  const mark=n=>escapeHTML(n)+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"");
+  // (needsQuality: at a tier that has the value asked for only with the quality that the plan's catalysts add at the end.)
+  const mark=n=>escapeHTML(n)+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"")+((p.needsQuality||[]).includes(n)?p.quality?" (with the quality)":" (only with the quality still to add)":"");
   return `${rarity} item with ${p.on.length?pvJoin(p.on.map(mark)):"none of your mods"}${runes}`;
 }
 // The two ways to give an item up: a step of the player's, not a currency.
@@ -328,6 +355,7 @@ const PV_UNSURE={
   before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence.")
     +(c.position.unrevealedWanted===false?" If the game doesn't allow it, reveal the mod first: that costs nothing.":""),
   whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
+  catalyst_quality:c=>`how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. The plan counts one for each 1%; guides say a catalyst adds 1 to 2%, so you may need fewer.`,
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
 // What can come out of the step on a card of one item, likeliest first. Results that read the same are told once, with their
@@ -443,6 +471,11 @@ function planNoneHTML(view,recipe){
   const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview"><h4>${title}</h4><p>${text}</p>`;
   if(plan.detail==="needs_a_rune_without_a_price") return box("Your picks need a rune",`They only fit on one item with a rune in it, and there's no price for ${escapeHTML(pvJoin(left))}. Type what ${left.length>1?"they cost":"it costs"} under My prices and the plan will include ${left.length>1?"them":"it"}.`)
     +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+  // A mod that was asked for by value (craft-engine.js, wantValue): only quality makes it that large here and the catalysts have no price; or
+  // nothing makes it that large.
+  if(plan.detail==="needs_quality_without_a_price") return box("Your value needs catalysts",`Only quality makes that mod as large as you asked for on this item, and there's no price for ${escapeHTML(pvJoin(left))}. Type what it costs under My prices and the plan will include it.`)
+    +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+  if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item).")+"</div>";
   if(plan.reason==="search-limited"){
     const time=plan.detail==="time", ways=[time&&view.longer?PV_LONGER:"","Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks.",
       time?"Close what keeps your PC busy, then press Generate again.":""].filter(Boolean);

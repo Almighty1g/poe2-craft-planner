@@ -238,7 +238,14 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(meta.rarity && !["magic","rare"].includes(meta.rarity)) return `The imported ${meta.rarity} item is not a Magic or Rare item supported by these finishing steps.`;
   if(meta.corrupted||meta.sanctified||meta.mirrored) return `This imported item is ${meta.corrupted?"corrupted":meta.sanctified?"sanctified":"mirrored"} and cannot use these crafting steps.`;
   if(meta.unidentified) return "Identify the item before importing its modifiers.";
-  const start=[...keepers,...junk], goal=[...keepers,...targets];
+  // (meta.unrevealed, meta.marks: how many Unrevealed Desecrated modifiers and Forgemarks the pasted item has. Nobody can say what
+  // either will be, so the item is planned from once it is revealed or reforged.)
+  if(meta.unrevealed) return "Your item has an unrevealed desecrated mod. Reveal it at the Well of Souls first (that costs nothing), then copy the item and paste it again.";
+  if(meta.marks) return "Your item has a Forgemark on it. Reforge the item first, then copy it and paste it again: the planner can't plan from an item with a mark on it.";
+  // meta.others: the modifiers of the item that the planner does not know, [{type, fractured, crafted, des}]. Each holds a place on
+  // its side; a fractured one is on the finished item too.
+  const others=(meta.others||[]).map((o,n)=>unknownMod(o.type||o.side,o,n));
+  const start=[...keepers,...junk,...others], goal=[...keepers,...targets,...others.filter(o=>o.fractured)];
   if(start.concat(targets).some(m=>m.unresolved)) return "Choose an actual tier for every selected modifier before Generate.";
   if(junk.some(m=>m.fractured)) return "A fractured modifier cannot be removed. Keep it or use a different item.";
   if(targets.some(m=>m.fractured)) return "Fractured marks an existing locked modifier; it cannot be promised for a new target.";
@@ -315,7 +322,7 @@ function craftLeagueKind(name){
 }
 // Essences and bones: the 1.0 client flags no essence or abyssal bone as Standard-only, so the whole kind is
 // available in both. A test checks every modelled essence and bone name against STANDARD_ONLY_NAMES.
-const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both",mark:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
+const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both",mark:"both",cat:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
 // Every modelled tool has an explicit disposition: ORBS/OMENS entries carry av, essences and bones use their kind.
 // Anything unclassified returns undefined and is treated as unavailable in every league (fail closed).
 function toolAvailability(ledgerKey){
@@ -542,7 +549,7 @@ function sMod(mod,ti,extra){
   return Object.assign({id:mod.id,type:mod.type,ti,tierIdx:ti,groups:[...(mod.groups||[])],tags:[...(mod.tags||[])],
     des:!!mod.des,crafted:!!mod.crafted,fractured:!!mod.fractured,faction:mod.faction||null,
     name:mod.tiers&&mod.tiers[ti]?mod.tiers[ti].val:mod.name,
-    source:mod.source||null},extra||{});
+    source:mod.source||null},mod.unknown?{unknown:true}:{},extra||{});      // (unknown: one that the planner does not know stays that, unknownMod)
 }
 function simTier(t){ return Number.isInteger(t.tierIdx)?t.tierIdx:Number.isInteger(t.ti)?t.ti:0; }
 function simSatisfies(x,t){
@@ -615,7 +622,73 @@ function rollFrom(tab,st,cap,R){
 // fresh Normal base (needs a base price).  rebuy: put the item aside and take another item like the one the craft
 // started from (needs that item's price).  desecrate: a bone adds an Unrevealed Desecrated modifier.  reveal: the
 // Well of Souls turns it into the desecrated modifier asked for, or into another one (see craftSpec).
-const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge","socket"];
+const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge","socket","quality"];
+// ---------- Quality on rings and amulets (catalysts) ----------
+// Glossary, Quality: "up to a default maximum of 20%. ... Rings and Amulets have a number of possible quality types
+// that provide bonuses to specific modifiers on the item." A catalyst: "Adds quality that enhances Life modifiers on
+// a ring or amulet / Replaces other quality types" (thirteen of them; the game's own table gives each one tag, and
+// says that the quality works on explicit and implicit modifiers that carry it). Essence of the Breach: "+20% to
+// Maximum Quality".
+//
+// Each 1% of quality makes the values of those modifiers 1% larger, and each number is rounded down. The item's own text
+// says how much ("— 20% Increased" at the end of the line in braces of a modifier that the quality acts on), and the game's
+// window shows the larger numbers: on four items of patch 1.0.1, +107 shows as +128 and 6% as 7% at 20%; 46% as 64%, +3 as
+// +4, "4 to 68" as "5 to 95" and "18 to 30" as "25 to 42" at 40%. It acts on fractured, crafted and desecrated modifiers
+// like on any other. (The copied text itself has the roll without the quality, in the tier's own range.)
+// Not confirmed, and how the planner takes it: how much quality one catalyst adds (guides say 1 to 2%, more on
+// low-level items; counted as 1%, the least, so the plan never buys too few); whether crafting leaves quality on the
+// item (the plan applies it last, so nothing rests on that).
+const CATALYSTS={life:"Flesh Catalyst",mana:"Neural Catalyst",defences:"Carapace Catalyst",physical:"Uul-Netol's Catalyst",
+  fire:"Xoph's Catalyst",cold:"Tul's Catalyst",lightning:"Esh's Catalyst",chaos:"Chayula's Catalyst",attack:"Reaver Catalyst",
+  caster:"Sibilant Catalyst",speed:"Skittering Catalyst",attribute:"Adaptive Catalyst",minion:"Necrotic Catalyst"};
+const QUALITY_MAX=20, QUALITY_PER_CATALYST=1, MAX_QUALITY_GROUP="LocalMaximumQuality";
+function takesCatalysts(base){ return !!base && !base.jewel && /\b(ring|amulet)\b/i.test(base.name); }
+// The most quality an item takes: 20%, and 20% more with "+20% to Maximum Quality" on it.
+function qualityMax(mods){ return QUALITY_MAX+(mods.some(m=>(m.groups||[]).includes(MAX_QUALITY_GROUP))?20:0); }
+// The lowest value a tier of a modifier can roll, for a modifier whose text has one number ("+# to maximum Life",
+// "+# to Level of all Spell Skills"); null for any other.
+function tierFloor(raw,ti){
+  if(!raw || !raw.tiers[ti] || (raw.name.match(/#/g)||[]).length!==1) return null;
+  const pattern=raw.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace("#","(-?[\\d.]+)(?:–-?[\\d.]+)?");
+  const found=new RegExp("^"+pattern+"$").exec(raw.tiers[ti].val);
+  return found?parseFloat(found[1]):null;
+}
+// A value as it is with quality: 1% larger per 1% of quality, rounded down.
+function withQuality(value,percent){ return Math.floor(value*(100+percent)/100+1e-9); }
+// A wanted modifier that is asked for by value ("+4 or more to Level of all Spell Skills"): the wanted modifier for
+// planContext. Its tier is the lowest tier that has the value without quality; when no tier has it, quality has to
+// make up the difference (valueNeedsQuality), and the tier named is the best one.
+function wantValue(raw,minValue,extra){
+  let strict=-1; raw.tiers.forEach((t,k)=>{ const f=tierFloor(raw,k); if(f!=null && f>=minValue) strict=k; });
+  return Object.assign(flatten(raw,strict<0?0:strict),{minValue,name:raw.name.replace("#",minValue+" or more")},strict<0?{valueNeedsQuality:true}:{},extra||{});
+}
+// What quality can do for this craft, or null when no wanted modifier is asked for by value.
+//   tag, tool    the catalyst the plan uses (null: none helps), percent: the quality it brings the item to (its
+//                maximum: 20%, or 40% when "+20% to Maximum Quality" is a must of the craft), count: how many
+//                catalysts that is counted as
+//   tiers        per wanted modifier asked for by value (key: id and side): strict, the lowest tier that has the
+//                value without quality (-1: none), and loose, the lowest tier that has it with the quality (-1: none)
+// One kind of quality is on an item at a time. The plan uses the catalyst the caller names (C.qualityTag), else the
+// one that helps the most wanted modifiers.
+function craftQuality(C){
+  if(C.qualityPlan!==undefined) return C.qualityPlan;
+  const asked=(C.targets||[]).filter(t=>!t.des && typeof t.minValue==="number").map(t=>({t,raw:C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type)}))
+    .filter(x=>x.raw && tierFloor(x.raw,0)!=null);
+  if(!asked.length) return C.qualityPlan=null;
+  const isMust=t=>t.must!=null?!!t.must:!!t.isKeeper;
+  const percent=QUALITY_MAX+((C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP) && isMust(t))?20:0);
+  const lowest=(raw,ok)=>{ let k=-1; raw.tiers.forEach((t,i)=>{ if(ok(tierFloor(raw,i))) k=i; }); return k; };
+  const strictOf=x=>lowest(x.raw,f=>f>=x.t.minValue);
+  const looseOf=(x,tag)=>(x.raw.tags||[]).includes(tag)?lowest(x.raw,f=>withQuality(f,percent)>=x.t.minValue):-1;
+  let tag=null;
+  if(takesCatalysts(C.base)){
+    const helps=g=>asked.filter(x=>looseOf(x,g)>strictOf(x)).length, needs=g=>asked.filter(x=>strictOf(x)<0 && looseOf(x,g)>=0).length;
+    const kinds=Object.keys(CATALYSTS);
+    tag=C.qualityTag&&CATALYSTS[C.qualityTag]?C.qualityTag:kinds.filter(g=>helps(g)>0).sort((a,b)=>needs(b)-needs(a) || helps(b)-helps(a) || kinds.indexOf(a)-kinds.indexOf(b))[0]||null;
+  }
+  const tiers=new Map(asked.map(x=>[x.t.id+"|"+x.t.type,{strict:strictOf(x),loose:tag?Math.max(strictOf(x),looseOf(x,tag)):strictOf(x)}]));
+  return C.qualityPlan={tag,tool:tag?CATALYSTS[tag]:null,percent,count:Math.ceil(percent/QUALITY_PER_CATALYST),tiers};
+}
 // ---------- Forgemarks ----------
 // Glossary, Forgemarks: "Forgemarks are unfinished Modifiers ... Reforging the item ... will transform each Forgemark
 // into a new Fractured Modifier from the pool of Modifiers that could normally appear on the item", "Greater
@@ -670,6 +743,16 @@ const DES_UNREVEALED="desecrated:unrevealed", DES_OTHER="desecrated:other";
 const desStandIn=(id,side,extra)=>Object.assign({id,type:side,ti:0,tierIdx:0,groups:[],tags:[],des:true,crafted:false,fractured:false,faction:null,source:null},extra);
 function desUnrevealed(side,lord,minLvl){ return desStandIn(DES_UNREVEALED,side,{unrevealed:true,lord:lord||null,minLvl:minLvl||0,name:"Unrevealed Desecrated modifier"}); }
 function desOther(side){ return desStandIn(DES_OTHER,side,{unknown:true,name:"a desecrated modifier that was not asked for"}); }
+// A third one: a modifier of an item in the player's hand that the planner does not know, a line of the item's text that is in
+// no list of this base. It holds a slot on its side and is fractured, crafted or desecrated as the text says. Its level, its group
+// and its tags are not known: Omen of Whittling is refused while one that can go is on the item (craftSpec, as for the two above),
+// and it is taken to be in no other modifier's way. (flags: {fractured, crafted, des, name: the line}; n keeps two of them apart.)
+const UNKNOWN_MOD="unknown:";
+function unknownMod(side,flags,n){
+  const f=flags||{};
+  return {id:UNKNOWN_MOD+(n||0),type:side,ti:0,tierIdx:0,groups:[],tags:[],des:!!(f.des||f.desecrated),crafted:!!f.crafted,fractured:!!f.fractured,faction:null,source:null,
+    unknown:true,name:f.name||"a modifier that the planner does not know"};
+}
 // ---------- the Mark of the Abyssal Lord ----------
 // Essence of the Abyss puts "Bears the Mark of the Abyssal Lord" on a Rare item, as a prefix or a suffix (the client's
 // table of outcomes has the same weight for both: CLIENT_FACTS.weightedEssences). Glossary: "Desecrating an item with the Mark of the Abyssal Lord modifier always
@@ -789,6 +872,14 @@ function craftSpec(C,st,a,keep){
       // With the omen a second set of three is taken to be as likely to hold the modifier as the first.
       const hit=!possible?0:a.echoes?1-(1-C.desChance)*(1-C.desChance):C.desChance;
       return {rarity:st.rarity,remove:{fixed:hidden},add:{options:[[hit,asked],[1-hit,desOther(hidden.type)]].filter(o=>o[0]>0)}};
+    }
+    case "quality": {
+      // Catalysts, as many as bring the item's quality of that kind to the percentage named.
+      if(!takesCatalysts(C.base) || !CATALYSTS[a.tag] || CATALYSTS[a.tag]!==a.tool) return {refusal:"catalyst_not_for_item"};
+      const have=st.quality&&st.quality.tag===a.tag?st.quality.pct:0;
+      if(!(a.to>have)) return {refusal:"quality_already_there"};
+      if(a.to>qualityMax(st.mods)) return {refusal:"quality_above_maximum"};
+      return {rarity:st.rarity,quality:{tag:a.tag,pct:a.to}};
     }
     case "mark": {
       const tools=markToolsFor(C.base), grade=MARK_GRADES[a.grade];
@@ -914,10 +1005,11 @@ function craftDraw(C,st,a,R,keep){
     }
   }
   const result={rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
-  return spec.clear||spec.reset||spec.again||spec.socket||spec.pending!=null?craftExtras(result,spec):result;
+  return spec.clear||spec.reset||spec.again||spec.socket||spec.quality||spec.pending!=null?craftExtras(result,spec):result;
 }
 // The parts of a result that only the newer actions have.
 function craftExtras(result,spec){
+  if(spec.quality) result.quality=spec.quality;
   if(spec.clear) result.cleared=true;
   if(spec.reset) result.reset=true;
   if(spec.again) result.again=spec.again;
@@ -945,6 +1037,8 @@ function craftPrecheck(C,st,a){
   }
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
   if(a.kind!=="mark" && a.kind!=="reforge" && st.mods.some(m=>m.mark)) return "forgemarks_first";
+  // Quality is the last thing done to an item: whether any other step leaves it on the item is not documented.
+  if(a.kind!=="quality" && st.quality && st.quality.pct>0) return "quality_is_last";
   const needs=ORB_RARITY[a.kind];
   if(needs){
     if(!needs.includes(st.rarity)) return "wrong_rarity_for_orb";
@@ -1002,6 +1096,10 @@ const CRAFT_REFUSAL_TEXT={
   already_marked:"A Forgemark cannot be applied to a Forgemark.",
   mark_not_planned_on_this_modifier:"The planner does not place a Forgemark on a crafted or desecrated modifier.",
   nothing_to_reforge:"There is no Forgemark on the item to reforge.",
+  catalyst_not_for_item:"Catalysts add quality to rings and amulets, each kind with its own catalyst.",
+  quality_already_there:"The item already has that much quality of this kind.",
+  quality_above_maximum:"The item does not take that much quality: 20% at most, 40% with \"+20% to Maximum Quality\" on it.",
+  quality_is_last:"The planner applies quality last: whether another step leaves it on the item is not documented.",
   forgemarks_first:"With a Forgemark on the item the planner only marks and reforges: what else such an item takes is not documented.",
   essence_needs_room_on_its_side:"The essence's modifier needs a slot on its own side: that side is full, and the removal is not named to come from it.",
   essence_above_item_level:"The essence's modifier is above the item's level, and this craft is set to keep essences within it.",
@@ -1017,7 +1115,7 @@ const CRAFT_REFUSAL_TEXT={
   omen_not_for_this_bone:"The lich omens are for the desecration of weapons and jewellery, and are not planned with a Gnawed bone.",
   nothing_to_reveal:"There is no Unrevealed Desecrated modifier on the item.",
   reveal_needs_a_chance:"The planner reveals only when the craft names the desecrated modifier it wants and the chance that a reveal offers it.",
-  unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of this desecrated modifier is not known.",
+  unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of one modifier on this item is not known: a desecrated one that is not revealed or was not asked for, or one that the planner does not know.",
   rune_already_socketed:"This rune is in the item already, and an item takes one of it.",
   no_room_for_a_socket:"Artificer's Orbs give body armour and two-handed weapons two Augment Sockets and every other weapon or armour one.",
   no_start_price:"Buying the starting item again needs its price.",
@@ -1027,7 +1125,7 @@ const CRAFT_REFUSAL_TEXT={
 function craftOutcomes(C,st,a,keep){
   const refusal=craftRefusal(C,st,a,keep);
   if(refusal) throw Object.assign(new Error(`${a.kind}: ${CRAFT_REFUSAL_TEXT[refusal]||refusal}`),{code:refusal});
-  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.again||spec.socket||spec.pending!=null;
+  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.again||spec.socket||spec.quality||spec.pending!=null;
   const make=(p,removed,added,fractured)=>{ const r={p,rarity:spec.rarity,removed,added,fractured}; return extra?craftExtras(r,spec):r; };
   if(spec.fracture) return spec.fracture.pool.map(m=>make(1/spec.fracture.pool.length,null,null,m));
   const removals=craftRemovals(spec), out=[];
@@ -1058,6 +1156,8 @@ function craftResultRunes(st,result){
 function craftResultState(st,result){
   const next=Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
   if(st.runes) next.runes=craftResultRunes(st,result);
+  if(result.quality) next.quality={tag:result.quality.tag,pct:result.quality.pct};
+  if(result.reset||result.again) delete next.quality;
   if(result.reset) next.corrupted=next.sanctified=next.mirrored=false;
   if(result.again){ next.corrupted=!!result.again.corrupted; next.sanctified=!!result.again.sanctified; next.mirrored=!!result.again.mirrored; }
   if(result.pending>0){ next.pending=result.pending; if(result.owed) next.owed=result.owed; else delete next.owed; }
@@ -1133,6 +1233,10 @@ function craftMenu(C){
     menu.push({kind:"reveal",echoes:false,ledger:{}},{kind:"reveal",echoes:true,ledger:{"omen:ab_echoes":1}});
     menu.push({kind:"annul",side:"des",ledger:{"orb:annul":1,"omen:ab_light":1}});
   }
+  // Quality: the catalysts of the kind this craft uses (craftQuality), as many as bring the item to the quality it
+  // plans with. Only a craft that asks for a modifier by value has the step.
+  const quality=craftQuality(C);
+  if(quality && quality.tag) menu.push({kind:"quality",tag:quality.tag,to:quality.percent,tool:quality.tool,ledger:{["cat:"+quality.tool]:quality.count}});
   // Forgemarks: one mark step per grade this base has a currency for (the modifier to mark is chosen per item, see
   // craftMarkActions), and the Reforge, which costs nothing.
   const marks=markToolsFor(C.base);
@@ -1469,7 +1573,8 @@ function policyAction(C,policy,st,rt){
   return {stageId:"validate",kind:"terminal",status:"failed",reason:"incomplete_policy"};
 }
 
-function simSnapshot(st){ return Object.assign(st.runes?{runes:st.runes.slice()}:{},{rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{}); }
+function simSnapshot(st){ return Object.assign(st.runes?{runes:st.runes.slice()}:{},{rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{},
+  st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{}); }
 function simStopReason(opts){
   if(opts.signal && opts.signal.aborted) return "cancelled";
   if(opts.deadline && (opts.now||Date.now)()>=opts.deadline) return "deadline";
@@ -1505,6 +1610,7 @@ function* simTrialSteps(C,S,R,opts){
     if(simStateError({rarity:result.rarity,mods},runes?runeLimits(C,runes):C.cap)) return finish("failed","illegal_result_state");
     for(const [k,q] of Object.entries(a.ledger||{})){ counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); }
     st.rarity=result.rarity; st.mods=mods; if(runes) st.runes=runes;
+    if(result.quality) st.quality={tag:result.quality.tag,pct:result.quality.pct}; else if(result.reset||result.again) delete st.quality;
     if(result.pending!=null){ st.pending=result.pending; st.owed=result.pending>0?result.owed||null:null; }
     if(result.reset){ st.corrupted=st.sanctified=st.mirrored=false; st.pending=0; st.owed=null; rt.replUsed=false; }
     if(result.again){ st.corrupted=!!result.again.corrupted; st.sanctified=!!result.again.sanctified; st.mirrored=!!result.again.mirrored; st.pending=0; st.owed=null; rt.replUsed=false; }
@@ -1755,7 +1861,9 @@ function buildPolicyPlan(C, result){
 // Compatibility entry points also use the shared simulator/policy; no separate analytic recipe exists.
 function planContext(base, keepers, junk, targets, itemLvl, rarity, mode, opts){
   const ordinary=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(m=>Object.assign({},m,{isKeeper:true})));
-  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx))},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode,opts);
+  // opts.others: modifiers of the starting item that the planner does not know (unknownMod), [{type, fractured, crafted, des, name}].
+  const others=(opts&&opts.others||[]).map((o,n)=>unknownMod(o.type||o.side,o,n));
+  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx)).concat(others)},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode,opts);
   C.plan={keepers,junk,targets,itemLvl:C.itemLvl,rarity}; C.desTargets=keepers.concat(targets).filter(m=>m.des);
   return C;
 }
