@@ -972,7 +972,7 @@ function planAnswerHTML(recipe,desecration,shopping){
 function solveCraft(ctx,signal,told,room){
   let halt=()=>{}, ended=false; const stop=()=>{ ended=true; halt(); };
   const here=async()=>{ const run=planDrive(planForPageWork(ctx,await room),told); halt=run.stop; if(ended) run.stop(); if(signal) signal.addEventListener("abort",run.stop,{once:true});
-    return run.done.then(view=>{ if(signal&&signal.aborted) return null; const {plan}=view, kept=plan.ok?planKeep(plan):null, check=plan.ok?planDrive(planCheckWork(Object.assign({},plan)),null,10):null; delete plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x)),checked:check?check.done:Promise.resolve(null),close:()=>{ if(check){ check.done.catch(()=>{}); check.stop(); } }}); }); };
+    return run.done.then(view=>{ if(signal&&signal.aborted) return null; const {plan}=view; if(plan.ok) plan.solution=solverSlim(plan.solution); const kept=plan.ok?planKeep(plan):null, check=plan.ok?planDrive(planCheckWork(Object.assign({},plan)),null,10):null; delete plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x)),checked:check?check.done:Promise.resolve(null),close:()=>{ if(check){ check.done.catch(()=>{}); check.stop(); } }}); }); };
   if(typeof Worker==="undefined"||!ctx.recipe) return {answer:here(),stop};
   const answer=new Promise(resolve=>{
     let worker, over=false, last=1, checked; const asked=new Map(), later=new Promise(give=>{ checked=give; });

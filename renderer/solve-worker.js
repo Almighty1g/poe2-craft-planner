@@ -15,7 +15,9 @@ onmessage=e=>{
     C.league=league; if(args.desTargets) C.desTargets=args.desTargets; if(args.plan) C.plan=args.plan;
     search=planDrive(planForPageWork(C,options),word=>postMessage({id,word}),100);
     search.done.then(({plan,sim,check,html})=>{
-      const {solution,...shown}=plan; postMessage({id,solved:{plan:shown,sim,check,html}}); if(!plan.ok) return; kept=planKeep(plan);
+      const {solution,...shown}=plan; postMessage({id,solved:{plan:shown,sim,check,html}}); search=null; if(!plan.ok) return;
+      // (From here on only what the plan does is needed, not what it could have done: that frees most of the memory.)
+      plan.solution=solverSlim(solution); kept=planKeep(plan);
       planDrive(planCheckWork(plan),null,20).done.then(checked=>{ if(checked) postMessage({id,checked}); },()=>{});
     }).catch(error=>postMessage({id,error:String(error&&error.message||error)}));
   }catch(error){ postMessage({id,error:String(error&&error.message||error)}); }

@@ -12,7 +12,7 @@
 // 8. A base where one group holds most of the weight.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {createEngine, planItem, prng, pick, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, ringCraft, GUARD, agrees, MACE, maceCraft, stepsOf} = require('./support/solver-kit.cjs');
+const {flatOf, createEngine, planItem, prng, pick, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, ringCraft, GUARD, agrees, MACE, maceCraft, stepsOf} = require('./support/solver-kit.cjs');
 
 // ---------- 1. the acceptance example ----------
 
@@ -564,6 +564,14 @@ test('the costs of a plan group by group are those of all equations at once: gro
     for (const g of groups) sizes[g.m === 1 ? 'one' : g.m <= 40 ? 'few' : g.m < 1200 ? 'many' : 'large']++;
   }
   assert.ok(Object.values(sizes).every(k => k > 5) && never > 50 && rare > 500, `${JSON.stringify(sizes)}, ${never} never end and ${rare} hardly ever, of ${looked}`);
+});
+
+test('a search that begins with costs which are too low is not caught in a plan that goes round for ever', () => {
+  // A and B: a cheap step from each to the other, and a dear one that ends half the time and leads to the other one else. The costs it is given (5 for both) are none of any plan: by them
+  // the cheap steps look best, and then neither place sees an end. Worked out by hand: the dear step in both, V = 10 + V / 2.
+  const E = createEngine(), flat = flatOf(E, [[[0, [[1, 1]]], [1, [[2, 0.5], [1, 0.5]]]], [[0, [[0, 1]]], [1, [[2, 0.5], [0, 0.5]]]], []]), steps = [{kind: 'x', ledger: {cheap: 1}}, {kind: 'x', ledger: {dear: 1}}];
+  const G = {flat, menu: steps, done: Uint8Array.of(0, 0, 1), safe: Uint8Array.of(1, 1, 1), through: new Uint8Array(3), first: null, start: 0, base: Int32Array.of(0, 1, 2), M: {}, C: {p: k => k === 'cheap' ? 1 : 10}, step: () => null};
+  for (const opts of [{upper: Float64Array.of(5, 5, 0)}, {upper: Float64Array.of(Infinity, Infinity, 0)}, {}]) { const S = E.solverSolve(G, null, opts); assert.deepEqual([S.certain, S.converged], [true, true], JSON.stringify(opts)); assert.ok(Math.abs(S.expected - 20) < 1e-9 && Math.abs(S.V[1] - 20) < 1e-9, `${S.expected}`); assert.deepEqual([flat.entry(S.taken[0]), flat.entry(S.taken[1])], [1, 1]); }
 });
 
 test('positions that only pass on can be left out of the equations: on random chains, each step with a price, the costs are the same either way', () => {

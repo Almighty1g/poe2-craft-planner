@@ -1284,7 +1284,7 @@ function* solverLevelWork(G,opts){
   opts=opts||{}; const M=solverLines(G.M,opts.lines,opts.rolls), {notes}=M, {menu:plain,whittles,parts,keys}=G, menu=plain.concat(whittles), B=keys.length, room=opts.room||G.room||new SolverRoom(); if(!room.holds(SOLVER_BEGIN)) return new SolverLevelGraph({C:G.C,M,G,menu,limited:"memory",positions:0,came:0,room,made:{}});
   let rollAt=menu.findIndex(a=>a.kind==="roll"); if(rollAt<0) rollAt=menu.push({kind:"roll",ledger:{}})-1;
   const clock=opts.now||Date.now, began=clock(), until=opts.maxMs>0?began+opts.maxMs:Infinity, maxStates=opts.maxStates||Infinity; let ordinary=0, limited=false;
-  const base=new SolverList(Int32Array,room), note=new SolverList(Int32Array,room), flat=new SolverFlat(room), had=new Uint8Array(B); let at=new SolverPairs(room);
+  const base=new SolverList(Int32Array,room), note=new SolverList(Int32Array,room), had=new Uint8Array(B); let flat=new SolverFlat(room), at=new SolverPairs(room);
   // What is known of every item of G: the list of its unwanted modifiers, the cut of the levels, and whether the omen can be used there at all: on
   // a Rare item with nothing on it whose level is not known.
   const none=notes.listOf([]), lists=new Array(B), cuts=new Array(B), open=new Uint8Array(B), stateOf=b=>solverOfKey(M,keys[b]); let dead=-1;
@@ -1410,7 +1410,9 @@ function* solverLevelWork(G,opts){
     return Array.from(order,j=>by.get(j)||"nothing changes");
   };
   const H=new SolverLevelGraph({C:G.C,M,G,menu,base:places,note:marks,find,words,hidden,flat,done,through,start,limited,positions:ordinary,leftOut:G.leftOut,whittles,marksPerItem:G.marksPerItem,abyss:G.abyss,room,gone:null,made:{}});
-  { let whole=true; for(let i=0;i<N;i++) if(places[i]>=0 && !G.safe[places[i]]){ whole=false; break; } if(whole){ H.safe=new Uint8Array(N).fill(1); H.first=null; } else Object.assign(H,yield* solverSafeWork(flat,done,null,null,true)); } return H;
+  { let whole=true; for(let i=0;i<N;i++) if(places[i]>=0 && !G.safe[places[i]]){ whole=false; break; } if(whole){ H.safe=new Uint8Array(N).fill(1); H.first=null; } else Object.assign(H,yield* solverSafeWork(flat,done,null,null,true)); }
+  // (The graph has its steps. The functions above must not keep them from going when somebody makes a lighter copy of a plan, solverSlim.)
+  flat=null; return H;
 }
 const SOLVER_NO_NOTE=[[0,1]];
 // Omen of Whittling, the search with levels (solverWithOmen). It is made when the omen could save anything at all (LEAST: one part in 100,000), with a limit of time when it could save one part in a hundred (WORTH). How many items it
@@ -1659,6 +1661,14 @@ function* solverRoundsWork(G,priceOf,opts,take){
     unsure=!(yield* solverGroupsWork(V,own,rows.from,rows.end,rows.to,rows.p,rows.price,rows.over,0));
     for(const i of passed) V[i]=price(cu[i])+flat.mean(cu[i],V); for(const i of live) if(!(V[i]>=0 && V[i]<=SOLVER_MOST)) V[i]=Infinity;
   };
+  // Where the costs that it began with were none of a plan in this graph (opts.upper: an orb's chances differ a little by what a note says), the first plan can go round for ever among some
+  // places, and none of them finds a way out by looking at the costs of the others. So each of them takes a step that can lead to a place from which the plan ends, or to one that has
+  // such a step already: then it ends from all of them. Returns whether there were any.
+  const mend=()=>{
+    let left=live.filter(i=>V[i]===Infinity); if(!left.length) return false; const good=Uint8Array.from(V,v=>v<Infinity?1:0);
+    for(let before=-1;left.length && left.length!==before;){ before=left.length; left=left.filter(i=>{ for(const [a,n] of ranges(i)) for(let u=a;u<a+n;u++) if(ok(u) && flat.some(u,good)){ cu[i]=u; good[i]=1; return false; } return true; }); }
+    return true;
+  };
   // One pass over places, cheapest to finish first: each takes its cheapest step given the costs so far and
   // its own cost is lowered to match. Costs only ever go down, and never below those of the best plan. Returns how many places take another step than before.
   // (Over the numbers a to b of order, so that a long pass can be broken off.)
@@ -1688,7 +1698,7 @@ function* solverRoundsWork(G,priceOf,opts,take){
   try{
     if(opts.upper && passes) yield* pass();
     for(;;){
-      rounds++; yield {what:"solve",round:rounds}; const t0=trace?clock():0; yield* exact(); const t1=trace?clock():0, value=V[G.start];
+      rounds++; yield {what:"solve",round:rounds}; const t0=trace?clock():0; yield* exact(); if(rounds===1 && mend()) yield* exact(); const t1=trace?clock():0, value=V[G.start];
       // (No round is dearer than the one before, but for what the arithmetic cannot hold. Then the plan before it is the answer, and nothing is claimed.)
       if(held && !(value<=held.value*(1+1e-6))){ cu.set(held.cu); V.set(held.V); break; }
       if(value<Infinity){ if(!held) held={cu:new Uint32Array(N),V:new Float64Array(N)}; held.value=value; held.cu.set(cu); held.V.set(V); }
@@ -1696,7 +1706,7 @@ function* solverRoundsWork(G,priceOf,opts,take){
       // end the search (otherwise two plans of the same cost could be swapped for ever).
       let total=0, open=0; for(const i of live) if(V[i]<Infinity) total+=V[i]; else open++;
       stalled=open<unknown || before-total>1e-9*total?0:stalled+1; before=open<unknown?total:Math.min(before,total); unknown=Math.min(unknown,open);
-      if(stalled>=2){ converged=!unsure; break; }
+      if(stalled>=2){ converged=!unsure && value<Infinity; break; }
       // (opts.grace: the first plan is a poor one, and most of the work is to find it. The rounds after that are quick, so they get
       // this part of the time that it took, even when there is none left.)
       if(rounds===1 && opts.grace){ const now=clock(); until=Math.max(until,now+opts.grace*(now-began)); }
@@ -1704,7 +1714,7 @@ function* solverRoundsWork(G,priceOf,opts,take){
       // craft are short, and one of the early ones can take off half of the cost or more.)
       if(rounds>=(opts.maxRounds||200)) break; { const now=clock(); if(now>=until && !(now<began+opts.more && value<0.99*last)) break; }
       let switched=passes?yield* pass():0; if(trace) trace.push({round:rounds,exactMs:t1-t0,passMs:clock()-t1,value,switched});
-      if(!switched){ converged=!unsure && passes>0; if(held) V.set(held.V); break; }        // no place found a cheaper step: these exact costs are the answer
+      if(!switched){ converged=!unsure && passes>0 && value<Infinity; if(held) V.set(held.V); break; }        // no place found a cheaper step: these exact costs are the answer
       for(let k=1;k<passes && switched;k++) switched=yield* pass(); last=value;
     }
   }catch(e){ if(e!==SOLVER_STOP && e!==SOLVER_FULL || !held) throw e; stopped=e; cu.set(held.cu); V=held.V; }
@@ -1723,9 +1733,9 @@ function solverChoice(G,taken){
 }
 // The solution R without the steps that it does not take. It still says what is done on every item, and what can come of that, in a third to a tenth of the room.
 function solverSlim(R){
-  const {flat}=R, N=flat.places, slim=new SolverFlat(new SolverRoom(Infinity)), taken=new Uint32Array(N).fill(SOLVER_NONE), to=[], p=[]; if(flat.steps<20000) return R;
+  const {flat}=R, N=flat.places, slim=new SolverFlat(new SolverRoom(Infinity)), taken=new Uint32Array(N).fill(SOLVER_NONE), to=[], p=[]; if(flat.steps<20000 || R.slim) return R;
   for(let i=0;i<N;i++){ const u=R.taken[i]; if(u===SOLVER_NONE){ slim.open(i,0); continue; } to.length=p.length=0; flat.each(u,(j,q)=>{ to.push(j); p.push(q); }); slim.open(i,1); taken[i]=slim.add(flat.entry(u),to,p,0,to.length,flat.again(u)); }
-  slim.close(); const S=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{flat:slim,taken,made:{read:new Map()}}); S.choice=solverChoice(S,taken); return S;
+  slim.close(); const S=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{flat:slim,taken,made:{read:new Map()},slim:true}); S.choice=solverChoice(S,taken); return S;
 }
 // Solves V(i) = over(i) (price(i) + sum of p V(j)) for the positions ids, with the values of all others given (over(i) is 1 / (1 - the chance to stay), which is in no
 // sum; the results of ids[x] are the entries from[x] to end[x] of to and p). Most positions lead on and never come back. So each group of positions that lead back to each
