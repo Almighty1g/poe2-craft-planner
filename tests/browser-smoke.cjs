@@ -92,7 +92,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator(`#cb_${id}`).check();
     }
     await page.locator('#go').click();
-    await page.locator('#cancelsim').waitFor({state: 'visible', timeout: 3000});
+    await page.locator('#stopsim').waitFor({state: 'visible', timeout: 3000});
   }
   try {
     browser = await chromium.launch({headless: true, executablePath, args: ['--no-sandbox']});
@@ -241,14 +241,15 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.match(await generated(), /average cost, from the item you have/);
     });
 
-    await check('Cancel stays responsive and the settled old run cannot overwrite the cancellation', async () => {
+    await check('while a big craft is searched the page says how far it is, and Stop shows the best plan so far, marked as that', async () => {
       await expensiveCraft();
-      const before = Date.now();
-      await page.locator('#cancelsim').click({timeout: 2000});
-      assert(Date.now() - before < 2000, 'Cancel did not respond within two seconds');
-      await page.waitForFunction(() => window.__smokeRuns.every(run => run.settled), null, {timeout: 10000});
-      assert.match(await page.locator('#out').innerText(), /Simulation cancelled/);
-      assert.equal(await page.evaluate(() => activeSimulation === null), true);
+      await page.waitForFunction(() => /^(First a small search|Listing every item|Finding the cheapest step|Following the mod levels)/.test(document.querySelector('#simprogress')?.textContent || ''), null, {timeout: 20000});
+      await page.waitForFunction(() => /^0:0[1-9]$/.test(document.querySelector('#simtime')?.textContent || ''), null, {timeout: 5000}); assert.equal(await page.locator('.planview').count(), 0, 'no plan is shown before the search is done');
+      await screenshot('searching.png');
+      await page.locator('#stopsim').click({timeout: 2000});
+      await page.waitForFunction(() => activeSimulation === null, null, {timeout: 15000});
+      assert.match((await page.locator('#out').innerText()).replace(/\s+/g, ' '), /Best plan found for this craft .*You stopped the search before it was done\.|Stopped before there was a plan/);
+      await screenshot('stopped.png');
     });
 
     await check('editing an input cancels stale work without blocking the page', async () => {

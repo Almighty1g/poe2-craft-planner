@@ -862,6 +862,10 @@ function solverApart(work){
 // The word: {what, done, of}: what it works on (list, solve, levels, ...), and how much of about how much there is, where that is known.
 const SOLVER_STOP=Symbol("stop");
 function solverRun(work){ for(;;){ const {done,value}=work.next(); if(done) return value; } }
+// The same work, with more in its words.
+function* solverTold(work,more){
+  let step=work.next(); while(!step.done){ let end=null; try{ yield Object.assign({},step.value,more); }catch(e){ end=e; } step=end?work.throw(end):work.next(); } return step.value;
+}
 function* solverApartWork(work){
   const gaps=new Set(priceGaps), zero=new Set(priceZero);
   try{ return yield* work; } finally{ priceGaps=gaps; priceZero=zero; }
@@ -2376,20 +2380,22 @@ function solverCaveats(C,R,G=R){
 // opts.maxMs stops the playing-out after that time; opts.maxActions bounds one trial (the trial loop's own limit
 // otherwise). A trial cut short by either is counted in "cut", not in the mean: the mean of the finished trials
 // is then too low (the long, dear trials are the ones that were cut), and "allFinished" is false.
+// opts.most ends it as well, after so many steps in all, but never in the middle of a try: then there are fewer tries, each played to its end, and it does not go by the time.
 // (The trial loop plays it on the craft as the search took it: with the runes as steps where they are.)
-function solverSimulate(C,R,n,seed,opts){
+function solverSimulate(C,R,n,seed,opts){ return solverRun(solverSimulateWork(C,R,n,seed,opts)); }
+function* solverSimulateWork(C,R,n,seed,opts){
   opts=opts||{};
   const policy=solverPolicy(C,R), rng=mulberry(seed==null?12345:seed), costs=[], reasons={}, counts={}; let trials=0, cut=0;
   const clock=opts.now||Date.now, deadline=opts.maxMs>0?clock()+opts.maxMs:null, trialOpts=deadline?Object.assign({},opts,{deadline}):opts;
-  solverApart(()=>{
-    for(let i=0;i<n;i++){
-      if(deadline && clock()>=deadline) break;
-      const t=simTrial(C,policy,rng,trialOpts); trials++;
+  yield* solverApartWork((function*(){
+    let steps=0; for(let i=0;i<n;i++){
+      if(deadline && clock()>=deadline) break; if(opts.most>0 && steps>=opts.most){ n=i; break; }
+      const run=simTrialSteps(C,policy,rng,trialOpts); let t; for(let k=1;;k++){ const step=run.next(); if(step.done){ t=step.value; break; } if((k&63)===0) yield {what:"check"}; } trials++; steps+=t.operations; yield {what:"check"};
       reasons[t.reason]=(reasons[t.reason]||0)+1;
       if(t.status==="completed"){ costs.push(t.cost); for(const k in t.counts) counts[k]=(counts[k]||0)+t.counts[k]; }
       else if(t.status==="censored") cut++;
     }
-  });
+  })());
   const m=costs.length, mean=m?costs.reduce((a,b)=>a+b,0)/m:Infinity;
   const variance=m>1?costs.reduce((a,b)=>a+(b-mean)*(b-mean),0)/(m-1):0;
   for(const k in counts) counts[k]/=m||1;
@@ -2406,7 +2412,8 @@ function solverSimulate(C,R,n,seed,opts){
 // average; maxMs, now, seed.
 // (The error can sit in a few steps that only some of the tries come to. So a run of them does not end early before it has had 150.)
 const SOLVER_WEIGH={steps:20,share:0.02,items:6000,tries:2000,least:12,early:150,sharp:0.004,small:0.01,maxMs:1500,part:1/6,more:1.5};      // (part of the whole time: that much, or half of it when there is no time left)
-function solverWeigh(S,opts){
+function solverWeigh(S,opts){ return solverRun(solverWeighWork(S,opts)); }
+function* solverWeighWork(S,opts){
   if(!(S.expected>0)) return null; const C=S.C, M=S.M, W=SOLVER_WEIGH, policy=solverPolicy(C,S), rng=mulberry(opts.seed==null?12345:opts.seed), clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity, share=Math.min(1,Math.max(W.share,W.steps/(opts.steps||1)));
   // (It may take longer for the first few tries of a very long craft, and where the number seems too low but chance could still be why.)
   const open=()=>tries>=W.least && sum/tries>W.small && sum/tries<=2*error(), room=()=>open()?1+W.more:1;
@@ -2417,11 +2424,14 @@ function solverWeigh(S,opts){
     if(!m) return ""; const id=m.id+"."+m.ti; if(m.crafted || m.des || m.fractured || m.mark || m.unrevealed || !M.lines) return id; let k=kinds.get(id); if(k) return k;
     const t=M.T.findIndex(x=>simSatisfies(m,x.flat)), mask=solverMask(M,m), b=M.mustGo.has(m.id)?M.mustGo.get(m.id):mask?solverBlockerKind(M,m,mask):-1; k=t>=0?"wanted "+t:(b>=0?"kind "+b:mask?id:m.type)+"/"+M.lv.classOf(modLevel(C,m)); kinds.set(id,k); return k;
   };
-  let items=0, tries=0, sum=0, squares=0; const error=()=>Math.sqrt(Math.max(0,squares/tries-(sum/tries)**2)/(tries-1));
-  return solverApart(()=>{
-    while(tries<W.tries*room() && items<W.items*room()){
-      let st=craftStart(C), off=0;
-      for(;;){
+  let items=0, tries=0, sum=0, squares=0; const error=()=>Math.sqrt(Math.max(0,squares/tries-(sum/tries)**2)/(tries-1)), said=()=>tries<W.least?null:{off:sum/tries,margin:error(),tries};
+  // (sharp: go on until the error is known this well, or for so many items, opts.most. Every now and then it says how far it is: weighed.)
+  const sharp=opts.sharp||0, enough=()=>sharp?tries>=W.early && error()<sharp || opts.most>0 && items>=opts.most:!(tries<W.tries*room() && items<W.items*room());
+  return yield* solverApartWork((function*(){
+    while(!enough()){
+      let st=craftStart(C), off=0; if((tries&15)===15) yield {what:"check",weighed:said()};
+      for(let n=1;;n++){
+        if((n&63)===0) yield {what:"check",weighed:said()};
         if(over()){ off=NaN; break; }
         const a=solverNextAction(C,policy,st); if(a.kind==="terminal"){ if(a.status==="completed") break; return null; }
         if(share<1 && rng()>=share){ st=craftResultState(st,craftDraw(C,st,a,rng)); continue; }
@@ -2430,10 +2440,10 @@ function solverWeigh(S,opts){
         if(!(Math.abs(d)<Infinity)) return null; off+=d/share; st=craftResultState(st,next);
       }
       if(off!==off) break; off/=S.expected; tries++; sum+=off; squares+=off*off;
-      if(tries>=W.early){ const margin=error(); if(margin<W.sharp || Math.abs(sum/tries)+2*margin<W.small) break; }
+      if(!sharp && tries>=W.early){ const margin=error(); if(margin<W.sharp || Math.abs(sum/tries)+2*margin<W.small) break; }
     }
-    return tries<W.least?null:{off:sum/tries,margin:error(),tries};
-  });
+    return said();
+  })());
 }
 // What builds up along a craft that follows the plan, from the start on, when an item adds priceAt(i) each time its step is
 // taken: the equations V(i) = priceAt(i) + sum of chance x V(result) for the items the plan comes to.
@@ -2564,7 +2574,7 @@ function* solverPlanWork(asked,opts){
   // (whole: it has everything in it, and nothing was left out on request either.)
   const whole=run=>run.way===ways[0] && !run.way.craft.either && run.G.abyss!==false && (run.G.marksPerItem==null || run.G.marksPerItem>=SOLVER_MAX_MARKS), open=run=>!!run.whittling && !!(run.whittling.tooLarge || run.whittling.linesOf || run.whittling.without || run.whittling.refused);
   try{
-    const small=ways.length<2 || sized(ways[0]).items<=SOLVER_AT_ONCE; if(!small){ floor=yield* search(smallest,true); if(floor.G.limited) failed=floor; else searched.push(floor); }
+    const small=ways.length<2 || sized(ways[0]).items<=SOLVER_AT_ONCE; if(!small){ floor=yield* solverTold(search(smallest,true),{first:true}); if(floor.G.limited) failed=floor; else searched.push(floor); }
     if(!failed){
       const fits=w=>!timed || !floor || sized(w).work*floor.rate<=SOLVER_FITS*left().maxMs, larger=small?ways:ways.slice(0,-1);
       // (With little time the omen can promise more than anything that a larger search has: then it goes first.)
@@ -2613,6 +2623,8 @@ function* solverPlanWork(asked,opts){
     // calculated: the plan's own number, by its averages and guesses; expected is higher where the plan turned out to cost more. weighed:
     // how that was found, {off, margin, tries} (solverWeigh; null: the plan does not go by levels, or there was no time for it).
     calculated:R.expected,weighed,
+    // length: how many steps a finished craft takes on average.
+    length:passing.visits.reduce((n,x)=>n+x,0),
     // converged: the search that the plan is from came to its end by itself. provenCheapest: and there is no cheaper plan. least: what no plan costs less than, null
     // where nobody knows (see above). stopped: somebody has ended the search before it was done.
     converged:R.converged && !stopped,provenCheapest,least,...(stopped?{stopped:true}:{}),
@@ -2766,13 +2778,15 @@ function solverFollow(G,rule,priceOf){
 
 // ---------- the smallest display ----------
 // Everything the page needs for one craft, in one call that never throws: the plan, the plan played out, and a
-// block of HTML. opts: maxMs for the search (default 6 s; a plan cut short is valid, only not proven cheapest),
-// trials and simMs for the playing-out (default 300 trials or 1.5 s, whichever comes first), seed.
-function solverForPage(C,opts){
-  opts=Object.assign({maxMs:6000,trials:300,simMs:1500,seed:12345},opts||{});
+// block of HTML. The search takes as long as it takes (opts.maxMs: a limit all the same; a plan cut short is valid, only not proven cheapest).
+// opts: trials and steps for the playing-out (default 300 tries, or as many as take 150,000 steps in all: not by the time, so that everybody sees the same), simMs, a limit of time
+// for it all the same, seed; maxStates, guessed as in solvePlan.
+function solverForPage(C,opts){ return solverRun(solverForPageWork(C,opts)); }
+function* solverForPageWork(C,opts){
+  opts=Object.assign({trials:300,steps:150000,simMs:0,seed:12345},opts||{});
   try{
-    const plan=solvePlan(C,{maxMs:opts.maxMs,guessed:!!opts.guessed,keepRunes:!!opts.keepRunes});
-    const sim=plan.ok && opts.trials>0?solverSimulate(C,plan.solution,opts.trials,opts.seed,{maxMs:opts.simMs}):null;
+    const plan=yield* solvePlanWork(C,{maxMs:opts.maxMs,maxStates:opts.maxStates,guessed:!!opts.guessed});
+    const sim=plan.ok && opts.trials>0?yield* solverSimulateWork(C,plan.solution,opts.trials,opts.seed,{maxMs:opts.simMs,most:opts.steps}):null;
     return {plan,sim,check:plan.ok?solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)):null,html:solverPlanHTML(plan,sim)};
   }catch(e){
     const message=String(e&&e.message||e);

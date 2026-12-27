@@ -18,7 +18,7 @@ assert.ok(escapeSource, 'engine escapeHTML must exist');
 // It controls search completion and provides only the DOM operations those functions use.
 // It does not claim to exercise Chromium, Electron, layout, or the real worker timing.
 function fixture() {
-  const listeners = {}, requests = [], builds = [], renders = [], errors = [];
+  const listeners = {}, requests = [], builds = [], renders = [], errors = [], ticks = [];
   let ledger = {stale: 99}, resetCount = 0, markup = '', controls = {}, typing = false;
   const node = (id, classes = [], insideMods = false) => ({
     id, classes, insideMods, textContent: '', onclick: null,
@@ -36,13 +36,14 @@ function fixture() {
     set(value) {
       markup = value;
       controls = {};
-      if (value.includes('id="cancelsim"')) controls['#cancelsim'] = node('cancelsim');
-      if (value.includes('id="simprogress"')) controls['#simprogress'] = node('simprogress');
+      for (const id of ['stopsim', 'simprogress', 'simtime', 'plancost', 'plancheck']) if (value.includes(`id="${id}"`)) controls['#' + id] = node(id);
     }
   });
   let context;
   const sandbox = {
-    AbortController, SIM_MIN_COMPLETIONS: 100, out,
+    AbortController, SIM_MIN_COMPLETIONS: 100, out, setTimeout,
+    // (The page's own clock ticks when a test says so.)
+    setInterval: fn => { ticks.push(fn); return ticks.length; }, clearInterval: id => { ticks[id - 1] = () => {}; },
     PRICES: {loaded: false}, costDisp: n => `${n} ex`,
     document: {addEventListener(event, fn) { (listeners[event] ||= []).push(fn); }},
     modcols: {contains: target => target.insideMods === true},
@@ -74,7 +75,7 @@ function fixture() {
     UI: context.UI, context, requests, builds, renders, errors, out, node, typing: on => { typing = on; },
     control: selector => controls[selector],
     emit(event, target) { (listeners[event] || []).forEach(fn => fn({target})); },
-    ledger: () => ledger, resets: () => resetCount
+    ledger: () => ledger, resets: () => resetCount, tick: () => ticks.forEach(fn => fn())
   };
 }
 function choice(label = 'Verified policy', conditional = false) {
@@ -120,18 +121,44 @@ test('conditional ordinary preparation is visibly distinguished from unknown ful
   assertCleared(h);
 });
 
-test('cancel button aborts the search and ignores later results and progress', async () => {
-  const h = fixture(), pending = h.UI.planWithSim({name: 'cancelled'});
-  h.control('#cancelsim').onclick();
-  assert.equal(h.requests[0].options.signal.aborted, true);
-  const cancelledMarkup = h.out.innerHTML;
-  h.requests[0].options.onProgress('STALE PROGRESS');
-  h.requests[0].resolve(result()); await pending;
-  assert.equal(h.out.innerHTML, cancelledMarkup);
-  assert.match(h.out.innerHTML, /Simulation cancelled/);
-  assert.equal(h.builds.length, 0); assert.equal(h.renders.length, 0);
-  assert.equal(h.UI.state().AUTOSIM, null);
-  assertCleared(h);
+// The page with a search in a worker that the test answers for: searches holds each one, with what the page told it.
+function searching(more = {}, ctx = {}) {
+  const h = fixture(), searches = [], solved = (plan = {}) => ({plan: {ok: true, expected: 100, calculated: 100, ...plan}, open: true, checked: new Promise(() => {}), close() { this.open = false; }});
+  Object.assign(h.context, {Worker: class {}, planForPageWork: () => {}, planWord: w => `${w.what} ${w.done}`, askAbout: () => null, ...more});
+  h.context.solveCraft = (c, signal, told) => { const s = {signal, told, stops: 0}; searches.push(s); return {answer: new Promise((resolve, reject) => Object.assign(s, {resolve, reject})), stop: () => { s.stops++; }}; };
+  return {h, searches, solved, pending: h.UI.planWithSim({name: 'craft', runes: null, recipe: {}, ...ctx}), later: () => new Promise(done => setTimeout(done, 5))};
+}
+
+test('while the search runs the page says what it works on and for how long, and shows no plan; then it shows one', async () => {
+  let now = 0; const {h, searches, solved, pending, later} = searching({Date: {now: () => now}}), said = () => h.control('#simprogress').textContent;
+  assert.match(h.out.innerHTML, /Working out the cheapest plan….*<b id="simtime">0:00<\/b> so far\. A big craft can take minutes\. You get one plan, when it's done\..*id="stopsim"/s); assert.doesNotMatch(h.out.innerHTML, /longer/i);
+  searches[0].told({what: 'list', done: 1200}); assert.equal(said(), 'list 1200'); now = 83400; h.tick(); assert.equal(h.control('#simtime').textContent, '1:23'); now = 3605000; h.tick(); assert.equal(h.control('#simtime').textContent, '60:05');
+  // The older recipes are ready long before. They are no answer either.
+  h.requests[0].resolve(result()); await later(); assert.equal(h.renders.length, 0); assert.match(h.out.innerHTML, /id="stopsim"/); searches[0].told({what: 'solve', done: 7}); assert.equal(said(), 'solve 7');
+  const answer = solved(); searches[0].resolve(answer); await pending; assert.equal(h.renders.length, 1); assert.equal(h.UI.state().SOLVED, answer); assert.equal(searches.length, 1); assert.equal(searches[0].stops, 0);
+  // A word that comes late finds nobody.
+  searches[0].told({what: 'late', done: 1}); h.tick(); assert.doesNotMatch(h.out.innerHTML, /late/);
+});
+
+test('Stop ends the search and shows what it had in hand, once, whether or not the older recipes were ready', async () => {
+  for (const ready of [true, false]) {
+    const {h, searches, solved, pending, later} = searching(), stop = h.control('#stopsim'); if (ready) { h.requests[0].resolve(result(choice('Older'))); await later(); }
+    stop.onclick(); assert.equal(searches[0].stops, 1); assert.equal(stop.disabled, true); assert.match(h.control('#simprogress').textContent, /Stopping/); assert.equal(searches[0].signal.aborted, false, 'the search is asked for its answer, not called off');
+    if (!ready) { assert.equal(h.requests[0].options.signal.aborted, true); h.requests[0].resolve(result(choice('Half tested'))); } searches[0].told({what: 'list', done: 5}); assert.match(h.control('#simprogress').textContent, /Stopping/);
+    const answer = solved({stopped: true}); searches[0].resolve(answer); await pending; assert.equal(h.UI.state().SOLVED, answer); assert.equal(h.renders.length, 1); assert.equal(h.UI.state().AUTOSIM === null, !ready, 'recipes that were not tested to the end are left out');
+  }
+  // Nothing in hand yet: it says so.
+  const none = searching({planNoneHTML: v => `NONE ${v.plan.reason}`}); none.h.control('#stopsim').onclick(); none.h.requests[0].resolve(result()); none.searches[0].resolve({plan: {ok: false, reason: 'stopped'}, html: ''}); await none.pending; assert.match(none.h.out.innerHTML, /^NONE stopped/);
+  // Without a worker the search comes after the recipes. Stopped before that, it is begun and ended at once.
+  const page = searching({Worker: undefined}); assert.equal(page.searches.length, 0); page.h.control('#stopsim').onclick(); page.h.requests[0].resolve(result()); await page.later(); assert.deepEqual([page.searches.length, page.searches[0].stops], [1, 1]); page.searches[0].resolve(page.solved({stopped: true})); await page.pending; assert.equal(page.h.renders.length, 1);
+});
+
+test('the plan is played on behind the answer, and the page shows what it really costs when that is something else', async () => {
+  const run = async got => { const {h, searches, solved, pending, later} = searching({renderPlan: () => { h.out.innerHTML = '<b id="plancost">100 ex</b><span id="plancheck">Checked by playing it 300 times</span>'; }}), answer = solved(); let give; answer.checked = new Promise(done => { give = done; }); h.requests[0].resolve(result()); searches[0].resolve(answer); await pending; assert.equal(h.control('#plancost').textContent, ''); if (got === 'gone') h.UI.planWithSim({name: 'next', runes: null, recipe: {}}); give(got === 'gone' ? {tries: 9, margin: 0.1, cost: 5} : got); await later(); return {h, answer}; };
+  const right = await run({tries: 12000, margin: 0.002, cost: null}); assert.equal(right.h.control('#plancost').textContent, ''); assert.equal(right.h.control('#plancheck').textContent, 'Checked by playing it 12,000 times on full items: the cost holds, give or take 0.4 ex.'); assert.equal(right.answer.plan.expected, 100);
+  const off = await run({tries: 8000, margin: 0.002, cost: 104}); assert.equal(off.h.control('#plancost').textContent, '104 ex'); assert.equal(off.h.control('#plancheck').textContent, 'Corrected from 100 ex: played 8,000 times on full items, the plan costs 104 ex on average, give or take 0.4 ex.'); assert.equal(off.answer.plan.expected, 104);
+  // Nothing to tell, or a plan that is no longer shown.
+  assert.equal((await run(null)).h.control('#plancheck').textContent, ''); const gone = await run('gone'); assert.equal(gone.answer.plan.expected, 100); assert.equal(gone.answer.open, false);
 });
 
 test('changed item input cancels and suppresses its stale result', async () => {
@@ -219,35 +246,23 @@ test('current search failure renders an escaped error and no recommendation or s
 });
 
 test('the page goes to its answer, also when that is no plan or an error, but stays with someone who is typing prices', async () => {
-  const none = {plan: {ok: false, reason: 'search-limited', detail: 'time'}, html: '', aside: true}, run = async (solved, fail, typing) => { const h = fixture(); Object.assign(h.context, {setTimeout, solverForPage: () => none, planNoneHTML: () => 'NO PLAN'}); h.context.solveCraft = async () => solved; h.typing(!!typing); const pending = h.UI.planWithSim({name: 'craft', runes: null}); if (fail) h.requests[0].reject(new Error('x')); else h.requests[0].resolve(result(null)); await pending; return h; };
+  const none = {plan: {ok: false, reason: 'search-limited', detail: 'positions'}, html: ''}, run = async (solved, fail, typing) => { const h = fixture(); Object.assign(h.context, {planForPageWork: () => {}, planNoneHTML: () => 'NO PLAN'}); h.context.solveCraft = () => ({answer: Promise.resolve(solved), stop() {}}); h.typing(!!typing); const pending = h.UI.planWithSim({name: 'craft', runes: null}); if (fail) h.requests[0].reject(new Error('x')); else h.requests[0].resolve(result(null)); await pending; return h; };
   const h = await run(none); assert.equal(h.out.seen.length, 1); assert.match(h.out.seen[0], /^NO PLAN/); assert.equal((await run(none, false, true)).out.seen.length, 0);
   const failed = await run(none, true); assert.equal(failed.out.seen.length, 1); assert.match(failed.out.seen[0], /Could not complete the simulation/);
   // Under a craft that was too big the table of the tested strategies is folded. (A plan is drawn by renderPlan, which goes there too.)
   assert.match(h.out.innerHTML, /^NO PLAN<details class="oldplan"><summary>[^<]+<\/summary><div class="simbox"><h4>No reliable strategy found/); assert.match(html, /function renderPlan\(html\)\{[^]*?seeAnswer\(\);[^]*?\n\}/);
 });
 
-test('the search in the worker runs beside the test of the strategies, and is ended with it', async () => {
-  const solved = () => ({plan: {ok: true}, aside: true, open: true, close() { this.open = false; }}), begin = (more, ctx) => { const h = fixture(), asked = []; Object.assign(h.context, {setTimeout, Worker: class {}, solverForPage: () => solved(), askAbout: () => null, ...more}); h.context.solveCraft = (c, signal, options) => new Promise((resolve, reject) => asked.push({signal, options, resolve, reject})); return {h, asked, pending: h.UI.planWithSim({name: 'craft', runes: null, recipe: {}, ...ctx})}; };
+test('the search in the worker runs beside the test of the strategies, and is called off with it', async () => {
   // It has begun before the strategies are through, once, and its answer is the page's, whichever comes first.
-  for (const early of [true, false]) { const {h, asked, pending} = begin(), answer = solved(); assert.equal(asked.length, 1); assert.equal(h.requests.length, 1); if (early) asked[0].resolve(answer); h.requests[0].resolve(result()); await new Promise(done => setTimeout(done, 5)); assert.equal(h.renders.length, early ? 1 : 0); if (!early) { assert.match(h.out.innerHTML, /cancelsim/); asked[0].resolve(answer); } await pending; assert.equal(asked.length, 1); assert.equal(h.UI.state().SOLVED, answer); assert.equal(answer.open, true); }
-  // Cancelled while the strategies are tested: the search is told, and an answer that is there already is not left behind in its worker.
-  for (const early of [true, false]) { const {h, asked, pending} = begin(), answer = solved(); if (early) asked[0].resolve(answer); h.UI.cancelPendingSimulation(); assert.equal(asked[0].signal.aborted, true); if (!early) asked[0].resolve(answer); h.requests[0].resolve(result()); await pending; await new Promise(done => setTimeout(done, 5)); assert.equal(answer.open, false); assert.equal(h.UI.state().SOLVED, null); }
+  for (const early of [true, false]) { const {h, searches, solved, pending, later} = searching(), answer = solved(); assert.equal(searches.length, 1); assert.equal(h.requests.length, 1); if (early) searches[0].resolve(answer); h.requests[0].resolve(result()); await later(); assert.equal(h.renders.length, early ? 1 : 0); if (!early) { assert.match(h.out.innerHTML, /stopsim/); searches[0].resolve(answer); } await pending; assert.equal(searches.length, 1); assert.equal(h.UI.state().SOLVED, answer); assert.equal(answer.open, true); }
+  // Another input while the strategies are tested: the search is told, and an answer that is there already is not left behind in its worker.
+  for (const early of [true, false]) { const {h, searches, solved, pending, later} = searching(), answer = solved(); if (early) searches[0].resolve(answer); h.UI.cancelPendingSimulation(); assert.equal(searches[0].signal.aborted, true); assert.equal(h.requests[0].options.signal.aborted, true); if (!early) searches[0].resolve(answer); h.requests[0].resolve(result()); await pending; await later(); assert.equal(answer.open, false); assert.equal(h.UI.state().SOLVED, null); }
   // The strategies fail, or the search does: an error that is told, and nothing goes on behind it.
-  const a = begin(), late = solved(); a.asked[0].resolve(late); a.h.requests[0].reject(new Error('strategies')); await a.pending; await new Promise(done => setTimeout(done, 5)); assert.match(a.h.out.innerHTML, /Could not complete the simulation.*strategies/); assert.deepEqual([a.asked[0].signal.aborted, late.open], [true, false]);
-  const b = begin(); b.asked[0].reject(new Error('search')); b.h.requests[0].resolve(result()); await b.pending; assert.match(b.h.out.innerHTML, /Could not complete the simulation.*search/);
-  // Without a worker, or for a craft that a worker cannot be told, it would hold the page up: it comes after the strategies.
-  for (const [more, ctx] of [[{Worker: undefined}, {}], [{}, {recipe: undefined}]]) { const {h, asked, pending} = begin(more, ctx); assert.equal(asked.length, 0); h.requests[0].resolve(result()); await new Promise(done => setTimeout(done, 5)); assert.equal(asked.length, 1); asked[0].resolve(solved()); await pending; assert.equal(h.renders.length, 1); }
-});
-
-test('a longer search keeps the tested strategies and gives the order of steps a minute', async () => {
-  const h = fixture(), asked = [], solved = aside => ({plan: {ok: true}, aside});
-  Object.assign(h.context, {setTimeout, solverForPage: () => solved(false)}); h.context.solveCraft = async (ctx, signal, options) => { asked.push(options && {...options}); return solved(true); };
-  const pending = h.UI.planWithSim({name: 'craft', runes: null}); h.requests[0].resolve(result()); await pending;
-  assert.equal(h.UI.state().SOLVED.longer, true); assert.deepEqual(asked, [undefined]);
-  const last = h.UI.last(), again = h.UI.planWithSim(last.ctx, last); assert.match(h.out.innerHTML, /Searching longer/); await again;
-  assert.equal(h.requests.length, 1, 'the strategies are not tested again'); assert.deepEqual(asked, [undefined, {maxMs: 60000}]);
-  assert.equal(h.UI.state().SOLVED.longer, false, 'once is enough'); assert.equal(h.renders.length, 2);
-  // The worker of a plan that is no longer shown is ended.
-  let closed = 0; h.UI.state().SOLVED.close = () => { closed++; }; const next = h.UI.planWithSim(last.ctx, last); assert.equal(closed, 1); await next; assert.equal(closed, 1);
-  assert.match(html, /closest\("#searchlonger"\) && lastPlanned\) planWithSim\(lastPlanned\.ctx,lastPlanned\)/);
+  const a = searching(), late = a.solved(); a.searches[0].resolve(late); a.h.requests[0].reject(new Error('strategies')); await a.pending; await a.later(); assert.match(a.h.out.innerHTML, /Could not complete the simulation.*strategies/); assert.deepEqual([a.searches[0].signal.aborted, late.open], [true, false]);
+  const b = searching(); b.searches[0].reject(new Error('search')); b.h.requests[0].resolve(result()); await b.pending; assert.match(b.h.out.innerHTML, /Could not complete the simulation.*search/);
+  // Without a worker, or for a craft that a worker cannot be told, it comes after the strategies.
+  for (const [more, ctx] of [[{Worker: undefined}, {}], [{}, {recipe: undefined}]]) { const {h, searches, solved, pending, later} = searching(more, ctx); assert.equal(searches.length, 0); h.requests[0].resolve(result()); await later(); assert.equal(searches.length, 1); searches[0].resolve(solved()); await pending; assert.equal(h.renders.length, 1); }
+  // The worker of a plan that is no longer shown is ended; and nothing on the page offers a longer search any more.
+  const c = searching(), first = c.solved(); c.h.requests[0].resolve(result()); c.searches[0].resolve(first); await c.pending; const next = c.h.UI.planWithSim({name: 'next', runes: null, recipe: {}}); assert.equal(first.open, false); c.h.requests[1].resolve(result()); c.searches[1].resolve(c.solved()); await next; assert.doesNotMatch(html, /searchlonger|Search longer|maxMs/);
 });

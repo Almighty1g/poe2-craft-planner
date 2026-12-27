@@ -10,34 +10,33 @@ function planNamed(M,p){
 }
 const pvBlocking=p=>p.blockers.filter(b=>!b.named);
 const planAllNamed=plan=>{ if(plan.ok && plan.solution) for(const s of plan.steps) planNamed(plan.solution.M,s.position); return plan; };
-// The engine's answer to a craft, with that in the items of the plan; and the same for a plan that is there already, played out.
-function planSolved(C,options){ const view=solverForPage(C,options); planAllNamed(view.plan); return view; }
-function planPlayed(C,plan,options){
-  const {trials=300,simMs=1500,seed=12345}=options||{}, sim=trials>0?solverSimulate(C,planAllNamed(plan).solution,trials,seed,{maxMs:simMs}):null;
-  return {plan,sim,check:solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)),html:solverPlanHTML(plan,sim)};
+// The plan for the page: one, when the search is done. That takes as long as it takes, and nobody is shown anything cheaper to come by before. It is a generator like the search itself
+// (planForPageWork): it says how far it is (planWord), and whoever drives it can end it (planDrive). Then the best plan that it had in hand is the answer, and says so (plan.stopped).
+// The answer does not go by the time that anything took, so it is the same on every computer, and on one that is busy.
+function planForPage(C,options){ return solverRun(planForPageWork(C,options)); }
+function* planForPageWork(C,options){ const view=yield* solverForPageWork(C,options); planAllNamed(view.plan); return view; }
+// Drives such work to its end in slices, with a turn for everything else in between, so a page or a worker goes on answering. told: gets a word on how far it is, a few times a second.
+// Returns {done, stop}: done is a promise of what comes of the work. stop() ends it: done is then what it had in hand.
+function planDrive(work,told,slice=40){
+  let begun=false, stopping=false, last=0;
+  const done=new Promise((give,fail)=>{
+    const go=()=>{ try{ for(const from=Date.now();;){ const step=stopping&&begun?work.throw(SOLVER_STOP):work.next(); begun=true; if(step.done) return give(step.value); const now=Date.now(); if(told && now-last>=200){ last=now; told(step.value); } if(now-from>=slice) break; } setTimeout(go,0); }catch(e){ fail(e); } }; go(); });
+  return {done,stop:()=>{ stopping=true; }};
 }
-// A craft that may use a rune whenever that is cheaper (C.runes) is worked out twice, with that and without. The runes make it three to
-// four times as large, and in the time there is the search may have to leave out more for them than they are worth. So the cheaper of
-// the two plans is taken: the runes never cost a player a plan. runesLate: that is the one without them. Since the other search has all
-// that this one has and more, it was not made to the end, and a plan with a rune may cost less than any limit that this one states.
-// (A search ends when hardly anything changes any more. So two that ran to their end can differ by some millionths.)
-function planCheaper(bare,full){
-  if(!bare || !bare.plan.ok || full && full.plan.ok && full.plan.expected<=bare.plan.expected*(1+1e-4)) return full||bare; const {plan}=bare;
-  Object.assign(plan,{runesLate:true,provenCheapest:false,caveats:plan.caveats.map(x=>x.replace(/, but (?:none|not) below [^:]*? by the planner's averages/,""))}); if(plan.whittling) plan.whittling=Object.assign({},plan.whittling,{atBest:null}); return bare;
+// The check goes on when the plan is there: its steps are weighed on full items (solverWeigh) until the error of its number is known to a part in 500, or for so many items. Where the
+// number is surely off by over half a percent the page then shows what the plan really costs. {tries, margin, cost}: cost, that number, or null where the plan's own holds. null: it cannot be told.
+function* planCheckWork(plan){
+  const got=yield* solverWeighWork(plan.solution,{steps:plan.length,sharp:0.002,most:PV_CHECKED}); if(!got) return null;
+  const real=plan.calculated*(1+got.off), off=Math.abs(real/plan.expected-1); return {tries:got.tries,margin:got.margin,cost:off>0.005 && off>3*got.margin?real:null};
 }
-// Both, one after the other. Each gets the six seconds of a search: where a rune is worth it, both searches are mostly slow. (options.maxMs:
-// for a longer search. The one with the runes gets the rest of that, and six seconds at least. keepRunes: it does not fall back on a craft
-// without them, for that is what the first one was: so where they are too much for it, it is over at once.)
-function planBoth(C,options,maxMs,left){
-  const without=Object.assign({},C,{runes:null}), bare=planSolved(without,Object.assign({},options,{trials:0})), best=planCheaper(bare,planSolved(C,Object.assign({},options,{keepRunes:true,maxMs:Math.max(Math.min(maxMs,6000),left())})));
-  return best===bare&&best.plan.ok?planPlayed(without,best.plan,options):best;
-}
-// The plan for the page. A craft that is too large loses its runes, and levels that Omen of Whittling goes by, before its last Forgemark. That
-// can be the wrong way round. So a longer search with a quarter of its time left looks at the craft without Forgemarks as well.
-function planForPage(C,options){
-  const began=Date.now(), {maxMs=6000}=options||{}, left=()=>maxMs-(Date.now()-began), best=C.runes===true&&maxMs>0?planBoth(C,options,maxMs,left):planSolved(C,options);
-  const {plan}=best, omen=plan.whittling||{}; if(!(maxMs>6000) || left()<maxMs/4 || !plan.ok || !plan.marksPerItem || !plan.runesDropped && !plan.runesLate && !omen.linesOf && !omen.tooLarge) return best;
-  try{ const other=solvePlan(C,{maxMs:left(),maxMarks:0}); return other.ok && other.expected<plan.expected?planPlayed(C,other,options):best; }catch(e){ return best; }      // (whatever comes of it: there is a plan already)
+const PV_CHECKED=400000;
+// How far a search is, in the player's words.
+const pvCount=n=>n>=1000?(Math.round(n/100)*100).toLocaleString("en-US"):String(n);
+function planWord(word){
+  const of=word.of>word.done?` of about ${pvCount(word.of)}`:"", first=word.first?"First a small search, without the extras. ":"";
+  if(word.what==="list") return `${first}Listing every item this craft can come to: ${pvCount(word.done)}${of} so far.`;
+  if(word.what==="levels") return `Following the mod levels, for ${OMENS.whittle.n}: ${pvCount(word.done)}${of} items so far.`;
+  return word.what==="check"?"Playing the plan to check what it costs.":`${first}Finding the cheapest step for every one of those items.`;
 }
 // What it takes to say what a solved plan does with single items (planStepFor), without the search's own tables, which are four times as
 // large: for every item the plan has a step for, that step, what is to go from there, and what can come of it, by the solver's key.
@@ -382,14 +381,29 @@ function planShoppingHTML(plan,basePrice,startPrice){
     <p class="legend" style="margin-top:8px">Amounts are the average for one finished item, starting over included, rounded up. One craft can need far fewer or far more. ${priceSourceNote(used.map(([name])=>name))}</p></div>`;
   });
 }
-const PV_LONGER='<button class="btn sm ghost" type="button" id="searchlonger">⏳ Search longer (up to a minute)</button>';
 // The tools a plan had to do without, and the way to type a price for them.
 const pvSkipped=names=>names.length?`<p class="legend"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. Add one under My prices to include it. <button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p>`:"";
-// view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, longer, ask}. runes: the names a craft
+// Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one}, or null where the plan is proven the cheapest.
+function planOpen(plan){
+  if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
+  const large=[plan.marksPerItem===0?"Forgemarks":plan.marksPerItem===1?"a second Forgemark on the same item":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean);
+  if(plan.stopped) why.push("You stopped the search before it was done. This is the best plan it had found.");
+  if(large.length) why.push(`The search had no ${short} for ${pvJoin(large)}.`);
+  if(w.tooLarge) why.push(`${omen} wasn't tried: the search had no ${short} for it.`);
+  if(w.linesOf) why.push(`For ${omen} the plan only tells ${w.lines} of the ${w.linesOf} levels of your mods apart, so it uses the omen less than it could.`);
+  if(w.without) why.push(`With ${omen} the search had no ${short} for ${pvJoin(w.without)}.`);
+  if(ways.length) why.push(`${pvJoin(ways)} can roll or come from an essence. The search had no ${short} to look at both in full.`);
+  if(!plan.converged && !plan.stopped) why.push("The search ran out of time.");
+  if(!why.length) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
+  // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
+  const save=least>0?1-least/expected:null, most=save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
+  return {why,most};
+}
+// view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, ask}. runes: the names a craft
 // may socket whenever that is cheaper (the engine only names one without a price when the item cannot do without it).
-// longer: the page can search again with more time. ask: it can say what to do with a pasted item (plan-ask.js).
+// ask: it can say what to do with a pasted item (plan-ask.js).
 function planViewHTML(view,options){
-  const {plan,sim}=view, o=options||{}, hasBase=Number.isFinite(o.basePrice)&&o.basePrice>=0, whittling=plan.whittling||{};
+  const {plan,sim}=view, o=options||{}, hasBase=Number.isFinite(o.basePrice)&&o.basePrice>=0;
   const bought=Number.isFinite(o.startPrice);
   const cards=planCards(plan), done=planStop(plan), spread=sim&&sim.completed&&sim.allFinished&&sim.standardError>0?2*sim.standardError:null, verdict=(view.check||{}).verdict;
   const check=!sim||!sim.completed?"Not played out.":sim.allFinished
@@ -403,23 +417,12 @@ function planViewHTML(view,options){
   if(plan.builtinPrices.length) warn.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
   const thin=sim&&sim.completed?thinPrices(sim.counts):[];
   if(thin.length) warn.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
-  // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Else a line says
-  // why there may be a cheaper one, and below which cost there is none. Both hold by the planner's averages, and the page says so. (The
-  // engine gives no limit where something was left out for size, and neither does planCheaper where that was a rune.)
-  const cheapest=plan.provenCheapest && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length;
-  const large=[plan.marksPerItem===0?"Forgemarks":plan.marksPerItem===1?"a second Forgemark on the same item":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean), omen=OMENS.whittle.n;
-  const known=whittling.atBest!=null&&!large.length, limit=!known?"":costDisp(whittling.atBest)===costDisp(plan.expected)?", but not by much":`, but none below ${costDisp(whittling.atBest)} by the planner's averages`;
-  const ways=[...(plan.either||[]),...(plan.oneWay||[])], cut=[plan.converged?"":"The search ran out of time.",
-    whittling.tooLarge?`${omen} wasn't tried, because that takes more time or room than the search had.`:"",
-    plan.runesLate?"A rune wasn't tried to the end, because that takes more time or room than the search had.":"",
-    whittling.linesOf?`For ${omen} the plan only tells ${whittling.lines} of the ${whittling.linesOf} levels of your mods apart, so it uses the omen less than it could.`:"",
-    whittling.without?`With ${omen} the search had no time or room for ${pvJoin(whittling.without)}.`:"",
-    ways.length?`${escapeHTML(pvJoin(ways))} can roll or come from an essence. The search had no time or room to look at both in full.`:""].filter(Boolean);
-  if(cheapest) warn.push("<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.");
-  else if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
-  else if(!plan.provenCheapest && !large.length) warn.push(whittling.refused?`<b>A cheaper plan may exist${limit}.</b> ${omen} could help, but the search found no plan with it that is sure to finish.`:whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`
-    :`<b>${omen} could save a little more,</b> but less than 1%, so it wasn't tried.`);
-  if(large.length) warn.push(`<b>⚠ Left out:</b> ${pvJoin(large)}. With ${large.length>1||/^(Forgemarks|runes)$/.test(large[0])?"them":"that"} this craft is too big to work out.`);
+  // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Where tools were skipped for want of a price, it is the cheapest
+  // with those that have one, and says so. Else the reason why there may be a cheaper one comes first of all, with what it could save at most. All of it holds by the planner's averages.
+  const left=[...new Set([...plan.leftOut,...(o.runes||[]).filter(n=>priceSource(n)==="guess")])].sort(), open=planOpen(plan), cheapest=!open && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length;
+  const title=!cheapest?"Best plan found for this craft":left.length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft";
+  if(open) warn.unshift(`<b>⚠ Not proven to be the cheapest.</b> ${open.why.join(" ")} <b>${open.most}</b>`);
+  else if(cheapest) warn.unshift("<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.");
   if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
   // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)
   const des=plan.desecration, has=name=>plan.tools.includes(name);
@@ -428,29 +431,27 @@ function planViewHTML(view,options){
   if(cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))) warn.push("<b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.");
   if(o.finish){ if(!bought) warn.push("<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item."); }
   else if(!hasBase) warn.push("<b>Tip:</b> type what a new base costs, next to the prices above. Starting over is often much cheaper than fixing a bad item.");
-  const left=[...new Set([...plan.leftOut,...(o.runes||[]).filter(n=>priceSource(n)==="guess")])].sort();
-  return `<div class="simbox planview"><h4>${cheapest?"Cheapest plan for this craft":"Best plan found for this craft"}</h4>
-    <div class="simgrid"><div class="simstat hl"><b>${costDisp(plan.expected)}</b><span>average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span></div></div>
-    <p class="legend">${check} Any one craft can cost much less or much more.</p>
+  return `<div class="simbox planview"><h4>${title}</h4>
+    <div class="simgrid"><div class="simstat hl"><b id="plancost">${costDisp(plan.expected)}</b><span>average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span></div></div>
+    ${pvSkipped(left)}<p class="legend"><span id="plancheck">${check}</span> Any one craft can cost much less or much more.</p>
     ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
     <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>
     ${o.ask?askBoxHTML():""}<p style="margin:14px 0 0"><b>${o.ask?"Or go by the cards: after":"After"} every step, look at your item, find the card that matches, and do what it says.</b></p>
     ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
     <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
-    ${pvSkipped(left)}<ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
+    <ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
 }
 // No plan. Where a price is all that is missing the page says which one. A craft that was too much for the search is said to be that, with
-// what the player can do about it (view.longer: there can be more time; view.again: this was with more time already; recipe: a tested
-// one follows below). For the rest it has the engine's words.
+// what the player can do about it (recipe: a tested one follows below), and so is a search that was stopped before it had a plan. For the rest it has the engine's words.
 function planNoneHTML(view,recipe){
-  const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview"><h4>${title}</h4><p>${text}</p>`;
+  const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview"><h4>${title}</h4><p>${text}</p>`, below=recipe?"<p>Or use the recipe below. It was tested for this craft, but it can cost more than a plan would.</p>":"";
   if(plan.detail==="needs_a_rune_without_a_price") return box("Your picks need a rune",`They only fit on one item with a rune in it, and there's no price for ${escapeHTML(pvJoin(left))}. Type what ${left.length>1?"they cost":"it costs"} under My prices and the plan will include ${left.length>1?"them":"it"}.`)
     +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+  if(plan.reason==="stopped") return box("Stopped before there was a plan","The search hadn't found one yet. Press Generate to start it again.")+below+"</div>";
   if(plan.reason==="search-limited"){
-    const time=plan.detail==="time", ways=[time&&view.longer?PV_LONGER:"","Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks.",
-      time?"Close what keeps your PC busy, then press Generate again.":""].filter(Boolean);
-    return box("No plan: this craft is too big",`${!time?"It can lead to more different items than the planner can keep track of.":view.again?"Even a minute wasn't enough to work it out.":"The time ran out before the planner had worked it out."} That doesn't mean your item can't be made. You can:`)
-      +`<ul class="notes">${ways.map(x=>`<li>${x}</li>`).join("")}</ul>${recipe?"<p>Or use the recipe below. It was tested for this craft, but it can cost more than a plan would.</p>":""}${pvSkipped(left)}</div>`;
+    const ways=["Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks."];
+    return box("No plan: this craft is too big","It can lead to more different items than the planner can keep track of. That doesn't mean your item can't be made. You can:")
+      +`<ul class="notes">${ways.map(x=>`<li>${x}</li>`).join("")}</ul>${below}${pvSkipped(left)}</div>`;
   }
   return (view&&view.html||"")+(left.length?`<div class="simbox planview">${pvSkipped(left)}</div>`:"");
 }
