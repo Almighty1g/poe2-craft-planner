@@ -195,7 +195,7 @@ test('another item like the starting one: its own card, its own shopping row, an
   assert.ok(none.plan.expected > view.plan.expected, 'buying again made this craft cheaper');
 });
 test('the page sends the price of another item to the engine, saves it with the craft, and forgets it for another item', () => {
-  assert.match(html, /"finish",\{\.\.\.runeOptions\([^{}]*\),\.\.\.goal,startPrice:again\.ex\}/);
+  assert.match(html, /"finish",\{\.\.\.runeOptions\([^{}]*\),\.\.\.goal,startPrice:again\.ex,\.\.\.kindOption\(\)\}/);      // (and which base of its class the item is)
   assert.match(html, /startPrice:mode==="finish"\?startEntry\(\):null/);
   assert.match(html, /baseSel\.addEventListener\("change",\(\)=>\{ clearStartPrice\(\); .*applyBasePrice\(\); \}\)/);
   assert.match(cut('function setMode', '\n}\n'), /clearStartPrice\(\)/);

@@ -35,12 +35,23 @@
 // ---------- how many modifiers fit ----------
 // [glossary: Item Rarity] "Magic items can have up to 2 Modifiers - 1 Prefix and 1 Suffix. Rare items can have up
 // to 6 Modifiers - 3 Prefixes and 3 Suffixes." A Normal item has none. [players] A Rare jewel holds 2 and 2.
-// [glossary: Changes to Allowed Modifier Count] "+1 Suffix Modifier allowed" applies to the limit of the item's
-// rarity: 1 prefix and 2 suffixes when Magic, 3 and 4 when Rare.
+// [glossary: Changes to Allowed Modifier Count] "Changes to the number of Prefixes or Suffixes allowed on an item are applied
+// to the base limit imposed by the item's Rarity. For example: An item with +1 Suffix Modifier allowed can have 1 Prefix and 2
+// Suffixes when Magic, or 3 Prefixes and 4 Suffixes when Rare. An item with -1 Prefix Modifier allowed and -1 Suffix Modifier
+// allowed can have no Prefixes or Suffixes when Magic, and 2 Prefixes and 2 Suffixes when Rare"
+// [item] The bases that have such a line as a modifier of their own, with the numbers of the line: prefixes, suffixes. (A Penumbra
+// Ring: "+2 Prefix Modifiers allowed", "-2 Suffix Modifiers allowed"; the owner's ring is one.) Typed in from the texts of these
+// bases as Path of Building has them (v0.28.0); the planner's own list is made from the client's table.
+const ALLOWED = {
+  'Dusk Ring': [1, -1], 'Gloam Ring': [-1, 1], 'Penumbra Ring': [2, -2], 'Tenebrous Ring': [-2, 2],
+  'Dusk Amulet': [1, -1], 'Gloam Amulet': [-1, 1], 'Penumbra Amulet': [2, -2], 'Tenebrous Amulet': [-2, 2],
+  'Twisted Amulet': [-1, 0], 'Distorted Amulet': [0, -1], 'Lament Amulet': [-1, 0], 'Portent Amulet': [0, -1], 'Absent Amulet': [-1, -1],
+};
+// item.type: the name of the item's base where that is one of these; item.plusSuffix: 1 with the rune Serle's Triumph.
 function limits(item, rarity = item.rarity) {
-  const side = rarity === 'rare' ? (item.base.jewel ? 2 : 3) : rarity === 'magic' ? 1 : 0;
-  const plus = rarity === 'normal' ? 0 : (item.plusSuffix || 0);
-  return {prefix: side, suffix: side + plus};
+  if (rarity === 'normal') return {prefix: 0, suffix: 0};
+  const side = rarity === 'rare' ? (item.base.jewel ? 2 : 3) : 1, [prefixes, suffixes] = ALLOWED[item.type] || [0, 0];
+  return {prefix: Math.max(0, side + prefixes), suffix: Math.max(0, side + suffixes + (item.plusSuffix || 0))};
 }
 
 const craftedLimit = item => 1 + (item.plusCrafted || 0);

@@ -186,6 +186,7 @@
   <div class="panel">
     <label class="lbl" for="base">1 · Choose a base type</label>
     <select id="base"></select>
+    <label id="kindrow" class="ilvlrow" style="display:none" title="Some rings and amulets hold another number of prefixes and suffixes than usual. The base says so in a line of its own, like “+2 Prefix Modifiers allowed”. Choose the base your item is. A pasted item sets this by itself.">Which one <select id="basekind" aria-label="Which base of this kind"></select></label>
     <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set" style="width:90px"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
@@ -303,6 +304,17 @@ function resetImportedState(){
   const message=$("#pastemsg"); if(message) message.textContent="";
 }
 
+// The base's own kind (craft-engine.js, baseType): a Penumbra Ring holds five prefixes and one suffix where a plain ring holds three and
+// three. The list has the bases of the chosen class that hold another number; it is shown only where there are any.
+const kindSel=$("#basekind");
+function kindNow(){ return baseType(BASES[baseSel.value],kindSel.value); }
+function showKinds(){
+  const b=BASES[baseSel.value], names=b?baseTypesOf(b).filter(n=>{ const k=baseType(b,n); return !!(k.prefix||k.suffix); }):[], cur=kindSel.value;
+  const count=(n,w)=>`${n} ${w}${n===1?"":"es"}`, words=name=>{ const rare=craftLimits(limitsWith(b,false,false,name?baseType(b,name):null),"rare"); return `${name||"Any other "+b.name.toLowerCase()}: ${count(rare.prefix,"prefix")}, ${count(rare.suffix,"suffix")}`; };
+  kindSel.innerHTML=""; for(const name of names.length?["",...names]:[]){ const o=document.createElement("option"); o.value=name; o.textContent=words(name); kindSel.appendChild(o); }
+  kindSel.value=names.includes(cur)?cur:""; $("#kindrow").style.display=names.length&&mode!=="ref"?"":"none";
+}
+kindSel.addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); warn.textContent=""; });
 // The base dropdown shows jewels only in the Jewels tab, gear bases everywhere else.
 function populateBases(){
   const jewelMode = mode==="jewel", cur=baseSel.value;
@@ -322,7 +334,7 @@ function renderMods(){
   resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
-  const craftEls=[$("#base"), $("#ilvlrow"), $("#esslevelrow"), $("#runerow"), $("#hasrunerow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
+  const craftEls=[$("#base"), $("#kindrow"), $("#ilvlrow"), $("#esslevelrow"), $("#runerow"), $("#hasrunerow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
   if(refMode) $("#pastebox").style.display="none";
@@ -331,6 +343,7 @@ function renderMods(){
   const b=BASES[baseSel.value];
   const shown=(row,yes)=>{ $(row).style.display=yes?"":"none"; };
   shown("#runerow",canSocketAugment(b)); shown("#hasrunerow",canSocketAugment(b)&&mode==="finish");   // only bases that can hold a rune
+  showKinds();                                                                                       // only bases that come in kinds of their own
   shown("#esslevelrow",b.mods.some(m=>(m.ess||[]).some(e=>!e.alt&&(m.tiers[e.ti]||{}).ilvl>1)));      // not on jewels: every item level takes a Liquid Emotion
   const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
@@ -474,7 +487,7 @@ function goalProblem(ctx){
     :`The only essence that gives “${never.name}” adds one of several mods at random, and the planner can't plan with that. Drop it.`;
   const code=craftGoalError(runeContext(ctx,()=>true)), rune=canSocketAugment(ctx.base);
   if(!code) return null;
-  if(rune&&!craftGoalError(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true)}))) return "Your picks need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune. Drop one of your picks.";
+  if(rune&&!craftGoalError(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true,ctx.kind)}))) return "Your picks need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune. Drop one of your picks.";
   // Without a number the checks before this one speak, but for what only this one knows.
   if(ctx.atLeast==null && !["more_crafted_only_modifiers_than_one_item_holds","abyssal_mark_next_to_a_desecrated_modifier"].includes(code)) return null;
   // (With every pick a must-have, "at least" asks for all of them.)
@@ -501,6 +514,8 @@ function goalOptions(count,desToAdd){
 // price for it they are not: the plan would then count it as free.
 const ownRunes=()=>Object.keys(AUGMENT_RUNES).filter(r=>$("#has"+r).checked);
 function setOwnRunes(list){ for(const r of Object.keys(AUGMENT_RUNES)) $("#has"+r).checked=list.includes(r); }
+// The base's own kind, as an option of the craft (simCtx, opts.baseType).
+function kindOption(){ return kindSel.value&&kindNow()?{baseType:kindSel.value}:{}; }
 function runeOptions(suffixes){
   if(!canSocketAugment(BASES[baseSel.value])) return {};
   const priced=[AUGMENT_RUNES.serles,ORBS.artificer.n].every(n=>priceSource(n)!=="guess");
@@ -650,27 +665,33 @@ modcols.addEventListener("change",event=>{
   renderImportReview();
 });
 $("#pasteitembtn").addEventListener("click",()=>{ const pb=$("#pastebox"); const show=pb.style.display==="none"; pb.style.display=show?"block":"none"; if(show)$("#pasteitem").focus(); });
-// The base that a pasted text belongs to: {id, jewel}, or {stop: why it can't be taken}. The text decides, not what happens to be chosen on
-// the page: read against another base, a good mod looks like one that the planner doesn't know. A text without an item class (bare lines)
-// goes by the page. Bases that take another number of prefixes and suffixes than their class are not planned with yet.
-function importBase(item,text){
-  const here={id:baseSel.value,jewel:!!BASES[baseSel.value].jewel}; if(!item.itemClass) return here;
-  const {ids,sure}=readBases(item), kind=item.names[item.names.length-1]||item.itemClass;
-  if(/^\{ Implicit Modifier[^}]*\}\s*\n(?:[^{\n-][^\n]*\n)*?[+-]\d+ (?:Prefix|Suffix) Modifiers? allowed/m.test(String(text).replace(/\r/g,""))) return {stop:`${kind}: this base allows another number of prefixes or suffixes than usual. The planner can't plan it yet, so it doesn't guess.`};
-  if(!ids.length) return {stop:`The planner has no mods for this kind of item (${kind}, ${item.itemClass}).`};
-  if(ids.includes(here.id)) return here;
+// The base that a pasted text belongs to: {id, jewel, kind}, or {stop: why it can't be taken}. The text decides, not what happens to be
+// chosen on the page: read against another base, a good mod looks like one that the planner doesn't know. A text without an item class
+// (bare lines) goes by the page.
+// kind: the name of a base that holds another number of prefixes and suffixes than its class (a Penumbra Ring: five and one), by the
+// item's name. Such a base says so in lines of its own ("+2 Prefix Modifiers allowed"); where the text has them, they have to be the
+// numbers the planner has for that name. A base with such lines that the planner doesn't know is not guessed at.
+function importBase(item){
+  const here={id:baseSel.value,jewel:!!BASES[baseSel.value].jewel,kind:kindSel.value||null}; if(!item.itemClass) return here;
+  const {ids,sure}=readBases(item), called=item.names[item.names.length-1]||item.itemClass, type=readBaseType(item), known=type?CLIENT_FACTS.baseTypes[type]:null, said=item.allowed;
+  if(said && !(known && (known.prefix||0)===(said.prefix||0) && (known.suffix||0)===(said.suffix||0)))
+    return {stop:`${called}: this base allows another number of prefixes or suffixes than usual, and ${known?"other numbers than the planner has for it":"the planner doesn't know it"}. It can't plan this item, so it doesn't guess.`};
+  if(!ids.length) return {stop:`The planner has no mods for this kind of item (${called}, ${item.itemClass}).`};
+  const kind=known&&(known.prefix||known.suffix)?type:null;
+  if(ids.includes(here.id)) return {...here,kind};
   if(ids.length>1 && !sure) return {stop:`This text doesn't say which kind of ${item.itemClass.toLowerCase()} it is. Choose the base at the top, then paste it again.`};
-  return {id:ids[0],jewel:!!BASES[ids[0]].jewel};
+  return {id:ids[0],jewel:!!BASES[ids[0]].jewel,kind};
 }
 $("#pasteimport").addEventListener("click",()=>{
   const txt=$("#pasteitem").value, msg=$("#pastemsg");
   if(!txt.trim()){msg.textContent="Paste an item's text first.";return;}
   // An item that is already made is an item to finish: its fractured, crafted and desecrated mods only show there. The player can have its
   // mods as a wish list for a new item instead (importAsWish, one click in the review box).
-  const made=readItem(txt), base=importBase(made,txt);
+  const made=readItem(txt), base=importBase(made);
   if(base.stop){ msg.textContent=base.stop; return; }
   if(base.jewel!==(mode==="jewel")) setMode(base.jewel?"jewel":"custom");
   if(baseSel.value!==base.id){ baseSel.value=base.id; baseSel.dispatchEvent(new Event("change")); }
+  kindSel.value=base.kind||"";      // (the item's own base: a Penumbra Ring, or a plain one)
   $("#pasteitem").value=txt;
   const switched=mode==="custom" && !importAsWish && ["magic","rare"].includes(made.rarity) && made.mods.length>0 && !BASES[baseSel.value].jewel; importAsWish=false;
   if(switched){ setMode("finish"); $("#pasteitem").value=txt; }
@@ -779,7 +800,7 @@ $("#go").addEventListener("click",()=>{
     if(goal.atLeast!=null) goal.atLeast+=stuck.length;      // (a mod that stays whatever happens is none of the picks that "I need N of" counts)
     // A fractured mod that the planner doesn't know is an extra mod that stays for good: the plan allows extra mods for it, as the review box says.
     if(importOthers.some(o=>o.fractured)) goal.leftovers=true;
-    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast,others:importOthers}));
+    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast,others:importOthers,kind:kindNow()}));
     // (The engine's hints to socket a rune are left only for items that take none.)
     if(invalid){warn.textContent=invalid.replace(/, or socket Serle's Triumph for a 4th suffix| \(two with Astrid's Creativity\)/,"");return;}
     const again=readStartPrice();
@@ -792,7 +813,7 @@ $("#go").addEventListener("click",()=>{
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
     // (For a 4th suffix the mods that the planner doesn't know count like the others: one that is on the item, and a fractured one on the finished item too.)
     const strange=list=>importOthers.filter(o=>o.type==="suffix" && (!list||o.fractured)).length;
-    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{...runeOptions(goal.atLeast==null?Math.max(suffixes([...keepers,...junk])+strange(),suffixes([...keepers,...targets])+strange(true)):0),...goal,startPrice:again.ex});
+    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{...runeOptions(goal.atLeast==null?Math.max(suffixes([...keepers,...junk])+strange(),suffixes([...keepers,...targets])+strange(true)):0),...goal,startPrice:again.ex,...kindOption()});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
     planWithSim(ctx); return;
@@ -800,12 +821,13 @@ $("#go").addEventListener("click",()=>{
 
   const sel=selected();
   const pre=sel.filter(m=>m.type==="prefix"), suf=sel.filter(m=>m.type==="suffix");
-  const cap = mode==="jewel" ? 2 : 3, rune=canSocketAugment(b), sufCap=cap+(rune?1:0);   // a 4th suffix needs Serle's Triumph, and the plan sockets it
+  // (What a Rare item of this base holds: three and three, two and two on a jewel, or the numbers of the base's own kind.)
+  const held=craftLimits(limitsWith(b,false,false,kindNow()),"rare"), cap=held.prefix, rune=canSocketAugment(b), sufCap=held.suffix+(rune?1:0), ofKind=kindNow()?kindNow().name:mode==="jewel"?"jewel":"Rare item";   // a 4th suffix needs Serle's Triumph, and the plan sockets it
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
   const goal=goalOptions(sel.filter(m=>!m.des).length,wantsDesecrated(sel)), fewer=goal.atLeast!=null;   // fewer: some of the picks are enough, so the list may be longer than an item
   const orFewer=" Or keep them all and pick how many you need under “I need”.";
-  if(!fewer&&pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes.${orFewer}`;return;}
-  if(!fewer&&suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${rune?", and the 4th needs Serle's Triumph":""}.${orFewer}`;return;}
+  if(!fewer&&pre.length>cap){warn.textContent=`A ${ofKind} can have at most ${cap} prefix${cap===1?"":"es"}.${orFewer}`;return;}
+  if(!fewer&&suf.length>sufCap){warn.textContent=`A ${ofKind} can have at most ${sufCap} suffix${sufCap===1?"":"es"}${rune?", and the 4th needs Serle's Triumph":""}.${orFewer}`;return;}
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
@@ -813,7 +835,7 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.${!essences&&!th.des&&(th.essence||th.replEssence)?` Or tick “Allow essences above my item's level”: ${th.essence||th.replEssence} gives it.`:""}`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal});
+  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal,...kindOption()});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
   planWithSim(ctx);
@@ -838,7 +860,7 @@ function captureCraft(){
       picks.push({id,ti:mode==="perfect"?0:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id),...readMust(id)});
     });
   }
-  return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
+  return {version:2,base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
     leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value),
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))}};
@@ -860,6 +882,7 @@ function applyCraft(c){
   $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
   $("#deschance").value=typeof c.desChance==="number"&&c.desChance>0&&c.desChance<=100?String(c.desChance):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
+  { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=k&&(k.prefix||k.suffix)?c.kind:""; }      // (a Penumbra Ring, or a plain one)
   setOwnRunes(runes);
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   if(nextMode==="finish"&&c.startPrice&&!baseProblem(c.startPrice.amount,c.startPrice.unit)){ $("#startprice").value=String(c.startPrice.amount); $("#startunit").value=c.startPrice.unit; }

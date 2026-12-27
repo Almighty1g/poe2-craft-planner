@@ -49,7 +49,8 @@ To plan from a half-finished item instead of a Normal base (what the Finish My I
 `start: {rarity: 'rare', keep: [{id, tier}], remove: [{id, tier}]}`; `crafted: true` and `fractured: true`
 mark such modifiers. An item the planner cannot work on comes back as `{ok: false, reason: 'invalid-item', message}`.
 
-Other inputs and answers of `planItem`: `serlesTriumph: true` (one more suffix) and `astridsCreativity: true` (a second
+Other inputs and answers of `planItem`: `baseType: 'Penumbra Ring'` (a base that holds another number of prefixes and
+suffixes than its class, see below), `serlesTriumph: true` (one more suffix) and `astridsCreativity: true` (a second
 crafted modifier) for the two augment runes, `runeSteps` and `start.runes` for what the solver does with them (see
 below); `{ok: false, reason: 'target-cannot-roll', message}` when a wanted
 modifier can never come onto the item (a tier above the item's level, or no spawn weight on that base);
@@ -262,6 +263,23 @@ That finds the error far sooner than the costs of the tries would. Where the pla
 than the one without the omen is not used.
 Not confirmed in game, and marked on the steps that rest on it (code `whittle_level`): that a
 crafted or desecrated modifier counts with its own modifier level, and that the omen passes over a fractured one.
+
+**Bases that hold another number of modifiers.** Some rings and amulets say so in a line of their own: a Penumbra Ring has
+"+2 Prefix Modifiers allowed" and "-2 Suffix Modifiers allowed", so it holds five prefixes and one suffix. The planner's base
+is the item class ("Ring"); which base of that class the item is comes with the craft: `baseType: 'Penumbra Ring'` for
+`planItem` (the names for a base: `E.baseTypesOf(base)`), "Which one" under the base on the page. A pasted item sets it by
+itself, by the base's name in its text. Without it the item is a plain one, three and three. There are thirteen such bases
+(Dusk, Gloam, Penumbra and Tenebrous rings and amulets; Twisted, Distorted, Lament, Portent and Absent amulets), in
+`renderer/client-facts.js` (`baseTypes`), which is made from the client's table of base items. The rule is the game's own, in
+its glossary ("Changes to Allowed Modifier Count"): the change is "applied to the base limit imposed by the item's Rarity",
+and its two examples are an item with "+1 Suffix Modifier allowed" (one prefix and two suffixes when Magic, three and four
+when Rare) and one with "-1 Prefix Modifier allowed and -1 Suffix Modifier allowed" (none when Magic, two and two when
+Rare). So a Magic Penumbra Ring holds three prefixes and no suffix, and an Orb of Transmutation gives it a prefix every
+time. A Magic Absent Amulet holds nothing: the planner uses no Orb of Transmutation on it (what the orb would do is not
+known) and makes it Rare at once. A plan for such a base says what the base holds in its first note. A text with such
+lines on a base that the planner does not know, or with other numbers than it has for that base, is not planned: it says
+so and guesses nothing. The four bases that take more quality (Breach Ring, Refined Breach Ring, Greatbow, Warbow) are in
+the same list; the planner does not plan with their extra quality yet and takes them for plain ones.
 
 Serle's Triumph (one more suffix) and Astrid's Creativity (a second crafted modifier) are steps of the search in a craft
 that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give, on this base

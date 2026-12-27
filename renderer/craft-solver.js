@@ -2234,8 +2234,16 @@ function runeNote(C,runes){
 const abyssNote=lich=>"Essence of the Abyss puts the Mark of the Abyssal Lord on the item, as a prefix or a suffix with equal chances (the weights in the game's own table). The next bone always replaces the Mark (the game's glossary), so it needs no open slot and no Necromancy omen. Not confirmed in game: that the desecrated modifier comes on the Mark's side; that the Mark ends on the side the Crystallisation omen names when the other side has no slot left (players report that the game sometimes refuses the essence there and takes it on another try); "
   +(lich?"that a lich omen works on that bone (one player reports that it did not); ":"")+"and that the reveal then offers your modifier with the chance you typed (the glossary says the new modifier is “of a higher tier”).";
 const ESSENCE_REMOVAL_NOTE="A Perfect Essence, a Corrupted Essence or an Alloy removes one modifier before it adds its own: one on the side its Crystallisation omen names, or any one without an omen. Which one is assumed to be equally likely among those it can remove.";
+// Said by a plan for a base that holds another number of modifiers than its class (craft-engine.js, baseType): what it holds, and why.
+function baseKindNote(C){
+  const k=C.kind, lim=limitsWith(C.base,false,false,k), rare=craftLimits(lim,"rare"), magic=craftLimits(lim,"magic"), n=(x,w)=>x?`${x} ${w}${x===1?"":"es"}`:`no ${w}`;
+  const own=[["prefix","Prefix"],["suffix","Suffix"]].filter(([s])=>k[s]).map(([s,w])=>`“${k[s]>0?"+":""}${k[s]} ${w} Modifier${Math.abs(k[s])===1?"":"s"} allowed”`);
+  return `${k.name}: this base holds ${n(rare.prefix,"prefix")} and ${n(rare.suffix,"suffix")} when Rare, and ${n(magic.prefix,"prefix")} and ${n(magic.suffix,"suffix")} when Magic. Its own ${own.join(" and ")} ${own.length>1?"are":"is"} applied to what an item of that rarity holds, as the game's glossary says.`
+    +(magic.prefix+magic.suffix===0?" A Magic one holds no modifier at all, so the plan uses no Orb of Transmutation on it.":"");
+}
 function solverCaveats(C,R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
+  if(C.kind && (C.kind.prefix||C.kind.suffix)) out.push(baseKindNote(C));
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
   else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
   if(kinds.has("fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
@@ -2456,7 +2464,7 @@ function solverPlanOf(asked,opts){
   // A craft can be too large for the search, or for its time. Then it is searched again with less in it: with one Forgemark per item in
   // place of two, without a rune that the goal can do without, with no Forgemark, without Essence of the Abyss. Each of these multiplies
   // the items. So a craft that can be worked out without them always is, and the plan says what was left out.
-  const bare=(C.runeSteps||[]).length?solverContext(Object.assign({},asked,{runes:null,extraSuffix:false,extraCrafted:false,cap:limitsWith(asked.base,false,false)}),opts):null, runes=bare?C.runeSteps.length-(bare.runeSteps||[]).length:0, full=C;
+  const bare=(C.runeSteps||[]).length?solverContext(Object.assign({},asked,{runes:null,extraSuffix:false,extraCrafted:false,cap:limitsWith(asked.base,false,false,asked.kind)}),opts):null, runes=bare?C.runeSteps.length-(bare.runeSteps||[]).length:0, full=C;
   // The time allowed (opts.maxMs) is for all of it. A search that can be made smaller has to be listed in this part of the time that is
   // left, because the solving takes a little longer than that; the smallest one gets all that is left, and three tenths of the whole at
   // least, for a late plan is better than none.

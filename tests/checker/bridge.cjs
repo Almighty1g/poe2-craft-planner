@@ -7,7 +7,7 @@ const checker = require('./rules.cjs');
 // (In a craft whose runes are steps each item says what is in its sockets; otherwise the craft's options say it for all.)
 function itemOf(E, C, st) {
   const steps = !!C.runeSteps, fixed = steps ? C.runesFixed : [C.extraSuffix ? 'serles' : '', C.extraCrafted ? 'astrids' : ''], has = r => fixed.includes(r) || (steps && (st.runes || []).includes(r)) ? 1 : 0;
-  return {base: C.base, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: has('serles'), plusCrafted: has('astrids'), ...(steps ? {runesAreSteps: true, fixedSuffix: fixed.includes('serles') ? 1 : 0, fixedCrafted: fixed.includes('astrids') ? 1 : 0} : {}), pending: st.pending || 0,
+  return {base: C.base, type: C.baseType || null, itemLevel: C.itemLvl, rarity: st.rarity, plusSuffix: has('serles'), plusCrafted: has('astrids'), ...(steps ? {runesAreSteps: true, fixedSuffix: fixed.includes('serles') ? 1 : 0, fixedCrafted: fixed.includes('astrids') ? 1 : 0} : {}), pending: st.pending || 0,
     owed: st.pending > 0 && st.owed ? {side: st.owed.side === 'any' ? null : st.owed.side, minLevel: st.owed.minLvl} : null,
     corrupted: !!st.corrupted, sanctified: !!st.sanctified, mirrored: !!st.mirrored,
     // (Quality that the craft's catalysts have put on the item: the kind of modifier it enhances, and how much.)

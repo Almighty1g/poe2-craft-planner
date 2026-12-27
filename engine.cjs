@@ -11,7 +11,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
   'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor',
   // item state and rules
-  'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
+  'CRAFT_KINDS','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
   'targetReachable','targetRollable','aboveItemLevel','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
   // the solver (renderer/craft-solver.js)
@@ -99,10 +99,14 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, qualityTag = null, solver = {}}) {
+function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, qualityTag = null, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
+  // baseType: the name of a base that holds another number of modifiers than its class, or more quality: "Penumbra Ring" (five prefixes
+  // and one suffix). The names for a base: E.baseTypesOf(base). Without it the item is a plain one.
+  const kind = baseType == null ? null : E.baseType(base, baseType);
+  if (baseType != null && !kind) throw Error(E.baseTypesOf(base).length ? 'baseType must be one of: ' + E.baseTypesOf(base).join(', ') : `baseType: the planner knows no ${base.name} of another kind`);
   const flat = ({id, tier = 0, crafted = false, fractured = false, must}) => {
     const raw = base.mods.find(m => m.id === id);
     if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
@@ -151,14 +155,14 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
   if (desChance != null && !(typeof desChance === 'number' && desChance > 0 && desChance <= 1)) throw Error('desChance must be a number above 0 and up to 1');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {})};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {}), ...(kind ? {baseType: kind.name} : {})};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
     // (A wanted modifier that is asked for by value is checked at the worst tier that has the value with quality: the item's level may
     // allow that one and not the tier that has the value by itself.)
     const q = E.craftQuality({base, targets: mods, qualityTag}), loose = m => { const x = q && q.tag && m.minValue != null ? q.tiers.get(m.id + '|' + m.type) : null; return x && x.loose > x.strict ? E.flatten(base.mods.find(r => r.id === m.id && !r.des), x.loose) : m; };
-    const invalid = E.finishInputError(keepers, junk, mods.map(loose), rarity, itemLevel, {...flags, ...runes, jewel: !!base.jewel, canSocket: runeSteps !== false && E.canSocketAugment(base)});
+    const invalid = E.finishInputError(keepers, junk, mods.map(loose), rarity, itemLevel, {...flags, ...runes, kind, jewel: !!base.jewel, canSocket: runeSteps !== false && E.canSocketAugment(base)});
     if (invalid) return {ok: false, reason: 'invalid-item', message: invalid};
   }
   const C = E.planContext(base, keepers, junk, mods, itemLevel, rarity, mode, runes);
@@ -174,12 +178,12 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
   // A last check of the starting item against the rule functions themselves, with the limits that its own runes give: those named
   // in start.runes, and any it must have to hold what it holds.
   const own = E.context.startRunesOf(C), has = r => own.includes(r);
-  if (start && E.simStateError(C.start, E.context.limitsWith(base, has('serles') || serlesTriumph, has('astrids') || astridsCreativity)))
+  if (start && E.simStateError(C.start, E.context.limitsWith(base, has('serles') || serlesTriumph, has('astrids') || astridsCreativity, kind)))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
   const solved = solver === false ? undefined : solverAnswer(E, C, seed, solver || {});
   // A value that no tier has without quality: the tested strategies know no catalysts, so they have no plan for it. The solver's answer stands alone.
   const needs = C.targets.filter(t => t.valueNeedsQuality);
-  if (needs.length) return JSON.parse(JSON.stringify({ok: false, reason: 'value-needs-quality', base: base.name, itemLevel, league,
+  if (needs.length) return JSON.parse(JSON.stringify({ok: false, reason: 'value-needs-quality', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
     message: `${needs.map(t => t.name).join(' and ')}: no tier has that value by itself. Only quality (catalysts on a ring or amulet) can make it, and only the order worked out per craft plans with it: see solver.`,
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {})})),
     solver: solved, solverSha256: E.solverSha256, goal: E.craftGoal(C), engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
@@ -204,7 +208,7 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
     p10CostExalted: choice.p10, medianCostExalted: choice.median, p90CostExalted: choice.p90};
   // JSON round trip: callers get plain data, not objects tied to the engine's VM context.
   const shown = m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.crafted ? {crafted: true} : {}), ...(m.fractured ? {fractured: true} : {})});
-  return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, itemLevel, league,
+  return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {})})),
     start: start ? {rarity, keep: keepers.map(shown), remove: junk.map(shown)} : undefined,
     strategy: summary, budgetExalted: E.finalBudget(), recipeHtml,

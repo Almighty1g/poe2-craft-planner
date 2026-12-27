@@ -458,3 +458,36 @@ test('patch 1.0.1 in the review box: an item with the numbers from before the pa
   // Saved and loaded again, the notice is still there.
   old.shareReload(); assert.match(lineOf(old), /these are the numbers from before patch 1\.0\.1\. A Divine Orb brings the new ones: 42–48% increased Spell Damage\./);
 });
+
+test('the owner\'s Penumbra Ring, pasted: the base is told by its name, five prefixes and one suffix are an item, and the plan is for that base', () => {
+  const h = loadUI(); h.paste(REAL.penumbra, 'Ring', 'custom'); const kind = h.element('#basekind'), warned = () => h.element('#warn').textContent;
+  assert.equal(h.context.mode, 'finish'); assert.equal(kind.value, 'Penumbra Ring'); assert.match(h.element('#pastemsg').textContent, /^Matched 6 modifier\(s\) as existing keepers\. Review the item/); assert.equal(h.UI.state().importIssues.length, 0, 'nothing is asked');
+  const review = h.element('#importreview').innerHTML;
+  for (const line of [/✓ Adds 4 to 68 Lightning damage to Attacks <span class="legend">\(prefix · T1 · Fractured · 40% larger by the item&#39;s quality\)<\/span>/, /✓ \+20% to Maximum Quality <span class="legend">\(prefix · T1 · Fractured · Crafted\)<\/span>/, /✓ Adds 18 to 30 Physical Damage to Attacks <span class="legend">\(prefix · T1 · 40% larger/,
+    /✓ Adds 23 to 36 Cold damage to Attacks <span class="legend">\(prefix · T1 · 40% larger/, /✓ Adds 27 to 43 Fire damage to Attacks <span class="legend">\(prefix · T1 · Desecrated · 40% larger/, /✓ 17% increased Rarity of Items found <span class="legend">\(suffix · T1\)<\/span>/, /<p>Quality: \+40% \(Attack modifiers\)\.<\/p>/]) assert.match(review, line);
+  // Everything kept: nothing to do, and no word of an item that cannot be.
+  h.generate(); assert.match(warned(), /^Nothing is left to do/); assert.equal(h.calls.length, 0);
+  // The one suffix is to become a Fire Resistance: the plan is asked for a Penumbra Ring, from the item with all six on it.
+  h.tag('5057', 'junk'); h.tag('5037', 'add', 3); h.generate(); assert.equal(warned(), ''); assert.equal(h.calls.length, 1);
+  const C = h.calls[0], sides = side => C.start.mods.filter(m => m.type === side).length; assert.deepEqual([C.baseType, sides('prefix'), sides('suffix')], ['Penumbra Ring', 5, 1]);
+  assert.deepEqual(JSON.parse(JSON.stringify(C.cap)), {prefix: 5, suffix: 1, magic: {prefix: 3, suffix: 0}}); assert.equal(C.recipe.rest[5].baseType, 'Penumbra Ring', 'and the background search makes the same craft');
+  // A second suffix beside the one it has: this ring holds one.
+  h.tag('5057', 'keep'); h.generate(); assert.equal(warned(), 'Keepers + target suffixes exceed 1. Remove or drop a target.'); assert.equal(h.calls.length, 1);
+  // Taken for a plain ring it is no item: that was the fault.
+  h.tag('5057', 'junk'); kind.value = ''; h.generate(); assert.equal(warned(), 'A Rare item can already have at most 3 prefixes. Check its rarity and existing mods.'); assert.equal(h.calls.length, 1);
+  // Saved and loaded again it is a Penumbra Ring.
+  kind.value = 'Penumbra Ring'; const saved = h.UI.captureCraft(), code = h.UI.craftCode(); assert.equal(saved.kind, 'Penumbra Ring');
+  kind.value = ''; h.element('#importbox').value = code; h.element('#importbtn').click(); assert.equal(kind.value, 'Penumbra Ring'); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].baseType, 'Penumbra Ring');
+  // A saved craft with a kind that its base does not have, or of a plain ring, is a plain one.
+  for (const k of ['Penumbra Amulet', 'Breach Ring', 7, undefined]) { const w = loadUI(); w.element('#basekind').value = 'Dusk Ring'; assert.equal(w.UI.applyCraft({...saved, kind: k}), true); assert.equal(w.element('#basekind').value, ''); }
+});
+
+test('a new Penumbra Ring on the Custom tab: five prefixes can be asked for, and the page counts by the base that is chosen', () => {
+  const ring = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Ring'), prefixes = ['+# to maximum Life', '+# to maximum Mana', '#% increased Rarity of Items found', '#% increased Fire Damage', '#% increased Cold Damage', '+# to Accuracy Rating'], suffixes = ['+#% to Fire Resistance', '+#% to Cold Resistance'];
+  const ask = (kind, names) => { const h = loadUI(); h.element('#basekind').value = kind; pick(h, ring, names); h.generate(); return {h, warn: h.element('#warn').textContent, C: h.calls[0]}; };
+  const five = ask('Penumbra Ring', [...prefixes.slice(0, 5), suffixes[0]]); assert.equal(five.warn, ''); assert.equal(five.C.baseType, 'Penumbra Ring'); assert.equal(five.C.targets.length, 6);
+  assert.match(ask('Penumbra Ring', prefixes).warn, /^A Penumbra Ring can have at most 5 prefixes\./); assert.match(ask('Penumbra Ring', [prefixes[0], ...suffixes]).warn, /^A Penumbra Ring can have at most 1 suffix\./);
+  assert.match(ask('Tenebrous Ring', prefixes.slice(0, 2)).warn, /^A Tenebrous Ring can have at most 1 prefix\./);
+  // A plain ring is as it was.
+  assert.match(ask('', prefixes.slice(0, 4)).warn, /^A Rare item can have at most 3 prefixes\./); const three = ask('', [...prefixes.slice(0, 3), ...suffixes]); assert.equal(three.warn, ''); assert.equal(three.C.baseType, null); assert.equal(three.C.cap, 3);
+});

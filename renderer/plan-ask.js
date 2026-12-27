@@ -28,6 +28,10 @@ function askRead(source,about){
   if(text.itemLevel==null) return stop("That isn't the whole item",`There is no item level in the text. ${ASK_COPY}`);
   const {ids,sure}=readBases(text), name=text.names[text.names.length-1]||"item";
   if(!ids.includes(about.base)) return stop(other,`The plan is for the base ${askSaid(askBase(about.base))}. Your item is ${ids.length===1?`of the base ${askSaid(askBase(ids[0]))}`:`another one, ${askSaid(name)}`}.`,ids.length===1);
+  // (The base's own kind: a Penumbra Ring holds five prefixes and one suffix. A plan for a plain ring is for another craft, and the other way round.)
+  const type=readBaseType(text), facts=type?CLIENT_FACTS.baseTypes[type]:null, kind=facts&&(facts.prefix||facts.suffix)?type:null, a=n=>/^[AEIOU]/.test(n)?"an "+n:"a "+n;
+  if(text.allowed && !kind) return stop(other,`${askSaid(name)} allows another number of prefixes or suffixes than usual, and the planner doesn't know this base.`);
+  if(kind!==(about.kind||null)) return stop(other,`The plan is for ${about.kind?a(about.kind):`a plain ${askBase(about.base).toLowerCase()}`}. Your item is ${kind?a(kind):"a plain one"}, which holds another number of prefixes and suffixes.`,true);
   if(!askSameLevel(base,about.itemLvl,text.itemLevel)) return stop(other,`The plan is for item level ${about.itemLvl}, and your item has item level ${text.itemLevel}. The level decides which mods can come, so the steps would not be the same.`,true);
   // (The bare lines of an older copy, or of a site, do not tell a modifier with two lines from two modifiers.)
   if(!text.told && text.mods.some(m=>!m.unrevealed && !m.mark)) return stop("That text has no tiers in it",`The game's own text says of every mod which one it is. ${ASK_COPY}`);
@@ -62,7 +66,8 @@ function askAbout(ctx,plan){
   const all=ctx.targets.concat((ctx.desTargets||[]).filter(t=>!ctx.targets.some(x=>x.id===t.id && x.type===t.type)));
   // (A mod that is asked for by value is the player's own at the worst tier that has the value with the quality, where the plan counts on catalysts.)
   const quality=plan.quality?craftQuality(ctx):null, tier=t=>{ const x=quality&&!t.des?quality.tiers.get(t.id+"|"+t.type):null; return Math.max(simTier(t),x?x.loose:-1); };
-  return {base:ctx.recipe.base,itemLvl:ctx.itemLvl,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name}))};
+  // (kind: the craft's base where it holds another number of prefixes and suffixes than its class, by name. An item is held against it.)
+  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,itemLvl:ctx.itemLvl,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name}))};
 }
 // Every item that the open readings can make. pick: the place of the reading taken in each part. own: the answer that a reading brings.
 function askItems(read){
