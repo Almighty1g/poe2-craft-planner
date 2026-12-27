@@ -774,3 +774,34 @@ test('Grasping Mail is a body armour to the essences: what they give body armour
   const C = fresh(E, mail, [E.flatten(life, life.ess.find(e => /^Greater/.test(e.n)).ti)]), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason); assert.ok(plan.tools.includes('Greater Essence of the Body'), plan.tools.join());
   const sim = E.solverSimulate(C, plan.solution, 2000, 11 + SHIFT, GUARD); assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
 });
+
+// ---------- 8. two fractured modifiers on one item ----------
+test('two fractured modifiers, as on the owner\'s amulets: the Fracturing Orb or a Forgemark first, then Essence of the Breach; the other order is refused', () => {
+  // REAL.amulet (tests/support/item-text.cjs): a fractured "+3 to Level of all Spell Skills" beside the fractured and crafted "+20% to Maximum
+  // Quality" of Essence of the Breach. The orb takes no item that has a fractured modifier, so the essence came second.
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Fracturing Orb': 20, [BREACH]: 6});
+  const amulet = baseNamed(E, 'Amulet'), named = (n, side) => amulet.mods.find(m => m.name === n && !m.des && !m.essOnly && (!side || m.type === side));
+  const spell = named('+# to Level of all Spell Skills'), damage = named('#% increased Spell Damage'), rarity = named('#% increased Rarity of Items found', 'prefix'), fire = named('+#% to Fire Resistance'), quality = amulet.mods.find(m => m.name === QUALITY && m.essOnly);
+  const C = fresh(E, amulet, [E.flatten(spell, 0), Object.assign(E.flatten(quality, 0), {must: true}), E.flatten(damage, 0)], {level: 81, basePrice: 10});
+  const menu = E.craftMenu(C), orb = menu.find(a => a.kind === 'fracture'), swaps = menu.filter(a => a.kind === 'essence_replace' && a.random && a.essence === BREACH); assert.ok(orb && swaps.length === 3);
+  const agrees = (st, a) => { const c = bridge.compareAction(E, C, st, a); assert.ok(c.agree, JSON.stringify(c)); return c; };
+  // 1. The orb on a Rare amulet with four modifiers: any of them, at a quarter each.
+  const four = item('rare', [E.sMod(spell, 0), E.sMod(damage, 2), E.sMod(rarity, 0), E.sMod(fire, 1)]);
+  assert.equal(E.craftRefusal(C, four, orb), null); assert.deepEqual(plainly(E.craftOutcomes(C, four, orb).map(o => [o.p, o.fractured.id]).sort()), plainly([spell, damage, rarity, fire].map(m => [0.25, m.id]).sort())); agrees(four, orb);
+  // 2. Then the essence: one of the three that are not fractured goes, and its own modifier comes, crafted and fractured.
+  const locked = item('rare', [E.sMod(spell, 0, {fractured: true}), E.sMod(damage, 2), E.sMod(rarity, 0), E.sMod(fire, 1)]);
+  for (const a of swaps) { assert.equal(E.craftRefusal(C, locked, a), null, a.side); const outs = E.craftOutcomes(C, locked, a); assert.ok(Math.abs(total(outs) - 1) < 1e-12);
+    assert.ok(outs.every(o => o.removed.id !== spell.id && o.added.id === quality.id && o.added.crafted && o.added.fractured), a.side); agrees(locked, a); }
+  assert.equal(E.craftOutcomes(C, locked, swaps.find(a => a.side === 'any')).length, 3);
+  // 3. The amulet with both is an item that the rules allow, and nothing takes either modifier off it again.
+  const both = item('rare', [E.sMod(spell, 0, {fractured: true}), E.sMod(quality, 0, {crafted: true, fractured: true}), E.sMod(rarity, 0), E.sMod(fire, 1)]);
+  assert.equal(E.simStateError(both, C.cap), null); assert.deepEqual(checker.problems(bridge.itemOf(E, C, both)), []);
+  for (const a of menu.filter(x => x.kind === 'annul' || x.kind === 'chaos')) if (!E.craftRefusal(C, both, a)) assert.ok(E.craftOutcomes(C, both, a).every(o => !o.removed.fractured), JSON.stringify(a.ledger));
+  // 4. The other order does not exist: the orb refuses an item with a fractured modifier, and the essence's is one.
+  const essenceFirst = item('rare', [E.sMod(spell, 0), E.sMod(quality, 0, {crafted: true, fractured: true}), E.sMod(rarity, 0), E.sMod(fire, 1), E.sMod(damage, 2)]);
+  assert.equal(E.craftRefusal(C, essenceFirst, orb), 'ineligible_fracture'); assert.equal(agrees(essenceFirst, orb).rule, 'already-fractured'); assert.equal(E.craftRefusal(C, both, orb), 'ineligible_fracture');
+  // 5. A Forgemark does what the orb does, on a modifier of the player's choice: before the essence it can be put on, after it no more.
+  const marks = st => E.craftMarkActions(C, st).filter(a => a.modId === spell.id && a.grade === 'greater'); assert.equal(marks(four).length, 1);
+  assert.equal(E.craftRefusal(C, four, marks(four)[0]), null); agrees(four, marks(four)[0]);
+  assert.ok(E.craftRefusal(C, essenceFirst, marks(essenceFirst)[0]), 'no mark beside a fractured modifier'); agrees(essenceFirst, marks(essenceFirst)[0]);
+});
