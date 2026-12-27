@@ -34,7 +34,9 @@ function sources() {
 // extra: more source text run in the same context (the test harness adds UI-only helpers).
 function createEngine({extra = ''} = {}) {
   const src = sources();
-  const ctx = vm.createContext({setTimeout, clearTimeout, console});
+  // (With a global object of its own, as a page has one, where Node offers that. In a context made around an object of ours every look-up of a
+  // global name goes through that object, and a search takes three times as long as on the page.)
+  const own = vm.constants && vm.constants.DONT_CONTEXTIFY, ctx = Object.assign(vm.createContext(own || {}), {setTimeout, clearTimeout, console});
   vm.runInContext([src.data, src.facts, src.engine, src.solver, extra,
     'globalThis.__E={' + EXPORTS.map(k => `${k}:typeof ${k}==="undefined"?undefined:${k}`).join(',') + '};'].join('\n'),
     ctx, {timeout: 10000});

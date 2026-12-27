@@ -3,6 +3,12 @@ const { app, BrowserWindow, Menu, shell, ipcMain } = require("electron");
 const path = require("path");
 const crypto = require("crypto");
 const fs = require("fs");
+const os = require("os");
+
+// The search for a plan runs in a worker of the page. Without this its heap can be as small as a quarter of the computer's memory; 4 GB is the most
+// that a page can have. (The large tables of the search are not in that heap. How much they may take the page works out from "memory".)
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=4096");
+ipcMain.handle("memory", () => ({ total: os.totalmem(), free: os.freemem() }));
 
 /* ===================== HARDWARE-LOCKED LICENSING ===================== */
 // The app unlocks only with a key signed (by the private keygen) for THIS machine's HWID.
@@ -19,7 +25,6 @@ try {
 } catch (e) { /* fall back below */ }
 if (HWID === "UNKNOWN" || HWID.length < 16) {
   // fallback fingerprint if node-machine-id is unavailable
-  const os = require("os");
   const macs = Object.values(os.networkInterfaces()).flat()
     .filter(n => n && !n.internal && n.mac && n.mac !== "00:00:00:00:00:00").map(n => n.mac).sort();
   HWID = crypto.createHash("sha256")

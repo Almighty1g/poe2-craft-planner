@@ -49,7 +49,7 @@ test('a finished graph without some of its tools is the graph that is listed wit
 
 // A graph with its solution, on which the omen is worth a search with several lines, and what the engine makes of it at a pace of so many
 // milliseconds an item, with a clock that stands still. (So only what is worked out beforehand decides.)
-function heavy(E, C, opts = {}) { const X = E.context, D = X.solverContext(C, {}), G = X.solverGraph(D, opts), R = X.solverSolve(G, null, {}); return {X, G, R, ask: (maxMs, pace = 1, more = {}) => X.solverWithOmen(Object.assign({}, G, {pace}), R, {maxMs, now: () => 0, used: 0, ...more})}; }
+function heavy(E, C, opts = {}) { const X = E.context, D = X.solverContext(C, {}), G = X.solverGraph(D, opts), R = X.solverSolve(G, null, {}); return {X, G, R, ask: (maxMs, pace = 1, more = {}) => X.solverWithOmen(Object.assign(Object.create(Object.getPrototypeOf(G)), G, {pace}), R, {maxMs, now: () => 0, used: 0, ...more})}; }
 const need1 = (X, G, groups, lines) => X.solverLevelSize(groups, X.solverLines(G.M, lines)).work, need = (...a) => 0.4 * 0.6 * need1(...a);      // (what a search is thought to take at a pace of 1)
 
 test('the count of the notes says how large the search with levels will be', t => {
@@ -63,7 +63,7 @@ test('the count of the notes says how large the search with levels will be', t =
 test('with little time the omen\'s search has fewer levels, but first it does without the tools that the plan has no use for; Forgemarks that it uses are tried without only after that', t => {
   const E = createEngine(), tally = {idle: 0, used: 0, fewer: 0, without: 0, marksGone: 0, asked: 0}; let worst = 1;
   for (const {C} of graphs(E, 6100, 200, {maxStates: 1500}, {omen: 2, runes: false, level: 82, most: 2})) {
-    const {X, G, R, ask} = heavy(E, C), all = X.solverLines(G.M, 4).wanted; if (!R.certain || !R.converged || !G.whittles.length || !(ask(0).whittling.searched) || all < 2) continue;
+    const {X, G, R, ask} = heavy(E, C), all = X.solverLines(G.M, 4).wanted; if (!R.certain || !R.converged || !G.whittles.length || all < 2) continue; const free = ask(0).whittling; if (!free.searched || free.atBest > 0.99 * R.expected) continue;      // (with a limit of time the omen has to be worth one part in a hundred)
     const marks = G.menu.some(a => a.kind === 'mark'), uses = X.solverUses(G, R), large = ['Forgemarks', ABYSS].filter(n => G.menu.some(a => n === ABYSS ? a.abyss : a.kind === 'mark')), idle = large.filter(n => !uses.has(n)), small = names => { const Q = X.solverWithout(G, names); return Q.positions <= 0.75 * G.positions ? X.solverLevelGroups(Q) : null; };
     const whole = X.solverLevelGroups(G), lean = idle.length ? small(idle) : null, kind = uses.has('Forgemarks') ? 'used' : 'idle'; if (tally.idle >= 3 && tally.used >= 3) break; if (tally[kind] >= 3 || kind === 'idle' && !lean) continue; tally[kind]++;
     // Which one it should be, by the rule: with all lines and tools where that takes a quarter of the time (or three fifths, where nothing is idle), without the idle
@@ -80,16 +80,16 @@ test('with little time the omen\'s search has fewer levels, but first it does wi
 });
 
 test('time that is left goes to more levels, and a list that had too many items shows how many the next one will have', t => {
-  const E = createEngine(), X = E.context, made = X.solverLevelGraph; let again = 0, vain = 0, crafts = 0, tried = 0;
+  const E = createEngine(), X = E.context, made = X.solverLevelGraph, work = X.solverLevelWork; let again = 0, vain = 0, crafts = 0, tried = 0;
   for (const {C} of graphs(E, 6700, 200, {maxStates: 1500}, {omen: 2, runes: false, level: 82, most: 2})) {
     if (again >= 3 && vain >= 3 || tried++ > 60) break; const {G, R, ask} = heavy(E, C), all = X.solverLines(G.M, 4).wanted; if (!R.certain || !R.converged || !G.whittles.length || all < 2) continue; const full = ask(0); if (!full.whittling.searched || full.whittling.linesOf || full.whittling.refused) continue; crafts++;
-    const groups = X.solverLevelGroups(G), log = []; X.solverLevelGraph = (...given) => { const H = made(...given); log.push([H.M.lines.length, (H.G.without || []).join(), H.limited, H.came, X.solverLevelSize(X.solverLevelGroups(H.G), H.M).items]); return H; };
+    const groups = X.solverLevelGroups(G), log = []; X.solverLevelWork = function* (...given) { const H = yield* work(...given); log.push([H.M.lines.length, (H.G.without || []).join(), H.limited, H.came, X.solverLevelSize(X.solverLevelGroups(H.G), H.M).items]); return H; };
     // By the pace that it is told, there is time for half of all the levels at most. On a clock that stands still it stays with that. On one by which a list takes next to
     // nothing it sees so from the first list, and makes the search with all of them: the plan is the one without a limit.
     const maxMs = 0.5 * need(X, G, groups, all) / 0.6, slow = ask(maxMs); let ticks = 0; if (slow.whittling.searched && slow.whittling.linesOf) { const quick = ask(maxMs, 1, {now: () => ticks += maxMs * 1e-7}); assert.deepEqual([quick.whittling.lines, quick.whittling.linesOf], [all, undefined]); assert.ok(quick.R.expected <= slow.R.expected * (1 + 1e-9)); if (!quick.whittling.without) near(quick.R.expected, full.R.expected); again++; }
     // Without a limit of time, but with less room than all the levels need: every list after one that had too many is one that can fit by what that one has shown.
-    log.length = 0; const top = made(G, {lines: all, maxStates: 1e6, rolls: X.solverRolls(R)}).positions, maxStates = Math.floor(top / 6 / 2.2), room = 6 * maxStates; ask(0, 1, {maxStates}); let shown = 0; for (const [, , limited, came, items] of log) { if (shown) assert.ok(shown * items <= room * (1 + 1e-9), JSON.stringify(log)); if (limited === 'positions') { assert.ok(came > 0 && came <= 1, `${came}`); shown = Math.max(shown, 0.7 * room / came / items); vain++; } } assert.ok(log.filter(x => x[2]).length <= 3, JSON.stringify(log));
-    X.solverLevelGraph = made;
+    log.length = 0; const top = made(G, {lines: all, maxStates: 1e6, rolls: X.solverRolls(R)}).positions, maxStates = Math.floor(top / 6 / 2.2), room = 6 * maxStates; ask(0, 1, {maxStates}); let shown = 0; for (const [, , limited, came, items] of log) { if (shown) assert.ok(shown * items <= room * (1 + 1e-9), JSON.stringify(log)); if (limited === 'positions') { assert.ok(came > 0 && came <= 1, `${came}`); shown = Math.max(shown, 0.7 * (room + 1) / came / items); vain++; } } assert.ok(log.filter(x => x[2]).length <= 3, JSON.stringify(log));
+    X.solverLevelWork = work;
   }
   t.diagnostic(`${crafts} crafts, ${again} with time left, ${vain} lists with too many items`); assert.ok(again >= 3 && vain >= 3, JSON.stringify([crafts, again, vain]));
 });

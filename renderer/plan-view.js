@@ -38,17 +38,16 @@ function planWord(word){
   if(word.what==="levels") return `Following the mod levels, for ${OMENS.whittle.n}: ${pvCount(word.done)}${of} items so far.`;
   return word.what==="check"?"Playing the plan to check what it costs.":`${first}Finding the cheapest step for every one of those items.`;
 }
-// What it takes to say what a solved plan does with single items (planStepFor), without the search's own tables, which are four times as
-// large: for every item the plan has a step for, that step, what is to go from there, and what can come of it, by the solver's key.
+// What it takes to say what a solved plan does with single items (planStepFor): the plan without the steps that it does not take (solverSlim). steps.get: by the solver's
+// key of an item the plan's step for it, what is to go from there, and what can come of it (comes: [what, chance], "" where nothing has changed). It is worked out when it is asked for.
 function planKeep(plan){
   // (The cost that a plan gives out can be higher than its own calculation. What is still to go on an item goes with it.)
-  const R=plan.solution, more=plan.expected/plan.calculated, {C,M,menu,cost}=R, steps=new Map(), said=new Map([["",0]]), word=w=>{ if(!said.has(w)) said.set(w,said.size); return said.get(w); };
-  R.choice.forEach((a,id)=>{
-    if(!a || R.done[id] || R.through[id]) return;      // (through: an item in between, while an orb still owes a modifier)
-    const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?0:word(what); by.set(w,(by.get(w)||0)+chance); }      // ("": nothing has changed)
-    steps.set(solverKey(R.states[id]),{id,m:a.m,toGo:more*R.V[id],words:Uint32Array.from(by.keys()),chances:Float64Array.from(by.values())});
-  });
-  return {C,M,menu,cost,steps,said:[...said.keys()],locks:new Set(solverPlanMenu(R).filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
+  const R=solverSlim(plan.solution), more=plan.expected/plan.calculated, {C,M,menu,cost}=R, had=new Map();
+  const work=key=>{
+    const id=R.index.get(key), a=id==null || R.done[id] || R.through[id]?null:R.choice[id]; if(!a) return undefined;      // (through: an item in between, while an orb still owes a modifier)
+    const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?"":what; by.set(w,(by.get(w)||0)+chance); } return {id,m:a.m,toGo:more*R.V[id],comes:[...by]};
+  };
+  return {C,M,menu,cost,steps:{get:key=>{ if(!had.has(key)) had.set(key,work(key)); return had.get(key); }},locks:new Set(solverPlanMenu(R).filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
 }
 // What can come of an orb that draws one or two modifiers by weight, or of the Reforge of one or two marks, on this very item: [{chance,
 // what, to}], or null for any other step. The plan's own chances are an average over all items that are alike to it, it knows only roughly
@@ -125,7 +124,7 @@ function planStepFor(kept,item){
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
   const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
   const goes="omen:whittle" in step.ledger?mods.map((m,k)=>k).filter(k=>levels[k]===low && !mods[k].fractured):null;
-  const results=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id)||[...own.words].map((w,i)=>({chance:own.chances[i],what:kept.said[w],to:w?-1:own.id}));
+  const results=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id)||own.comes.map(([what,chance])=>({chance,what,to:what?-1:own.id}));
   return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),
     ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
     // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
@@ -401,6 +400,7 @@ function planShoppingHTML(plan,basePrice,startPrice){
 }
 // The tools a plan had to do without, and the way to type a price for them.
 const pvSkipped=names=>names.length?`<p class="legend"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. Add one under My prices to include it. <button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p>`:"";
+const pvBytes=n=>n>=2**30?`${(n/2**30).toFixed(1).replace(/\.0$/,"")} GB`:`${Math.round(n/2**20)} MB`;
 // Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one}, or null where the plan is proven the cheapest.
 function planOpen(plan){
   if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
@@ -411,7 +411,8 @@ function planOpen(plan){
   if(w.linesOf) why.push(`For ${omen} the plan only tells ${w.lines} of the ${w.linesOf} levels of your mods apart, so it uses the omen less than it could.`);
   if(w.without) why.push(`With ${omen} the search had no ${short} for ${pvJoin(w.without)}.`);
   if(ways.length) why.push(`${pvJoin(ways)} can roll or come from an essence. The search had no ${short} to look at both in full.`);
-  if(!plan.converged && !plan.stopped) why.push("The search ran out of time.");
+  if(!plan.converged && !plan.stopped) why.push(plan.memory && plan.memory.short?"The search ran out of memory before it was done.":"The search ran out of time.");
+  if(plan.memory && plan.memory.short && !plan.stopped) why.push(`It could use ${pvBytes(plan.memory.most)} of memory on this PC. Close other programs and try again to let it look further.`);
   if(!why.length) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
   const save=least>0?1-least/expected:null, most=save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
@@ -472,8 +473,8 @@ function planNoneHTML(view,recipe){
   if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item).")+"</div>";
   if(plan.reason==="stopped") return box("Stopped before there was a plan","The search hadn't found one yet. Press Generate to start it again.")+below+"</div>";
   if(plan.reason==="search-limited"){
-    const ways=["Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks."];
-    return box("No plan: this craft is too big","It can lead to more different items than the planner can keep track of. That doesn't mean your item can't be made. You can:")
+    const ways=[...(plan.detail==="memory"?["Close other programs and try again."]:[]),"Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks."];
+    return box("No plan: this craft is too big",`It can lead to more different items than ${plan.detail==="memory"?"this PC has free memory for":"the planner can keep track of"}. That doesn't mean your item can't be made. You can:`)
       +`<ul class="notes">${ways.map(x=>`<li>${x}</li>`).join("")}</ul>${below}${pvSkipped(left)}</div>`;
   }
   return (view&&view.html||"")+(left.length?`<div class="simbox planview">${pvSkipped(left)}</div>`:"");

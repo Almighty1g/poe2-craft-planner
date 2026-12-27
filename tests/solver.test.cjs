@@ -433,7 +433,7 @@ test('the page works the order out after the tested strategies and shows its blo
   const E = createEngine({extra: view + html.slice(a, b) + '\nglobalThis.PAGE={planWithSim,state:()=>({AUTOSIM,SOLVED})};'});
   market(E, 'BUILTIN_LIKE');
   const shown = [], out = {style: {}, innerHTML: ''};
-  Object.assign(E.context, {out, $: () => null, setTimeout, AbortController,
+  Object.assign(E.context, {out, $: () => null, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
     renderPlan: steps => { const s = E.context.PAGE.state(); shown.push({strategy: !!s.AUTOSIM, solved: s.SOLVED, steps}); }});
   await E.context.PAGE.planWithSim(ringCraft(E, {basePrice: 5}));
   assert.equal(shown.length, 1); assert.equal(shown[0].strategy, true);
@@ -543,6 +543,27 @@ test('the exact cost of a plan satisfies its own equations, whichever way the ro
     assert.ok(apart < 1e-8, `the three stores differ by ${apart}`);
     assert.ok(Math.abs(full[G.start] - S.expected) <= 1e-9 * S.expected);
   }
+});
+
+test('the costs of a plan group by group are those of all equations at once: groups of one, of a few and of thousands that lead back to each other, some hardly ever left, some never', () => {
+  const E = createEngine(), X = E.context, R = prng(2700 + SHIFT), sizes = {one: 0, few: 0, many: 0, large: 0}; let never = 0, rare = 0, looked = 0;
+  for (let t = 0; t < 60; t++) {
+    // A row of groups; every place of a group leads to the next one of it and to others of it, and some of them on to the groups after it or to the end. leave: how likely.
+    const groups = [], place = []; for (const all = t % 6 === 0 ? 3000 : 60 + Math.floor(R() * 400); place.length < all;) { const leave = pick(R, [1, 0.3, 0.3, 0.01, 1e-7, groups.length % 9 === 8 ? 0 : 0.5]), m = leave ? pick(R, t % 6 === 0 ? [1, 5, 1500] : [1, 1, 1, 2, 3, 8, 30, 39, 41, 90]) : pick(R, [2, 5, 50]); groups.push({from: place.length, m, leave}); for (let k = 0; k < m; k++) place.push(groups.length - 1); }
+    const n = place.length, from = [], to = [], p = [], price = [], over = [], end = [], acts = [];
+    for (let i = 0; i < n; i++) {
+      const g = groups[place[i]], list = []; if (g.m > 1) { list.push([g.from + (i - g.from + 1) % g.m, 1]); if (R() < 0.6) list.push([g.from + Math.floor(R() * g.m), R()]); } const after = g.from + g.m; if (g.leave && (i === g.from || R() < 0.3)) list.push([R() < 0.2 || after >= n ? n : after + Math.floor(R() * Math.min(200, n - after)), g.m > 1 ? g.leave : 1]); if (!list.length) list.push([n, 1]);
+      const others = list.filter(([j]) => j !== i), self = list.filter(([j]) => j === i).reduce((a, x) => a + x[1], 0), sum = list.reduce((a, x) => a + x[1], 0), stay = Math.min(self / sum + (R() < 0.3 ? 0.5 * R() : 0), 0.95), rest = others.reduce((a, x) => a + x[1], 0);
+      from.push(to.length); for (const [j, w] of others) { to.push(j); p.push((1 - stay) * w / rest); } end.push(to.length); price.push(0.1 + R() * 10); over.push(1 / (1 - stay)); acts.push({m: i, to: to.slice(from[i]).concat(stay ? [i] : []), p: p.slice(from[i]).concat(stay ? [stay] : [])});
+    }
+    const V = new Float64Array(n + 1), ids = Int32Array.from({length: n}, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } const as = (Kind, list) => Kind.from(ids, i => list[i]);
+    assert.equal(X.solverRun(X.solverGroupsWork(V, ids, as(Uint32Array, from), as(Uint32Array, end), Int32Array.from(to), Float64Array.from(p), as(Float64Array, price), as(Float64Array, over), 0)), true);
+    // Every cost fits its own equation; where the end is hardly ever reached, as far as numbers of that size can.
+    for (let i = 0; i < n; i++) { let sum = price[i]; for (let e = from[i]; e < end[i]; e++) sum += p[e] * V[to[e]]; sum *= over[i]; looked++; if (V[i] === Infinity) { never++; assert.equal(sum, Infinity, `${t}: ${i}`); continue; } assert.ok(V[i] > 0, `${t}: ${i} costs ${V[i]}`); if (V[i] > 1e6) rare++; assert.ok(Math.abs(sum - V[i]) <= 1e-8 * V[i], `${t}: place ${i} of a group of ${groups[place[i]].m}: ${V[i]}, by its equation ${sum}`); }
+    const all = X.solverExactValues(n + 1, i => acts[i] || null, Float64Array.from(price.concat([0]))); for (let i = 0; i < n; i++) if (V[i] < 1e5) assert.ok(Math.abs(V[i] - all[i]) <= 1e-6 * V[i], `${t}: ${i}: ${V[i]} against ${all[i]}`);
+    for (const g of groups) sizes[g.m === 1 ? 'one' : g.m <= 40 ? 'few' : g.m < 1200 ? 'many' : 'large']++;
+  }
+  assert.ok(Object.values(sizes).every(k => k > 5) && never > 50 && rare > 500, `${JSON.stringify(sizes)}, ${never} never end and ${rare} hardly ever, of ${looked}`);
 });
 
 test('positions that only pass on can be left out of the equations: on random chains, each step with a price, the costs are the same either way', () => {

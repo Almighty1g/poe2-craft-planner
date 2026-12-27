@@ -968,11 +968,12 @@ function planAnswerHTML(recipe,desecration,shopping){
 // the answer is then the best plan that it had in hand (plan.stopped).
 // The plan can then be asked about single items (ask: items -> a promise of answers, see planStepFor). It stays where it was made: the
 // worker is kept for that, and to go on checking what the plan costs (checked: a promise of that, planCheckWork), until close.
-function solveCraft(ctx,signal,told){
-  let halt=()=>{};
-  const here=()=>{ const run=planDrive(planForPageWork(ctx),told); halt=run.stop; if(signal) signal.addEventListener("abort",run.stop,{once:true});
+// room: a promise of what the search may keep in memory (searchRoom).
+function solveCraft(ctx,signal,told,room){
+  let halt=()=>{}, ended=false; const stop=()=>{ ended=true; halt(); };
+  const here=async()=>{ const run=planDrive(planForPageWork(ctx,await room),told); halt=run.stop; if(ended) run.stop(); if(signal) signal.addEventListener("abort",run.stop,{once:true});
     return run.done.then(view=>{ if(signal&&signal.aborted) return null; const {plan}=view, kept=plan.ok?planKeep(plan):null, check=plan.ok?planDrive(planCheckWork(Object.assign({},plan)),null,10):null; delete plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x)),checked:check?check.done:Promise.resolve(null),close:()=>{ if(check){ check.done.catch(()=>{}); check.stop(); } }}); }); };
-  if(typeof Worker==="undefined"||!ctx.recipe) return {answer:here(),stop:()=>halt()};
+  if(typeof Worker==="undefined"||!ctx.recipe) return {answer:here(),stop};
   const answer=new Promise(resolve=>{
     let worker, over=false, last=1, checked; const asked=new Map(), later=new Promise(give=>{ checked=give; });
     const done=(value,fallback)=>{ if(over) return; over=true; const stay=value&&value.plan.ok&&!(signal&&signal.aborted); if(worker&&!stay) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
@@ -987,10 +988,17 @@ function solveCraft(ctx,signal,told){
       worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); done(null,true); };
       if(signal) signal.addEventListener("abort",()=>done(null,false),{once:true});
       const {loaded,byName,meta,rates,display,league,ts,basePrice}=PRICES;
-      worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice}});
+      const say=options=>{ if(over) return; worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice},options}); if(ended) halt(); };
+      Promise.resolve(room).then(say).catch(()=>done(null,true));
     }catch(error){ done(null,true); }
   });
-  return {answer,stop:()=>halt()};
+  return {answer,stop};
+}
+// How much memory a search may use on this computer: half of what is free now (the game needs its own), and no more than half of all there is. A search that needs more ends
+// before the computer runs out of it, and its answer says so. The desktop app asks the system; a browser only tells the size, up to 8 GB; nothing known: the engine's own limit.
+async function searchRoom(){
+  let had=null; try{ had=window.poeapi && window.poeapi.memory?await window.poeapi.memory():navigator.deviceMemory?{total:navigator.deviceMemory*2**30,free:navigator.deviceMemory*2**29}:null; }catch(e){}
+  return had && had.total>0 && had.free>=0?{maxBytes:Math.max(2**28,Math.round(Math.min(had.total,had.free)/2))}:{};
 }
 // One search, shown when it is done. Until then the page says what it works on and for how long, and has a button to stop it: then the answer is the best plan that the search had in hand, and says
 // so. A changed input calls it off.
@@ -1010,7 +1018,7 @@ async function planWithSim(ctx){
   try{
     // (Where there is no worker the search comes after the test of the strategies: both on the page would only take turns.) No second worker beside it: all workers of a page share one
     // heap of about 4 GB, a large search takes a good part of that, and a page whose heap is full is gone.
-    const start=()=>{ search=solveCraft(ctx,controller.signal,word=>{ if(!stopped) say("#simprogress",planWord(word)); }); return search.answer; }, able=typeof planForPageWork==="function", ahead=able&&typeof Worker!=="undefined"&&ctx.recipe?start():null;
+    const start=()=>{ search=solveCraft(ctx,controller.signal,word=>{ if(!stopped) say("#simprogress",planWord(word)); },searchRoom()); return search.answer; }, able=typeof planForPageWork==="function", ahead=able&&typeof Worker!=="undefined"&&ctx.recipe?start():null;
     if(ahead){
       const over=ahead.then(v=>()=>{ if(v && v.close && v!==SOLVED) v.close(); },()=>()=>{});      // (when it fails that is told where it is waited for)
       controller.signal.addEventListener("abort",()=>over.then(end=>end()));      // (an answer that came before the end and that nobody takes any more)

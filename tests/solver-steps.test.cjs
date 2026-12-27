@@ -3,7 +3,7 @@
 // 9. Omen of Greater Exaltation.  10. Starting from a bought item.  11. Desecration.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {foreseen, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
+const {onlySteps, foreseen, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const near = (a, b, why, within = 1e-9) => assert.ok(Math.abs(a - b) < within * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`);
 
@@ -544,7 +544,7 @@ function desBase(name) {
 function desCraft(name, prices, wanted, opts) {
   const E = createEngine(), base = desBase(name), flat = id => E.flatten(base.mods.find(m => m.id === id), 0); setPrices(E, {'Exalted Orb': 1, 'Fracturing Orb': 60, ...prices}, {}); const C = Object.assign(E.planContext(base, ['p0', 'p1'].map(flat), ['s0', 's1'].map(flat), wanted.map(flat), 82, 'rare', 'finish', opts), {league: 'challenge'}), G = E.solverGraph(C), D = G.M.des.i;
   // What the craft costs when some steps are not to be used: allowed(item, step).
-  const without = allowed => E.solverSolve(Object.assign({}, G, {acts: G.acts.map((list, i) => list.filter(a => G.states[i] === 'dead' || allowed(G.states[i], G.menu[a.m])))}), null, {}).expected;
+  const without = allowed => E.solverSolve(onlySteps(E, G, (s, a) => s === 'dead' || allowed(s, a)), null, {}).expected;
   return {E, C, G, base, plan: E.solvePlan(C), atOnce: () => without((s, a) => !s.u || a.kind === 'reveal'), sparing: () => without((s, a) => (!s.u || a.kind === 'reveal') && !(s.t[D] && a.kind === 'annul' && a.side === 'des'))};
 }
 

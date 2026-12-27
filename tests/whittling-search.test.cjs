@@ -13,7 +13,7 @@ const {createEngine, planItem} = require('../engine.cjs');
 const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {MARKETS} = require('./support/markets.cjs');
-const {checkListedSteps, agreesWithPlan, foreseen, madeUpBase, onFullItems} = require('./support/solver-kit.cjs');
+const {flatOf, stepsAt, leadsTo, checkListedSteps, agreesWithPlan, foreseen, madeUpBase, onFullItems} = require('./support/solver-kit.cjs');
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
@@ -348,7 +348,7 @@ test('what a ring has shown is not forgotten: a low wanted modifier that comes a
 // What is hidden behind that step comes in four lists, each in the one before: of what goes or comes any, of the ways the levels can lie all, of
 // what is alike to the plan any, of the notes that can follow all.
 test('does a plan end whatever is hidden: any thing that can go or come may lead on, but every way the levels can lie has to', () => {
-  const E = createEngine(), ends = hidden => E.context.solverEnds({flat: {from: [0, 1, 1, 2], edge: [0, 2, 3], to: [1, 2, 0], m: [0, 0]}, taken: [0, -1, 1], done: [false, true, false], V: [2, 0, 3], base: [0, 1, 2], start: 0, hidden: i => i === 0 ? hidden : [[[[0]]]]}).length === 0;
+  const E = createEngine(), flat = flatOf(E, [[[0, [[1, 0.5], [2, 0.5]]]], [], [[0, [[0, 1]]]]]), NONE = 0xffffffff, ends = hidden => E.context.solverEnds({flat, taken: [flat.from[0], NONE, flat.from[2]], done: [false, true, false], V: [2, 0, 3], base: [0, 1, 2], start: 0, hidden: i => i === 0 ? hidden : [[[[0]]]]}).length === 0;
   assert.equal(ends([[[[1]]]]), true, 'it leads to the finished one'); assert.equal(ends([[[[2]]]]), false, 'it leads back');
   assert.equal(ends([[[[2]]], [[[1]]]]), true, 'two things can come, and one of them leads on'); assert.equal(ends([[[[1]], [[2]]]]), false, 'the levels can lie in two ways, and one of them does not lead on');
   assert.equal(ends([[[[1], [2]]]]), true, 'two alike can go, and one of them leads on'); assert.equal(ends([[[[1, 2]]]]), false, 'two notes can follow, and one of them does not lead on'); assert.equal(ends([[]]), false);
@@ -358,7 +358,7 @@ test('does a plan end whatever is hidden: any thing that can go or come may lead
 
 test('which of two alike the omen takes is as it is: the plan has to lead on from every one of them, not from any', () => {
   const {E, C} = largeRing({[OMEN]: 60}), {H, M} = withLevels(E, C), {flat} = H, at = H.menu.findIndex(whittles); let several = 0, single = 0;
-  for (let i = 0; i < H.base.length; i++) for (let u = flat.from[i]; u < flat.from[i + 1]; u++) { if (flat.m[u] !== at) continue; const to = Array.from(flat.to.subarray(flat.edge[u], flat.edge[u + 1])).sort((a, b) => a - b), hidden = H.hidden(i, at); assert.deepEqual([hidden.length, hidden[0].length, hidden[0][0].length], [1, 1, 1]); const all = [...new Set(hidden[0][0][0])].sort((a, b) => a - b); assert.deepEqual(all, to); if (all.length > 1) several++; else single++; }
+  for (let i = 0; i < H.base.length; i++) for (const u of stepsAt(flat, i)) { if (flat.entry(u) !== at) continue; const to = leadsTo(flat, u).sort((a, b) => a - b), hidden = H.hidden(i, at); assert.deepEqual([hidden.length, hidden[0].length, hidden[0][0].length], [1, 1, 1]); const all = [...new Set(hidden[0][0][0])].sort((a, b) => a - b); assert.deepEqual(all, to); if (all.length > 1) several++; else single++; }
   assert.ok(several > 100 && single > 100, `${several} items where the omen can take one of several, ${single} others`);
 });
 test('where a plan may not end whatever is left out, the last resort does without the omen on those items, and is no finished search', () => {
@@ -388,7 +388,7 @@ test('what the check counts on is so on every real item, whatever the levels are
   const {H, M} = withLevels(E, C), one = (id, tier = 0) => E.sMod(raw(id), tier), side = list => list.reduce((all, choices) => all.flatMap(l => [l, ...choices.map(m => [...l, m])]), [[]]).filter(l => l.length <= 3), sides = [side([[one('p0')], [one('p1')], [one('p2')], [one('W0'), one('W0', 1)]]), side([[one('s0')], [one('s1')], [one('s2')], [one('s3')], [one('W1'), one('W1', 1)]])], rings = new Map();
   const placeOf = st => { const s = E.solverPosition(M, st); return s === 'dead' ? -1 : H.index.get(E.solverKey(s)); }; for (const p of sides[0]) for (const q of sides[1]) { const st = {rarity: 'rare', mods: [...p, ...q], corrupted: false, sanctified: false, mirrored: false}; if (E.simStateError(st, C.cap)) continue; const i = placeOf(st); if (i == null || i < 0 || H.done[i]) continue; if (!rings.has(i)) rings.set(i, []); rings.get(i).push(st); }
   const says = (h, ok) => h.some(all => typeof all === 'function' ? all(ok) : all.length > 0 && all.every(any => any.some(l => l.every(ok)))), leads = (i, at, set) => says(H.hidden(i, at), j => H.base[j] < 0 ? leads(j, 0, set) : set.has(j)), seen = {rings: 0, steps: 0, one: 0, two: 0, open: 0};
-  for (const [i, list] of rings) { seen.rings += list.length; if (list.length < 2) continue; for (let u = H.flat.from[i]; u < H.flat.from[i + 1]; u++) { const at = H.flat.m[u], a = H.menu[at]; if (!['chaos', 'exalt', 'annul'].includes(a.kind)) continue; seen.steps++;
+  for (const [i, list] of rings) { seen.rings += list.length; if (list.length < 2) continue; for (const u of stepsAt(H.flat, i)) { const at = H.flat.entry(u), a = H.menu[at]; if (!['chaos', 'exalt', 'annul'].includes(a.kind)) continue; seen.steps++;
     const to = list.map(st => { const no = E.craftRefusal(C, st, a); if (no) { assert.equal(no, 'empty_eligible_pool', E.solverStepText(a)); return new Set(); } return new Set(E.craftOutcomes(C, st, a).filter(o => o.p > 0).map(o => placeOf(E.craftResultState(st, o)))); }), all = [...new Set(to.flatMap(x => [...x]))].filter(j => j >= 0), what = (...js) => `${E.solverDescribe(M, H.stateAt(i))}; ${E.solverStepText(a)}; ${js.map(j => E.solverDescribe(M, H.stateAt(j))).join(' or ')}`;
     const sure = new Set(); for (const j of all) { if (!leads(i, at, new Set([j]))) continue; sure.add(j); seen.one++; assert.ok(to.every(x => x.has(j)), what(j)); }
     for (const j of all) for (const k of all) { if (j >= k || sure.has(j) || sure.has(k)) continue; if (leads(i, at, new Set([j, k]))) { seen.two++; assert.ok(to.every(x => x.has(j) || x.has(k)), what(j, k)); } else seen.open++; } } }
@@ -428,14 +428,14 @@ test('no plan costs less than it can: an item keeps its last step, and a plan be
   // What the check says of this ring: nothing, one of the two comes for certain. And were it to name every step of every item, each would
   // still have one, and none would cost nothing.
   const {G, H} = withLevels(E, C), upper = H.costsOf(E.solverSolve(G, null, {})), S = E.solverSolve(H, null, {upper}); assert.deepEqual([...E.context.solverEnds(S)], []);
-  const none = E.solverSolve(H, null, {upper, skip: new Set(Array.from({length: H.flat.steps}, (_, u) => u))}); assert.ok(none.certain); near(none.expected, S.expected); assert.ok(none.taken.every((u, i) => H.done[i] || u >= 0));
+  const none = E.solverSolve(H, null, {upper, skip: new Set(Array.from({length: H.flat.steps}, (_, u) => u))}); assert.ok(none.certain); near(none.expected, S.expected); const NONE = 0xffffffff; assert.ok(none.taken.every((u, i) => H.done[i] || u !== NONE));
   // So where the check names an item with a single step there is nothing to leave out: the last resort comes at once. (Here it is made to
   // name one, once.)
-  const X = E.context, check = X.solverEnds; let asked = 0, single = null; X.solverEnds = T => { if (asked++) return []; const {from} = T.flat; single = [...T.taken.keys()].find(i => T.base[i] >= 0 && T.taken[i] >= 0 && from[i + 1] - from[i] === 1); return [single]; };
+  const X = E.context, check = X.solverEnds; let asked = 0, single = null; X.solverEnds = T => { if (asked++) return []; single = [...T.taken.keys()].find(i => T.base[i] >= 0 && T.taken[i] !== NONE && T.flat.count[i] === 1); return [single]; };
   try { const last = E.solvePlan(C, {weigh: false}); assert.ok(single != null); assert.deepEqual([asked, last.converged], [2, false]); } finally { X.solverEnds = check; }
   // The two safeguards by themselves. An item without a step: no cost, no plan. A search with levels that comes to less than the limit: the
   // plan without the omen, and it says that there was no other.
-  const lost = E.solverSolve(Object.assign(Object.create(Object.getPrototypeOf(H)), H, {flat: {...H.flat, from: H.flat.from.map(() => 0)}, safe: H.safe.map((x, i) => i === 1 ? 0 : x)}), null, {}); assert.deepEqual([lost.certain, lost.expected, lost.converged], [false, Infinity, false]);
+  const lost = E.solverSolve(Object.assign(Object.create(Object.getPrototypeOf(H)), H, {flat: Object.assign(Object.create(Object.getPrototypeOf(H.flat)), H.flat, {count: H.flat.count.map(() => 0)}), safe: H.safe.map((x, i) => i === 1 ? 0 : x)}), null, {}); assert.deepEqual([lost.certain, lost.expected, lost.converged], [false, Infinity, false]);
   const ring = ringCraft({[OMEN]: 60}), g = ring.E.solverGraph(ring.C), R = ring.E.solverSolve(g, null, {}), level = ring.E.context.solverLevelGraph(g, {lines: 7}); level.wanted = level.M.wanted; const honest = ring.E.context.solverWithOmen(g, R, {graphs: [level]}); assert.ok(honest.R !== R && honest.whittling.searched && !honest.whittling.refused);
   level.done = level.done.map((x, i) => x || (i !== level.start && !level.through[i])); level.safe = level.safe.map(() => 1); const cheap = ring.E.context.solverWithOmen(g, R, {graphs: [level]}); assert.equal(cheap.R, R); assert.equal(cheap.whittling.refused, true);
 });
@@ -544,7 +544,7 @@ test('little room or little time: fewer levels told apart, or the plan without t
   // Time: a clock that moves on by one at every look. With little of it the plan does without the omen, with more it has everything. (Where it has
   // fewer lines or tools for want of time is worked out beforehand: tests/search-size.test.cjs.)
   const small = ringCraft({[OMEN]: 60}), timed = (after, to, more = {}) => { let looks = 0; const plan = small.E.solvePlan(small.C, {maxMs: 1000, now: () => looks++ < after ? 0 : to, ...more}); return {plan, looks}; }, {looks} = timed(Infinity, 0, {levels: false}), kindOf = plan => !plan.ok ? plan.reason : plan.whittling.tooLarge ? 'none' : plan.whittling.linesOf ? 'few' : 'all';
-  const ticking = maxMs => { let t = 0; const plan = small.E.solvePlan(small.C, {maxMs, now: () => t++}); return [kindOf(plan), plan.expected]; }, waits = [20, 40, 80, 160, 400, 1000].map(ticking); assert.deepEqual(waits.map(([kind]) => kind), ['none', 'none', 'none', 'all', 'all', 'all']); waits.slice(1).forEach(([, ex], k) => assert.ok(ex <= waits[k][1] * (1 + 1e-9), JSON.stringify(waits)));
+  const ticking = maxMs => { let t = 0; const plan = small.E.solvePlan(small.C, {maxMs, now: () => t++}); return [kindOf(plan), plan.expected]; }, waits = [10, 20, 40, 160, 400, 1000].map(ticking); assert.deepEqual(waits.map(([kind]) => kind), ['none', 'none', 'none', 'all', 'all', 'all']); waits.slice(1).forEach(([, ex], k) => assert.ok(ex <= waits[k][1] * (1 + 1e-9), JSON.stringify(waits)));
   // The clock jumps to the end at any look: before the first plan, in the middle of it, in the bound, in the second search. Whatever
   // comes of it is a plan that ends.
   const kinds = {}, all = timed(Infinity, 0).looks; assert.ok(all > looks + 5); for (let after = 0; after <= all; after += after < 6 || (after > looks - 3 && after < looks + 8) ? 1 : Math.ceil(all / 12)) { const {plan} = timed(after, 5000), kind = kindOf(plan); kinds[kind] = (kinds[kind] || 0) + 1; if (plan.ok) { assert.ok(plan.solution.certain && plan.expected < Infinity); if (uses(plan)) assert.deepEqual([...small.E.context.solverEnds(plan.solution)], []); if (kind === 'none') assert.equal(plan.provenCheapest, false); assert.equal(uses(plan), kind !== 'none', `cut off at look ${after}: a search that found nothing in the time it had does not pass for one that was made`); } } assert.ok(kinds.none >= 3 && kinds.all >= 1, JSON.stringify(kinds));
@@ -616,7 +616,7 @@ test('a larger craft: with loops of more than 400 items the visits still add up 
   // into objects (all of them would take gigabytes).
   S.made.acts = undefined; const same = E.solverFollow(S, (item, steps, i) => steps.find(x => x.act.m === S.choice[i].m)); assert.equal(same.ok, true, same.reason); near(same.expected, plan.expected, 'the plan as a method'); assert.ok(same.positions < S.positions); assert.equal(S.made.acts, undefined);
   // The costs of all items fit their steps, and none has a cheaper one: that is what "the search came to its end" says.
-  const F = S.flat, cost = S.cost; let looked = 0; for (let i = 0; i < S.V.length; i++) { if (S.done[i] || !S.safe[i]) continue; let least = Infinity; for (let u = F.from[i]; u < F.from[i + 1]; u++) { let v = cost[F.m[u]] * F.inv[u]; for (let e = F.edge[u]; e < F.edge[u + 1]; e++) v += F.p[e] * S.V[F.to[e]]; if (v < least) least = v; if (u === S.taken[i]) near(v, S.V[i], `place ${i}`, 1e-8); } looked++; assert.ok(least >= S.V[i] * (1 - 1e-8), `place ${i}: ${least} against ${S.V[i]}`); } assert.ok(looked > 30000);
+  const F = S.flat, cost = S.cost; let looked = 0; for (let i = 0; i < S.V.length; i++) { if (S.done[i] || !S.safe[i]) continue; let least = Infinity; for (const u of stepsAt(F, i)) { const v = cost[F.entry(u)] * F.again(u) + F.mean(u, S.V); if (v < least) least = v; if (u === S.taken[i]) near(v, S.V[i], `place ${i}`, 1e-8); } looked++; assert.ok(least >= S.V[i] * (1 - 1e-8), `place ${i}: ${least} against ${S.V[i]}`); } assert.ok(looked > 30000);
 });
 
 test('the spread of a plan with an orb that adds several modifiers: what each of them changes counts too; worked out by hand', () => {
@@ -715,7 +715,7 @@ test('where a plan surely costs more than its number the higher number is given 
   // Not when it is less than two standard errors or one part in a hundred, and never downwards.
   for (const [off, margin] of [[0.1, 0.06], [0.009, 0.001], [-0.2, 0.01]]) { const same = at(off, margin); near(same.expected, exact.expected, `${off} +- ${margin}`); assert.equal(same.weighed.off, off); assert.deepEqual(note(same), []); }
   // Dearer than the plan without the omen: that one.
-  const instead = at(plain.expected / exact.expected, 0.01); assert.ok(!uses(instead)); near(instead.expected, plain.expected); assert.deepEqual([instead.weighed, instead.whittling.searched, instead.solution.flat], [null, true, undefined]);
+  const instead = at(plain.expected / exact.expected, 0.01); assert.ok(!uses(instead)); near(instead.expected, plain.expected); assert.deepEqual([instead.weighed, instead.whittling.searched, instead.solution.base], [null, true, undefined]);
   // How long it may take: a sixth of the whole time while there is time left, half of that when there is none; a plan without levels is not weighed.
   const given = []; X.solverWeigh = (S, o) => { given.push(o.maxMs); return null; }; try { E.solvePlan(C, {maxMs: 60000}); E.solvePlan(C, {maxMs: 6000, now: () => 0}); E.solvePlan(C); E.solvePlan(C, {levels: false}); } finally { X.solverWeigh = weigh; } assert.deepEqual(given, [1500, 1000, 0]);
   // The number the page shows is that of the plan, and the check of the tries is one of that number.

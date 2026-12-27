@@ -3,7 +3,7 @@
 // two measures of agreement. (tests/solver.test.cjs, tests/solver-random.test.cjs, tests/solver-steps.test.cjs)
 const {createEngine, planItem} = require('../../engine.cjs');
 const {prng, pick, randomCraft: awkwardCraft, contextOf} = require('./random-crafts.cjs');
-const {market, MARKETS} = require('./markets.cjs');
+const {market, MARKETS} = require('./markets.cjs'), vm = require('node:vm');
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
@@ -199,4 +199,22 @@ function onFullItems(E, C, plan, most = 20000) {
   return {items: items.length, endless, cost: V[0]};
 }
 
-module.exports = {foreseen, madeUpBase, onFullItems, playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
+// Steps written into flat arrays as the solver keeps them: for every place a list of [entry of the menu, [[place, chance], ...], how often (1)].
+function flatOf(E, places) {
+  const flat = vm.runInContext('new SolverFlat()', E.context); places.forEach((steps, i) => { flat.open(i, steps.length); for (const [m, to, again = 1] of steps) flat.add(m, to.map(x => x[0]), to.map(x => x[1]), 0, to.length, again); }); flat.close(); return flat;
+}
+// The numbers of the steps of place i.
+const stepsAt = (flat, i) => Array.from({length: flat.count[i]}, (_, k) => flat.from[i] + k);
+// Where step u leads: the places.
+const leadsTo = (flat, u) => { const to = []; flat.each(u, j => { to.push(j); }); return to; };
+// The graph G with only the steps that allowed(item, step, step's number) lets pass: the same items, their steps written into flat arrays of their own.
+function onlySteps(E, G, allowed) {
+  const X = E.context, from = G.flat, flat = new from.constructor(new G.room.constructor());
+  for (let i = 0; i < G.keys.length; i++) {
+    const keep = []; for (let u = from.from[i], end = u + from.count[i]; u < end; u++) if (allowed(G.stateAt(i), G.menu[from.entry(u)], i)) keep.push(u); flat.open(i, keep.length);
+    for (const u of keep) { const to = [], p = []; from.each(u, (j, q) => { to.push(j); p.push(q); }); flat.add(from.entry(u), to, p, 0, to.length, from.again(u)); }
+  }
+  flat.place(G.keys.length); flat.close(); return Object.assign(Object.create(Object.getPrototypeOf(G)), G, {flat, made: {read: new Map()}}, X.solverRun(X.solverSafeWork(flat, G.done, null, null, false)));
+}
+
+module.exports = {flatOf, stepsAt, leadsTo, onlySteps, foreseen, madeUpBase, onFullItems, playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
