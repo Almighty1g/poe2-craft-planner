@@ -532,7 +532,7 @@ function solverKey(s){
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
 function solverPosition(M,st){
-  const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0; s.rn=solverRuneBits(st.runes); s.q=st.quality&&st.quality.pct>0?1:0;
+  const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0; s.rn=solverRuneBits(st.runes); s.q=M.quality&&st.quality&&st.quality.tag===M.quality.tag&&st.quality.pct>=M.quality.percent?1:0;      // (the quality that the craft's catalysts bring, no other)
   if(s.pend && st.owed){ s.os=st.owed.side; s.ol=st.owed.minLvl; }
   const found=M.lines?[]:null;                                       // (the plain unwanted modifiers, with their levels)
   for(const m of st.mods){

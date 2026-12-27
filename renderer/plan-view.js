@@ -100,11 +100,25 @@ function planStepFor(kept,item){
   if(runes.length && !(C.runeSteps && runeSets(C).some(set=>set.length===runes.length && runes.every(r=>set.includes(r))))) return {outside:"runes"};
   if(simStateError({rarity:item.rarity,mods:stand},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
   // The item as it is, which the plan knows when the craft began with such a modifier; else with the plan's unknown one in its place.
-  const look=mods=>{ const st=at(mods), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
+  const look=(mods,more)=>{ const st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
   let x=look(real); const exact=!odd.length||!!x.own||x.done; if(!exact) x=look(stand);
   // The solver also calls an item dead when it has a modifier in a wanted one's place that the plan never meets. Lost is only one that is
   // dead with everything unwanted taken off that an orb can still take off.
   if(x.dead && solverPosition(M,at(stand.filter(m=>m.fractured||wanted(m))))===SOLVER_DEAD) x.own=kept.steps.get(solverKey(x.s));
+  // The item's own quality (a ring or amulet that has had catalysts; craft-engine.js, CATALYSTS). A wanted modifier that is asked for by
+  // value counts with it at a tier that then has the value: an item that is finished with its quality is finished. Any other item the
+  // plan takes without its quality and says so (counted: false): what a step leaves of quality is not documented, which is why the plan's
+  // own catalysts come last.
+  const byValue=m=>m.unrevealed||m.mark?null:M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number");
+  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, told=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
+  if(q && !x.done){
+    const has=(m,t)=>{ const r=raw({id:m.id,side:m.type}); return withQuality(tierFloor(r,m.ti),(r.tags||[]).includes(q.tag)?q.pct:0)>=t.flat.minValue; };
+    // (One that has the value of itself at a better tier stands as that tier; one that no tier has without quality counts as the plan's own
+    // catalysts would make it count, and only where every such modifier on the item has its value.)
+    const as=x.st.mods.map(m=>{ const t=byValue(m); return t && t.strict>=0 && m.ti>t.strict && has(m,t)?sMod(raw({id:m.id,side:m.type}),t.strict,{crafted:!!m.crafted,fractured:!!m.fractured}):m; });
+    const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null);
+    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...told(true)};
+  }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
   const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null; if(!own || step.kind==="mark"&&!on) return {outside:"unknown",position};
   const off=exact||x.dead?[]:odd.map(by=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([real[by]],t)))})).filter(o=>o.blocks.length);
@@ -113,7 +127,9 @@ function planStepFor(kept,item){
   const goes="omen:whittle" in step.ledger?mods.map((m,k)=>k).filter(k=>levels[k]===low && !mods[k].fractured):null;
   const results=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id)||[...own.words].map((w,i)=>({chance:own.chances[i],what:kept.said[w],to:w?-1:own.id}));
   return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),
-    ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{})};
+    ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
+    // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
+    ...(q?{quality:Object.assign(told(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
 }
 const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
 const pvBig=x=>x[0].toUpperCase()+x.slice(1);

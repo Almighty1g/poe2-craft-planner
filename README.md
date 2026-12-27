@@ -295,6 +295,12 @@ lucky roll of a worse tier is not planned with. A value that only the quality gi
 Belts take no catalyst, the Refined catalysts for jewels are not modelled, and Omen of Catalysing Exaltation is not part of the
 planner.
 
+A pasted ring or amulet is read with its quality line ("Quality (Life Modifiers): +20%", the game's own words for the thirteen
+kinds). Where a modifier that was asked for by value has the value with the quality that is on the item, it counts, so the ring
+with its catalysts is "Finished" (with the reminder to check the value on the item). Any other item the plan takes without its
+quality and says so: the next step is that of the same item without quality, and the cost is with all the catalysts. How the game
+shows the numbers of a modifier under quality is not known from a real copy; the reader goes by the tier that the text names.
+
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
 `E.solverForPage(C)`, which never throws and returns `{plan, sim, html}`.

@@ -6,6 +6,8 @@ const {createEngine, planItem} = require('../engine.cjs');
 const checker = require('./checker/rules.cjs'), bridge = require('./checker/bridge.cjs'), order = require('./checker/order.cjs');
 const {prng, pick} = require('./support/random-crafts.cjs');
 const {market, MARKETS} = require('./support/markets.cjs');
+const {page, priced} = require('./support/page-kit.cjs');
+const {asker, pasteAlong} = require('./support/paste-along.cjs'), {itemText} = require('./support/item-text.cjs');
 
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 // The live-like market of the solver's tests; a catalyst has a price only where a test names one.
@@ -185,6 +187,9 @@ test('the catalysts come last: on an item that has everything but the quality, a
   assert.equal(E.solverOutcomes(M, at(2, false), quality), null, 'the Cold Resistance is missing'); assert.equal(E.solverOutcomes(M, at(2, true, true), quality), null, 'another modifier is still on it');
   assert.ok(!E.solverDone(M, at(2, true)), 'T3 is not finished without the quality'); assert.equal(E.solverOutcomes(M, at(2, true), quality).length, 1);
   assert.equal(E.solverOutcomes(M, at(3, true), quality), null, 'T4 does not have the value with the quality either');
+  // A removal that takes the Life takes its note along: what is left is the ring with the Cold Resistance alone. (From a planted mistake.)
+  const annul = S.menu.find(x => x.kind === 'annul' && x.side === 'any'), left = E.solverOutcomes(M, at(2, true), annul).map(([, u]) => E.solverKey(u)).sort();
+  assert.deepEqual(plain(left), [E.solverKey(E.solverPosition(M, item('rare', [E.sMod(cold, 5)]))), E.solverKey(E.solverPosition(M, item('rare', [E.sMod(life, 2)])))].sort());
   // With the quality on it the item is finished, and the search has no other step for it (only giving it up, where that has a price).
   const withQuality = E.solverPosition(M, item('rare', [E.sMod(life, 2), E.sMod(cold, 5)], {quality: {tag: 'life', pct: 20}})); assert.ok(withQuality.q === 1 && withQuality.nq === 1 && E.solverDone(M, withQuality));
   const stray = E.solverPosition(M, item('rare', [E.sMod(life, 2), E.sMod(cold, 5), E.sMod(mod(ring, MANA), 3)], {quality: {tag: 'life', pct: 20}})); assert.ok(!E.solverDone(M, stray));
@@ -215,6 +220,12 @@ test('what the page gets: the step, the item that needs the quality, the code, t
   const ring = named(E, 'Ring'), other = E.solvePlan(craft(E, ring, {want: [E.flatten(mod(ring, LIFE), 2)], leftovers: true, basePrice: 1}), {maxMs: 0});
   assert.equal(other.quality, null); assert.ok(!other.caveats.some(c => /^Quality:/.test(c)) && !other.steps.some(s => s.kind === 'quality' || s.position.needsQuality));
   assert.ok(!E.craftMenu(craft(E, ring, {want: [E.flatten(mod(ring, LIFE), 2)], basePrice: 1})).some(a => Object.keys(a.ledger).some(k => /^cat:/.test(k))));
+  // The page's own pieces for a new step: a price box for every catalyst, the sentence for the code, and the words on the card.
+  const V = page().context.V, boxes = V.pricedTools(); for (const name of Object.values(E.CATALYSTS)) assert.equal(boxes.get(name), 'cat:' + name);
+  const P = priced({...MARKETS.LIVE_LIKE, [FLESH]: 0.05}), ringP = named(P, 'Ring'), view = P.context.V.planForPage(craft(P, ringP, {want: [P.wantValue(mod(ringP, LIFE), 96)], leftovers: true, basePrice: 1}), {maxMs: 0, simMs: 0, trials: 0});
+  const html = P.context.V.planViewHTML(view, {basePrice: 1}), text = html.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+  assert.match(text, /\+96 or more to maximum Life (\(crafted\) )?\(only with the quality still to add\)/); assert.match(text, /Use Flesh Catalyst until the item has 20% quality/);
+  assert.match(text, /Not confirmed in game: that each 1% of quality makes the mod's value 1% larger, rounded down, and how many catalysts the 20% take/); assert.doesNotMatch(html, /undefined|NaN|\[object/);
 });
 
 test('the amulet with "+4 to Level of all Spell Skills": only with "+20% to Maximum Quality" and forty catalysts', () => {
@@ -308,12 +319,91 @@ test('planItem: a wanted modifier by value, the kind of catalyst, and what canno
   assert.throws(() => ask([{id: life.id, minValue: 96}], {qualityTag: 'luck'}), /qualityTag must be one of/); assert.throws(() => ask([{id: 'nothing', minValue: 9}]), /No modifier nothing/);
 });
 
+test('the quality line of a ring or amulet is read: the thirteen kinds by the game\'s own words, and nothing else', () => {
+  const E = page(), V = E.context.V, ring = named(E, 'Ring'), life = mod(ring, LIFE), R = prng(SHIFT + 21), of = (quality, base = ring) => V.readItem(itemText(base, {rarity: 'rare', mods: [E.sMod(life, 2)], ...(quality ? {quality} : {})}, 82, R));
+  for (const tag of Object.keys(E.CATALYSTS)) { const read = of({tag, pct: 20}); assert.deepEqual([read.quality.tag, read.quality.pct, read.mods.length, read.itemLevel], [tag, 20, 1, 82], tag); assert.match(read.quality.name, /^[A-Z][a-z]+$/); }
+  assert.equal(of(null).quality, null); assert.equal(of({tag: 'life', pct: 7}).quality.pct, 7);
+  // The quality of armour and weapons has no kind, and a kind that the game's table does not have is none.
+  const text = itemText(ring, {rarity: 'rare', mods: [E.sMod(life, 2)], quality: {tag: 'life', pct: 20}}, 82, R);
+  for (const line of ['Quality: +20% (augmented)', 'Quality (Luck Modifiers): +20% (augmented)', 'Quality (Life Modifiers): +0%', 'Quality (Life Modifiers): lots']) assert.equal(V.readItem(text.replace(/Quality \(Life Modifiers\): \+20% \(augmented\)/, line)).quality, null, line);
+});
+
+test('paste your item along a plan with catalysts: every item gets the plan\'s own step, and the ring with its quality is finished', async () => {
+  const E = priced({...MARKETS.LIVE_LIKE, [FLESH]: 0.05}), V = E.context.V, ring = named(E, 'Ring'), life = mod(ring, LIFE), cold = mod(ring, COLD);
+  const C = craft(E, ring, {want: [E.wantValue(life, 96), E.flatten(cold, 5)], leftovers: true, basePrice: 1}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.ok(plan.ok && plan.quality.used);
+  // Played as the plan says, and with a player who now and then does something else that the rules allow (catalysts too early among it).
+  const seen = await pasteAlong(E, C, plan, {seed: SHIFT + 5, moves: 500, what: 'a ring that wants Life by value'}); assert.ok(seen.quality > 0 && seen['quality on it'] > 0 && seen.completed > 1, JSON.stringify(seen));
+  const astray = await pasteAlong(E, C, plan, {seed: SHIFT + 6, moves: 700, wrong: 0.2, what: 'the same ring, with wrong steps'}); assert.ok(astray['wrong steps'] > 20 && astray['quality on it'] > 0, JSON.stringify(astray));
+
+  // By hand. The finished ring: Life at T3 (80 to 99), the Cold Resistance, and 20% quality of the Life kind.
+  const p = asker(E, C, plan), R = prng(SHIFT + 22), words = r => V.askHTML(r, p.about, true).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+  const text = (mods, quality) => itemText(ring, {rarity: 'rare', mods: mods.map(([m, ti]) => E.sMod(m, ti)), ...(quality ? {quality} : {})}, 82, R), shown = (t, line) => t.split('\r\n').map(l => / to maximum Life$/.test(l) ? line : l).join('\r\n');
+  const says = async t => { const r = await p.paste(t); assert.equal(r.problem, undefined, r.problem); assert.equal(r.question, undefined); return {answer: r.answer, words: words(r)}; };
+  const done = text([[life, 2], [cold, 5]], {tag: 'life', pct: 20});
+  // How the game shows the numbers of a modifier under quality is not known from a real copy: as rolled, the larger value with the tier's own
+  // range, or both larger. The ring is finished in each.
+  for (const line of [null, '+98(80-99) to maximum Life', '+116(80-99) to maximum Life', '+98(96-118) to maximum Life', '+116(96-118) to maximum Life']) { const x = await says(line ? shown(done, line) : done);
+    assert.ok(x.answer.done, `${line}: ${x.words}`); assert.match(x.words, /Finished Your item has everything you asked for\. Stop here\./); if (x.answer.quality) { assert.equal(x.answer.quality.counted, true);
+      assert.match(x.words, /Not confirmed in game: This counts the 20% quality \(Life Modifiers\) on your item\. How much larger quality makes a value is not in the game's texts, so check the value on the item\./); } }
+  assert.equal((await says(done)).answer.quality.counted, true, 'the tier that needs the quality, with the quality');
+  // Without the quality, with too little of it, or with that of another kind: the catalysts are the step.
+  for (const [quality, note] of [[null, false], [{tag: 'life', pct: 12}, true], [{tag: 'mana', pct: 20}, true]]) { const x = await says(text([[life, 2], [cold, 5]], quality));
+    assert.equal(x.answer.step, 'Flesh Catalyst until the item has 20% quality', JSON.stringify(quality)); assert.equal(!!x.answer.quality, note); if (note) assert.equal(x.answer.quality.counted, false);
+    assert.equal(x.words.includes(quality && quality.tag === 'life' ? 'Your item has 12% quality (Life Modifiers) on it already, so it takes fewer catalysts than the price here counts.' : 'Your item has 20% quality (Mana Modifiers) on it. These catalysts put their own kind in its place.'), note, x.words);
+    assert.doesNotMatch(x.words, /The plan doesn't count it/); }
+  // Life at T2 has the value of itself: finished, and the quality on it is not what makes it so.
+  for (const quality of [null, {tag: 'life', pct: 20}]) { const x = await says(text([[life, 1], [cold, 5]], quality)); assert.ok(x.answer.done && !x.answer.quality, x.words); }
+  // Life at T4 does not have it with 20% either (60 x 1.2 = 72): the plan's step for the ring without the quality, and the note.
+  const low = await says(text([[life, 3], [cold, 5]], {tag: 'life', pct: 20})), bare = await says(text([[life, 3], [cold, 5]], null));
+  assert.ok(!low.answer.done && low.answer.step === bare.answer.step && low.answer.quality.counted === false && !bare.answer.quality, low.words);
+  // A ring that still lacks the Cold Resistance: the same step as without the quality, and the note.
+  const half = await says(text([[life, 2]], {tag: 'life', pct: 20})), plainHalf = await says(text([[life, 2]], null));
+  assert.equal(half.answer.step, plainHalf.answer.step); assert.equal(half.answer.id, plainHalf.answer.id); assert.match(half.words, /Your item has 20% quality \(Life Modifiers\) on it already\. The plan doesn't count it/); assert.doesNotMatch(plainHalf.words, /quality \(/);
+  // "Yours" names the Life at T3 where the plan counts on the catalysts.
+  assert.match(half.words, /Yours: \+\d+ to maximum Life \(T3, level 38\)/);
+
+  // A plan without catalysts (they have no price): the value at its own tier only. A ring that has the value through quality that is on
+  // it is finished all the same; without it the T3 Life is not what was asked for.
+  const U = priced({...MARKETS.LIVE_LIKE}), ringU = named(U, 'Ring'), CU = craft(U, ringU, {want: [U.wantValue(mod(ringU, LIFE), 96), U.flatten(mod(ringU, COLD), 5)], leftovers: true, basePrice: 1});
+  const planU = U.context.V.planForPage(CU, {maxMs: 0, simMs: 0, trials: 0}).plan; assert.ok(planU.ok && planU.quality === null);
+  const pu = asker(U, CU, planU), ask = async t => { const r = await pu.paste(t); assert.equal(r.problem, undefined, r.problem); return r.answer; };
+  const mine = await ask(done), without = await ask(text([[life, 2], [cold, 5]], null)), little = await ask(text([[life, 2], [cold, 5]], {tag: 'life', pct: 12}));
+  assert.ok(mine.done && mine.quality.counted); assert.ok(!without.done && !without.quality); assert.ok(!little.done && little.step === without.step && little.quality.counted === false);
+
+  // A plan by tiers takes no notice of quality: the same answer with the line and without.
+  const CT = craft(E, ring, {want: [E.flatten(life, 1), E.flatten(cold, 5)], leftovers: true, basePrice: 1}), pt = asker(E, CT, V.planForPage(CT, {maxMs: 0, simMs: 0, trials: 0}).plan);
+  for (const mods of [[[life, 2], [cold, 5]], [[life, 1], [cold, 5]], [[life, 2]]]) { const [a, b] = [await pt.paste(text(mods, {tag: 'life', pct: 20})), await pt.paste(text(mods, null))].map(r => [r.answer.done, r.answer.step, r.answer.id, !!r.answer.quality]); assert.deepEqual(a, b); assert.equal(a[3], false); }
+});
+
+test('the search counts quality on an item only as that of the craft\'s own catalysts', () => {
+  const E = engine({[FLESH]: 0.05}), ring = named(E, 'Ring'), life = mod(ring, LIFE), S = E.solverGraph(lifeRing(E, 96)), M = S.M, at = quality => E.solverPosition(M, item('rare', [E.sMod(life, 2)], quality ? {quality} : {}));
+  assert.deepEqual([at(null), at({tag: 'life', pct: 20}), at({tag: 'life', pct: 12}), at({tag: 'mana', pct: 20}), at({tag: 'life', pct: 40})].map(s => [s.q, s.nq, E.solverDone(M, s)]), [[0, 1, false], [1, 1, true], [0, 1, false], [0, 1, false], [1, 1, true]]);
+  // Without catalysts in the search (no price) there is none to count.
+  const bare = createEngine(); market(bare, 'LIVE_LIKE'); const N = bare.solverGraph(lifeRing(bare, 96)).M; assert.equal(N.quality, null);
+  assert.equal(bare.solverPosition(N, item('rare', [bare.sMod(mod(named(bare, 'Ring'), LIFE), 2)], {quality: {tag: 'life', pct: 20}})).q, 0);
+});
+
+test('an Upgrading Forgemark is no step on a modifier that is asked for by value', () => {
+  // A ring of item level 30 takes Upgrading Forgemarks. The mark lifts a tier; which tier has the value is another question, so the search leaves the two apart.
+  const E = engine({[FLESH]: 0.05, 'Sanguar Oil': 5}), ring = named(E, 'Ring'), life = mod(ring, LIFE), lifts = a => a.kind === 'mark' && a.cls && (a.cls.up != null || a.cls.lock != null);
+  const byTier = E.solverGraph(craft(E, ring, {want: [E.flatten(life, 5)], level: 30, leftovers: true, basePrice: 1})); assert.ok(byTier.menu.some(lifts), 'by tier the mark is a step');
+  const value = E.withQuality(E.tierFloor(life, 5), 20), byValue = E.solverGraph(craft(E, ring, {want: [E.wantValue(life, value)], level: 30, leftovers: true, basePrice: 1}));
+  assert.ok(byValue.M.quality && byValue.M.T[0].tier === 5 && byValue.M.T[0].strict === 4); assert.ok(!byValue.menu.some(lifts)); assert.ok(byValue.menu.some(a => a.kind === 'quality'));
+});
+
 test('Omen of Whittling beside a value: the wanted modifier counts with the level of the worse tier, and the plan is sound', () => {
   const E = engine({[FLESH]: 0.05, 'Omen of Whittling': 8}), ring = named(E, 'Ring'), life = mod(ring, LIFE), cold = mod(ring, COLD);
   const C = craft(E, ring, {keep: [E.flatten(cold, 2)], remove: [E.flatten(mod(ring, MANA), 8), E.flatten(mod(ring, '+#% to Lightning Resistance'), 6)], want: [E.wantValue(life, 96)], level: 60, rarity: 'rare', leftovers: true, startPrice: 400});
   const plan = E.solvePlan(C, {maxMs: 0}); assert.ok(plan.ok && plan.whittling && plan.whittling.searched, JSON.stringify(plan.whittling));
   // The line of the wanted Life is the level of T3, the worst tier that is good enough with the quality (38), not that of T2 (46).
   const T = plan.solution.M.T.find(t => t.id === life.id); assert.deepEqual([T.tier, T.strict, T.level], [2, 1, life.tiers[2].ilvl]);
+  // The plan's number held against the rules step by step (solverWeigh) tells the two tiers of the Life apart: it is not off.
+  assert.ok(plan.weighed && Math.abs(plan.weighed.off) <= 3 * plan.weighed.margin + 0.01, JSON.stringify(plan.weighed));
   const sim = E.solverSimulate(C, plan.solution, 600, SHIFT + 3, {maxMs: 60000}); assert.ok(sim.allFinished, JSON.stringify(sim.reasons));
   assert.ok(Math.abs(sim.mean - plan.expected) <= 4 * Math.max(sim.standardError, E.solverSpread(plan.solution) / Math.sqrt(sim.completed)) + 0.03 * plan.expected, `${sim.mean} +- ${sim.standardError} against ${plan.expected}`);
+  // With dear catalysts the two tiers of the Life are a hundred Exalted apart, and the weighing must tell them apart: taken for one
+  // result it reads 9% under the plan's number here, and would hide a number that is too low. (From a planted mistake.)
+  const D = engine({[FLESH]: 5, 'Omen of Whittling': 8}), ringD = named(D, 'Ring');
+  const dear = D.solvePlan(craft(D, ringD, {keep: [D.flatten(mod(ringD, COLD), 2)], remove: [D.flatten(mod(ringD, MANA), 8)], want: [D.wantValue(mod(ringD, LIFE), 96)], level: 60, rarity: 'rare', leftovers: true, startPrice: 400}), {maxMs: 0});
+  assert.ok(dear.ok && dear.whittling.searched && dear.quality.used && dear.weighed && Math.abs(dear.weighed.off) <= 3 * dear.weighed.margin + 0.01, JSON.stringify(dear.weighed));
 });
