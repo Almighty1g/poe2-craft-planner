@@ -27,6 +27,17 @@ test('a real 1.0 item with an unrevealed desecrated modifier', () => {
   assert.deepEqual([vest.mods[5].side, vest.mods[5].tier, vest.mods[5].desecrated, vest.mods[5].unrevealed], ['suffix', null, true, true]);
 });
 
+test('a real 1.0 item with a Greater Forgemark, a crafted and a desecrated modifier, corrupted', () => {
+  const maul = V.readItem(REAL.maul), base = named('Two Hand Mace'), of = m => [m.side, m.tier, m.crafted, m.fractured, m.desecrated, m.mark || null];
+  assert.deepEqual([maul.itemClass, maul.rarity, maul.itemLevel, maul.told, maul.corrupted], ['Two Hand Maces', 'rare', 83, true, true]);
+  // The game shows the mark as a fractured suffix of its own, without a name.
+  assert.deepEqual(plain(maul.mods.map(of)), [['prefix', 1, false, false, false, null], ['prefix', 1, false, false, true, null], ['prefix', 3, false, false, false, null],
+    ['suffix', 1, false, true, false, 'greater'], ['suffix', 2, false, false, false, null], ['suffix', 1, true, false, false, null]]);
+  const found = maul.mods.filter(m => !m.mark).map(m => V.readMatches(base, m, maul.told)); assert.ok(found.every(f => f.length === 1 && f[0].tiers.length === 1));
+  assert.deepEqual(plain(found.map(([{m, tiers}]) => m.tiers[tiers[0]].val)), ['Adds 34–51 to 58–86 Physical Damage', '110–154% increased Physical Damage, 15% reduced Attack Speed',
+    '55–64% increased Physical Damage, +124–149 to Accuracy Rating', '+28–30 to Strength', '+3 to Level of all Attack Skills']);
+});
+
 test('every modifier and tier of every base is read back as itself from the game\'s text', () => {
   const R = prng(SHIFT + 11); let read = 0; const open = [];
   for (const base of Object.values(E.BASES)) for (const m of base.mods) m.tiers.forEach((t, ti) => {
