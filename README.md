@@ -112,6 +112,8 @@ r.solver.reliable                // false when the plan spends something whose p
 r.solver.searchFinished          // false when the search was cut short by solver.maxMs; the plan is still valid
 r.solver.provenCheapest          // true only when nothing cheaper is left: the search came to its end, nothing was left out for
                                  // its size, and no use of Omen of Whittling could cost less (see whittling below)
+r.solver.least                   // no plan costs less than this, by the planner's averages; null where nobody knows
+r.solver.memory                  // {most, used, short}: what the search could keep and did, in bytes; short: that was too little for something
 ```
 "Proven" holds by what the planner goes by: modifiers that are neither wanted nor in a wanted one's way are counted, not
 named, and what they take out of a roll is an average. Who sees the very modifiers on an item can at times do a little better.
@@ -128,17 +130,18 @@ By default the search stops after 20 seconds and the playing-out after 3 (`maxMs
 that was cut short is valid and marked `searchFinished: false`. Pass `maxMs: 0, simMs: 0` for an answer that
 repeats exactly for a fixed `seed` however long it takes.
 
-A craft can be too large for the search (40,000 items) or for its time. Then the search is made again with less in it: no rune
-that the goal can do without, one Forgemark per item in place of two, no Forgemark, no Essence of the Abyss. (Without a limit of
-time the second Forgemark goes before the runes.) In the smallest search a wanted modifier that rolls and that an essence gives as
-well counts as crafted however it came (`either` in the plan). The plan says what was left out, and states no lower limit then.
-How large a search will be is counted beforehand (`solverSize`), so one that is far too large is given up at once or after a
-twelfth of its time. All of these searches share the one limit of time: a search that can still be made smaller gets 45 in 100 of
-what is left at most, and the solving gets the rest. The limit is no hard one, because a search that has begun to solve finishes
-its first plan. Of 219 heavy crafts searched for six seconds, half were done after 4.6 s, nine of ten after 7.0 s, and the longest
-took 9.7 s (on a busy computer). When even the smallest search is too long there is no plan, and the answer says so
-(`search-limited`, `time`).
-A caller that has the plan without runes already can pass `keepRunes: true` to `solvePlan`: then there is a plan with them or none.
+How a craft is searched (`solverPlanWork`). A small one with everything in it at once. For a larger one the smallest search comes first: no rune
+that the goal can do without, no Forgemark, no Essence of the Abyss, and a wanted modifier that rolls and that an essence gives as well counts as
+crafted however it came (`either` in the plan). Its plan is in hand whatever becomes of the rest. Then comes the search with everything, which begins with that plan, and
+then the one that follows the modifier levels for Omen of Whittling. **Without a limit of time (`maxMs: 0`, what the page does) nothing goes by the clock: the
+answer is the same on every computer.** With one, and with too little memory, the search has less in it: no rune that the goal can do without, one Forgemark per
+item in place of two, none, no Essence of the Abyss, fewer levels. The plan says what was left out, and states no lower limit then (`least: null`). How large a search
+will be is counted beforehand (`solverSize`), so one that cannot fit is not begun.
+- `solver: {maxBytes}`: how much a search may keep in memory, 3 GB unless given. The steps are kept in flat arrays outside of the heap; `plan.memory` says how much there
+  was, how much was used, and whether that was too little for something. Without enough for even the smallest search there is no plan (`search-limited`, `memory`).
+  `maxStates` limits the number of items instead.
+- The search can be driven step by step: `solvePlanWork` (and `planForPageWork` on the page) are generators that say how far they are. Throw `SOLVER_STOP`
+  into one, at every step until it is done, and the best plan it had in hand is the answer (`plan.stopped`).
 
 Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
 aim for every wanted modifier and remove everything else), and the answer says so in `goalNote`.
@@ -340,7 +343,7 @@ box above the cards: copy the item in the game, paste it, and the page shows the
    up, as it is and then as the plan sees it (a reveal that missed is any "desecrated modifier that was not asked for" to the plan).
    Where the real item differs from what the plan reckons with, it says that the plan has no step. The plan's chances are an average over
    items that are alike to it; those on this card are worked out by the rules for the item itself (`planDraw`). `planKeep(plan)` is the
-   part of the solution that all this takes, a quarter of its size. The worker that solved the craft holds it until the plan is dropped.
+   part of the solution that all this takes: the plan without the steps that it does not take (`solverSlim`). The worker that solved the craft holds it until the plan is dropped.
 4. `askPlan` asks for all readings at once. Only if the player would be told different things does it put a question, one at a time.
 
 An item outside the plan is said to be outside, with a button that fills it in under Finish My Item with the same goal: a
@@ -370,20 +373,19 @@ The page draws `solver.steps`, so a new step shows up by itself, but some of it 
 What the page asks of the solver: `essencesBelowLevel` as the box says (ticked by default, like the engine);
 `startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"
 is ticked, which it is by default; a saved craft keeps what its player chose. A goal that needs a rune gets one without any
-box. Runes make the search three to four times as large, and for them it may leave out more than they are worth. So such a
-craft is worked out twice, one after the other in one worker, without the runes and then with them, and `planCheaper` takes the cheaper plan:
-trying a rune costs a player time, never the plan. (Of 63 heavy crafts 17 are cheaper with a rune, by up to three quarters. Most of
-those are slow both ways, so neither search can be skipped, and each has six seconds. A longer search has a minute for both.) When it is the
-plan without a rune (`runesLate`), the page says that a rune wasn't tried to the end, and it gives no limit below which there is no
-cheaper plan. The worker runs beside the test of the older strategies. Do not give the second search a worker of its own: all workers of a
-page share one heap of about 4 GB, a large search takes one to two of them, and when the heap is full the whole page is gone.
-When a craft is too large the engine decides by a count, and by whether the plan in hand uses a Forgemark, what goes first (docs/review/remaining-mechanics.md,
-section 10). A longer search with time left still looks at the whole craft without Forgemarks as well.
+box. Everything is in one search.
 
-The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and a line says
-why a cheaper one may exist and below which cost none does (`whittling.atBest`). Both hold by the planner's averages, and the page
-says that too. When the time was too short, or Omen of Whittling was left out or told fewer levels apart for it (`tooLarge`,
-`linesOf`), the page offers a longer search of up to a minute. A craft that is too much even without all that ends without
+**One plan, when it is done.** While the search runs the page shows what it works on, for how long, and a Stop button, and no plan or cost (`planDrive`, `planWord`). There is no
+limit of time. Stopping shows the best plan that the search had in hand, labelled as that. The worker runs beside the test of the older strategies, and stays: it answers for
+pasted items, and goes on playing the plan. When that says that the plan costs something else than it claims (by over half a percent, and surely), the page corrects the number
+(`planCheckWork`). Do not give a search a second worker: all workers of a page share one heap of about 4 GB.
+
+**Memory.** The page asks the app how much memory the computer has (`poeapi.memory`), and a search may keep half of what is free, at most half of all there is (`searchRoom`). `main.js`
+gives the heap its full 4 GB with `--max-old-space-size`; that reaches the worker, in the packaged app too. The large tables are not in that heap.
+
+The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and the answer says
+why it is not proven and how much could still be saved at most (`planOpen`, from `least`). The tools that were skipped for want of a price stand right under the
+heading. All of it holds by the planner's averages, and the page says that too. A craft that is too much even for the smallest search ends without
 a plan (`search-limited`); `planNoneHTML` says so and what the player can do.
 
 `node tests/browser-smoke.cjs` drives the real page in Chromium (it needs Playwright; see the top of the file).

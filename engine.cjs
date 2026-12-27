@@ -69,12 +69,13 @@ function createEngine({extra = ''} = {}) {
 //   leftovers: true   modifiers that were not asked for may stay on the finished item. Those in start.remove still go.
 //   atLeast: n        at least n of the wanted modifiers (targets and start.keep together) are enough. A modifier in
 //                     start.keep is a must unless it says must: false; a target is a must when it says must: true.
-// solver: {trials, maxStates, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
+// solver: {trials, maxStates, maxBytes, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
 //   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
 //   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds (default 3000).
 //   maxMs stops the search after that many milliseconds (default 20000): the plan in hand is then valid, only not
 //   proven cheapest (provenCheapest false). Pass simMs: 0 and maxMs: 0 for an answer that repeats exactly for a
-//   fixed seed however long it takes. sensitivity: true adds which prices the plan hangs on (slower). compare: {name: {tool: price}} adds
+//   fixed seed however long it takes. maxBytes: what the search may keep in memory (default 3 GB); with too little it leaves
+//   things out and says so (memory.short, caveats). sensitivity: true adds which prices the plan hangs on (slower). compare: {name: {tool: price}} adds
 //   the best plan under each of those price tables and what each plan would cost under the others. A tool with no
 //   price at all is left out of the plan and named in solver.leftOut; guessed: true keeps such tools in at the
 //   engine's rough guess, and the plan is then marked as not reliable.
@@ -226,8 +227,8 @@ function solverAnswer(E, C, seed, options) {
   catch (error) { return {ok: false, reason: 'error', detail: String(error && error.message || error)}; }
 }
 // The solver's answer for one craft, as plain data.
-function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null} = {}) {
-  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
+function solverSummary(E, C, seed, {trials = 400, maxStates, maxBytes, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null} = {}) {
+  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxBytes > 0 ? {maxBytes} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
   if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut, goal: plan.goal, goalNote: plan.goalNote};
   const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
   // What the played-out average says about the solver's number: the margin (two standard errors), whether the two
@@ -243,6 +244,8 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
     leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, quality: plan.quality, searchFinished: plan.converged, provenCheapest: plan.provenCheapest,
+    // (least: no plan costs less than this, by the planner's averages; null where nobody knows. memory: what the search could keep, what it did, and whether that was too little for something.)
+    least: plan.least, memory: plan.memory,
     oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,
     // (How many of each tool a finished craft uses on average, restarts included: the README has named it since the list of steps was rebuilt.)
     steps: plan.steps, expectedCounts: plan.expectedCounts, sensitivity: moved ? [...moved] : undefined, sensitivityLeftOut: moved ? [...moved.left] : undefined,

@@ -2,7 +2,7 @@
 // What a search keeps: every item once and every step once, in flat arrays, out of one room of so many bytes. Where that is too little it leaves things out, says so, and never fails.
 // (The room the page gives it is a part of the memory that is free: tests at the end.)
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-const {createEngine, prng, SHIFT, flatOf, stepsAt, leadsTo} = require('./support/solver-kit.cjs'), {plain, page, priced, craft, text} = require('./support/page-kit.cjs'), {crafts, load} = require('./bench/crafts.cjs');
+const {createEngine, planItem, prng, SHIFT, flatOf, stepsAt, leadsTo} = require('./support/solver-kit.cjs'), {plain, page, priced, craft, text} = require('./support/page-kit.cjs'), {crafts, load} = require('./bench/crafts.cjs');
 const ROOT = path.resolve(__dirname, '..'), MB = 2 ** 20, bench = name => load(ROOT).one(crafts.find(c => c.name === name)), near = (a, b, why, within = 1e-9) => assert.ok(Math.abs(a - b) <= within * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`);
 const inside = (E, code) => vm.runInContext(code, E.context);
 
@@ -35,6 +35,13 @@ test('with less room the plan has less in it, says what, and is never cheaper fo
     }
     assert.ok(less >= 2, `${name}: ${less} with less in it`);
   }
+  // Whatever it is that there is no room for, down to the first empty list: a plan or that reason, never an error. (At some of these the room ends in the middle of an item's steps.)
+  let plans = 0; for (let b = 1e4; b < 1.5e7; b *= 1.35) { const {E, C} = bench('general-1067'), plan = E.solvePlan(C, {maxBytes: Math.round(b)}); if (plan.ok) { plans++; assert.ok(plan.solution.certain && plan.memory.used <= b); } else assert.deepEqual([plan.reason, plan.detail], ['search-limited', 'memory']); } assert.ok(plans > 2 && plans < 20, `${plans} plans`);
+});
+
+test('through the Node API: the room is an option, and the answer says how much of it was used', () => {
+  const E = createEngine(), ring = Object.keys(E.BASES).find(k => E.BASES[k].name === 'Ring'), life = E.BASES[ring].mods.find(m => m.name === '+# to maximum Life' && !m.des), ask = solver => planItem(createEngine(), {baseId: ring, targets: [{id: life.id, tier: 2}], basePrice: 5, solver: {trials: 0, ...solver}, search: {screenN: 8, finalN: 20, screenMs: 0, finalMs: 0, minTrials: 5}}).solver;
+  const full = ask({}); assert.equal(full.ok, true); assert.ok(full.memory.used > 0 && full.memory.most === 3 * 2 ** 30 && full.memory.short === false); near(full.least, full.expectedExalted, 'proven'); assert.equal(full.provenCheapest, true); assert.equal(ask({maxBytes: 64 * MB}).memory.most, 64 * MB); const none = ask({maxBytes: 1000}); assert.deepEqual([none.ok, none.reason, none.detail], [false, 'search-limited', 'memory']);
 });
 
 test('the room is counted: what a search gives up is free again, the solving gives back all but its answer, and a plan that was in hand is kept when the room ends in the middle', () => {

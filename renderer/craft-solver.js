@@ -967,8 +967,8 @@ class SolverFlat{
 }
 // How much a search may keep in such arrays, in bytes: one room for all that belongs to one plan (opts.maxBytes; the page goes by the memory that the computer has). take(n): n
 // bytes more. Where there is no room for them SOLVER_FULL is thrown, and the search that wanted them is given up; one that is smaller can still be made. give(n): n bytes
-// are free again. SOLVER_ROOM: the limit where nobody has set one. SOLVER_ITEM, SOLVER_LEVEL_ITEM: about what an item takes in a search without and with levels, solving included.
-const SOLVER_FULL=Symbol("full"), SOLVER_ROOM=3*2**30, SOLVER_ITEM=2000, SOLVER_LEVEL_ITEM=750;
+// are free again. SOLVER_ROOM: the limit where nobody has set one. SOLVER_BEGIN: what the empty lists of a search take, and a little more. SOLVER_ITEM, SOLVER_LEVEL_ITEM: about what an item takes in a search without and with levels, solving included.
+const SOLVER_FULL=Symbol("full"), SOLVER_ROOM=3*2**30, SOLVER_BEGIN=2**18, SOLVER_ITEM=2000, SOLVER_LEVEL_ITEM=750;
 class SolverRoom{
   constructor(most){ this.most=most>0?most:SOLVER_ROOM; this.used=0; this.peak=0; this.short=false; }
   take(n){ if(this.used+n>this.most){ this.short=true; throw SOLVER_FULL; } this.used+=n; if(this.used>this.peak) this.peak=this.used; }
@@ -1083,7 +1083,7 @@ function* solverListWork(C,opts){
   if(opts.count) return {size:solverSize(M,menu),marksPerItem,abyss};      // (only how large it would be)
   // With the omen in reach the graph also keeps how its steps are put together, for the search with levels (parts, see SolverGraph).
   M.track=whittles.length>0 && opts.levels!==false;
-  const room=opts.room||new SolverRoom(opts.maxBytes), flat=new SolverFlat(room), index=new Map(), keys=[], done=new SolverList(Uint8Array,room), through=new SolverList(Uint8Array,room), leftOutNames=()=>[...leftOut].sort();
+  const room=opts.room||new SolverRoom(opts.maxBytes); if(!room.holds(SOLVER_BEGIN)) return {C,M,menu,limited:"memory",positions:0,leftOut:[...leftOut].sort(),marksPerItem,abyss}; const flat=new SolverFlat(room), index=new Map(), keys=[], done=new SolverList(Uint8Array,room), through=new SolverList(Uint8Array,room), leftOutNames=()=>[...leftOut].sort();
   // (maxMs can be a function of what this search has in it: a search that can be made with less in it gets less time, see solverPlanOf. Where
   // that is so, smaller, it is given up as soon as it is plain that it takes far too long: by its pace so far and by its size, solverSize.)
   const clock=opts.now||Date.now, maxMs=typeof opts.maxMs==="function"?opts.maxMs({marksPerItem,abyss}):opts.maxMs, began=clock(), until=maxMs>0?began+maxMs:Infinity;
@@ -1149,7 +1149,7 @@ function* solverListWork(C,opts){
     }
   }catch(e){ if(e!==SOLVER_FULL) throw e; limited="memory"; }
   const pace=(clock()-began)/Math.max(1,seen);                     // (how long it took for one item of the count, solverSize, in milliseconds)
-  if(limited && opts.smaller) return {C,M,menu,limited,positions:ordinary,leftOut:leftOutNames(),marksPerItem,abyss,pace};      // (nobody wants the rest of it)
+  if(limited && (opts.smaller || limited==="memory")) return {C,M,menu,limited,positions:ordinary,leftOut:leftOutNames(),marksPerItem,abyss,pace};      // (nobody wants the rest of it, and where the room has ended the last steps are not whole)
   flat.place(keys.length); flat.close(); const over=done.of.slice(0,keys.length), pass=through.of.slice(0,keys.length), {safe,first}=yield* solverSafeWork(flat,over,null,null,false);
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
@@ -1281,7 +1281,7 @@ class SolverLevelGraph{
 }
 function solverLevelGraph(G,opts){ return solverRun(solverLevelWork(G,opts)); }
 function* solverLevelWork(G,opts){
-  opts=opts||{}; const M=solverLines(G.M,opts.lines,opts.rolls), {notes}=M, {menu:plain,whittles,parts,keys}=G, menu=plain.concat(whittles), B=keys.length, room=opts.room||G.room||new SolverRoom();
+  opts=opts||{}; const M=solverLines(G.M,opts.lines,opts.rolls), {notes}=M, {menu:plain,whittles,parts,keys}=G, menu=plain.concat(whittles), B=keys.length, room=opts.room||G.room||new SolverRoom(); if(!room.holds(SOLVER_BEGIN)) return new SolverLevelGraph({C:G.C,M,G,menu,limited:"memory",positions:0,came:0,room,made:{}});
   let rollAt=menu.findIndex(a=>a.kind==="roll"); if(rollAt<0) rollAt=menu.push({kind:"roll",ledger:{}})-1;
   const clock=opts.now||Date.now, began=clock(), until=opts.maxMs>0?began+opts.maxMs:Infinity, maxStates=opts.maxStates||Infinity; let ordinary=0, limited=false;
   const base=new SolverList(Int32Array,room), note=new SolverList(Int32Array,room), flat=new SolverFlat(room), had=new Uint8Array(B); let at=new SolverPairs(room);
@@ -1414,8 +1414,8 @@ function* solverLevelWork(G,opts){
 }
 const SOLVER_NO_NOTE=[[0,1]];
 // Omen of Whittling, the search with levels (solverWithOmen). It is made when the omen could save anything at all (LEAST: one part in 100,000), with a limit of time when it could save one part in a hundred (WORTH). How many items it
-// will have is counted first (solverLevelSize; SHARE: how many of those come up, on average), and it may have six times as many as the first
-// search is allowed (ROOM). An item of it takes two fifths of the time that one of the first search does (PACE), there is no plan before all are
+// will have is counted first (solverLevelSize; SHARE: how many of those come up, on average), and where the caller limits the items (opts.maxStates) it may have
+// six times as many as the first search (ROOM). An item of it takes two fifths of the time that one of the first search does (PACE), there is no plan before all are
 // found, and the solving after that takes three fifths as long and can be cut short: so it is begun where finding them takes no more than three
 // fifths of the time that is left (PART), and with tools that the plan has no use for only where it takes no more than a quarter (WHOLE). LAST: share
 // and part for the smallest one, which is begun on a good chance. FEW: the least share there is. SHOWN: what one with too many items shows of the share is
@@ -1927,7 +1927,7 @@ function* solverOmenWork(G,R,opts){
     let H=graphs.find(g=>g.wanted===lines && (g.G.without||[]).join()===w.names.join())||null; if(H){ if(w.G!==H.G){ w.G=H.G; w.P=null; } return (yield* solved(w)).certain || !R.certain?H:null; }
     if(!fits(w,lines,last)) return null; if(!w.P){ if(!(yield* solved(w)).certain){ w.none=true; return null; } if(!fits(w,lines,last)) return null; }
     const t0=clock(), mark=room.used, {items,work}=solverLevelSize(w.groups,solverLines(G.M,lines)); H=yield* solverLevelWork(w.G,Object.assign({},left(),{now:clock,lines,maxStates,about:Math.round(SOLVER_LEVEL_SHARE*items),rolls:w.P.certain?solverRolls(w.P):null}));
-    if(H.limited){ room.back(mark); if(H.limited==="positions" || H.limited==="memory") w.shown=Math.max(w.shown||0,SOLVER_LEVEL_SHOWN*H.positions/H.came/items); return null; } H.mark=mark; took=(clock()-t0)/work; H.wanted=lines; graphs.push(H); return H; };
+    if(H.limited){ room.back(mark); if(!H.came) w.none=true; else if(H.limited==="positions" || H.limited==="memory") w.shown=Math.max(w.shown||0,SOLVER_LEVEL_SHOWN*H.positions/H.came/items); return null; } H.mark=mark; took=(clock()-t0)/work; H.wanted=lines; graphs.push(H); return H; };
   // With all the lines where that fits, else with fewer.
   let best=null; const both=lean?[whole,lean]:[whole], search=function*(list,from,again){ for(let lines=all;lines>=from;lines--) for(const w of list){ const H=yield* listed(w,lines,!again && lines===from && w===list[list.length-1]); if(!H) continue;
     // (No room to solve it: then it goes, and what comes after it has fewer items.)
