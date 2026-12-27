@@ -111,14 +111,17 @@ function planStepFor(kept,item){
   // plan takes without its quality and says so (counted: false): what a step leaves of quality is not documented, which is why the plan's
   // own catalysts come last.
   const byValue=m=>m.unrevealed||m.mark?null:M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number");
-  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, told=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
+  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
   if(q && !x.done){
-    const has=(m,t)=>{ const r=raw({id:m.id,side:m.type}); return withQuality(tierFloor(r,m.ti),(r.tags||[]).includes(q.tag)?q.pct:0)>=t.flat.minValue; };
+    // (How much the quality acts on a modifier: what the item's own text says of it, "— 20% Increased", where it says so of any; else by the
+    // modifier's kind in the planner's list.)
+    const told=item.mods.some(o=>o.increased>0), acts=m=>{ const k=x.st.mods.indexOf(m), o=item.mods[k]; return told?(o&&o.increased)||0:(raw({id:m.id,side:m.type}).tags||[]).includes(q.tag)?q.pct:0; };
+    const has=(m,t)=>withQuality(tierFloor(raw({id:m.id,side:m.type}),m.ti),acts(m))>=t.flat.minValue;
     // (One that has the value of itself at a better tier stands as that tier; one that no tier has without quality counts as the plan's own
     // catalysts would make it count, and only where every such modifier on the item has its value.)
     const as=x.st.mods.map(m=>{ const t=byValue(m); return t && t.strict>=0 && m.ti>t.strict && has(m,t)?sMod(raw({id:m.id,side:m.type}),t.strict,{crafted:!!m.crafted,fractured:!!m.fractured}):m; });
     const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null);
-    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...told(true)};
+    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
   }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
   // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
@@ -134,7 +137,7 @@ function planStepFor(kept,item){
   return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),
     ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
     // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
-    ...(q?{quality:Object.assign(told(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
+    ...(q?{quality:Object.assign(says(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
 }
 const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
 const pvBig=x=>x[0].toUpperCase()+x.slice(1);
@@ -352,7 +355,7 @@ const PV_UNSURE={
   before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence.")
     +(c.position.unrevealedWanted===false?" If the game doesn't allow it, reveal the mod first: that costs nothing.":""),
   whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
-  catalyst_quality:c=>`that each 1% of quality makes the mod's value 1% larger, rounded down, and how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. Guides say so; the game's texts don't. Check the value on the item when you are done.`,
+  catalyst_quality:c=>`how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. The plan counts one for each 1%; guides say a catalyst adds 1 to 2%, so you may need fewer.`,
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
 // What can come out of the step on a card of one item, likeliest first. Results that read the same are told once, with their

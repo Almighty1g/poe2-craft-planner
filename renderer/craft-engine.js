@@ -630,10 +630,14 @@ const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch",
 // says that the quality works on explicit and implicit modifiers that carry it). Essence of the Breach: "+20% to
 // Maximum Quality".
 //
-// From guides, not from the game's texts: each 1% of quality makes those modifiers' values 1% larger.
+// Each 1% of quality makes the values of those modifiers 1% larger, and each number is rounded down. The item's own text
+// says how much ("— 20% Increased" at the end of the line in braces of a modifier that the quality acts on), and the game's
+// window shows the larger numbers: on four items of patch 1.0.1, +107 shows as +128 and 6% as 7% at 20%; 46% as 64%, +3 as
+// +4, "4 to 68" as "5 to 95" and "18 to 30" as "25 to 42" at 40%. It acts on fractured, crafted and desecrated modifiers
+// like on any other. (The copied text itself has the roll without the quality, in the tier's own range.)
 // Not confirmed, and how the planner takes it: how much quality one catalyst adds (guides say 1 to 2%, more on
-// low-level items; counted as 1%, the least, so the plan never buys too few); how the game rounds a value (rounded
-// down); whether crafting leaves quality on the item (the plan applies it last, so nothing rests on that).
+// low-level items; counted as 1%, the least, so the plan never buys too few); whether crafting leaves quality on the
+// item (the plan applies it last, so nothing rests on that).
 const CATALYSTS={life:"Flesh Catalyst",mana:"Neural Catalyst",defences:"Carapace Catalyst",physical:"Uul-Netol's Catalyst",
   fire:"Xoph's Catalyst",cold:"Tul's Catalyst",lightning:"Esh's Catalyst",chaos:"Chayula's Catalyst",attack:"Reaver Catalyst",
   caster:"Sibilant Catalyst",speed:"Skittering Catalyst",attribute:"Adaptive Catalyst",minion:"Necrotic Catalyst"};

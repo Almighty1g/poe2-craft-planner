@@ -46,7 +46,7 @@ function askRead(source,about){
       // that the game's text names, fractured, crafted or desecrated as the text says. Nothing is asked.
       if(!found.length && entry.side){ put("other",[{side:entry.side,unknown:true,fractured:!!fractured,crafted:!!crafted,desecrated:!!entry.desecrated,name:entry.text}]); continue; }
       if(!found.length) return stop("One mod is new to the planner",`It doesn't know ${askSaid(entry.text)} on this base, so it can't tell what comes next.`);
-      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured}), [{m,tiers}]=found, twin=found.length===1&&tiers.length===1?readTwin(base,m,tiers[0],x=>about.targets.some(t=>t.id===x.id && t.type===x.type)):null;
+      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.increased?{increased:entry.increased}:{})}), [{m,tiers}]=found, twin=found.length===1&&tiers.length===1?readTwin(base,m,tiers[0],x=>about.targets.some(t=>t.id===x.id && t.type===x.type)):null;
       if(twin) parts.push({ask:"mod",entry,twin:true,options:[as(twin.m,twin.ti),as(m,tiers[0])]}); else put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
     }
   }
@@ -136,7 +136,7 @@ const askLine=(text,cls="why")=>text?`<p${cls&&` class="${cls}"`}>${text}</p>`:"
 function askSays(read,about,more=""){
   const {answer:a}=read, line=askLine, esc=escapeHTML, q=a.quality, has=q?`${q.pct}% quality (${q.name||q.tag} Modifiers)`:"";
   // The quality that is on the item (planStepFor): counted where the item is finished with it, else left out, and said either way.
-  if(q) more=(q.counted?line(`<b>⚠ Not confirmed in game:</b> ${esc(`This counts the ${has} on your item. How much larger quality makes a value is not in the game's texts, so check the value on the item.`)}`,"unsure")
+  if(q) more=(q.counted?line(esc(`This counts the ${has} on your item.`))
     :line(esc(q.fewer?`Your item has ${has} on it already, so it takes fewer catalysts than the price here counts.`:q.fewer===false?`Your item has ${has} on it. These catalysts put their own kind in its place.`
       :`Your item has ${has} on it already. The plan doesn't count it, and its cost is with all the catalysts: what a step leaves of the quality on an item is not documented.`)))+more;
   if(a.outside==="reveal") return askCard("Reveal the desecrated mod first",line("That costs nothing at the Well of Souls, and before it nobody can say what the mod is. Then copy the item again and paste it here.","")+more);

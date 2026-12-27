@@ -216,6 +216,8 @@ test('what the page gets: the step, the item that needs the quality, the code, t
   const words = plan.steps.flatMap(s => (s.results || []).map(r => r.what)); assert.ok(words.some(w => /at a tier that needs the quality: hits \+96 or more to maximum Life$/.test(w)) && words.some(w => /(^|; |, then )hits \+96 or more to maximum Life$/.test(w)));
   // The note: what is the game's text and what is not confirmed.
   const note = plan.caveats.find(c => /^Quality:/.test(c)); assert.ok(note); for (const part of [/Flesh Catalysts add quality/, /20% at most on this item/, /Not confirmed in game/, /1% larger/, /rounded down/, /20 are counted/, /uses them last/]) assert.match(note, part);
+  // (What quality does to a value is the game's own, seen on real items: it stands before what is not confirmed, which is how many catalysts it takes.)
+  assert.ok(note.indexOf('1% larger, rounded down') < note.indexOf('Not confirmed in game') && note.indexOf('Not confirmed in game') < note.indexOf('one catalyst adds 1%'), note);
   // Nothing of it in a craft that asks for no value.
   const ring = named(E, 'Ring'), other = E.solvePlan(craft(E, ring, {want: [E.flatten(mod(ring, LIFE), 2)], leftovers: true, basePrice: 1}), {maxMs: 0});
   assert.equal(other.quality, null); assert.ok(!other.caveats.some(c => /^Quality:/.test(c)) && !other.steps.some(s => s.kind === 'quality' || s.position.needsQuality));
@@ -225,7 +227,7 @@ test('what the page gets: the step, the item that needs the quality, the code, t
   const P = priced({...MARKETS.LIVE_LIKE, [FLESH]: 0.05}), ringP = named(P, 'Ring'), view = P.context.V.planForPage(craft(P, ringP, {want: [P.wantValue(mod(ringP, LIFE), 96)], leftovers: true, basePrice: 1}), {maxMs: 0, simMs: 0, trials: 0});
   const html = P.context.V.planViewHTML(view, {basePrice: 1}), text = html.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
   assert.match(text, /\+96 or more to maximum Life (\(crafted\) )?\(only with the quality still to add\)/); assert.match(text, /Use Flesh Catalyst until the item has 20% quality/);
-  assert.match(text, /Not confirmed in game: that each 1% of quality makes the mod's value 1% larger, rounded down, and how many catalysts the 20% take/); assert.doesNotMatch(html, /undefined|NaN|\[object/);
+  assert.match(text, /Not confirmed in game: how many catalysts the 20% take\. The plan counts one for each 1%; guides say a catalyst adds 1 to 2%, so you may need fewer\./); assert.doesNotMatch(html, /undefined|NaN|\[object/);
 });
 
 test('the amulet with "+4 to Level of all Spell Skills": only with "+20% to Maximum Quality" and forty catalysts', () => {
@@ -340,12 +342,14 @@ test('paste your item along a plan with catalysts: every item gets the plan\'s o
   const text = (mods, quality) => itemText(ring, {rarity: 'rare', mods: mods.map(([m, ti]) => E.sMod(m, ti)), ...(quality ? {quality} : {})}, 82, R), shown = (t, line) => t.split('\r\n').map(l => / to maximum Life$/.test(l) ? line : l).join('\r\n');
   const says = async t => { const r = await p.paste(t); assert.equal(r.problem, undefined, r.problem); assert.equal(r.question, undefined); return {answer: r.answer, words: words(r)}; };
   const done = text([[life, 2], [cold, 5]], {tag: 'life', pct: 20});
-  // How the game shows the numbers of a modifier under quality is not known from a real copy: as rolled, the larger value with the tier's own
-  // range, or both larger. The ring is finished in each.
-  for (const line of [null, '+98(80-99) to maximum Life', '+116(80-99) to maximum Life', '+98(96-118) to maximum Life', '+116(96-118) to maximum Life']) { const x = await says(line ? shown(done, line) : done);
-    assert.ok(x.answer.done, `${line}: ${x.words}`); assert.match(x.words, /Finished Your item has everything you asked for\. Stop here\./); if (x.answer.quality) { assert.equal(x.answer.quality.counted, true);
-      assert.match(x.words, /Not confirmed in game: This counts the 20% quality \(Life Modifiers\) on your item\. How much larger quality makes a value is not in the game's texts, so check the value on the item\./); } }
-  assert.equal((await says(done)).answer.quality.counted, true, 'the tier that needs the quality, with the quality');
+  // The text is as the game writes it (two real copies are in the tests): the Life is the roll without the quality, in its tier's own range,
+  // and its line in braces says that the quality acts on it.
+  assert.match(done, /\{ Prefix Modifier "Any" \(Tier: 3\) — Life — 20% Increased \}\r\n\+\d+\(80-99\) to maximum Life/); assert.doesNotMatch(done, /\{ Suffix Modifier "Any" \(Tier: 6\)[^}]*Increased/);
+  const finished = await says(done); assert.ok(finished.answer.done, finished.words); assert.equal(finished.answer.quality.counted, true, 'the tier that needs the quality, with the quality');
+  assert.match(finished.words, /Finished Your item has everything you asked for\. Stop here\. This counts the 20% quality \(Life Modifiers\) on your item\./); assert.doesNotMatch(finished.words, /Not confirmed/);
+  // What the quality acts on is the text's own word. A copy where the Life's line does not say so, and another line does, is not finished.
+  const elsewhere = await says(done.replace(' — Life — 20% Increased', '').replace(/(\{ Suffix Modifier "Any" \(Tier: 6\))[^}]*\}/, '$1 — Cold — 20% Increased }'));
+  assert.ok(!elsewhere.answer.done && elsewhere.answer.step === 'Flesh Catalyst until the item has 20% quality', elsewhere.words);
   // Without the quality, with too little of it, or with that of another kind: the catalysts are the step.
   for (const [quality, note] of [[null, false], [{tag: 'life', pct: 12}, true], [{tag: 'mana', pct: 20}, true]]) { const x = await says(text([[life, 2], [cold, 5]], quality));
     assert.equal(x.answer.step, 'Flesh Catalyst until the item has 20% quality', JSON.stringify(quality)); assert.equal(!!x.answer.quality, note); if (note) assert.equal(x.answer.quality.counted, false);

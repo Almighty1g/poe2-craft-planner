@@ -2,20 +2,26 @@
 // An item as the game copies it (Ctrl+C), written from the engine's own item. The form is that of real copies (REAL below): since patch
 // 0.5.0 every modifier has a line in braces with its side, its tier and what kind it is, and the range of the roll behind each number.
 const {prng} = require('./random-crafts.cjs'), cap = s => s[0].toUpperCase() + s.slice(1);
+// The quality of a ring or amulet, as on the real copies below (REAL.ring, REAL.amulet): a line "Quality (Mana Modifiers): +20%
+// (augmented)" under the name, with the game's own word for the kind; the numbers of a modifier are the roll without the quality, in
+// the tier's own range; and the line in braces of a modifier that the quality acts on ends with "— 20% Increased".
+const QUALITY = {life: 'Life', mana: 'Mana', defences: 'Defence', physical: 'Physical', fire: 'Fire', cold: 'Cold', lightning: 'Lightning', chaos: 'Chaos', attack: 'Attack', caster: 'Caster', speed: 'Speed', attribute: 'Attribute', minion: 'Minion'};
 // One modifier's text as lines, rolled: "+80–99 to maximum Life" -> "+87(80-99) to maximum Life". A modifier with two stats has two lines; in
 // the planner's list they are one text with a comma, so what can start a line is given here.
 function lines(val, R) {
   const parts = val.replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, '$1').replace(/Large(?=\d)/, 'Large, ').split(/, (?=\+?\(?\d|(?:Gain|Minions|Companions|You|Leech|Aura|Allies|Enemies) )/);
   return parts.map(p => p.replace(/\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)/g, '$1–$2').replace(/(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)/g, (all, a, b) => { const digits = Math.max(...[a, b].map(x => (x.split('.')[1] || '').length)); return `${+(+a + R() * (b - a)).toFixed(digits)}(${a}-${b})`; }));
 }
-function modText(base, m, R) {
+function modText(base, m, R, quality) {
   const Side = cap(m.type), brace = (kind, name, rest = '') => `{ ${kind}${Side} Modifier "${name}"${rest} }`;
   if (m.unrevealed) return R() < 0.5 ? [brace('Desecrated ', ''), `Desecrated ${Side}`] : [`Desecrated ${Side}`];
   if (m.mark) return [brace('', ''), `${m.mark === 'plain' ? '' : cap(m.mark) + ' '}Forgemark`];
   // One that the planner does not know (unknownMod): the line it was read from, with what the game's text says of it.
   if (m.unknown && /^unknown:/.test(m.id)) return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (m.des ? 'Desecrated ' : ''), 'of Blood', ' (Tier: 1)'), m.name];
   const {ti} = m, raw = base.mods.find(x => x.id === m.id && x.type === m.type), own = lines(raw.tiers[ti].val, R); if (R() < 0.5) own.reverse();
-  return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (raw.des ? 'Desecrated ' : ''), 'Any', `${raw.essOnly ? '' : ` (Tier: ${ti + 1})`}${R() < 0.7 ? ' — Life, Attack' : ''}`), ...own];
+  // (A modifier that the item's quality acts on says so at the end of its line in braces, after its kinds: "— Mana — 20% Increased".)
+  const kinds = R() < 0.7 ? ' — Life, Attack' : '', acts = quality && quality.pct > 0 && (raw.tags || []).includes(quality.tag);
+  return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (raw.des ? 'Desecrated ' : ''), 'Any', `${raw.essOnly ? '' : ` (Tier: ${ti + 1})`}${acts ? ` — ${QUALITY[quality.tag]} — ${quality.pct}% Increased` : kinds}`), ...own];
 }
 const CLASS = {Warstaff: 'Quarterstaves', Focus: 'Foci', Staff: 'Staves'}, WAND = {'': 'Attuned Wand', Chaos: 'Withered Wand', Physical: 'Bone Wand', Fire: 'Volatile Wand', Ice: 'Frigid Wand', Lightning: 'Galvanic Wand'}, STAFF = {'': 'Chiming Staff', Chaos: 'Rending Staff', Physical: 'Reaping Staff', Fire: 'Ashen Staff', Ice: 'Gelid Staff', Lightning: 'Voltaic Staff'};
 // The class, the name of the base and the lines that tell which kind of armour it is.
@@ -29,12 +35,8 @@ function baseText(base) {
 // (Drawn one by one: a sort with a random comparison takes as many numbers from R as the version of Node likes, and the same seed then
 // gives other items.)
 function shuffled(list, R) { const from = [...list], out = []; while (from.length) out.push(from.splice(Math.min(from.length - 1, Math.floor(R() * from.length)), 1)[0]); return out; }
-// The quality of a ring or amulet: the words are the game's own table's ("Quality (Life Modifiers)"), the form of the line that of the
-// real copies below. How the game then shows the numbers of a modifier that the quality enlarges is not known from a real copy; the
-// lines here are as without quality, and the tests of the reader try the other forms.
-const QUALITY = {life: 'Life', mana: 'Mana', defences: 'Defence', physical: 'Physical', fire: 'Fire', cold: 'Cold', lightning: 'Lightning', chaos: 'Chaos', attack: 'Attack', caster: 'Caster', speed: 'Speed', attribute: 'Attribute', minion: 'Minion'};
 function itemText(base, item, level, R = prng(1)) {
-  const [cls, type, defence] = baseText(base), rare = item.rarity === 'rare', runes = (item.runes || []).map(r => ({serles: '+1 Suffix Modifier allowed (rune)', astrids: 'Can have 1 additional Crafted Modifier (rune)'})[r]), mods = shuffled(item.mods.map(m => modText(base, m, R)), R).flat();
+  const [cls, type, defence] = baseText(base), rare = item.rarity === 'rare', runes = (item.runes || []).map(r => ({serles: '+1 Suffix Modifier allowed (rune)', astrids: 'Can have 1 additional Crafted Modifier (rune)'})[r]), mods = shuffled(item.mods.map(m => modText(base, m, R, item.quality)), R).flat();
   const quality = item.quality && item.quality.pct > 0 ? [`Quality (${QUALITY[item.quality.tag]} Modifiers): +${item.quality.pct}% (augmented)`] : [];
   const parts = [[`Item Class: ${cls}`, `Rarity: ${cap(item.rarity)}`, ...(rare ? ['Dread Loop'] : []), item.rarity === 'magic' ? `Hale ${type} of the Fox` : type], quality, defence, ['Requires: Level 65, 108 Int'], runes.length ? ['Sockets: S S '] : [], [`Item Level: ${level}`], runes, /Wand|Staff/.test(type) ? ['Grants Skill: Level 19 Mana Drain'] : [], base.name === 'Ring' ? ['{ Implicit Modifier — Elemental, Cold, Resistance }', '+25(20-30)% to Cold Resistance'] : [], mods, item.mods.some(m => m.fractured) ? ['Fractured Item'] : []];
   return parts.filter(p => p.length).map(p => p.join('\r\n')).join('\r\n--------\r\n');

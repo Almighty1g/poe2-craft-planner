@@ -2204,8 +2204,8 @@ function unknownNote(list){
 function qualityNote(C,a){
   const count=a.ledger["cat:"+a.tool];
   return `Quality: ${a.tool}s add quality to a ring or amulet that makes its ${a.tag} modifiers larger (the game's own text and table; ${a.to}% at most on this item). `
-    +`Not confirmed in game, and how the plan takes it: each 1% of quality makes those values 1% larger (three guides say so, no text of the game), a value is rounded down, `
-    +`and one catalyst adds 1% (guides say 1 to 2%, more on a low item level), so ${count} are counted and you may need fewer. The plan uses them last: whether another step leaves quality on the item is not documented. `
+    +`Each 1% of quality makes those values 1% larger, rounded down (the item's own text says how much, and the game shows the larger numbers). `
+    +`Not confirmed in game, and how the plan takes it: one catalyst adds 1% (guides say 1 to 2%, more on a low item level), so ${count} are counted and you may need fewer. The plan uses them last: whether another step leaves quality on the item is not documented. `
     +`It goes by the lowest value a tier can roll, so a modifier it calls good enough is so whatever it rolled.`;
 }
 // Said by a plan that sockets a rune.

@@ -301,9 +301,11 @@ worse tier can be good enough: Life of 80 to 99 is "96 or more" with 20% quality
 modifiers), and the catalysts are the last step of such an item (`steps[].kind: "quality"`, "Flesh Catalyst until the item has 20%
 quality"): on an item that has everything else, and nothing follows them. Their price decides whether a plan aims for them.
 `solver.quality` is `{tag, tool, percent, count, used}`, or null where no value is asked for or no catalyst helps.
-**Not confirmed in game**, and said by every plan that uses them (code `catalyst_quality` on the step): that each 1% of quality
-makes a value 1% larger (three guides; no text of the game), that the value is rounded down, and how much one catalyst adds (guides
-say 1 to 2%, more on a low item level; the plan counts 1%, so it never buys too few). What another step leaves of an item's
+Each 1% of quality makes a value 1% larger, rounded down: an item's own text says how much the quality acts on a modifier ("— 20%
+Increased" at the end of its line in braces), and the game shows the larger numbers (four real items of patch 1.0.1 are in the
+tests; +107 shows as +128 at 20%, 46% as 64% and +3 as +4 at 40%). It acts on fractured, crafted and desecrated modifiers too.
+**Not confirmed in game**, and said by every plan that uses catalysts (code `catalyst_quality` on the step): how much one catalyst
+adds (guides say 1 to 2%, more on a low item level; the plan counts 1%, so it never buys too few). What another step leaves of an item's
 quality is not documented either: that is why the catalysts come last, and why quality that a starting item already has is not
 counted. The plan goes by the lowest value a tier can roll, so what it calls good enough is so whatever the modifier rolled; a
 lucky roll of a worse tier is not planned with. A value that only the quality gives needs a price for the catalysts
@@ -313,9 +315,9 @@ planner.
 
 A pasted ring or amulet is read with its quality line ("Quality (Life Modifiers): +20%", the game's own words for the thirteen
 kinds). Where a modifier that was asked for by value has the value with the quality that is on the item, it counts, so the ring
-with its catalysts is "Finished" (with the reminder to check the value on the item). Any other item the plan takes without its
-quality and says so: the next step is that of the same item without quality, and the cost is with all the catalysts. How the game
-shows the numbers of a modifier under quality is not known from a real copy; the reader goes by the tier that the text names.
+with its catalysts is "Finished". Any other item the plan takes without its quality and says so: the next step is that of the same
+item without quality, and the cost is with all the catalysts. The numbers in a copied text are the roll without the quality, in the
+tier's own range; which modifiers the quality acts on is read from the text itself.
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
