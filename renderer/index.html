@@ -639,12 +639,29 @@ modcols.addEventListener("change",event=>{
   renderImportReview();
 });
 $("#pasteitembtn").addEventListener("click",()=>{ const pb=$("#pastebox"); const show=pb.style.display==="none"; pb.style.display=show?"block":"none"; if(show)$("#pasteitem").focus(); });
+// The base that a pasted text belongs to: {id, jewel}, or {stop: why it can't be taken}. The text decides, not what happens to be chosen on
+// the page: read against another base, a good mod looks like one that the planner doesn't know. A text without an item class (bare lines)
+// goes by the page. Bases that take another number of prefixes and suffixes than their class are not planned with yet.
+function importBase(item,text){
+  const here={id:baseSel.value,jewel:!!BASES[baseSel.value].jewel}; if(!item.itemClass) return here;
+  const {ids,sure}=readBases(item), kind=item.names[item.names.length-1]||item.itemClass;
+  if(/^\{ Implicit Modifier[^}]*\}\s*\n(?:[^{\n-][^\n]*\n)*?[+-]\d+ (?:Prefix|Suffix) Modifiers? allowed/m.test(String(text).replace(/\r/g,""))) return {stop:`${kind}: this base allows another number of prefixes or suffixes than usual. The planner can't plan it yet, so it doesn't guess.`};
+  if(!ids.length) return {stop:`The planner has no mods for this kind of item (${kind}, ${item.itemClass}).`};
+  if(ids.includes(here.id)) return here;
+  if(ids.length>1 && !sure) return {stop:`This text doesn't say which kind of ${item.itemClass.toLowerCase()} it is. Choose the base at the top, then paste it again.`};
+  return {id:ids[0],jewel:!!BASES[ids[0]].jewel};
+}
 $("#pasteimport").addEventListener("click",()=>{
   const txt=$("#pasteitem").value, msg=$("#pastemsg");
   if(!txt.trim()){msg.textContent="Paste an item's text first.";return;}
   // An item that is already made is an item to finish: its fractured, crafted and desecrated mods only show there. The player can have its
   // mods as a wish list for a new item instead (importAsWish, one click in the review box).
-  const made=readItem(txt), switched=mode==="custom" && !importAsWish && ["magic","rare"].includes(made.rarity) && made.mods.length>0 && !BASES[baseSel.value].jewel; importAsWish=false;
+  const made=readItem(txt), base=importBase(made,txt);
+  if(base.stop){ msg.textContent=base.stop; return; }
+  if(base.jewel!==(mode==="jewel")) setMode(base.jewel?"jewel":"custom");
+  if(baseSel.value!==base.id){ baseSel.value=base.id; baseSel.dispatchEvent(new Event("change")); }
+  $("#pasteitem").value=txt;
+  const switched=mode==="custom" && !importAsWish && ["magic","rare"].includes(made.rarity) && made.mods.length>0 && !BASES[baseSel.value].jewel; importAsWish=false;
   if(switched){ setMode("finish"); $("#pasteitem").value=txt; }
   const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length, unknown=importOthers.length;
   if(switched){ importMeta.note=`Your item is already made, so this is now <b>Finish My Item</b>: the mods on it are set to “keep”. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead</button>`; renderImportReview(); }
