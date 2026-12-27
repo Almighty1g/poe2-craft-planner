@@ -10,6 +10,9 @@ const RUNE_LINES={serles:/^\+1 Suffix Modifier allowed$/i,astrids:/^Can have 1 a
 // Lines that are no modifier of the item.
 const READ_META=/^(?:Item Class:|Rarity:|Item Level:|Requires:|Requirements:?$|Level:|Str:|Dex:|Int:|Strength:|Dexterity:|Intelligence:|Quality\b[^:]*:|Armour:|Evasion Rating:|Energy Shield:|Runic Ward:|Block chance:|(?:Physical|Elemental|Fire|Cold|Lightning|Chaos) Damage:|Critical Hit Chance:|Attacks per Second:|Reload Time:|Spirit:|Radius:|Limited to:|Sockets:|Rune Sockets:|Stack Size:|Grants Skill:|(?:Twice )?Corrupted$|Sanctified$|Mirrored$|Unidentified$|Fractured Item$|Split$|Unmodifiable$|Note:|Right click|Shift click|Place into)/i;
 const READ_GRADE=/^(Greater |Perfect |Upgrading )?Forgemark\b/i;
+// The quality of a ring or amulet, "Quality (Life Modifiers): +20% (augmented)": the thirteen kinds by the word that the game's own
+// table has for each -> the kind of catalyst in the engine's list (CATALYSTS).
+const READ_QUALITY={life:"life",mana:"mana",defence:"defences",physical:"physical",fire:"fire",cold:"cold",lightning:"lightning",chaos:"chaos",attack:"attack",caster:"caster",speed:"speed",attribute:"attribute",minion:"minion"};
 
 // An item's text taken apart. mods: one entry per modifier, {lines, text, side, tier, crafted, fractured, desecrated} and, where it is
 // no ordinary one, unrevealed or mark (the grade of a Forgemark). told: the text says of each what it is (the new format).
@@ -37,7 +40,9 @@ function readItem(text){
   // (A desecrated modifier without a line of its own is one that is not revealed.)
   for(const m of mods){ if(!m.lines.length && m.desecrated) m.unrevealed=true; m.text=m.lines.join(" / "); }
   const defence=[["STR",/^Armour:/i],["DEX",/^Evasion Rating:/i],["INT",/^Energy Shield:/i]].filter(([,re])=>has(re)).map(([a])=>a).join("/");
+  const q=/^Quality \(([a-z]+) Modifiers\):\s*\+?(\d{1,3})%/i.exec(raw.find(l=>/^Quality \(/i.test(l))||""), kind=q&&READ_QUALITY[q[1].toLowerCase()];
   return {itemClass:head(/^Item Class:\s*/i),rarity:first<0?null:raw[first].replace(/^Rarity:\s*/i,"").toLowerCase(),names:first<0?[]:raw.slice(first+1,top<first?first+3:top),itemLevel:level==null?null:parseInt(level,10),defence,told,mods,runes,
+    quality:kind&&+q[2]>0?{tag:kind,pct:+q[2],name:q[1][0].toUpperCase()+q[1].slice(1).toLowerCase()}:null,      // (null: none, or of a kind that is not known)
     corrupted:has(/^(?:Twice )?Corrupted$/i),sanctified:has(/^Sanctified$/i),mirrored:has(/^Mirrored$/i),unidentified:has(/^Unidentified$/i)};
 }
 

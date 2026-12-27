@@ -54,12 +54,14 @@ function askRead(source,about){
 // What a plan is for, as far as reading an item goes (ctx: the craft it was made for).
 function askAbout(ctx,plan){
   const all=ctx.targets.concat((ctx.desTargets||[]).filter(t=>!ctx.targets.some(x=>x.id===t.id && x.type===t.type)));
-  return {base:ctx.recipe.base,itemLvl:ctx.itemLvl,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:simTier(t),des:!!t.des,name:t.val||t.name}))};
+  // (A mod that is asked for by value is the player's own at the worst tier that has the value with the quality, where the plan counts on catalysts.)
+  const quality=plan.quality?craftQuality(ctx):null, tier=t=>{ const x=quality&&!t.des?quality.tiers.get(t.id+"|"+t.type):null; return Math.max(simTier(t),x?x.loose:-1); };
+  return {base:ctx.recipe.base,itemLvl:ctx.itemLvl,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name}))};
 }
 // Every item that the open readings can make. pick: the place of the reading taken in each part. own: the answer that a reading brings.
 function askItems(read){
   const picks=read.parts.reduce((list,p)=>list.flatMap(l=>p.options.map((_,i)=>[...l,i])),[[]]);
-  return picks.map(pick=>{ const took=pick.map((i,k)=>read.parts[k].options[i]), own=took.find(o=>o.outside); return {pick,own:own&&{outside:own.outside},item:{rarity:read.text.rarity,runes:read.text.runes,mods:took.filter(o=>o.side)}}; });
+  return picks.map(pick=>{ const took=pick.map((i,k)=>read.parts[k].options[i]), own=took.find(o=>o.outside); return {pick,own:own&&{outside:own.outside},item:{rarity:read.text.rarity,runes:read.text.runes,mods:took.filter(o=>o.side),...(read.text.quality?{quality:read.text.quality}:{})}}; });
 }
 // Asks the plan. ask: a list of items -> a promise of its answers (planStepFor's). Adds answer and pick where the player would be told the
 // same whatever the open readings are, else question: the part to ask about, the one that settles the most. (A reading that no item can
@@ -127,7 +129,12 @@ const askBoxHTML=()=>`<div class="askbox"><label for="askitem"><b>After every st
 const askLine=(text,cls="why")=>text?`<p${cls&&` class="${cls}"`}>${text}</p>`:"", askCard=(title,body,cls)=>`<div class="asked step${cls?" "+cls:""}"><div><h4>${title}</h4>${body}</div></div>`;
 // What the plan says to the item as it was read (more: what goes under it).
 function askSays(read,about,more=""){
-  const {answer:a}=read, line=askLine, esc=escapeHTML; if(a.outside==="reveal") return askCard("Reveal the desecrated mod first",line("That costs nothing at the Well of Souls, and before it nobody can say what the mod is. Then copy the item again and paste it here.","")+more);
+  const {answer:a}=read, line=askLine, esc=escapeHTML, q=a.quality, has=q?`${q.pct}% quality (${q.name||q.tag} Modifiers)`:"";
+  // The quality that is on the item (planStepFor): counted where the item is finished with it, else left out, and said either way.
+  if(q) more=(q.counted?line(`<b>⚠ Not confirmed in game:</b> ${esc(`This counts the ${has} on your item. How much larger quality makes a value is not in the game's texts, so check the value on the item.`)}`,"unsure")
+    :line(esc(q.fewer?`Your item has ${has} on it already, so it takes fewer catalysts than the price here counts.`:q.fewer===false?`Your item has ${has} on it. These catalysts put their own kind in its place.`
+      :`Your item has ${has} on it already. The plan doesn't count it, and its cost is with all the catalysts: what a step leaves of the quality on an item is not documented.`)))+more;
+  if(a.outside==="reveal") return askCard("Reveal the desecrated mod first",line("That costs nothing at the Well of Souls, and before it nobody can say what the mod is. Then copy the item again and paste it here.","")+more);
   if(a.outside) return askCard("This plan has no step for your item",line(esc(a.outside==="runes"?`It isn't made for an item with ${askRunes(read.text.runes)} in it, so it can't say what is best here.`
     :a.outside==="blocks"?`${askNamed(read)(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`:"It never comes to an item like this one, so it can't say what is best here."),"")+more);
   if(a.done){ const left=about.conditional&&!read.had.length; return askCard(left?"The part this plan covers is finished":"Finished",line(left?"Every ordinary mod you want is on it. What is left is your desecrated mod: this plan stops before it, because no reveal chance was typed.":"Your item has everything you asked for. Stop here.","")+more,"asked-done"); }

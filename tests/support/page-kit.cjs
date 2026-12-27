@@ -95,5 +95,11 @@ const CRAFTS = {
     const want = ['5732', '5267', '5263', '7085'].map(id => E.flatten(jewel.mods.find(m => m.id === id), 0));      // (the first one is desecrated)
     return {E, C: craft(E, jewel, {want, level: 75, basePrice: 5, desChance: 0.05, leftovers: false}), basePrice: 5};
   },
+  // Quality (no section of that document; README, "Quality on rings and amulets"): a ring that wants "+96 or more to maximum Life" and a
+  // Cold Resistance. Life of 80 to 99 has the value with 20% quality, so the plan can end on twenty Flesh Catalysts.
+  'catalysts for a value'() {
+    const E = priced({...MARKETS.LIVE_LIKE, 'Flesh Catalyst': 0.05}), ring = baseNamed(E, 'Ring');
+    return {E, C: craft(E, ring, {want: [E.wantValue(modNamed(ring, '+# to maximum Life'), 96), E.flatten(modNamed(ring, '+#% to Cold Resistance'), 5)], basePrice: 1, leftovers: true}), basePrice: 1};
+  },
 };
 module.exports = {read, html, cut, text, plain, page, inPage, priced, baseNamed, modNamed, craft, answer, apart, lowest, CRAFTS};
