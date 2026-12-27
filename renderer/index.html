@@ -1213,19 +1213,20 @@ pricesReady=true; applyPrices();
 populateLeagues().then(()=>{ applyPrices(); if(window.poeapi) return getPrices(); });
 setInterval(applyPrices,60000);   // keeps the age shown honest while the app stays open
 
-// On launch, check the public version manifest and show a banner if a newer build exists.
-(async()=>{
-  if(!window.poeapi || !window.poeapi.checkUpdate) return;
-  try{
-    const u=await window.poeapi.checkUpdate();
-    if(u && u.update){
-      const bar=$("#updbar");
-      bar.innerHTML=`🆕 <b>Update available — v${u.version}</b>${u.notes?` · ${u.notes}`:""} <a id="updlink">Download →</a><span class="x" id="updx">✕</span>`;
-      bar.style.display="flex";
-      $("#updlink").onclick=()=>window.poeapi.openExternal(u.url||"");
-      $("#updx").onclick=()=>bar.style.display="none";
-    }
-  }catch(e){}
+// Updates: main.js downloads them by itself; this only says how far it is, and restarts when asked.
+(()=>{
+  if(!window.poeapi || !window.poeapi.onUpdate) return;
+  const bar=$("#updbar"); let hidden=null;
+  const show=u=>{
+    if(!u || u.state==="none" || !u.version || hidden===u.state+u.version) return;
+    const say={downloading:"Downloading version ",ready:"Version ",failed:"There is a new version: "}[u.state]; if(!say) return;
+    bar.textContent=""; const text=document.createElement("b"); text.textContent=say+u.version+(u.state==="downloading"?" …":u.state==="ready"?" is ready.":""); bar.append(text," ");
+    if(u.state!=="downloading"){ const a=document.createElement("a"); a.textContent=u.state==="ready"?"Restart and update":"Download it here"; a.onclick=()=>u.state==="ready"?window.poeapi.installUpdate():window.poeapi.openExternal(u.page); bar.append(a); }
+    const x=document.createElement("span"); x.className="x"; x.textContent="✕"; x.onclick=()=>{ hidden=u.state+u.version; bar.style.display="none"; }; bar.append(x);
+    bar.style.display="flex";
+  };
+  window.poeapi.onUpdate(show);
+  window.poeapi.checkUpdate().then(show).catch(()=>{}); setInterval(()=>window.poeapi.checkUpdate().then(show).catch(()=>{}),4*3600*1000);
 })();
 
 </script>

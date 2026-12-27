@@ -48,26 +48,20 @@ ipcMain.handle("license:activate", (e, key) => {
   return false;
 });
 
-/* ===================== UPDATE CHECK ===================== */
-// On launch the app checks a public version manifest (a gist) and notifies if a newer
-// build exists. No silent self-update (repo is private + app is licensed) — just a heads-up.
-const APP_VERSION = "1.8.0-beta.1";
-const UPDATE_MANIFEST = "https://gist.githubusercontent.com/Almighty1g/21f993e8c717759eae0713e1817f3f5d/raw/poe2-planner-version.json";
-function cmpVer(a, b) {
-  const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
-  for (let i = 0; i < 3; i++) { const x = pa[i] || 0, y = pb[i] || 0; if (x !== y) return x > y ? 1 : -1; }
-  return 0;
+/* ===================== UPDATES ===================== */
+// updater.js downloads a newer release in the background and checks its signature; the user decides when to restart.
+const APP_VERSION = require("./package.json").version;
+let updater = null;
+function updates() {
+  if (!updater && app.isPackaged && process.platform === "win32") {
+    updater = require("./updater.js").createUpdater({ autoUpdater: require("electron-updater").autoUpdater, current: APP_VERSION, fetch,
+      tell: state => BrowserWindow.getAllWindows().forEach(w => w.webContents.send("update-state", { state: state.state, version: state.version, page: state.page })) });
+  }
+  return updater;
 }
 ipcMain.handle("app-version", () => APP_VERSION);
-ipcMain.handle("check-update", async () => {
-  try {
-    const r = await fetch(UPDATE_MANIFEST + "?t=" + Date.now());
-    if (!r.ok) return { update: false, current: APP_VERSION };
-    const m = await r.json();
-    return { update: cmpVer(m.version, APP_VERSION) > 0, current: APP_VERSION,
-             version: m.version, notes: m.notes, url: m.url };
-  } catch (e) { return { update: false, current: APP_VERSION }; }
-});
+ipcMain.handle("check-update", async () => { const u = updates(); if (!u) return { state: "none" }; const s = await u.check(); return { state: s.state, version: s.version, page: s.page }; });
+ipcMain.handle("install-update", () => { const u = updates(); return !!u && u.install(); });
 ipcMain.handle("open-external", (_e, url) => { try { shell.openExternal(String(url)); } catch (e) {} });
 
 // Live prices and the league list come from poe.ninja (price-source.js), cached in the user's app data.

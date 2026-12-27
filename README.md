@@ -379,17 +379,25 @@ and into the checker, each written from the source, not copied from the other. A
    holds every modifier that only an essence or alloy gives against it: the side, the groups and the values are the client's.
    `python3 build_data.py --again` does the same for the `data.js` already there, without a download.
 
-## Build the Windows app
-- `npm run dist:dir` → builds the unpacked x64 app into `dist/win-unpacked/` (what we ship). **Run this on
-  the Mac with:** `npx electron-builder --win --x64 --dir`
-- `npm run dist` → *tries* to build a single portable `.exe`, but the installer tool (NSIS) is Intel-only and
-  won't run on Apple Silicon, so on this Mac use the `--dir` build above and zip `win-unpacked`. A single-file
-  `.exe` would build fine on a Windows machine or via a free GitHub Actions runner if we want that later.
+## Build the Windows app and release an update
+- `npm run dist` builds `dist/PoE2-Craft-Planner-Setup-<version>.exe`, an installer for one user without admin rights. It works on
+  Windows and on an Apple Silicon Mac (`toolsets.nsis` in `package.json` brings a native installer tool).
+- `npm run dist:dir` builds only the unpacked app, in `dist/win-unpacked/`.
+
+**A release that the app can update to** needs these three files under the tag `v<version>`:
+1. the installer,
+2. `latest.yml`, which the build writes next to it,
+3. the signature: `npm run sign-update -- dist/PoE2-Craft-Planner-Setup-<version>.exe <version> <private key.pem>` writes the `.sig`.
+
+The app downloads a newer release in the background, checks the signature with the public key in `updater.js`, and offers a restart. It
+never installs by itself, and never without a good signature. A beta (`1.8.0-beta.2`) is offered betas and releases, a release only
+releases. The private key stays off GitHub. If it is lost, users have to download one version by hand that carries a new public key.
+The zip and the portable `.exe` up to 1.8.0-beta.1 can't update themselves.
 
 ## Adding features
 Everything the user sees and every bit of crafting logic is in `renderer/index.html` (and the mod data in
 `renderer/data.js`). Add UI or engine features there exactly like the web version — `main.js` just hosts it
-in a window. Rebuild with the `--dir` command above to produce a fresh `.exe`.
+in a window. Build again as above for a fresh `.exe`.
 
 ## Notes
 - **Size:** Electron apps bundle a browser engine, so the app is ~350 MB unpacked (~145 MB zipped). That's the
