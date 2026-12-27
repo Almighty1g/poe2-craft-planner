@@ -1,6 +1,6 @@
 {
   "name": "poe2-craft-planner",
-  "version": "1.7.0",
+  "version": "1.8.0-beta.1",
   "description": "Path of Exile 2 crafting recipe planner (patch 1.0) — pick the mods you want, get the orb + omen recipe.",
   "main": "main.js",
   "author": "L. P. McCue",
@@ -40,7 +40,7 @@
     "node-machine-id": "^1.1.12"
   },
   "devDependencies": {
-    "electron": "^42.5.0",
-    "electron-builder": "^26.15.3"
+    "electron": "^42.11.18",
+    "electron-builder": "^26.18.0"
   }
 }
