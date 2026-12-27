@@ -3,7 +3,7 @@
 // Whittling (solverLevelSize). So one that cannot end in its time is not begun, or given up at once, and the time goes to one that can.
 // And a finished graph without some tools (solverWithout) is as good as one that was listed without them.
 const test = require('node:test'), assert = require('node:assert/strict');
-const {createEngine} = require('../engine.cjs'), {setPrices} = require('./support/fixed-prices.cjs'), {MARKETS} = require('./support/markets.cjs'), {prng, pick, randomStart} = require('./support/random-crafts.cjs');
+const {createEngine} = require('../engine.cjs'), {setPrices} = require('./support/fixed-prices.cjs'), {MARKETS} = require('./support/markets.cjs'), {madeUpBase} = require('./support/solver-kit.cjs'), {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003, OMEN = 'Omen of Whittling', ABYSS = 'Essence of the Abyss', near = (a, b, why) => assert.ok(a === b || Math.abs(a - b) < 1e-7 * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`);
 const marked = s => s.up > 0 || [...s.mk.prefix, ...s.mk.suffix].some(Boolean), bases = E => Object.values(E.BASES).filter(b => !b.jewel && E.weightsKnown(b)), quantile = (l, q) => [...l].sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * q))];
 // A random craft on a found item or from a base, with every tool priced: Forgemarks, both runes, Essence of the Abyss, the omen.
@@ -43,6 +43,18 @@ test('a finished graph without some of its tools is the graph that is listed wit
     if (large.length > 1) { const Q = X.solverWithout(G, large); assert.ok(Q.positions < G.positions && Q.menu === G.menu); assert.ok(X.solverSolve(Q, null, {from: X.solverCarry(Q, R)}).expected >= R.expected * (1 - 1e-9)); tally.all++; }
   }
   t.diagnostic(JSON.stringify(tally)); assert.ok(tally.Forgemarks > 12 && tally.runes > 3 && tally[ABYSS] > 3 && tally.all > 5 && tally.items > 5000, JSON.stringify(tally));
+});
+
+test('a larger search begins with the plan of the smaller one: the same steps on the same items, and so the same cost', t => {
+  const E = createEngine(), X = E.context, tally = {crafts: 0, larger: 0, items: 0};
+  const begun = (C, D, what) => { const small = X.solverGraph(C, {maxMarks: 0, abyss: false}), R = X.solverSolve(small, null, {}), G = X.solverGraph(D, {}); if (small.limited || G.limited || !R.certain) return null; const carried = X.solverCarry(G, R), first = X.solverSolve(G, null, {from: carried, maxRounds: 1}); near(first.expected, R.expected, what); assert.ok(first.certain); assert.ok(X.solverSolve(G, null, {from: carried}).expected <= R.expected * (1 + 1e-9)); tally.crafts++; tally.items += small.keys.length; if (G.keys.length > 1.2 * small.keys.length) tally.larger++; return {small, G, R, carried}; };
+  for (const {D} of graphs(E, 3500, 24, {maxStates: 9000}, {level: 75, most: 2})) begun(Object.assign({}, D, {runes: false, runeSteps: null, runeCaps: null, menu: null}), D, 'a random craft');
+  // Two kinds of modifier in the way of the wanted one, each by another group of it. They look the same but for that group, and an item with one of them is not one with the other.
+  const F = createEngine(), mods = [['W', 'suffix', [[60, 40]], {groups: ['ga', 'gb']}], ['a', 'suffix', [[1, 100]], {groups: ['ga']}], ['b', 'suffix', [[1, 300]], {groups: ['gb']}], ...['c', 'd'].map(id => [id, 'suffix', [[1, 100]]]), ...['p', 'q', 'r', 's'].map(id => [id, 'prefix', [[1, 100]]])], base = madeUpBase('Ring', mods), flat = id => F.flatten(base.mods.find(m => m.id === id), 0), tools = F.markToolsFor(base);
+  setPrices(F, {'Exalted Orb': 1, 'Chaos Orb': 2, 'Orb of Annulment': 5, 'Fracturing Orb': 9, [tools.plain]: 20, [tools.greater]: 40}, {}); const C = Object.assign(F.planContext(base, [flat('p')], [flat('a'), flat('q')], [flat('W')], 82, 'rare', 'finish', {leftovers: true, startPrice: 60}), {league: 'challenge'});
+  const Y = F.context, small = Y.solverGraph(C, {maxMarks: 0}), R = Y.solverSolve(small, null, {}), G = Y.solverGraph(C, {}), alike = new Map(); for (const b of G.M.btypes) { const k = [b.side, b.mask.join(), b.flag, b.name].join(); alike.set(k, (alike.get(k) || 0) + 1); } assert.ok([...alike.values()].some(n => n > 1), 'two kinds that differ by their group only'); assert.ok(G.keys.length > 1.5 * small.keys.length);
+  near(Y.solverSolve(G, null, {from: Y.solverCarry(G, R), maxRounds: 1}).expected, R.expected, 'two kinds in its way'); const of = Y.solverStepsOf(G, R); let known = 0; for (let i = 0; i < small.keys.length; i++) { const at = G.index.get(small.keys[i]); if (R.done[i] || !R.safe[i] || R.choice[i] == null) continue; assert.equal(G.flat.entry(of(at)) >= 0 && Y.solverStepText(G.menu[G.flat.entry(of(at))]), Y.solverStepText(R.menu[R.choice[i].m]), small.keys[i]); known++; } assert.ok(known > 50, `${known}`);
+  t.diagnostic(JSON.stringify(tally)); assert.ok(tally.crafts > 12 && tally.larger > 8 && tally.items > 2000, JSON.stringify(tally));
 });
 
 // ---------- Omen of Whittling when there is little time: how many levels, and with which tools ----------

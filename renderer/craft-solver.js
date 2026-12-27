@@ -1187,19 +1187,19 @@ function solverWithout(G,names){
   while(queue.length){ const i=queue.pop(); if(!G.through[i]) positions++; for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) if(!gone[flat.entry(u)]) flat.each(u,j=>{ if(!seen[j]){ seen[j]=1; queue.push(j); } }); }
   return Object.assign(Object.create(SolverGraph.prototype),G,solverRun(solverSafeWork(flat,G.done,seen.slice(),gone,false)),{gone,seen,positions,without:names,whole:G,made:{read:G.made.read}});
 }
-// The solution R of a search as the start for one on the graph Q: its steps on the items that both have, as long as they lead to such items only, and elsewhere
-// steps that lead to an end for certain. So where Q has every step of R, the search on it begins with a plan that costs what R does. Q can be R's own
+// The solution R of a search as the start for one on the graph Q: its steps on the items that both have, as long as they lead to such items only (elsewhere
+// none: the solving begins there with steps that lead to an end for certain). So where Q has every step of R, the search on it begins with a plan that costs what R does. Q can be R's own
 // graph without some tools, or the graph of a search that has more in it: with another menu, and with other kinds of unwanted modifiers.
 function solverCarry(Q,R){
   const {flat}=Q, N=flat.places, bad=new Uint8Array(N), had=Q.flat===R.flat?i=>{ const u=R.taken[i]; return u===SOLVER_NONE || Q.gone && Q.gone[flat.entry(u)]?SOLVER_NONE:u; }:solverStepsOf(Q,R), taken=new Uint32Array(N).fill(SOLVER_NONE);
   // (Who leads to an item, in lists of their own: how many first, then who.)
   const into=new Uint32Array(N+1), queue=[], out=i=>{ if(!bad[i]){ bad[i]=1; queue.push(i); } }; for(let i=0;i<N;i++){ if(!Q.safe[i]){ out(i); continue; } if(Q.done[i]) continue; const u=had(i); if(u===SOLVER_NONE){ out(i); continue; } taken[i]=u; flat.each(u,j=>{ into[j+1]++; }); }
   for(let i=0;i<N;i++) into[i+1]+=into[i]; const at=into.slice(0,N), who=new Uint32Array(into[N]); for(let i=0;i<N;i++) if(taken[i]!==SOLVER_NONE) flat.each(taken[i],j=>{ who[at[j]++]=i; });
-  while(queue.length){ const j=queue.pop(); for(let k=into[j];k<into[j+1];k++) out(who[k]); } for(let i=0;i<N;i++) if(bad[i]) taken[i]=Q.first[i]; return {flat,taken};
+  while(queue.length){ const j=queue.pop(); for(let k=into[j];k<into[j+1];k++) out(who[k]); } for(let i=0;i<N;i++) if(bad[i]) taken[i]=SOLVER_NONE; return {flat,taken};
 }
 // i => the number of the step of Q that does on item i what R does there (SOLVER_NONE: R does not know the item, or Q has no such step).
 function solverStepsOf(Q,R){
-  const M=Q.M, M0=R.M, {flat}=Q, kind=b=>[b.side,b.mask.join(),b.flag,b.name||""].join("|"), at=new Map(M0.btypes.map((b,k)=>[kind(b),k])), kinds=M.btypes.map(b=>at.has(kind(b))?at.get(kind(b)):-1);
+  const M=Q.M, M0=R.M, {flat}=Q, kind=b=>[b.side,b.mask.join(),b.flag,b.name||"",b.group].join("|"), at=new Map(M0.btypes.map((b,k)=>[kind(b),k])), kinds=M.btypes.map(b=>at.has(kind(b))?at.get(kind(b)):-1);
   const entry=new Map(Q.menu.map((a,m)=>[JSON.stringify(a),m])), menu=R.menu.map(a=>{ const m=entry.get(JSON.stringify(a)); return m==null?-1:m; });
   const found=(i,j)=>{ const u=j==null?SOLVER_NONE:R.taken[j], m=u===SOLVER_NONE?-1:menu[R.flat.entry(u)]; if(m>=0) for(let x=flat.from[i],end=x+flat.count[i];x<end;x++) if(flat.entry(x)===m) return x; return SOLVER_NONE; };
   return i=>{
@@ -1235,7 +1235,7 @@ function solverSize(M,menu){
         const loose=M.hitQ[i][0]>0 || start.nq>>i&1?2:1; for(const f of bound(i) && start.f[i]?[1]:most>0?[0,1]:[0]){ if(rolls) options.push([1,f,0,0,loose]); if(made && !(f && !orb && !start.f[i])) options.push([1,f,1,0,t.essU.concat(t.essR).some(r=>r.ti<=t.strict) && t.essU.concat(t.essR).some(r=>r.ti>t.strict)?2:1]); }
         if(!bound(i)) btypes.forEach((b,k)=>{ if(b.side===x && b.mask[0]===i && (can(k) || k===t.lowType && M.low[i][0]>0)) options.push(as(b)); }); }
       choose(options); });
-    btypes.forEach((b,k)=>{ if(b.side===x && can(k) && !(b.mask.length && T[b.mask[0]].side===x)) choose([none,as(b)]); });
+    btypes.forEach((b,k)=>{ if(b.side===x && can(k) && !(b.mask.length && T[b.mask[0]].side===x)) choose(b.flag==="x"?upTo(start.b[k],[1,0,0,0]):[none,as(b)]); });      // (x: ones of the starting item that nobody can name; there can be several)
     if(M.junk[0][x]>0 || start.j[x]) choose(upTo(slots,[1,0,0,0])); if(start.jc[x]) choose(upTo(start.jc[x],[1,0,1,0])); if(M.leftovers && most>0) choose(upTo(most,[1,1,0,0]));
     // (A desecrated modifier that nobody asked for, and on the side of the wanted one a hidden one that can be it. The Mark of the Abyssal Lord counts as
     // one of them: a bone takes its place, and it never stands next to one.)
@@ -1633,6 +1633,7 @@ function* solverRoundsWork(G,priceOf,opts,take){
     if(any>1 && !G.base) for(let u=from[i],end=u+count[i];u<end;u++) if(ok(u)) for(let v=u+1;v<end;v++) if(ok(v) && same(u,v)){ if(price(v)<price(u)){ use[u>>>SOLVER_STEPS][u&MASK]=0; break; } use[v>>>SOLVER_STEPS][v&MASK]=0; } }
   // The plan to start from: that of an earlier solution (a step that has a twin which costs less now: that one), else a first plan made from the prices, or with costs given any step.
   const had=opts.from && opts.from.flat===flat?opts.from.taken:null, cu=had?Uint32Array.from(had):opts.upper?new Uint32Array(N).fill(SOLVER_NONE):yield* solverFirstWork(G,live,ok,price);
+  if(had && live.some(i=>cu[i]===SOLVER_NONE)){ const plan=yield* solverFirstWork(G,live,ok,price); for(const i of live) if(cu[i]===SOLVER_NONE) cu[i]=plan[i]; }
   for(const i of live){ const u=cu[i]; if(u!==SOLVER_NONE && ok(u)) continue; let v=SOLVER_NONE; if(u!==SOLVER_NONE && !skip) for(let x=from[i],end=x+count[i];x<end;x++) if(ok(x) && same(x,u)){ v=x; break; }
     if(v===SOLVER_NONE && G.first && G.first[i]!==SOLVER_NONE && ok(G.first[i])) v=G.first[i]; if(v===SOLVER_NONE) for(const [a,n] of ranges(i)){ for(let x=a;x<a+n && v===SOLVER_NONE;x++) if(ok(x)) v=x; } cu[i]=v; }
   // (A place without a step has no cost, and nothing is said about the craft. Every one that can be finished for certain has one.)
