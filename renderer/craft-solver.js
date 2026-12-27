@@ -2561,7 +2561,8 @@ function* solverPlanWork(asked,opts){
   const limit=function*(run){ if(run.bound===undefined) run.bound=run.R.certain && run.G.whittles.length && opts.levels!==false?yield* solverBoundWork(run.G,run.R,Object.assign({now:clock},left())):null; return run.bound; };
   const withOmen=function*(run){ if(run.whittling || !run.G.whittles.length || opts.levels===false) return; yield* limit(run); run.whittling={searched:false,atBest:run.bound&&run.bound.least,tooLarge:true};
     const {R,whittling}=yield* solverOmenWork(run.G,run.R,Object.assign({now:clock,used:run.took,maxStates:opts.maxStates,bound:run.bound},left())); Object.assign(run,{R,whittling}); };
-  const whole=run=>run.way===ways[0], open=run=>!!run.whittling && !!(run.whittling.tooLarge || run.whittling.linesOf || run.whittling.without || run.whittling.refused);
+  // (whole: it has everything in it, and nothing was left out on request either.)
+  const whole=run=>run.way===ways[0] && !run.way.craft.either && run.G.abyss!==false && (run.G.marksPerItem==null || run.G.marksPerItem>=SOLVER_MAX_MARKS), open=run=>!!run.whittling && !!(run.whittling.tooLarge || run.whittling.linesOf || run.whittling.without || run.whittling.refused);
   try{
     const small=ways.length<2 || sized(ways[0]).items<=SOLVER_AT_ONCE; if(!small){ floor=yield* search(smallest,true); if(floor.G.limited) failed=floor; else searched.push(floor); }
     if(!failed){
