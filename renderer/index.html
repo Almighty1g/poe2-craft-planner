@@ -1225,6 +1225,8 @@ out.addEventListener("click",e=>{
     $("#pricebook").style.display=""; $("#pricesearch").value=""; renderPriceRows();
     $("#pricebook").scrollIntoView({behavior:"smooth",block:"start"}); const box=$("#pricerows input"); if(box) box.focus({preventScroll:true});
   }
+  // (The price to start again with: another item like the starting one, or a fresh base.)
+  for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:"smooth",block:"center"}); box.focus({preventScroll:true}); }
   if(e.target.closest("#searchlonger") && lastPlanned) planWithSim(lastPlanned.ctx,lastPlanned);
 });
 // "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks

@@ -2389,7 +2389,8 @@ function solverCheck(expected,sim,spreadOf){
 //   impossible-goal   the wanted item cannot exist, or a target can never come onto this item
 //   invalid-item      the starting item is not a legal item
 //   search-limited    more positions than the limit, or no time to list them (detail: "positions" or "time"); nothing is claimed
-//   no-certain-plan   every plan can end on an item that cannot be finished (and no base price was given)
+//   no-certain-plan   every plan can end on an item that cannot be finished (and no price was given to start again with:
+//                     detail needs_a_start_price for a craft from an item, needs_a_base_price for one from a fresh base)
 // SOLVER_LISTING: the part of the time that is left in which the items have to be found, where a smaller search is possible.
 // SOLVER_LAST: the part of the whole time that the smallest one gets at least. SOLVER_RUNE_ITEMS: about how many times as many items
 // one rune adds (3.4 to 6.1 times as many in all with two of them, on 16 crafts). SOLVER_GRACE: see solverSolve.
@@ -2461,7 +2462,9 @@ function solverPlanOf(asked,opts){
   let R=solverSolve(G,null,Object.assign({},opts,left(),{grace:SOLVER_GRACE})), whittling=null;
   // Omen of Whittling. It needs a search that follows the levels of the unwanted modifiers, on more items (solverWithOmen).
   if(G.whittles.length && opts.levels!==false) ({R,whittling}=solverWithOmen(G,R,Object.assign({now:clock,used:clock()-began,maxStates:opts.maxStates},left())));
-  if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R},setting);
+  // (detail: the price that would make a plan certain, where none was given: with it a craft that has gone wrong starts again.)
+  const again=C.start.rarity==="normal" && !C.start.mods.length?(C.basePrice==null?"needs_a_base_price":null):C.startPrice==null?"needs_a_start_price":null;
+  if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",...(again?{detail:again}:{}),positions:R.positions,leftOut:G.leftOut,solution:R},setting);
   // The number of a plan that goes by modifier levels rests on guesses where a note does not say them. So it is held against the rules on
   // full items (solverWeigh). Where the plan surely costs more than it says, the higher number is given out, and all that is still to
   // go on an item and every count of the plan with it. A plan that then costs more than the one without the omen is not used.

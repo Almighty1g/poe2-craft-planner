@@ -476,6 +476,11 @@ function planNoneHTML(view,recipe){
   if(plan.detail==="needs_quality_without_a_price") return box("Your value needs catalysts",`Only quality makes that mod as large as you asked for on this item, and there's no price for ${escapeHTML(pvJoin(left))}. Type what it costs under My prices and the plan will include it.`)
     +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
   if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item).")+"</div>";
+  // No plan is sure to finish, because a step can take a mod that can't be put back, and nothing says what starting again costs.
+  if(plan.reason==="no-certain-plan" && (plan.detail==="needs_a_start_price" || plan.detail==="needs_a_base_price")){ const item=plan.detail==="needs_a_start_price";
+    return box("No plan that is sure to finish",`Every way to do this can ${item?"take a mod off your item that can't be put back":"end on an item that can't be finished"}, and then the craft is stuck. `
+      +`The planner needs to know what it costs to start again: type what ${item?"another item like yours":"a fresh base"} costs${item?", under “Another one like it costs” above your mods":", under “A new base costs” in the price bar"}. It will then plan with buying ${item?"another one":"a new base"} when a step goes wrong.${left.length?" Or a tool that was left out for want of a price would do it without: see below.":""}`)
+      +`<p><button class="btn sm ghost ${item?"typestart":"typebase"}" type="button">✏️ Type that price</button></p>${pvSkipped(left)}</div>`; }
   if(plan.reason==="search-limited"){
     const time=plan.detail==="time", ways=[time&&view.longer?PV_LONGER:"","Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks.",
       time?"Close what keeps your PC busy, then press Generate again.":""].filter(Boolean);
