@@ -17,6 +17,16 @@ test('real items: what is on them, on which side, of what kind', () => {
   const staff = V.readItem(REAL.staff); assert.equal(staff.told, false); assert.equal(staff.mods.length, 6); assert.deepEqual([staff.mods.at(-1).unrevealed, staff.mods.at(-1).side, staff.mods[1].side], [true, 'prefix', null]); assert.equal(names(V.readBases(staff).ids).join(), 'Ice Staff');
 });
 
+test('a real 1.0 item with an unrevealed desecrated modifier', () => {
+  const vest = V.readItem(REAL.vest), base = named('Body Armour (DEX)');
+  assert.deepEqual([vest.itemClass, vest.rarity, vest.itemLevel, vest.told, vest.corrupted, vest.mods.length], ['Body Armours', 'rare', 86, true, false, 6]);
+  assert.deepEqual(plain(V.readBases(vest)), {ids: [Object.keys(E.BASES).find(k => E.BASES[k] === base)], sure: true});
+  assert.deepEqual(plain(vest.mods.slice(0, 5).map(m => V.readMatches(base, m, vest.told).map(f => f.tiers.map(ti => f.m.tiers[ti].val)))), [[['+235–261 to Evasion Rating']], [['80–91% increased Evasion Rating']],
+    [['39–42% increased Evasion Rating, +71–90 to Evasion Rating']], [['+25–27 to Dexterity']], [['+41–45% to Cold Resistance']]]);
+  // Its name in the game is "of the Veil", without a tier.
+  assert.deepEqual([vest.mods[5].side, vest.mods[5].tier, vest.mods[5].desecrated, vest.mods[5].unrevealed], ['suffix', null, true, true]);
+});
+
 test('every modifier and tier of every base is read back as itself from the game\'s text', () => {
   const R = prng(SHIFT + 11); let read = 0; const open = [];
   for (const base of Object.values(E.BASES)) for (const m of base.mods) m.tiers.forEach((t, ti) => {
