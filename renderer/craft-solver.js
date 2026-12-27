@@ -854,10 +854,24 @@ function solverApart(work){
   try{ return work(); } finally{ priceGaps=gaps; priceZero=zero; }
 }
 
+// ---------- work that takes long ----------
+// A search can take minutes. So whatever takes long in it is a generator (function*, its name ends in Work): every now and then it hands over (yield), with a
+// word on how far it is, and who drives it says when it goes on. The page drives it from a worker, which can answer in between, show how
+// far it is, and end it: SOLVER_STOP is thrown in then (generator.throw), and what is in hand is the answer (solverPlanWork). Everybody else calls the function
+// without Work, which runs it to its end at once.
+// The word: {what, done, of}: what it works on (list, solve, levels, ...), and how much of about how much there is, where that is known.
+const SOLVER_STOP=Symbol("stop");
+function solverRun(work){ for(;;){ const {done,value}=work.next(); if(done) return value; } }
+function* solverApartWork(work){
+  const gaps=new Set(priceGaps), zero=new Set(priceZero);
+  try{ return yield* work; } finally{ priceGaps=gaps; priceZero=zero; }
+}
+
 // ---------- solving ----------
 // The positions that can come up, and every step that can be taken in each with where it leads. Prices play no
 // part here, so one graph serves every price table.
-function solverGraph(C,opts){ return solverApart(()=>solverGraphOf(solverContext(C,opts),opts||{})); }
+function solverGraph(C,opts){ return solverRun(solverGraphWork(C,opts)); }
+function* solverGraphWork(C,opts){ return yield* solverApartWork(solverListWork(solverContext(C,opts),opts||{})); }
 // The craft as the search takes it: with the runes as steps where they are (runeContext). What the search needs of a
 // rune to use it: a price for it and for the Artificer's Orb (or opts.guessed), and a league that has them.
 function solverContext(C,opts){
@@ -869,7 +883,7 @@ class SolverStep{
   constructor(m,to,p,say){ this.m=m; this.to=to; this.p=p; this.say=say; }
   get why(){ if(typeof this.say==="function") this.say=this.say(); return this.say; }
 }
-function solverGraphOf(C,opts){
+function* solverListWork(C,opts){
   const league=C.league||"challenge", maxStates=opts.maxStates||SOLVER_MAX_POSITIONS, maxMarks=opts.maxMarks==null?SOLVER_MAX_MARKS:opts.maxMarks;
   // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
   // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
@@ -982,7 +996,7 @@ function solverGraphOf(C,opts){
       acts[i]=list; if(s===SOLVER_DEAD || !s.pend) seen+=s!==SOLVER_DEAD && solverMarked(s)?SOLVER_SIZE_MARKED:1;
       // Too many positions, or too long (opts.maxMs): nothing is claimed about such a craft.
       if(ordinary>maxStates){ limited="positions"; break; }
-      if((++visited&127)===0){ const at=clock(); if(at>=until){ limited="time"; break; } const part=maxMs>0?(at-began)/maxMs:0; if(size && part>=SOLVER_SIZE_AFTER[0] && part*size.work>seen*(part<SOLVER_SIZE_AFTER[1]?SOLVER_SIZE_OFF:SOLVER_SIZE_SURE)){ limited="size"; break; } }
+      if((++visited&127)===0){ yield {what:"list",done:ordinary,of:opts.about}; const at=clock(); if(at>=until){ limited="time"; break; } const part=maxMs>0?(at-began)/maxMs:0; if(size && part>=SOLVER_SIZE_AFTER[0] && part*size.work>seen*(part<SOLVER_SIZE_AFTER[1]?SOLVER_SIZE_OFF:SOLVER_SIZE_SURE)){ limited="size"; break; } }
     }
     if(limited || !owing.length) break;
     for(const i of owing.splice(0)){
@@ -1032,12 +1046,23 @@ function solverWithout(G,names){
   const seen=new Uint8Array(acts.length), queue=[G.start]; seen[G.start]=1; let positions=0; while(queue.length){ const i=queue.pop(); if(!G.through[i]) positions++; for(const a of acts[i]) for(const j of a.to) if(!seen[j]){ seen[j]=1; queue.push(j); } }
   return Object.assign({},G,solverSafe(acts,G.done,seen),{acts,seen,positions,without:names,whole:G});
 }
-// A solution of G as the start for one of a graph without some tools (Q): its steps where it gets on without them, and elsewhere those that
-// lead to an end for certain.
+// The solution R of a search as the start for one on the graph Q: its steps on the items that both have, as long as they lead to such items only, and elsewhere
+// steps that lead to an end for certain. So where Q has every step of R, the search on it begins with a plan that costs what R does. Q can be R's own
+// graph without some tools, or the graph of a search that has more in it: with another menu, and with other kinds of unwanted modifiers.
 function solverCarry(Q,R){
-  const N=Q.states.length, into=new Array(N).fill(null), bad=new Uint8Array(N), queue=[], out=i=>{ if(!bad[i]){ bad[i]=1; queue.push(i); } };
-  for(let i=0;i<N;i++){ if(!Q.safe[i]){ out(i); continue; } if(Q.done[i]) continue; const a=R.choice[i]; if(!a || Q.acts[i].indexOf(a)<0){ out(i); continue; } for(const j of a.to) (into[j]||(into[j]=[])).push(i); }
-  while(queue.length) for(const i of into[queue.pop()]||[]) out(i); return {states:Q.states,choice:R.choice.map((a,i)=>bad[i]?Q.first[i]:a)};
+  const N=Q.states.length, into=new Array(N).fill(null), bad=new Uint8Array(N), queue=[], out=i=>{ if(!bad[i]){ bad[i]=1; queue.push(i); } }, had=Q.states===R.states?i=>R.choice[i]:solverStepsOf(Q,R), choice=new Array(N).fill(null);
+  for(let i=0;i<N;i++){ if(!Q.safe[i]){ out(i); continue; } if(Q.done[i]) continue; const a=had(i); if(!a || Q.acts[i].indexOf(a)<0){ out(i); continue; } choice[i]=a; for(const j of a.to) (into[j]||(into[j]=[])).push(i); }
+  while(queue.length) for(const i of into[queue.pop()]||[]) out(i); return {states:Q.states,choice:choice.map((a,i)=>bad[i]?Q.first[i]:a)};
+}
+// i => the step of Q that does on item i what R does there (null: R does not know the item, or Q has no such step).
+function solverStepsOf(Q,R){
+  const M=Q.M, M0=R.M, kind=b=>[b.side,b.mask.join(),b.flag,b.name||""].join("|"), at=new Map(M0.btypes.map((b,k)=>[kind(b),k])), kinds=M.btypes.map(b=>at.has(kind(b))?at.get(kind(b)):-1);
+  const entry=new Map(Q.menu.map((a,m)=>[JSON.stringify(a),m])), menu=R.menu.map(a=>{ const m=entry.get(JSON.stringify(a)); return m==null?-1:m; });
+  return i=>{
+    const s=Q.states[i]; if(s===SOLVER_DEAD){ const j=R.index.get(SOLVER_DEAD), a=j==null?null:R.choice[j], m=a?menu[a.m]:-1; return m<0?null:Q.acts[i].find(x=>x.m===m)||null; }
+    const z=Object.assign({},s,{b:new Array(M0.btypes.length).fill(0),c:s.c.map((x,k)=>s.t[k] && M0.T[k].either?1:x)}); delete z.k;
+    for(let k=0;k<kinds.length;k++) if(s.b[k]){ if(kinds[k]<0) return null; z.b[kinds[k]]+=s.b[k]; }
+    const j=R.index.get(solverKey(z)), a=j==null?null:R.choice[j], m=a?menu[a.m]:-1; return m<0?null:Q.acts[i].find(x=>x.m===m)||null; };
 }
 const SOLVER_MAX_POSITIONS=40000;
 // About how much there is to do in a search: in how many ways a Rare item can be filled with what the search tells apart, with every side
@@ -1114,7 +1139,8 @@ class SolverLevelGraph{
     for(let i=0;i<V.length;i++) if(this.base[i]<0){ let sum=0; for(let e=f.edge[f.from[i]];e<f.edge[f.from[i]+1];e++) sum+=f.p[e]*V[f.to[e]]; V[i]=sum; } return V;
   }
 }
-function solverLevelGraph(G,opts){
+function solverLevelGraph(G,opts){ return solverRun(solverLevelWork(G,opts)); }
+function* solverLevelWork(G,opts){
   opts=opts||{}; const M=solverLines(G.M,opts.lines,opts.rolls), {notes}=M, {menu:plain,whittles,added}=G, menu=plain.concat(whittles), base=[], note=[], slots=new Array(G.states.length).fill(null);
   let rollAt=menu.findIndex(a=>a.kind==="roll"); if(rollAt<0) rollAt=menu.push({kind:"roll",ledger:{}})-1;
   const clock=opts.now||Date.now, began=clock(), until=opts.maxMs>0?began+opts.maxMs:Infinity, maxStates=opts.maxStates||SOLVER_MAX_POSITIONS; let ordinary=0, limited=false;
@@ -1190,7 +1216,7 @@ function solverLevelGraph(G,opts){
     }
     if(ordinary>maxStates){ limited="positions"; break; }
     // (As soon as the items that are known take longer than there is time for, at the pace so far, it is given up, and fewer lines get the rest.)
-    if((i&127)===127){ const at=clock(); if(at>=until){ limited="time"; break; } if(until<Infinity && at-began>=SOLVER_SIZE_AFTER[0]*(until-began) && (at-began)*base.length>(until-began)*(i+1)){ limited="size"; break; } }
+    if((i&127)===127){ yield {what:"levels",done:ordinary,of:opts.about}; const at=clock(); if(at>=until){ limited="time"; break; } if(until<Infinity && at-began>=SOLVER_SIZE_AFTER[0]*(until-began) && (at-began)*base.length>(until-began)*(i+1)){ limited="size"; break; } }
   }
   const N=base.length; from=grown(from,N+1); from[N]=U;
   const flat={from,edge,m,inv,to,p,steps:U}, through=Uint8Array.from(base,b=>b<0 || G.through[b]?1:0), done=base.map(b=>b>=0 && G.done[b]);
@@ -1442,7 +1468,8 @@ function solverFirstPlan(G,live,usable,cost){
 // small change of prices then needs few rounds). opts.upper: for every position what some plan costs from there, Infinity where
 // none is known: that plan need not be given, the first pass finds one that is no dearer (the search with levels starts from
 // the costs without levels that way).
-function solverSolve(G,priceOf,opts){
+function solverSolve(G,priceOf,opts){ return solverRun(solverSolveWork(G,priceOf,opts)); }
+function* solverSolveWork(G,priceOf,opts){
   opts=opts||{}; priceOf=priceOf||G.C.p;
   const {done,safe,menu,through}=G, N=through.length, clock=opts.now||Date.now, began=clock(); let until=opts.maxMs>0?began+opts.maxMs:Infinity;
   const trueCost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
@@ -1461,24 +1488,24 @@ function solverSolve(G,priceOf,opts){
   // others keep a cost that is too high, never too low).
   let V=opts.upper?Float64Array.from(opts.upper):new Float64Array(N), rounds=0, converged=false; for(let i=0;i<N;i++) if(!safe[i]) V[i]=Infinity;
   const reached=()=>{ const seen=new Uint8Array(N), queue=[G.start]; seen[G.start]=1; while(queue.length){ const i=queue.pop(), u=cu[i]; if(u<0) continue; for(let e=edge[u];e<edge[u+1];e++) if(!seen[to[e]]){ seen[to[e]]=1; queue.push(to[e]); } } return seen; };
-  const exact=(whole,rough)=>{
+  const exact=function*(whole,rough){
     const seen=reached(), on=live.filter(i=>seen[i] && !through[i]);
     // (Few positions: the equations are solved directly. Many: by passes, see solverPasses, and directly if those do not get there.)
-    if(on.length<SOLVER_DIRECT || !settle(on) || !owed(i=>seen[i])){ const v=solverExactValues(N,i=>seen[i]?stepOf(i):null,own,0,through); for(let i=0;i<N;i++) if(seen[i]) V[i]=v[i]; }
+    if(on.length<SOLVER_DIRECT || !(yield* settle(on)) || !owed(i=>seen[i])){ const v=solverExactValues(N,i=>seen[i]?stepOf(i):null,own,0,through); for(let i=0;i<N;i++) if(seen[i]) V[i]=v[i]; }
     if(!whole) return;
     const off=live.filter(i=>!seen[i] && !through[i] && V[i]<Infinity || !seen[i] && !through[i] && !opts.upper);
-    if(settle(off,rough?SOLVER_ROUGH:0) && owed(i=>!seen[i])) return;
+    yield {what:"solve"}; if((yield* settle(off,rough?SOLVER_ROUGH:0)) && owed(i=>!seen[i])) return;
     const all=solverExactValues(N,stepOf,own,0,through); for(let i=0;i<N;i++) if(safe[i]) V[i]=all[i];
   };
   // The costs of these positions by passes, those of all others being known.
   const straight=new Map(), flat=u=>{            // a step with every position that only passes on replaced by its results
     let f=straight.get(u); if(f) return f; const sum=new Map(), go=(x,q)=>{ for(let e=edge[x];e<edge[x+1];e++){ const j=to[e]; if(through[j] && cu[j]>=0) go(cu[j],q*p[e]); else sum.set(j,(sum.get(j)||0)+q*p[e]); } };
     go(u,1); straight.set(u,f={to:Int32Array.from(sum.keys()),p:Float64Array.from(sum.values())}); return f; };
-  const settle=(list,within)=>{
+  const settle=function*(list,within){
     if(!list.length) return true; list.sort((x,y)=>V[x]-V[y] || x-y);
     const n=list.length, parts=list.map(i=>flat(cu[i])), at=new Int32Array(n+1), price=new Float64Array(n), over=new Float64Array(n); parts.forEach((f,x)=>{ at[x+1]=at[x]+f.to.length; });
     const T=new Int32Array(at[n]), P=new Float64Array(at[n]); parts.forEach((f,x)=>{ let e=at[x], stay=0; for(let k=0;k<f.to.length;k++){ if(f.to[k]===list[x]){ stay+=f.p[k]; continue; } T[e]=f.to[k]; P[e]=f.p[k]; e++; } for(;e<at[x+1];e++){ T[e]=list[x]; P[e]=0; } over[x]=1/(1-stay); price[x]=uCost[cu[list[x]]]; });
-    return solverPasses(V,Int32Array.from(list),at,T,P,price,over,within);
+    return yield* solverPassesWork(V,Int32Array.from(list),at,T,P,price,over,within);
   };
   // The costs of the positions that only pass on, those that owe least first.
   const passed=[]; for(let i=0;i<N;i++) if(through[i] && safe[i] && !done[i]) passed.push(i);
@@ -1518,13 +1545,14 @@ function solverSolve(G,priceOf,opts){
   // little by what a note says). Then it goes on from the plan before it, with that one's exact costs everywhere, which cannot go wrong.
   let held=null, strict=false; const known=()=>{ for(const i of live) if(!(V[i]>=0 && V[i]<=SOLVER_MOST)) V[i]=Infinity; };
   if(opts.upper){ order.sort((x,y)=>V[x]-V[y]); for(let n=0;n<passes;n++) if(!pass(order)) break; whole=live.some(i=>V[i]===Infinity); }
-  for(;;){
+  // (stopped: whoever drives the search has ended it. Then the last plan with its exact costs is the answer, and where there is none yet, the stop goes on.)
+  let stopped=false; try{ for(;;){
     rounds++;
     const t0=trace?clock():0;
-    exact(whole,rough); known();
+    yield {what:"solve",round:rounds}; yield* exact(whole,rough); known();
     if(held && !(V[G.start]<=held.value*(1+1e-6))){
-      cu.set(held.cu); if(strict){ exact(false,false); known(); break; } strict=true; whole=true; rough=false; exact(true,false); known(); }
-    const t1=trace?clock():0, value=V[G.start]; if(value<Infinity) held={cu:cu.slice(),value};
+      cu.set(held.cu); if(strict){ yield* exact(false,false); known(); break; } strict=true; whole=true; rough=false; yield* exact(true,false); known(); }
+    const t1=trace?clock():0, value=V[G.start]; if(value<Infinity) held={cu:cu.slice(),value,V:V.slice()};
     if(whole && !rough){
       // A round that lowers the costs by less than the arithmetic can tell apart has found nothing: two such rounds
       // end the search (otherwise two plans of the same cost could be swapped for ever).
@@ -1539,24 +1567,24 @@ function solverSolve(G,priceOf,opts){
     // craft are short, and one of the early ones can take off half of the cost or more.)
     if(rounds>=(opts.maxRounds||200)) break; { const now=clock(); if(now>=until && !(now<began+opts.more && value<0.99*last)) break; }
     order.sort((x,y)=>V[x]-V[y]); const sure=whole && !rough?V.slice():null;
-    const first=pass(order);
+    const first=pass(order); yield {what:"solve",round:rounds};
     if(!first && whole && !rough){ converged=true; V=sure; break; }        // no position found a cheaper step: these exact costs are the answer
-    let more=0; if(first) for(let n=1;n<passes;n++){ const sw=pass(order); more+=sw; if(!sw) break; }
+    let more=0; if(first) for(let n=1;n<passes;n++){ const sw=pass(order); more+=sw; if(!sw) break; yield {what:"solve",round:rounds}; }
     if(trace) trace.push({round:rounds,whole,exactMs:t1-t0,passesMs:clock()-t1,value,switchedFirst:first,switchedLater:more});
     if(!proof && (!first || last-value<=1e-6*value)){ if(opts.quick) break; proof=true; }
     whole=proof||strict; last=value; rough=proof && !strict && first>live.length/500;
-  }
+  } }catch(e){ if(e!==SOLVER_STOP || !held) throw e; stopped=true; cu.set(held.cu); V=held.V; }
   // An unrevealed modifier is revealed at once where that costs no more: a step before the reveal rests on a player's report only.
   if(converged && G.M.des){
     const asks=menu.map(a=>a.kind==="reveal"), itemOf=i=>G.flat?G.base[i]<0?null:G.G.states[G.base[i]]:G.states[i];
     for(const i of live){ const s=itemOf(i); if(!s || s===SOLVER_DEAD || !s.u || asks[F.m[cu[i]]]) continue; for(let u=from[i];u<from[i+1];u++) if(asks[F.m[u]]){ let sum=uCost[u]; for(let e=edge[u];e<edge[u+1];e++) sum+=p[e]*V[to[e]]; if(sum<=V[i]*(1+1e-9)){ cu[i]=u; break; } } }
   }
   // The cost reported is that of the plan at the real prices.
-  if(floored){ uCost=price(F.m,trueCost); exact(true,false); }
+  if(floored){ uCost=price(F.m,trueCost); yield* exact(true,false); }
   // (Object.create: a graph with levels makes its items and steps only when they are asked for.)
   // (Of a graph with levels only the steps of the places the plan comes to; taken: the number of the step of every place.)
   const on=G.flat?reached():null, choice=new Array(N).fill(null); for(const i of live) if(cu[i]>=0 && (!on || on[i])) choice[i]=F.step(i,cu[i]);
-  return Object.assign(Object.create(Object.getPrototypeOf(G)),G,{choice,taken:F.taken?F.taken():null,V,cost:trueCost,certain:!!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace});
+  return Object.assign(Object.create(Object.getPrototypeOf(G)),G,{choice,taken:F.taken?F.taken():null,V,cost:trueCost,certain:!!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace,...(stopped?{stopped}:{})});
 }
 // Solves V(i) = over(i) (price(i) + sum of p V(j)) for the positions ids, with the values of all others given, by passes over
 // the equations: one position after another, forwards and backwards, until no value moves by more than one part in 10^12 (or
@@ -1565,7 +1593,8 @@ function solverSolve(G,priceOf,opts){
 // look at how each pass moves the values and take the combination of them that leaves the smallest change (GMRES, with the
 // passes as what it is preconditioned with, restarted after SOLVER_ROUND of them). Returns whether the values fit; when they do
 // not, V is as it was.
-function solverPasses(V,ids,at,to,p,price,over,within){
+function solverPasses(...given){ return solverRun(solverPassesWork(...given)); }
+function* solverPassesWork(V,ids,at,to,p,price,over,within){
   const enough=within||1e-12, n=ids.length, K=Math.min(SOLVER_ROUND,n), x=new Float64Array(n), where=new Int32Array(V.length).fill(-1); for(let i=0;i<n;i++) where[ids[i]]=i;
   // The positions of this set as columns of their own, and what comes from outside of it as part of the price.
   const F=new Int32Array(n+1), J=new Int32Array(at[n]), Q=new Float64Array(at[n]), given=new Float64Array(n); let E=0;
@@ -1592,7 +1621,7 @@ function solverPasses(V,ids,at,to,p,price,over,within){
     const c=new Float64Array(K), sn=new Float64Array(K), g=new Float64Array(K+1); g[0]=length; let k=0;
     while(k<K){
       if(!basis[k+1]) basis.push(new Float64Array(n));
-      const v=basis[k], w=basis[k+1]; w.set(v); pass(w,false); for(let i=0;i<n;i++) w[i]=v[i]-w[i];
+      if(n>20000 || (k&15)===15) yield {what:"solve"}; const v=basis[k], w=basis[k+1]; w.set(v); pass(w,false); for(let i=0;i<n;i++) w[i]=v[i]-w[i];
       for(let j=0;j<=k;j++){ const b=basis[j], h=dot(w,b); H[j][k]=h; for(let i=0;i<n;i++) w[i]-=h*b[i]; }
       const h=Math.sqrt(dot(w,w)); if(h>0) for(let i=0;i<n;i++) w[i]/=h;
       for(let j=0;j<k;j++){ const a=H[j][k], b=H[j+1][k]; H[j][k]=c[j]*a+sn[j]*b; H[j+1][k]=c[j]*b-sn[j]*a; }
@@ -1669,7 +1698,8 @@ function solverPrune(list,cost){
 // It is worked out on the items the search has already (G, R: its graph and its solution at the prices priceOf). V: that least
 // cost from every position. null when the time ran out in R or here: a plan that is not proven the cheapest says nothing about a
 // lower limit.
-function solverWhittleBound(G,R,opts){
+function solverWhittleBound(G,R,opts){ return solverRun(solverBoundWork(G,R,opts)); }
+function* solverBoundWork(G,R,opts){
   if(!R.converged) return null;
   const M=G.M, C=G.C, priceOf=opts&&opts.priceOf||C.p, price=solverApart(()=>G.whittles.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0))), acts=G.acts.slice(); let better=false;
   G.states.forEach((s,i)=>{
@@ -1687,7 +1717,7 @@ function solverWhittleBound(G,R,opts){
   });
   // (Better nowhere: then the plan in hand is the best with the omen too.)
   if(!better) return {least:R.expected,V:R.V};
-  const S=solverSolve(Object.assign({},G,{menu:G.menu.concat(G.whittles),acts}),priceOf,Object.assign({},opts,{from:R,upper:R.V})); return S.converged?{least:S.expected,V:S.V}:null;
+  const S=yield* solverSolveWork(Object.assign({},G,{menu:G.menu.concat(G.whittles),acts}),priceOf,Object.assign({},opts,{from:R,upper:R.V})); return S.converged?{least:S.expected,V:S.V}:null;
 }
 // Does a craft that follows S, a plan of a graph with levels, come to an end from every item it can come to? By the chances of
 // the graph it does. But some things behind them stay as they are, however often a step is taken: how the levels lie behind a
@@ -1726,9 +1756,10 @@ function solverLevelSize(groups,L){
 // The plan with the omen: R, a solution of the graph G without levels at the prices priceOf, or the cheaper one that the search
 // with levels finds. Returns {R, whittling}, whittling being what a plan says about it (see solverPlanOf). opts: maxMs, now;
 // used: how long the first search took; graphs: a list in which the graphs with levels are kept (they hold for any prices).
-function solverWithOmen(G,R,opts){
+function solverWithOmen(G,R,opts){ return solverRun(solverOmenWork(G,R,opts)); }
+function* solverOmenWork(G,R,opts){
   opts=opts||{}; const clock=opts.now||Date.now, began=clock(), left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{}, priceOf=opts.priceOf||G.C.p, more=x=>Object.assign({now:clock,priceOf},opts.solve||{},left(),x||{});
-  const bound=R.certain && !(opts.maxMs>0 && opts.maxMs<=1)?solverWhittleBound(G,R,more()):null, atBest=bound&&bound.least, worth=atBest==null || atBest<R.expected*(1-SOLVER_WHITTLE_WORTH);
+  const bound=opts.bound!==undefined?opts.bound:R.certain && !(opts.maxMs>0 && opts.maxMs<=1)?yield* solverBoundWork(G,R,more()):null, atBest=bound&&bound.least, worth=atBest==null || atBest<R.expected*(1-SOLVER_WHITTLE_WORTH);
   const whittling={searched:false,atBest,...(worth?{tooLarge:true}:{})}; if(!worth) return {R,whittling};
   // (A modifier that counts as crafted however it came, solverSmallest: where the essence's has another level than the one that rolls, nobody knows
   // which one the omen would take.)
@@ -1740,7 +1771,7 @@ function solverWithOmen(G,R,opts){
   const large=R.certain?Object.keys(SOLVER_LARGE).filter(n=>G.menu.some(SOLVER_LARGE[n])):[], uses=large.length?solverUses(G,R):new Set(), idle=large.filter(n=>!uses.has(n)), timed=opts.maxMs>0 && G.pace>0;
   const graphs=opts.graphs||[], maxStates=SOLVER_LEVEL_ROOM*(opts.maxStates||SOLVER_MAX_POSITIONS), all=solverLines(G.M,SOLVER_LINES).wanted, without=names=>{ const Q=solverWithout(G,names); return Q.safe[G.start] && Q.positions<=SOLVER_LEVEL_LESS*G.positions?{names,G:Q,part:SOLVER_LEVEL_PART}:null; };
   const lean=idle.length?without(idle):null, whole={names:[],G,P:R,part:lean?SOLVER_LEVEL_WHOLE:SOLVER_LEVEL_PART}, bare=()=>uses.has("Forgemarks")?without(large.filter(n=>n==="Forgemarks" || !uses.has(n))):null;
-  const solved=w=>w.P||(w.P=solverSolve(w.G,priceOf,more({from:solverCarry(w.G,R)})));
+  const solved=function*(w){ return w.P||(w.P=yield* solverSolveWork(w.G,priceOf,more({from:solverCarry(w.G,R)}))); };
   // Is there room and time for a search like this with so many lines? (Before it comes the solution without the omen, where there is none yet. The
   // last one, for which there is nothing smaller, is begun where it can work out: the time is there, and it is given up in time.)
   let took=0; const fits=(w,lines,last)=>{
@@ -1751,18 +1782,18 @@ function solverWithOmen(G,R,opts){
     const size=solverLevelSize(w.groups,solverLines(G.M,lines)); if((w.shown || (!timed?SOLVER_LEVEL_FEW:last?SOLVER_LEVEL_LAST[0]:SOLVER_LEVEL_SHARE))*size.items>maxStates) return false;
     const [share,part]=last?SOLVER_LEVEL_LAST:[SOLVER_LEVEL_SHARE,w.part]; return !timed || (w.P?0:(opts.used||0)/3*w.G.positions/G.positions)+(took||SOLVER_LEVEL_PACE*G.pace*share)*size.work<=part*left().maxMs; };
   // The graph for it: one that is there already (graphs), or a new one.
-  const listed=(w,lines,last)=>{
-    let H=graphs.find(g=>g.wanted===lines && (g.G.without||[]).join()===w.names.join())||null; if(H){ if(w.G!==H.G){ w.G=H.G; w.P=null; } return solved(w).certain || !R.certain?H:null; }
-    if(!fits(w,lines,last)) return null; if(!w.P){ if(!solved(w).certain){ w.none=true; return null; } if(!fits(w,lines,last)) return null; }
-    const t0=clock(); H=solverLevelGraph(w.G,Object.assign({},left(),{now:clock,lines,maxStates,rolls:w.P.certain?solverRolls(w.P):null})); const {items,work}=solverLevelSize(w.groups,H.M);
+  const listed=function*(w,lines,last){
+    let H=graphs.find(g=>g.wanted===lines && (g.G.without||[]).join()===w.names.join())||null; if(H){ if(w.G!==H.G){ w.G=H.G; w.P=null; } return (yield* solved(w)).certain || !R.certain?H:null; }
+    if(!fits(w,lines,last)) return null; if(!w.P){ if(!(yield* solved(w)).certain){ w.none=true; return null; } if(!fits(w,lines,last)) return null; }
+    const t0=clock(), {items,work}=solverLevelSize(w.groups,solverLines(G.M,lines)); H=yield* solverLevelWork(w.G,Object.assign({},left(),{now:clock,lines,maxStates,about:Math.round(SOLVER_LEVEL_SHARE*items),rolls:w.P.certain?solverRolls(w.P):null}));
     if(H.limited==="positions") w.shown=Math.max(w.shown||0,SOLVER_LEVEL_SHOWN*maxStates/H.came/items); if(H.limited) return null; took=(clock()-t0)/work; H.wanted=lines; graphs.push(H); return H; };
   // With all the lines where that fits, else with fewer.
-  let best=null; const both=lean?[whole,lean]:[whole], search=(list,from,again)=>{ for(let lines=all;lines>=from;lines--) for(const w of list){ const H=listed(w,lines,!again && lines===from && w===list[list.length-1]); if(H) return solverLevelPlan(H,w.P,priceOf,atBest,Object.assign({},opts,{more,left,clock})); } return null; };
-  best=search(both,Math.min(1,all));      // (no line: nothing that is wanted can be lost, and the levels tell only which one the omen takes)
-  const unmarked=best && !best.whittling.linesOf?null:bare(); if(unmarked){ const other=search([unmarked],best?best.whittling.lines+1:1); if(other && (!best || other.S && (!best.S || other.S.expected<best.S.expected))) best=other; }
+  let best=null; const both=lean?[whole,lean]:[whole], search=function*(list,from,again){ for(let lines=all;lines>=from;lines--) for(const w of list){ const H=yield* listed(w,lines,!again && lines===from && w===list[list.length-1]); if(H) return yield* solverLevelPlanWork(H,w.P,priceOf,atBest,Object.assign({},opts,{more,left,clock})); } return null; };
+  best=yield* search(both,Math.min(1,all));      // (no line: nothing that is wanted can be lost, and the levels tell only which one the omen takes)
+  const unmarked=best && !best.whittling.linesOf?null:bare(); if(unmarked){ const other=yield* search([unmarked],best?best.whittling.lines+1:1); if(other && (!best || other.S && (!best.S || other.S.expected<best.S.expected))) best=other; }
   // Time left all the same? Then with more lines, as many as it is enough for by what the last list has taken (took). (At the same cost the plan
   // that tells more apart is the better one to have.)
-  if(best && best.whittling.linesOf && timed){ const other=search(both,best.whittling.lines+1,true); if(other && other.S && (!best.S || other.S.expected<=best.S.expected*(1+1e-9))) best=other; }
+  if(best && best.whittling.linesOf && timed){ const other=yield* search(both,best.whittling.lines+1,true); if(other && other.S && (!best.S || other.S.expected<=best.S.expected*(1+1e-9))) best=other; }
   if(!best) return {R,whittling};
   const {S}=best; if(!S) return {R,whittling:best.whittling};
   // (Cut short, and nothing cheaper in hand: then the omen was not worked out, and the plan says so.)
@@ -1771,18 +1802,19 @@ function solverWithOmen(G,R,opts){
 }
 // The plan of a graph with levels H: {S, whittling}, S being its solution, or null where it is of no use. P: the solution without levels of the
 // graph that it is made from.
-function solverLevelPlan(H,P,priceOf,atBest,{more,left,clock,maxMs,trace}){
+function* solverLevelPlanWork(H,P,priceOf,atBest,{more,left,clock,maxMs,trace}){
   // Where the plan might not end (solverEnds) the steps that lead there are left out and it is worked out again, a few times.
   // Should that not do, the items that are left keep to the plan without the omen, which ends from every one of them.
-  const upper=H.costsOf(P), skip=new Set(); let S=solverSolve(H,priceOf,more({upper}));
+  const upper=H.costsOf(P), skip=new Set(); let S=yield* solverSolveWork(H,priceOf,more({upper}));
   for(let n=0;S.certain;n++){
     const open=solverEnds(S); if(!open.length) break; const late=maxMs>0 && left().maxMs<=1;
+    if(S.stopped){ S=null; break; }      // (ended by whoever drives the search: no time to put it right)
     // (Only where the item has another step.)
     const others=i=>{ for(let u=H.flat.from[i];u<H.flat.from[i+1];u++) if(u!==S.taken[i] && !skip.has(u)) return true; return false; }, omens=open.filter(i=>solverWhittles(H.menu[H.flat.m[S.taken[i]]])), at=(omens.length?omens:open).filter(others);
-    if(n<SOLVER_ENDS_TRIES && !late && at.length){ at.forEach(i=>skip.add(S.taken[i])); S=solverSolve(H,priceOf,more({upper,skip})); continue; }
+    if(n<SOLVER_ENDS_TRIES && !late && at.length){ at.forEach(i=>skip.add(S.taken[i])); S=yield* solverSolveWork(H,priceOf,more({upper,skip})); continue; }
     if(!P.certain || n>SOLVER_ENDS_TRIES+3){ S=null; break; }
     const taken=S.taken.slice(), {from,edge,to,p,inv,m}=H.flat; for(const i of open){ let best=Infinity; for(let u=from[i];u<from[i+1];u++){ if(solverWhittles(H.menu[m[u]])) continue; let sum=S.cost[m[u]]*inv[u]; for(let e=edge[u];e<edge[u+1];e++) sum+=p[e]*upper[to[e]]; if(sum<best*(1-1e-12)){ best=sum; taken[i]=u; } } }
-    S=solverSolve(H,priceOf,{from:{flat:H.flat,taken},maxRounds:1,now:clock}); S.converged=false;
+    S=yield* solverSolveWork(H,priceOf,{from:{flat:H.flat,taken},maxRounds:1,now:clock}); S.converged=false;
   }
   if(trace) trace.skipped=skip.size;
   // The lower limit goes by the average of what a roll can give. The notes say more of that, and a plan that uses it can come out a little
@@ -2292,7 +2324,8 @@ function runeNote(C,runes){
 const abyssNote=lich=>"Essence of the Abyss puts the Mark of the Abyssal Lord on the item, as a prefix or a suffix with equal chances (the weights in the game's own table). The next bone always replaces the Mark (the game's glossary), so it needs no open slot and no Necromancy omen. Not confirmed in game: that the desecrated modifier comes on the Mark's side; that the Mark ends on the side the Crystallisation omen names when the other side has no slot left (players report that the game sometimes refuses the essence there and takes it on another try); "
   +(lich?"that a lich omen works on that bone (one player reports that it did not); ":"")+"and that the reveal then offers your modifier with the chance you typed (the glossary says the new modifier is “of a higher tier”).";
 const ESSENCE_REMOVAL_NOTE="A Perfect Essence, a Corrupted Essence or an Alloy removes one modifier before it adds its own: one on the side its Crystallisation omen names, or any one without an omen. Which one is assumed to be equally likely among those it can remove.";
-function solverCaveats(C,R){
+// G: the largest search that was made for the plan, which says what was left out (R's own, where there is no other).
+function solverCaveats(C,R,G=R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
   else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
@@ -2310,8 +2343,8 @@ function solverCaveats(C,R){
   // (Which of several like modifiers a mark goes on matters to a plan that follows their levels, see solverMarkTarget.)
   if(menu.some(a=>a.kind==="mark" && a.grade!=="upgrading")) out.push(FORGEMARK_NOTE+perItem+(R.M.lines?" Where a mark can go on one of several modifiers alike to the plan, it goes on the one with the highest modifier level.":""));
   if(lifts.length) out.push(upgradeNote(R.M,lifts)+(lifts.length===menu.filter(a=>a.kind==="mark").length?perItem:""));
-  if(R.abyss===false) out.push("Essence of the Abyss was not considered for this craft: with it it has more items to work out than the search allows. The plan is the best one without it.");
-  if(R.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
+  if(G.abyss===false) out.push("Essence of the Abyss was not considered for this craft: with it it has more items to work out than the search allows. The plan is the best one without it.");
+  if(G.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
   if(kinds.has("desecrate")){
     out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers the desecrated modifier you asked for`
       +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");
@@ -2474,13 +2507,19 @@ function solverSmallest(C,opts){
   const either=two.filter(t=>sold(t) && !craftGoalError(Object.assign({},C,{made:[t.id]}))).sort((a,b)=>share(a)-share(b)).slice(0,1).map(t=>t.id);
   return Object.assign({},C,{either,oneWay:two.map(t=>t.id).filter(id=>!either.includes(id)),menu:null,startLegal:null,againItem:null});
 }
-// SOLVER_LISTING: the part of the time that is left in which the items have to be found, where a smaller search is possible.
-// SOLVER_LAST: the part of the whole time that the smallest one gets at least. SOLVER_GRACE: see solverSolve.
-// SOLVER_MORE: where it still makes the plan cheaper the solving can have so many times the whole time, or so many milliseconds more than that,
-// whichever is less, counted from the start of it all.
-const SOLVER_LISTING=0.45, SOLVER_LAST=0.3, SOLVER_GRACE=0.3, SOLVER_MORE=[1.3,2000];
-function solvePlan(C,opts){ return solverApart(()=>solverPlanOf(C,opts||{})); }
-function solverPlanOf(asked,opts){
+// How a craft is searched when not everything fits. SOLVER_AT_ONCE: a search of no more items than this is made at once, with everything in it. SOLVER_COSTS: what a heavy
+// craft costs more without a thing, as logarithms (on average over 70 of them): without the runes 1.11 times as much, with one Forgemark per item in
+// place of two 1.12, with none in place of one 1.18, without Essence of the Abyss 1.5. essence: the rune that only an essence needs; either: see
+// solverSmallest. SOLVER_OMEN: of what the omen can save at most (solverWhittleBound), as a logarithm, about this part comes true.
+// With a limit of time (opts.maxMs): SOLVER_LISTING: the part of what is left in which the items of a larger search have to be found. SOLVER_FITS: a larger search is only begun
+// when it takes no more than this part of what is left, by its count and the pace of the smallest one. SOLVER_LAST: the part of the whole time that the smallest one
+// gets at least. SOLVER_GRACE: see solverSolve. SOLVER_MORE: where it still makes the plan cheaper the solving can have so many times the whole time, or so
+// many milliseconds more than that, whichever is less, counted from the start of it all.
+const SOLVER_AT_ONCE=2500, SOLVER_COSTS={runes:0.1,second:0.11,first:0.17,abyss:0.4,essence:0.05,either:0.03}, SOLVER_OMEN=0.6;
+const SOLVER_LISTING=0.45, SOLVER_FITS=0.9, SOLVER_LAST=0.3, SOLVER_GRACE=0.3, SOLVER_MORE=[1.3,2000];
+function solvePlan(C,opts){ return solverRun(solvePlanWork(C,opts)); }
+function* solvePlanWork(C,opts){ return yield* solverApartWork(solverPlanWork(C,opts||{})); }
+function* solverPlanWork(asked,opts){
   let C=solverContext(asked,opts);
   const startError=simStateError(craftStart(C),itemCap(C,craftStart(C)));
   // The goal the plan is made for, and the sentences that state it: for this plan, and for the tested strategies
@@ -2498,45 +2537,44 @@ function solverPlanOf(asked,opts){
   // A desecrated modifier above the item's level cannot be revealed on it.
   const hoped=C.desChance!=null?craftDesToAdd(C):null;
   if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"},setting);
-  const clock=opts.now||Date.now, began=clock(), left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{};
-  // A craft can be too large for the search, or for its time. Then it is searched again with less in it: with one Forgemark per item in
-  // place of two, without a rune that the goal can do without, with no Forgemark, without Essence of the Abyss. Each of these multiplies
-  // the items. So a craft that can be worked out without them always is, and the plan says what was left out. (opts.keepRunes: a caller
-  // that has the plan without such runes already: they are not left out, and where that is too much there is no plan.)
-  // (bare: the craft with the runes that it cannot do without. An essence can need one that the goal itself can do without, see runeContext;
-  // barest has no such rune either.)
+  const clock=opts.now||Date.now, began=clock(), timed=opts.maxMs>0, left=()=>timed?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{};
+  // What the search can do without: runes that the goal can do without, one Forgemark per item or both, Essence of the Abyss. Each of these multiplies the
+  // items. (bare: the craft with the runes that it cannot do without. An essence can need one that the goal itself can do without, see runeContext; barest has no such
+  // rune either. slim, last: the same two, and of a modifier that rolls and that an essence gives as well the two ways are not told apart, see solverSmallest.)
   const stepsOf=X=>(X.runeSteps||[]).length, full=C, fewer=(X,more)=>{ if(!stepsOf(X)) return X; const Y=solverContext(Object.assign({},asked,{runes:null,extraSuffix:false,extraCrafted:false,cap:limitsWith(asked.base,false,false)},more),opts); return stepsOf(Y)<stepsOf(X)?Y:X; };
-  const bare=fewer(full), barest=fewer(bare,{runesForEssences:false}), runes=stepsOf(full)-stepsOf(bare);
-  // (slim, last: the same two, and of a modifier that rolls and that an essence gives as well the two ways are not told apart, see solverSmallest.)
-  const slim=solverSmallest(bare,opts), last=barest===bare?slim:solverSmallest(barest,opts);
-  // The time allowed (opts.maxMs) is for all of it. A search that can be made smaller has to be listed in this part of the time that is
-  // left, because the solving takes a little longer than that; the smallest one gets all that is left, and three tenths of the whole at
-  // least, for a late plan is better than none. (After larger ones it gets no more than those left it when they were not given up early:
-  // the solving of what can be listed in all the time would take several times that.)
-  const list=(less,craft)=>{ const smaller=at=>at.marksPerItem>0 && opts.maxMarks==null || at.abyss && opts.abyss==null || craft!==last;
-    return solverGraph(craft,Object.assign({},opts,less,{smaller},opts.maxMs>0?{maxMs:at=>smaller(at)?Math.max(1,SOLVER_LISTING*left().maxMs):Math.max(SOLVER_LAST*opts.maxMs,G?Math.min(left().maxMs,(1-SOLVER_LISTING)*opts.maxMs):left().maxMs)}:{})); };
-  let G=null; G=list({},full);
-  if(G.limited){
-    // The order goes by what each is worth to a heavy craft, against how much it adds (the cost without it, on average over 70 of them, and how
-    // many times the items there are with it): the runes 1.11 and 3 to 6, one mark in place of two 1.12 and 2, no mark in place of one
-    // 1.18 and 1.8, no Essence of the Abyss 1.5 and 1.6. (Not to tell two ways to a modifier apart costs least of all for its size. But then
-    // the omen can mostly not be worked out, so it goes after the marks.)
-    const marks=opts.maxMarks==null && G.marksPerItem>0, abyss=opts.abyss==null && G.abyss, one=marks && G.marksPerItem>1?{maxMarks:1}:null, none=marks?{maxMarks:0}:{}, no=abyss?Object.assign({abyss:false},none):none, tries=[], add=(less,craft)=>{ if(less) tries.push([less,craft]); };
-    const keep=runes && opts.keepRunes?full:bare; if(!(runes && opts.maxMs>0) || opts.keepRunes) add(one,full); if(keep!==full){ add({},bare); add(one,bare); } if(marks) add(none,keep); if(abyss && keep===bare && slim!==bare) add(none,slim); if(abyss) add(no,keep);
-    if(keep===bare){ if(slim!==bare) add(no,slim); if(barest!==bare){ add(no,barest); if(last!==barest) add(no,last); } }
-    // One that takes too long by its count, at the pace of the ones before, is passed over (GIVE: with some room for the count to be wrong, and none
-    // when the time has run out on one already; when it has on two, the next is the smallest).
-    let late=G.limited==="time"?1:0; for(let k=0;k<tries.length;k++){
-      if(late>1) k=tries.length-1; const [less,craft]=tries[k];
-      if(k<tries.length-1 && opts.maxMs>0 && G.pace>0){ const {size}=solverGraph(craft,Object.assign({},opts,less,{count:true})); if(G.pace*size.work>SOLVER_SIZE_GIVE[late]*SOLVER_LISTING*left().maxMs) continue; }
-      const {pace}=G; G=list(less,C=craft); if(!G.limited) break; if(G.limited==="time") late++; if(!G.pace) G.pace=pace;
+  const bare=fewer(full), barest=fewer(bare,{runesForEssences:false}), slim=solverSmallest(bare,opts), last=barest===bare?slim:solverSmallest(barest,opts);
+  // The ways to search it, each a craft and options, from the one with everything (nothing lost) to the smallest. lost: what a plan costs more without what is missing.
+  const all=solverGraph(full,Object.assign({},opts,{count:true})), marks=opts.maxMarks==null && all.marksPerItem>0, two=marks && all.marksPerItem>1, abyss=opts.abyss==null && all.abyss===true, ways=[];
+  const add=(craft,most,has)=>{ const lost=(stepsOf(craft)<stepsOf(bare)?SOLVER_COSTS.essence:0)+(stepsOf(bare)<stepsOf(full) && craft!==full?SOLVER_COSTS.runes:0)+(craft.either?SOLVER_COSTS.either:0)+(marks && most<2 && two?SOLVER_COSTS.second:0)+(marks && !most?SOLVER_COSTS.first:0)+(abyss && !has?SOLVER_COSTS.abyss:0);
+    if(!ways.some(w=>w.craft===craft && w.most===most && w.has===has)) ways.push({craft,most,has,lost,less:Object.assign({},marks && most<all.marksPerItem?{maxMarks:most}:{},abyss && !has?{abyss:false}:{})}); };
+  const most=marks?all.marksPerItem:0, some=two?1:most, crafts=[...new Set([full,bare])]; for(const n of [...new Set([most,some,0])]) for(const X of crafts) add(X,n,abyss); if(abyss) add(slim,0,true); for(const X of [bare,slim,barest,last]) add(X,0,false); ways.sort((a,b)=>a.lost-b.lost); ways[0].size=all.size;
+  // Every plan of a smaller search is one of the larger ones too, so the largest that fits has the cheapest plan. But whether it fits is only known when it is done, and how
+  // long it takes when a part of it is. So the smallest is worked out first: its plan is in hand whatever becomes of the others, they begin with it, and its pace says what
+  // they will take. Then comes the largest that there is room for, and time. (A small craft is searched with everything at once.)
+  const smallest=ways[ways.length-1], sized=w=>w.size||(w.size=solverGraph(w.craft,Object.assign({},opts,w.less,{count:true})).size), searched=[]; let floor=null, failed=null, stopped=false;
+  const search=function*(w,least){
+    const t0=clock(), size=sized(w), G=yield* solverGraphWork(w.craft,Object.assign({},opts,w.less,{about:Math.round(size.items),smaller:least?null:()=>true},timed?{maxMs:least?Math.max(SOLVER_LAST*opts.maxMs,left().maxMs):Math.max(1,SOLVER_LISTING*left().maxMs)}:{})), t1=clock();
+    if(G.limited) return {way:w,G,R:null}; G.pace=(t1-t0)/Math.max(1,size.work);
+    const R=yield* solverSolveWork(G,null,Object.assign({},opts,left(),{grace:floor?0:SOLVER_GRACE,more:timed?Math.min(SOLVER_MORE[0]*opts.maxMs,opts.maxMs+SOLVER_MORE[1])-(clock()-began):0},floor && floor.plain.certain?{from:solverCarry(G,floor.plain)}:{}));
+    return {way:w,G,R,plain:R,whittling:null,took:clock()-t0,rate:(clock()-t0)/Math.max(1,size.work)}; };
+  // Omen of Whittling. It needs a search that follows the levels of the unwanted modifiers, on more items (solverWithOmen). What it can save at most is known before.
+  const limit=function*(run){ if(run.bound===undefined) run.bound=run.R.certain && run.G.whittles.length && opts.levels!==false?yield* solverBoundWork(run.G,run.R,Object.assign({now:clock},left())):null; return run.bound; };
+  const withOmen=function*(run){ if(run.whittling || !run.G.whittles.length || opts.levels===false) return; yield* limit(run); run.whittling={searched:false,atBest:run.bound&&run.bound.least,tooLarge:true};
+    const {R,whittling}=yield* solverOmenWork(run.G,run.R,Object.assign({now:clock,used:run.took,maxStates:opts.maxStates,bound:run.bound},left())); Object.assign(run,{R,whittling}); };
+  const whole=run=>run.way===ways[0], open=run=>!!run.whittling && !!(run.whittling.tooLarge || run.whittling.linesOf || run.whittling.without || run.whittling.refused);
+  try{
+    const small=ways.length<2 || sized(ways[0]).items<=SOLVER_AT_ONCE; if(!small){ floor=yield* search(smallest,true); if(floor.G.limited) failed=floor; else searched.push(floor); }
+    if(!failed){
+      const fits=w=>!timed || !floor || sized(w).work*floor.rate<=SOLVER_FITS*left().maxMs, larger=small?ways:ways.slice(0,-1);
+      // (With little time the omen can promise more than anything that a larger search has: then it goes first.)
+      if(timed && floor && floor.R.converged && floor.R.certain){ const next=larger.find(fits), least=yield* limit(floor); if(least && SOLVER_OMEN*Math.log(floor.R.expected/Math.max(1e-9,least.least))>floor.way.lost-(next?next.lost:floor.way.lost)) yield* withOmen(floor); }
+      let late=0, top=floor; for(const w of larger){ const least=small && w===smallest; if(!least && !fits(w)) continue; const run=yield* search(w,least); if(!run.G.limited){ searched.push(top=run); break; } failed=run; if(run.G.limited==="time" && ++late>1) break; }
+      if(top) yield* withOmen(top); if(floor && top!==floor && open(top)) yield* withOmen(floor);
     }
-  }
-  const runesDropped=stepsOf(C)<stepsOf(full);
-  if(G.limited) return Object.assign({ok:false,reason:"search-limited",detail:G.limited!=="size"?G.limited:opts.maxMs>0?"time":"positions",positions:G.positions},setting);
-  let R=solverSolve(G,null,Object.assign({},opts,left(),{grace:SOLVER_GRACE,more:opts.maxMs>0?Math.min(SOLVER_MORE[0]*opts.maxMs,opts.maxMs+SOLVER_MORE[1])-(clock()-began):0})), whittling=null;
-  // Omen of Whittling. It needs a search that follows the levels of the unwanted modifiers, on more items (solverWithOmen).
-  if(G.whittles.length && opts.levels!==false) ({R,whittling}=solverWithOmen(G,R,Object.assign({now:clock,used:clock()-began,maxStates:opts.maxStates},left())));
+  }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; }
+  if(!searched.length) return Object.assign({ok:false,reason:stopped?"stopped":"search-limited",...(stopped?{}:{detail:failed.G.limited!=="size"?failed.G.limited:timed?"time":"positions",positions:failed.G.positions})},setting);
+  // The cheapest plan of them all, and the largest search that was made: that one says what was left out.
+  let best=searched.reduce((a,b)=>b.R.certain && (!a.R.certain || b.R.expected<=a.R.expected*(1+1e-9))?b:a), {R}=best; const largest=searched.reduce((a,b)=>b.way.lost<a.way.lost?b:a), {G}=largest, every=searched.find(whole)||null;
   if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",positions:R.positions,leftOut:G.leftOut,solution:R},setting);
   // The number of a plan that goes by modifier levels rests on guesses where a note does not say them. So it is held against the rules on
   // full items (solverWeigh). Where the plan surely costs more than it says, the higher number is given out, and all that is still to
@@ -2546,35 +2584,37 @@ function solverPlanOf(asked,opts){
     weighed=solverWeigh(R,{now:clock,steps:passing.visits.reduce((n,x)=>n+x,0),maxMs:opts.maxMs>0?Math.min(SOLVER_WEIGH.maxMs,Math.max(SOLVER_WEIGH.part/2*opts.maxMs,Math.min(SOLVER_WEIGH.part*opts.maxMs,left().maxMs))):0});
     // (Of the number a small error is no matter. Against the plan without the omen it is, where the omen saves no more than that.)
     const sure=weighed && weighed.off>2*weighed.margin?1+weighed.off:1; if(sure>1+SOLVER_WEIGH.small) more=sure;
-    if(sure>1 && R.plain.certain && sure*R.expected>=R.plain.expected){ R=R.plain; passing=solverPassing(R); weighed=null; more=1; }
+    const other=searched.filter(run=>run.plain.certain).sort((a,b)=>a.plain.expected-b.plain.expected)[0]; if(sure>1 && other && sure*R.expected>=other.plain.expected){ best=other; R=other.plain; passing=solverPassing(R); weighed=null; more=1; }
   }
+  C=best.way.craft;
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE||k===SAME_ITEM?"typed":priceSource(keyName(k).name);
   const sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=sourceOf(k); });
   const guessed=Object.keys(sources).filter(n=>sources[n]==="guess"), dated=Object.keys(sources).filter(n=>sources[n]==="builtin");
-  // Is there no cheaper plan? The search is one over the items as the planner describes them, and it has to have come to its end with
-  // every tool in it that has a price (none left out for size, and none on request: opts.maxMarks, abyss, levels). With Omen of
-  // Whittling it also goes by what the planner notes of the levels of the unwanted modifiers, which is not all a player can see: the
-  // plan is then proven the cheapest only when no use of the omen could cost less.
-  // (The lower limit is one for the tools of this search. With something left out for size a plan can cost less: then there is none.)
-  const complete=!runesDropped && !C.either && G.abyss!==false && (G.marksPerItem==null || G.marksPerItem>=SOLVER_MAX_MARKS); if(whittling && !complete) whittling=Object.assign({},whittling,{atBest:null});
-  const whole=R.converged && complete && !(G.whittles.length && !whittling);
-  const provenCheapest=whole && more===1 && (!whittling || (whittling.atBest!=null && R.expected<=whittling.atBest*(1+1e-9)));
+  // Is there no cheaper plan? least: no plan costs less than this, by the planner's averages (null: not known). A search with everything in it that has a price says so, when it has
+  // come to its end (nothing left out for size, and nothing on request: opts.maxMarks, abyss, levels). Without Omen of Whittling it is what that search comes to. With
+  // the omen it is what the craft would cost if the omen always took what the plan would like to lose. The search with levels goes by what the planner notes
+  // of the levels of the unwanted modifiers, which is not all a player can see. So a plan is only proven the cheapest where it costs no more than that limit.
+  const least=!every?null:every.G.whittles.length?every.whittling?every.whittling.atBest:null:every.plain.converged?every.plain.expected:null, provenCheapest=more===1 && least!=null && R.expected<=least*(1+1e-9);
+  // (Of a plan from a smaller search: what the omen's search did without, against the largest one that was made.)
+  const {way}=largest, runesDropped=stepsOf(way.craft)<stepsOf(full), lacks=best===largest?[]:[best.way.most<way.most?"Forgemarks":"",stepsOf(C)<stepsOf(way.craft)?"runes":"",way.has && !best.way.has?ABYSS_ESSENCE:""].filter(Boolean);
+  let whittling=best.whittling||largest.whittling; if(whittling){ const without=best.whittling && best.whittling.searched?[...new Set((best.whittling.without||[]).concat(lacks))]:[]; whittling=Object.assign({},whittling,{atBest:least}); delete whittling.without; if(without.length) whittling.without=without; }
   // What the plan has to say of the omen's search, where it is not all there could be.
-  const least=whittling&&whittling.atBest!=null?`${costDisp(whittling.atBest)} by the planner's averages`:null, omen=!whittling?null
-    :whittling.tooLarge?`Omen of Whittling was not worked out for this craft: that takes more items or more time than the search has. It could make the craft cheaper${least?`, but not below ${least}`:""}.`
-    :whittling.linesOf||whittling.without?`For the omen the plan ${[whittling.linesOf?`tells ${whittling.lines} of the ${whittling.linesOf} levels of the wanted modifiers apart`:"",whittling.without?`does without ${whittling.without.join(" and ")}`:""].filter(Boolean).join(" and ")}: all of it takes more items or more time than the search has. A cheaper plan may exist${least?`, but none below ${least}`:""}.`
-    :whittling.refused?`With Omen of Whittling a cheaper plan than this one may exist${least?`, but none below ${least}`:""}: the search came to none that is sure to end.`
-    :whittling.searched && !provenCheapest?`With Omen of Whittling a cheaper plan than this one may exist${least?`, but none below ${least}`:""}: the planner goes by what it notes of the modifier levels, and that is less than you can see on the item.`:null;
+  const below=least!=null?`${costDisp(least)} by the planner's averages`:null, omen=!whittling?null
+    :whittling.tooLarge?`Omen of Whittling was not worked out for this craft: that takes more items or more time than the search has. It could make the craft cheaper${below?`, but not below ${below}`:""}.`
+    :whittling.linesOf||whittling.without?`For the omen the plan ${[whittling.linesOf?`tells ${whittling.lines} of the ${whittling.linesOf} levels of the wanted modifiers apart`:"",whittling.without?`does without ${whittling.without.join(" and ")}`:""].filter(Boolean).join(" and ")}: all of it takes more items or more time than the search has. A cheaper plan may exist${below?`, but none below ${below}`:""}.`
+    :whittling.refused?`With Omen of Whittling a cheaper plan than this one may exist${below?`, but none below ${below}`:""}: the search came to none that is sure to end.`
+    :whittling.searched && !provenCheapest?`With Omen of Whittling a cheaper plan than this one may exist${below?`, but none below ${below}`:""}: the planner goes by what it notes of the modifier levels, and that is less than you can see on the item.`:null;
   // And of modifiers that can come two ways, where the search was too large to tell them apart.
-  const named=ids=>C.targets.filter(t=>!t.des && (ids||[]).includes(t.id)).map(t=>t.name), either=named(C.either), oneWay=named(C.oneWay);
+  const named=ids=>C.targets.filter(t=>!t.des && (ids||[]).includes(t.id)).map(t=>t.name), either=named(way.craft.either), oneWay=named(way.craft.oneWay);
   const simpler=either.concat(oneWay).length?[`${[either.length?`counts ${either[0]} as a crafted modifier, whether an essence gives it or it rolls`:"",oneWay.length?`has ${oneWay.join(" and ")} from rolls only, not from an essence`:""].filter(Boolean).join(", and ")}`].map(x=>`The plan ${x}: anything else takes more items or more time than the search has. A cheaper plan may exist.`):[];
   const steps=solverBranches(R,opts,passing), counts=passing.counts; solverUnlike(R,steps); if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
-  return {ok:true,expected:more*R.expected,positions:R.positions,
+  return {ok:true,expected:more*R.expected,positions:Math.max(...searched.map(run=>Math.max(run.G.positions,run.R.positions))),
     // calculated: the plan's own number, by its averages and guesses; expected is higher where the plan turned out to cost more. weighed:
     // how that was found, {off, margin, tries} (solverWeigh; null: the plan does not go by levels, or there was no time for it).
     calculated:R.expected,weighed,
-    // converged: the search came to its end by itself. provenCheapest: and there is no cheaper plan (see above).
-    converged:R.converged,provenCheapest,
+    // converged: the search that the plan is from came to its end by itself. provenCheapest: and there is no cheaper plan. least: what no plan costs less than, null
+    // where nobody knows (see above). stopped: somebody has ended the search before it was done.
+    converged:R.converged && !stopped,provenCheapest,least,...(stopped?{stopped:true}:{}),
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
     leftOut:[...new Set(G.leftOut.concat((C.runesLeft||[]).map(r=>AUGMENT_RUNES[r]).filter(n=>priceSource(n)==="guess")))].sort(),builtinPrices:dated,
     // Forgemarks: how many per item the search considered (two unless that made it too large; 0: left out for size;
@@ -2609,7 +2649,7 @@ function solverPlanOf(asked,opts){
     // For every tool of the plan, how many of it a finished craft has used on average (restarts included); exact,
     // from the plan itself. (solverSimulate counts the same by playing the plan out.)
     expectedCounts:counts,
-    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R).concat(more>1?[`The cost given is ${pctText(more-1)} above the plan's own calculation (${costDisp(R.expected)}). The planner does not know every modifier level, and where it has to guess it was too hopeful here: held against the rules on full items, step by step, the plan came out that much dearer.`]:[],omen?[omen]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[],simpler),
+    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R,G).concat(more>1?[`The cost given is ${pctText(more-1)} above the plan's own calculation (${costDisp(R.expected)}). The planner does not know every modifier level, and where it has to guess it was too hopeful here: held against the rules on full items, step by step, the plan came out that much dearer.`]:[],omen?[omen]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[],simpler),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
     // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
     startOver:solverStartOver(C,R),
