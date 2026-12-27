@@ -303,7 +303,7 @@ test('a Forgemark together with the omen: every result of every step on real ite
 
 test('on random crafts with Forgemarks, runes and the omen priced, real items never come to one that the plan does not foresee', t => {
   const R = prng(909 + SHIFT), tally = {drawn: 0, plans: 0, items: 0, results: 0, kinds: {}, lines: {}};
-  while (tally.plans < 12 && tally.drawn < 400) {
+  while ((tally.plans < 12 || !(tally.kinds.mark > 20)) && tally.drawn < 400) {
     tally.drawn++; const E = createEngine(), base = pick(R, Object.values(E.BASES).filter(b => !b.jewel && E.weightsKnown(b))), level = pick(R, [60, 75, 82]), tools = E.markToolsFor(base), marks = Object.fromEntries(['plain', 'greater', 'perfect'].filter(g => tools[g]).map(g => [tools[g], pick(R, [2, 10, 40])]));
     setPrices(E, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS'])], [OMEN]: pick(R, [2, 5, 30]), ...marks, ...(R() < 0.4 ? {"Serle's Triumph": 20, "Artificer's Orb": 1} : {})}); const start = randomStart(E, R, base, level, {}); if (!start || start.rarity !== 'rare' || start.mods.length < 2) continue;
     const taken = start.mods, k = pick(R, [1, 1, 2]), others = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.length > 1 && m.tiers.some(x => x.ilvl <= level) && !taken.some(x => x.id === m.id || x.groups.some(g => m.groups.includes(g)))), m = pick(R, others), ok = m.tiers.map((x, i) => i).filter(i => m.tiers[i].ilvl <= level);
@@ -311,7 +311,7 @@ test('on random crafts with Forgemarks, runes and the omen priced, real items ne
     const plan = E.solvePlan(C, {maxStates: 3000}); if (!plan.ok || !uses(plan)) continue; const what = `${base.name}, level ${level}, ${taken.map(x => x.name).join(' + ')} (${k} kept), ${m.name}`;
     const seen = foreseen(assert, E, C, plan, {steps: 250, seed: tally.drawn, what}); assert.deepEqual([...E.context.solverEnds(plan.solution)], [], what); tally.plans++; tally.items += seen.items; tally.results += seen.results; for (const x in seen.kinds) tally.kinds[x] = (tally.kinds[x] || 0) + seen.kinds[x]; tally.lines[plan.whittling.lines] = (tally.lines[plan.whittling.lines] || 0) + 1;
   }
-  t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans: ${tally.items} items, ${tally.results} results, steps ${JSON.stringify(tally.kinds)}, lines ${JSON.stringify(tally.lines)}`); assert.ok(tally.plans === 12 && tally.kinds.whittle > 100 && tally.kinds.mark > 20, JSON.stringify(tally));
+  t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans: ${tally.items} items, ${tally.results} results, steps ${JSON.stringify(tally.kinds)}, lines ${JSON.stringify(tally.lines)}`); assert.ok(tally.plans >= 12 && tally.kinds.whittle > 100 && tally.kinds.mark > 20, JSON.stringify(tally));
 });
 
 // ---------- a plan ends, and its number is that of full items ----------
@@ -516,6 +516,17 @@ test('what nobody confirms is marked: the level of a crafted modifier or a desec
   const {E, C} = largeRing(), big = E.solvePlan(C), S = big.solution; let left = 0, none = 0; S.choice.forEach((a, i) => { if (!a || !whittles(S.menu[a.m])) return; const s = S.states[i], mark = [...E.context.solverUnconfirmed(S.M, s, S.menu[a.m], new Set())].includes('whittle_level'); if (s.jf.prefix + s.jf.suffix > 0) { left++; assert.ok(mark, E.solverDescribe(S.M, s)); } else if (!s.f.some(Boolean)) { none++; assert.ok(!mark); } }); assert.ok(left > 0 && none > 0, `${left} with a locked other modifier, ${none} without anything fractured`);
 });
 
+test('an item from which the craft hardly ever ends has no cost that can be told: the search goes round it, and comes to the same plan wherever it starts', () => {
+  // A focus with a fractured Chaos Resistance to keep. On a fresh base that one would have to be fractured again, with everything else on it: the
+  // first plans cost 10^18 from there, more than the arithmetic can hold next to a price of 1. It came to costs below nothing, and to no plan at all.
+  const E = createEngine(), X = E.context, focus = baseNamed(E, 'Focus'), flat = (name, tier, more) => Object.assign(E.flatten(ordinary(focus, name), tier), more); setPrices(E, {...MARKETS.LIVE_LIKE, [OMEN]: 30}, {orb: 1, omen: 40, ess: 6, bone: 3});
+  const C = Object.assign(E.planContext(focus, [flat('+#% to Fire Resistance', 7), flat('+#% to Chaos Resistance', 4, {fractured: true})], [flat('#% increased Mana Regeneration Rate', 3), flat('#% increased Energy Shield', 6)], [flat('#% increased Critical Hit Chance for Spells', 3), flat('+# to maximum Energy Shield', 2), flat('#% more Spell Damage', 0)], 75, 'rare', 'finish', {leftovers: false, basePrice: 5, startPrice: 20}), {league: 'challenge'});
+  const G = E.solverGraph(C, {maxMarks: 0}), R = E.solverSolve(G, null, {}), H = X.solverLevelGraph(G, {lines: 1, maxStates: 200000, rolls: X.solverRolls(R)}), never = X.solverPosition(H.M, {rarity: 'normal', mods: []}); assert.ok(R.certain && R.converged && !H.limited);
+  // From the plan without the omen, from a first plan made from the prices, and with one pass a round.
+  const S = [{upper: H.costsOf(R)}, {}, {passes: 1, upper: H.costsOf(R)}].map(opts => E.solverSolve(H, null, {...opts, trace: true})); for (const x of S) { assert.deepEqual([x.certain, x.converged], [true, true]); near(x.expected, S[0].expected, 'the same cost', 1e-8); x.trace.slice(1).forEach((r, k) => assert.ok(r.value <= x.trace[k].value * (1 + 1e-6), JSON.stringify(x.trace.map(y => y.value)))); assert.ok(x.V.every(v => v >= 0), 'no cost below nothing'); }
+  assert.ok(S[0].expected > 0.9 * R.expected && S[0].expected < 1.1 * R.expected, `${S[0].expected} and ${R.expected}`); assert.ok(H.index.get(X.solverKey(never)) != null); assert.deepEqual([...X.solverEnds(S[0])], []);
+});
+
 test('little room or little time: fewer levels told apart, or the plan without the omen; the plan always says which, and never claims more than was searched', () => {
   const {E, C} = largeRing({[OMEN]: 60}), size = E.solverGraph(C).positions, full = E.solvePlan(C), plain = E.solvePlan(C, {levels: false}), best = full.whittling.atBest; assert.ok(uses(full) && full.converged && full.expected < 0.98 * plain.expected && best <= full.expected);
   assert.deepEqual({...full.whittling}, {searched: true, atBest: best, lines: 4});
@@ -530,10 +541,10 @@ test('little room or little time: fewer levels told apart, or the plan without t
   // Room: the second search may have four times as many items as the first one; how many it takes depends on the levels.
   assert.deepEqual([size, 5000, 12000].map(maxStates => check(E.solvePlan(C, {maxStates}), `at most ${maxStates} items`)), ['none', 'few', 'all']);
   const few = E.solvePlan(C, {maxStates: 5000}); { const sim = E.solverSimulate(C, few.solution, 1500, 9, GUARD); assert.equal(sim.completed, sim.trials); assert.ok(agrees(few.expected, sim), `${few.expected} and ${sim.mean}`); }
-  // Time: a clock that jumps after so many looks at it. The first plan and the bound took "to" of 1,000 milliseconds: the search with
-  // levels is begun with one and a half times that left, with one line with nine tenths, and never with less than 300.
+  // Time: a clock that moves on by one at every look. With little of it the plan does without the omen, with more it has everything. (Where it has
+  // fewer lines or tools for want of time is worked out beforehand: tests/search-size.test.cjs.)
   const small = ringCraft({[OMEN]: 60}), timed = (after, to, more = {}) => { let looks = 0; const plan = small.E.solvePlan(small.C, {maxMs: 1000, now: () => looks++ < after ? 0 : to, ...more}); return {plan, looks}; }, {looks} = timed(Infinity, 0, {levels: false}), kindOf = plan => !plan.ok ? plan.reason : plan.whittling.tooLarge ? 'none' : plan.whittling.linesOf ? 'few' : 'all';
-  assert.deepEqual([300, 440, 480, 520, 540, 900].map(to => kindOf(timed(looks, to).plan)), ['all', 'all', 'few', 'few', 'none', 'none']);
+  const ticking = maxMs => { let t = 0; const plan = small.E.solvePlan(small.C, {maxMs, now: () => t++}); return [kindOf(plan), plan.expected]; }, waits = [20, 40, 80, 160, 400, 1000].map(ticking); assert.deepEqual(waits.map(([kind]) => kind), ['none', 'none', 'none', 'all', 'all', 'all']); waits.slice(1).forEach(([, ex], k) => assert.ok(ex <= waits[k][1] * (1 + 1e-9), JSON.stringify(waits)));
   // The clock jumps to the end at any look: before the first plan, in the middle of it, in the bound, in the second search. Whatever
   // comes of it is a plan that ends.
   const kinds = {}, all = timed(Infinity, 0).looks; assert.ok(all > looks + 5); for (let after = 0; after <= all; after += after < 6 || (after > looks - 3 && after < looks + 8) ? 1 : Math.ceil(all / 12)) { const {plan} = timed(after, 5000), kind = kindOf(plan); kinds[kind] = (kinds[kind] || 0) + 1; if (plan.ok) { assert.ok(plan.solution.certain && plan.expected < Infinity); if (uses(plan)) assert.deepEqual([...small.E.context.solverEnds(plan.solution)], []); if (kind === 'none') assert.equal(plan.provenCheapest, false); assert.equal(uses(plan), kind !== 'none', `cut off at look ${after}: a search that found nothing in the time it had does not pass for one that was made`); } } assert.ok(kinds.none >= 3 && kinds.all >= 1, JSON.stringify(kinds));

@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {MARKETS} = require('./support/markets.cjs');
-const {read, html, cut, text, plain, page, inPage, answer, CRAFTS} = require('./support/page-kit.cjs');
+const {read, html, cut, text, plain, page, inPage, answer, CRAFTS, priced, baseNamed, modNamed, craft, lowest} = require('./support/page-kit.cjs');
 function ring(E, basePrice) {
   const b = E.BASES['1'], pick = id => E.flatten(b.mods.find(m => m.id === id), 2);
   setPrices(E, MARKETS.LIVE_LIKE); E.PRICES.basePrice = basePrice;
@@ -76,6 +76,9 @@ test('a rune is tried by default, and trying it never costs the player a plan', 
   { const x = page(), asked = []; let now = 0, took = 0; x.context.Date = {now: () => now}; x.context.solverForPage = (c, options) => { asked.push([c.runes, options.maxMs]); now += took; return {plan: {ok: false}}; };
     const budget = (ms, options) => { asked.length = 0; now = 0; took = ms; x.context.V.planForPage(Object.assign(ring(x, 5), {runes: true}), options); return plain(asked.map(a => a[1])); };
     assert.deepEqual(budget(5800), [null, 6000]); assert.deepEqual(budget(20000, {maxMs: 60000}), [60000, 40000]); assert.deepEqual(budget(59000, {maxMs: 60000}), [60000, 6000]); assert.deepEqual(budget(3900, {maxMs: 4000}), [4000, 4000]); }
+  // The one with the runes keeps them to the end: it does not fall back on what the first one was. Here every search with a rune is too large.
+  { const x = priced({'Exalted Orb': 1, 'Chaos Orb': 5, "Serle's Triumph": 60, "Astrid's Creativity": 60, "Artificer's Orb": 1, 'Scarlet Hide': 2, 'Incurable Hide': 5}), vest = baseNamed(x, 'Body Armour (DEX)'), X = x.context, graph = X.solverGraph, lists = [], runes = c => (c.runeSteps || []).length; X.solverGraph = (c, opts) => { const G = runes(c) ? {limited: 'size', positions: 0, marksPerItem: opts.maxMarks == null ? 2 : opts.maxMarks, abyss: null} : graph(c, opts); lists.push([runes(c), G.marksPerItem]); return G; };
+    const D = craft(x, vest, {want: [lowest(x, modNamed(vest, '+# to maximum Life'))], basePrice: 5, leftovers: true}), alone = X.V.planForPage(D, {maxMs: 6000, trials: 0}).plan; lists.length = 0; const both = X.V.planForPage(Object.assign(D, {runes: true}), {maxMs: 6000, trials: 0}).plan; assert.equal(both.expected, alone.expected); assert.equal(both.runesLate, true); assert.deepEqual(lists, [[0, 2], [2, 2], [2, 1], [2, 0]]); }
   for (const worse of [{ok: true, expected: bare * 2, steps: []}, {ok: false, reason: 'search-limited', detail: 'time'}]) {
     withRunes = {plan: worse}; const got = solve(C); assert.equal(got.plan.expected, bare); assert.deepEqual([got.plan.runesLate, got.plan.provenCheapest], [true, false]); assert.equal(got.sim.completed, 300); assert.equal(got.check.verdict !== 'differs', true);
     const shown = text(V.planViewHTML(got, {basePrice: 5})); assert.match(shown, /^Best plan found for this craft/); assert.match(shown, /cheaper plan may exist\. A rune wasn't tried to the end, because that takes more time or room than the search had\./);

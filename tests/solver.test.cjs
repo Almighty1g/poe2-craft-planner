@@ -742,3 +742,27 @@ test('the chance that a craft passes through an item, restarts included: a made-
   const T = E.context.solverPassing(R);
   near(T.finishes, 1 / 17, 'an attempt finishes'); near(T.chance[T.chain.ids.indexOf(2)], 0.5, 'B'); near(T.counts.third, 2, 'the third tool');
 });
+
+// ---------- an item that is lost, and one with a modifier that the plan does not know ----------
+
+test('an item that is lost and one with a modifier that the plan does not know are told apart, where a caller asks', () => {
+  const E = createEngine(), X = E.context, ring = Object.values(E.BASES).find(b => b.name === 'Ring'), mod = name => ring.mods.find(m => m.name === name && !m.des && !m.essOnly), LIFE = '+# to maximum Life', FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance', MANA = '+# to maximum Mana';
+  const at = (name, tier, more) => E.sMod(mod(name), tier, more), rare = mods => ({rarity: 'rare', mods, corrupted: false, sanctified: false, mirrored: false}), flat = (name, tier, more) => Object.assign(E.flatten(mod(name), tier), more);
+  // Fire Resistance T1, fractured, to keep; Life T1 wanted. Nothing brings the fractured one back.
+  const C = Object.assign(E.planContext(ring, [flat(FIRE, 0, {fractured: true})], [flat(MANA, 8)], [flat(LIFE, 0)], 82, 'rare', 'finish', {leftovers: true, startPrice: 100}), {league: 'challenge'}), M = E.solverModel(C), fire = at(FIRE, 0, {fractured: true}), ask = mods => { const odd = [], s = E.solverPosition(M, rare(mods), odd); return [s === 'dead' ? s : E.solverKey(s), odd]; }, key = mods => { const s = E.solverPosition(M, rare(mods)); return s === 'dead' ? s : E.solverKey(s); };
+  // A Life that an essence gave, too low: in the wanted one's place, and of a kind that no step of this plan makes.
+  const made = at(LIFE, 6, {crafted: true}), des = E.sMod(ring.mods.find(m => m.des && m.type === 'suffix' && !m.groups.some(g => mod(FIRE).groups.includes(g))), 0);
+  assert.equal(key([fire, made]), 'dead'); assert.deepEqual(ask([fire, made]), [key([fire]), [made]]); assert.notEqual(key([fire]), 'dead');
+  assert.equal(key([made]), 'dead'); assert.deepEqual(ask([made]), ['dead', [made]]); assert.deepEqual(ask([at(MANA, 3)]), ['dead', []]);
+  // What the plan knows is as it was, with a list or without.
+  for (const mods of [[fire], [fire, at(LIFE, 0)], [fire, at(LIFE, 6)], [fire, at(COLD, 2), at(MANA, 8)], [fire, des]]) assert.deepEqual(ask(mods), [key(mods), []]);
+  // An Upgrading Forgemark on a modifier that the plan has no use for.
+  const mark = X.forgeMark(at(COLD, 5), 'upgrading'); assert.equal(key([fire, mark]), 'dead'); assert.deepEqual(ask([fire, mark]), [key([fire]), [mark]]);
+  // On random items: lost is what is dead even with everything taken off that is not wanted and can be taken off.
+  const R = prng(515 + SHIFT), pool = ring.mods.filter(m => !m.essOnly), wanted = m => M.T.some(t => E.simSatisfies(m, t.flat)), seen = {lost: 0, odd: 0, known: 0};
+  for (let k = 0; k < 4000; k++) {
+    const mods = R() < 0.8 ? [fire] : []; for (let j = 0, n = Math.floor(R() * 5); j < 12 && mods.length < n; j++) { const m = pick(R, R() < 0.3 ? [mod(LIFE)] : pool), next = [...mods, E.sMod(m, Math.floor(R() * m.tiers.length), {crafted: !m.des && R() < 0.3, fractured: !m.des && R() < 0.05})]; if (!E.simStateError(rare(next), C.cap)) mods.push(next[next.length - 1]); }
+    const [got, odd] = ask(mods), bare = key(mods.filter(m => m.fractured || wanted(m))); assert.equal(got === 'dead', bare === 'dead'); if (got !== 'dead') assert.equal(got, key(mods.filter(m => !odd.includes(m)))); assert.equal(key(mods) === 'dead', got === 'dead' || odd.length > 0); seen[got === 'dead' ? 'lost' : odd.length ? 'odd' : 'known']++;
+  }
+  assert.ok(seen.lost > 100 && seen.odd > 100 && seen.known > 100, JSON.stringify(seen));
+});

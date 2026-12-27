@@ -169,12 +169,19 @@ const rawOf = (item, m) => {
 // Desecrated modifier ({unrevealed: true, side, lord, minLevel}) and a revealed desecrated modifier that is not the
 // one the craft wants ({unknownDesecrated: true, side}). Both hold a slot on their side and count as desecrated;
 // their group and level are not known.
-// A third one is a Forgemark ({mark: grade, side}): an unfinished modifier that holds the slot of the one it replaced.
+// A third one is a Forgemark ({mark: grade, side, fractured: true}): an unfinished modifier that holds the slot of the one it replaced. [a real
+// item of patch 1.0] It is shown as a Fractured Suffix Modifier, next to two other suffixes.
 // An Upgrading Forgemark is on a modifier that stays what it is ({mark: 'upgrading', side, keeps: {id, tier}}): its group
 // is still on the item.
 const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark);
 const sideOf = (item, m) => unnamed(m) ? m.side : rawOf(item, m).type;
-const levelOf = (item, m) => unnamed(m) ? null : rawOf(item, m).tiers[m.tier].ilvl;
+// The level of a modifier is that of its tier. [client: EssenceMods, Mods] What an essence or alloy gives is, for a few of them, a modifier of its
+// own with the words and numbers of a tier that rolls and another level: Perfect Essence of Sorcery's +2 on a wand has level 72, the roll 35. On an
+// item the two differ in that the essence's is crafted.
+const levelOf = (item, m) => {
+  if (unnamed(m)) return null; const raw = rawOf(item, m), giver = m.crafted ? (raw.ess || []).find(e => e.ti === m.tier) : undefined;
+  return giver ? giver.lvl : raw.tiers[m.tier].ilvl;
+};
 const isDesecrated = (item, m) => m.mark ? false : unnamed(m) || !!rawOf(item, m).des;
 const onSide = (item, side) => item.mods.filter(m => sideOf(item, m) === side);
 const groupsOn = item => item.mods.flatMap(m => m.keeps ? rawOf(item, m.keeps).groups || [] : unnamed(m) ? [] : rawOf(item, m).groups || []);
@@ -298,8 +305,9 @@ function forgemark(item, tools, chosen) {
   if (mark.maxItemLevel != null && item.itemLevel > mark.maxItemLevel) return refuse('item-level-above-maximum', `${tools[0]} cannot be used on an item above item level ${mark.maxItemLevel}.`);
   // [glossary: Minimum Modifier Level] "Currency with a Minimum Modifier Level cannot be used on items with an item level below" it.
   if (item.itemLevel < (mark.minLevel || 0)) return refuse('item-level-below-minimum', `${tools[0]} needs item level ${mark.minLevel}.`);
-  // [glossary: Forgemarks] "you cannot Forgemark an item that already has a Fractured Modifier."
-  if (item.mods.some(m => m.fractured)) return refuse('fractured-item', 'An item that already has a Fractured modifier cannot be Forgemarked.');
+  // [glossary: Forgemarks] "you cannot Forgemark an item that already has a Fractured Modifier." (Another mark is shown as one too, but "there
+  // is no limit to the number of Forgemarks an item can have".)
+  if (item.mods.some(m => m.fractured && !m.mark)) return refuse('fractured-item', 'An item that already has a Fractured modifier cannot be Forgemarked.');
   if (!chosen || !item.mods.includes(chosen)) return refuse('no-modifier-chosen', 'A Forgemark replaces a modifier of your choice: none of this item\'s was chosen.');
   // [message] "Cannot be applied to Forgemark modifiers."
   if (chosen.mark) return refuse('mark-on-mark', 'A Forgemark cannot be applied to a Forgemark.');
@@ -312,9 +320,9 @@ function forgemark(item, tools, chosen) {
     if (chosen.tier === 0) return refuse('highest-tier', 'Selected modifier is already at the highest possible tier.');
     return {assumed: [], results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: 'upgrading', side: sideOf(item, chosen), keeps: {id: chosen.id, tier: chosen.tier}}})]};
   }
-  // [maintainer] a prefix can be chosen: very likely, not confirmed in game. (One wiki says suffixes only.)
-  const assumed = sideOf(item, chosen) === 'prefix' ? ['a Forgemark can replace a prefix'] : [];
-  return {assumed, results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: mark.grade, side: sideOf(item, chosen)}})]};
+  // [client: Mods] a prefix can be chosen: the marks themselves are in the table of modifiers, as prefixes and as suffixes. (One wiki says
+  // suffixes only.)
+  return {assumed: [], results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: mark.grade, side: sideOf(item, chosen), fractured: true}})]};
 }
 
 // ---------- runes that raise a limit ----------

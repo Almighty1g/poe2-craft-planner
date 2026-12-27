@@ -9,7 +9,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
   'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML','priceSource','priceSourceNote',
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
-  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor',
+  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor','formerMod','currentCraft',
   // item state and rules
   'CRAFT_KINDS','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
@@ -102,15 +102,19 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
   const flat = ({id, tier = 0, crafted = false, fractured = false, must}) => {
-    const raw = base.mods.find(m => m.id === id);
+    // (The id of an entry that is gone, because an essence gives what another entry rolls: that one, at the tier with the same numbers.)
+    const was = base.mods.some(m => m.id === id) ? null : E.formerMod(base, id, tier), raw = was ? was.mod : base.mods.find(m => m.id === id);
     if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
+    if (was) tier = was.ti;
     if (!Number.isInteger(tier) || tier < 0 || tier >= raw.tiers.length) throw Error(`Bad tier ${tier} for ${id}`);
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
     return Object.assign(E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {}, must != null ? {must} : {});
   };
   const mods = targets.map(({id, tier, must}) => flat({id, tier, must}));
   if (start != null && (typeof start !== 'object' || Array.isArray(start))) throw Error('start must be an object');
-  const keepers = start ? (start.keep || []).map(flat) : [], junk = start ? (start.remove || []).map(flat) : [];
+  // (Such an entry on the starting item: the essence put it there, so it is crafted.)
+  const there = m => flat(!base.mods.some(x => x.id === m.id) && E.formerMod(base, m.id, 0) ? {...m, crafted: true} : m);
+  const keepers = start ? (start.keep || []).map(there) : [], junk = start ? (start.remove || []).map(there) : [];
   const rarity = start ? start.rarity : 'normal';
   if (mode == null) mode = start ? 'finish' : 'custom';
   const conflict = E.findConflict(mods);

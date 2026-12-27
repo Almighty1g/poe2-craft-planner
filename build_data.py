@@ -334,6 +334,50 @@ def fix_essences(data):
     return data
 
 
+# ---- One entry for a modifier that rolls and that an essence gives as well ----
+# Craft of Exile's file has a list of its own for what essences and alloys give. Where that is something the base rolls too, the modifier
+# would stand twice in the planner's list, and a plan for one of the two would not know the other's way to it. It is the same modifier
+# when the side, the words, the families and the numbers of the tier are the same: nothing on the item tells the two apart but that an
+# essence's modifier is crafted. The one entry is then the one that rolls, with the essence noted on the tier with those numbers.
+# Two things stay the essence's own: "lvl", the level of what it gives, which can be another one than that of the tier that rolls
+# (Omen of Whittling goes by it), and "was", the entry it had, for crafts that were saved with it: [id, number of the tier there].
+# Where the numbers differ (Prismatic Alloy: 40-50% increased Exposure Effect, on bases that roll 25-40% and 41-55%) these are two
+# modifiers and stay two entries. So do a modifier that rolls and one from the Well of Souls with the same words: the game tells a
+# desecrated modifier apart, on the item and in its rules.
+def part_doubles(data):
+    """The entries as they are in the source, from data in which they were joined, so that fix_essences sees each of them again."""
+    for b in data.values():
+        for m in list(b["mods"]):
+            back = {}
+            for e in [e for e in m.get("ess", []) if "was" in e]:
+                back.setdefault(e["was"][0], []).append(e); m["ess"].remove(e)
+            if back and not m["ess"]: del m["ess"]
+            for old, given in back.items():
+                tiers = {e["was"][1]: {"t": f"T{e['was'][1] + 1}", "ilvl": e["lvl"], "weight": 0, "val": m["tiers"][e["ti"]]["val"]} for e in given}
+                b["mods"].append({"id": old, "name": m["name"], "type": m["type"], "groups": m["groups"], "tags": m["tags"], "tiers": [tiers[k] for k in sorted(tiers)],
+                                  "ess": [{**{k: v for k, v in e.items() if k != "was"}, "ti": e["was"][1]} for e in given], "essOnly": True})
+    return data
+
+def join_doubles(data):
+    """Note on every modifier that rolls which essence or alloy gives the very same one, and drop the entry that this essence had."""
+    for b in data.values():
+        if b.get("jewel"): continue                                 # (what a Liquid Emotion adds is noted like that from the start: add_emotions)
+        for e in [m for m in b["mods"] if m.get("essOnly") and not any(x["alt"] for x in m["ess"])]:
+            for m in b["mods"]:
+                if m.get("essOnly") or m.get("des") or (m["name"], m["type"], set(m["groups"])) != (e["name"], e["type"], set(e["groups"])): continue
+                at = [next((i for i, t in enumerate(m["tiers"]) if t["val"] == own["val"]), None) for own in e["tiers"]]
+                if None in at: print(f"  two entries, with other numbers: {m['name']} on {b['name']}: {[t['val'] for t in e['tiers']]} is no tier of the one that rolls"); break
+                m.setdefault("ess", []).extend({**x, "ti": at[x["ti"]], "was": [e["id"], x["ti"]]} for x in e["ess"])
+                b["mods"].remove(e)
+                print(f"  one entry: {m['name']} on {b['name']}, from {', '.join(x['n'] for x in e['ess'])}")
+                break
+    return data
+
+def hold(data):
+    """All that is taken from the client's facts."""
+    return join_doubles(fix_essences(part_doubles(add_emotions(data))))
+
+
 def bases_of(js):
     """The bases in the text of a data.js."""
     i = js.index("const BASES = ") + len("const BASES = ")
@@ -377,8 +421,7 @@ if __name__ == "__main__":
             data = {k: data[k] for k in sorted(data, key=lambda k: data[k]["name"])}
         except Exception as e:
             print("Time-Lost fetch skipped:", e)
-    add_emotions(data)
-    fix_essences(data)
+    hold(data)
     as_of = args.as_of or datetime.date.today().isoformat()
     open("renderer/data.js", "w", encoding="utf-8").write(render(data, as_of))
     total = sum(len(v["mods"]) for v in data.values())

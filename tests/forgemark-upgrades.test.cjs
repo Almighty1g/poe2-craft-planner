@@ -75,7 +75,7 @@ test('which currency goes on which item, up to which item level, and on which mo
   const plain = E.craftMenu(C).find(x => x.kind === 'mark' && x.grade === 'plain');
   let st = rare([life, mana, fire]);
   for (const [x, m] of [[plain, fire], [a, life], [a, mana]]) { const step = Object.assign({}, x, {modId: m.id}); assert.equal(bridge.compareAction(E, C, st, step).agree, true); st = after(E, C, st, step); }
-  assert.deepEqual(shown(st), ['plain mark', 'upgrading mark', 'upgrading mark']);
+  assert.deepEqual(shown(st), ['plain mark fractured', 'upgrading mark', 'upgrading mark']);
   const turned = [];
   for (let i = 0; i < 3; i++) {
     const R = reforgeOf(E, C), out = E.craftOutcomes(C, st, R); assert.equal(bridge.compareAction(E, C, st, R).agree, true);

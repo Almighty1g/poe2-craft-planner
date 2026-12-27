@@ -14,7 +14,7 @@ function itemOf(E, C, st) {
 }
 // One modifier. The engine's stand-ins (an Unrevealed Desecrated modifier, a revealed one that was not asked for, a
 // Forgemark) become the checker's.
-const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: false, ...(m.keeps ? {keeps: {id: m.keeps.id, tier: m.keeps.ti}} : {})} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
+const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: !!m.fractured, ...(m.keeps ? {keeps: {id: m.keeps.id, tier: m.keeps.ti}} : {})} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
   : m.unknown ? {unknownDesecrated: true, side: m.type, crafted: !!m.crafted, fractured: !!m.fractured} : {id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured};
 // The in-game names of what a step uses up, from the engine's ledger of that step. Four steps use up no currency:
 // a further modifier that the last orb owes (kind "roll", empty ledger), a fresh base (ledger "base:new"), another
