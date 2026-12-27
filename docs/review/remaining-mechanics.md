@@ -713,7 +713,7 @@ Two faults are possible in principle with any such model: a real item that the p
 - **Swift Alloy on a ring** belongs to the family of cast speed as well. Without it a ring could be planned with both.
 - **Swift Alloy on a belt** is gone from the data. The client's table has no such outcome; its modifier exists there without a user.
 
-The other 1,943 pairs of a base and an outcome agree in side, level and families. Three gaps are only reported, because the data has never had them: Essence of Hysteria on gloves, and the Lesser, normal and Greater Essence of Sorcery on wands, staves and foci.
+The other 1,943 pairs of a base and an outcome agree in side, level and families. Three gaps were only reported at the time, because the data had never had them: Essence of Hysteria on gloves, and the Lesser, normal and Greater Essence of Sorcery on wands, staves and foci. They are closed since (`build_data.py`, `add_essences`: 79 outcomes from the client's table, Grasping Mail's among them); what is left is Essence of Enhancement on Grasping Mail, for which the client's table has no modifier.
 
 ### 7.4 The shortcuts of #34
 

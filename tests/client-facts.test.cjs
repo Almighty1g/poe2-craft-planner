@@ -140,21 +140,58 @@ test('every modifier that an essence or alloy gives is on the side, of the level
   assert.deepEqual([texts('Perfect Essence of Sorcery', /Wand$/), texts('Perfect Essence of Sorcery', /Staff$/), texts('Essence of Horror', /^(Gloves|Boots)/), texts("The Runebinder's Alloy", /^Sceptre/)], [['+2 to Level of all Spell Skills'], ['+3 to Level of all Spell Skills'], ['60% increased effect of Socketed Items'], ['+3–4 maximum stacks of Puppet Master']]);
   assert.deepEqual([texts('Transcendent Alloy', /Wand$|^Focus/), texts('Transcendent Alloy', /Staff$/)], [['26–31% increased Cast Speed, Gain 7–11% of Elemental Damage as Extra Cold Damage'], ['39–47% increased Cast Speed, Gain 11–16% of Elemental Damage as Extra Cold Damage']]);
   const sorcery = Object.values(E.BASES).flatMap(b => b.mods.filter(m => (m.ess || []).some(e => e.n === 'Perfect Essence of Sorcery')).map(m => [b.name, m.type])); assert.equal(sorcery.length, 12); assert.ok(sorcery.every(([, side]) => side === 'prefix'));
-  // Known gaps, of no harm: outcomes the client has and the data has not. A plan does without them. (A trap is no base here.)
+  // The other way round, by item class: no outcome of the client is without a base that has it. (A trap is no base here. The data once
+  // had ten such gaps: Essence of Hysteria on gloves, and the Lesser, normal and Greater Essence of Sorcery on wands, staves and foci.)
   const have = new Set(Object.values(E.BASES).flatMap(b => b.mods.flatMap(m => (m.ess || []).flatMap(e => clientClass(b.name).map(c => `${e.n}|${c}`))))), gaps = Object.entries(F.essences).flatMap(([n, rows]) => Object.keys(rows).flatMap(on => on.split(', ')).filter(c => c !== 'Traps' && !have.has(`${n}|${c}`)).map(c => `${n}: ${c}`));
-  assert.deepEqual(sorted(gaps), sorted(['Essence of Hysteria: Gloves', ...['Lesser Essence of Sorcery', 'Essence of Sorcery', 'Greater Essence of Sorcery'].flatMap(n => ['Wands', 'Staves', 'Foci'].map(c => `${n}: ${c}`))]));
+  assert.deepEqual(sorted(gaps), []);
+});
+
+test('and base by base: what an essence or alloy gives a class of items it gives every base of that class', () => {
+  // An essence with one modifier for the class gives it on every base, whether that modifier rolls there or not. One with several gives
+  // the one that the base can have: Essence of the Infinite gives a body armour of Strength its Strength, and a base with all three any of
+  // them. (So an attribute that a base cannot roll is no gap.)
+  const missing = [], rolls = (base, side, level, families) => base.mods.some(m => !m.des && !m.essOnly && m.type === side && [...m.groups].sort().join(' + ') === families && m.tiers.some(t => t.ilvl === level));
+  let pairs = 0;
+  for (const base of Object.values(E.BASES)) { if (base.jewel) continue;
+    for (const [name, rows] of Object.entries(F.essences)) for (const [on, adds] of Object.entries(rows)) { if (!on.split(', ').some(c => clientClass(base.name).includes(c))) continue;
+      const all = [adds].flat(), several = all.length > 1;
+      for (const x of new Set(all)) { const [, side, level, families] = /^(\S+) (\d+) (.*): (.*)$/.exec(x), fams = families.split(' + ').sort().join(' + '); pairs++;
+        if (base.mods.some(m => m.type === side && [...m.groups].sort().join(' + ') === fams && (m.ess || []).some(e => e.n === name && e.lvl === Number(level) && m.tiers[e.ti].ilvl === Number(level)))) continue;
+        if (!several || rolls(base, side, Number(level), fams)) missing.push(`${name} on ${base.name}: ${x}`); } } }
+  // What is left, and why. Essence of Enhancement has six modifiers in the client's table, one for each kind of armour with one or two
+  // defences. Grasping Mail has all three (Armour, Evasion and Energy Shield), and no modifier of the six is for such a base: what the
+  // essence does there the table does not tell, so the planner has no such step.
+  assert.deepEqual(sorted(missing), sorted([['Lesser Essence of Enhancement', '16 DefencesPercent: 27–42'], ['Essence of Enhancement', '46 DefencesPercent: 56–67'], ['Greater Essence of Enhancement', '54 DefencesPercent: 68–79']].map(([n, x]) => `${n} on Grasping Mail: prefix ${x}`)));
+  assert.ok(pairs > 2200, `${pairs} pairs of a base and an outcome`);
+  // The ones that were missing, by their numbers in the client's table.
+  const on = (base, essence) => Object.values(E.BASES).filter(b => base.test(b.name)).map(b => { const m = b.mods.find(m => (m.ess || []).some(e => e.n === essence)), e = m && m.ess.find(e => e.n === essence); return m ? `${m.type} ${e.lvl} ${e.kind}${m.essOnly ? ' only' : ''}: ${m.tiers[e.ti].val}` : 'none'; });
+  const same = (list, n) => { assert.equal(list.length, n); assert.equal(new Set(list).size, 1, list.join(' | ')); return list[0]; };
+  assert.deepEqual([same(on(/Wand$/, 'Lesser Essence of Sorcery'), 6), same(on(/Wand$/, 'Essence of Sorcery'), 6), same(on(/Wand$/, 'Greater Essence of Sorcery'), 6)], ['prefix 8 u: 24–26% more Spell Damage', 'prefix 33 u: 32–36% more Spell Damage', 'prefix 60 u: 42–46% more Spell Damage']);
+  assert.deepEqual([same(on(/Staff$/, 'Lesser Essence of Sorcery'), 6), same(on(/Staff$/, 'Essence of Sorcery'), 6), same(on(/Staff$/, 'Greater Essence of Sorcery'), 6)], ['prefix 8 u: 38–43% more Spell Damage', 'prefix 33 u: 51–57% more Spell Damage', 'prefix 60 u: 67–76% more Spell Damage']);
+  assert.deepEqual([same(on(/^Focus$/, 'Lesser Essence of Sorcery'), 1), same(on(/^Focus$/, 'Essence of Sorcery'), 1), same(on(/^Focus$/, 'Greater Essence of Sorcery'), 1)], ['prefix 12 u: 13–15% more Spell Damage', 'prefix 25 u: 16–17% more Spell Damage', 'prefix 40 u: 18–19% more Spell Damage']);
+  assert.equal(same(on(/^Gloves/, 'Essence of Hysteria'), 6), 'suffix 45 r only: 25–29% increased Critical Damage Bonus');
+  // Grasping Mail: a body armour, with what the client gives body armours.
+  const mail = Object.values(E.BASES).find(b => b.name === 'Grasping Mail'), names = new Set(mail.mods.flatMap(m => (m.ess || []).map(e => e.n))), forBody = Object.entries(F.essences).filter(([, rows]) => Object.keys(rows).some(on => on.split(', ').includes('Body Armours'))).map(([n]) => n);
+  assert.deepEqual(sorted(names), sorted(forBody.filter(n => !/Essence of Enhancement$/.test(n)))); assert.equal(names.size, 27);
+  assert.deepEqual(sorted(mail.mods.filter(m => (m.ess || []).some(e => /Essence of the Infinite$/.test(e.n))).map(m => `${m.name} ${m.ess.filter(e => /Infinite/.test(e.n)).map(e => e.alt).join()}`)), ['+# to Dexterity true,true,true', '+# to Intelligence true,true,true', '+# to Strength true,true,true']);
 });
 
 test('build_data.py holds those modifiers against the client facts itself, so a refresh keeps them right', {skip: spawnSync('python3', ['--version']).status !== 0 && 'no Python here'}, () => {
   // (The script's own functions on a text given to it; nothing is written.)
-  const code = 'import sys, build_data as B\nsys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")\ntext = sys.stdin.read()\nprint("=====" + B.render(B.fix_essences(B.add_emotions(B.bases_of(text))), text.split("downloaded on ")[1][:10]), end="")';
+  const code = 'import sys, build_data as B\nsys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")\ntext = sys.stdin.read()\nprint("=====" + B.render(B.add_essences(B.fix_essences(B.add_emotions(B.bases_of(text)))), text.split("downloaded on ")[1][:10]), end="")';
   const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8'), again = text => { const r = spawnSync('python3', ['-B', '-c', code], {cwd: repo, encoding: 'utf8', input: text, maxBuffer: 1 << 26}); assert.equal(r.status, 0, r.stderr); const [out, made] = r.stdout.split('====='); return {out, text: made}; };
   assert.ok(again(data).text === data, 'the data in the repository is what the script makes of it');
   // What Craft of Exile's file has wrong, put back as it is there.
   const at = data.indexOf('const BASES = ') + 14, B = JSON.parse(data.slice(at, data.lastIndexOf(';'))), wand = Object.values(B).find(b => b.name === 'Wand'), ring = Object.values(B).find(b => b.name === 'Ring'), belt = Object.values(B).find(b => b.name === 'Belt');
   const spells = wand.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Perfect Essence of Sorcery')); spells.type = 'suffix'; const swift = ring.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Swift Alloy')); swift.groups = ['IncreasedAttackSpeed']; spells.tiers[0].val = '+3 to Level of all Spell Skills'; const cast = wand.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Transcendent Alloy')); cast.tiers[0].val = '39–47% increased Cast Speed, Gain 11–16% of Elemental Damage as Extra Cold Damage';
   belt.mods.push({id: 'x', name: 'Flasks gain # charges per Second', type: 'suffix', groups: ['FlaskChargeGeneration'], tags: [], tiers: [{t: 'T1', ilvl: 45, weight: 0, val: 'Flasks gain 0.75–1 charges per Second'}], ess: [{n: 'Swift Alloy', lvl: 45, kind: 'r', alt: false, ti: 0}], essOnly: true});
-  const fixed = again(data.slice(0, at) + JSON.stringify(B) + ';\n'); const parsed = text => JSON.parse(text.slice(text.indexOf('const BASES = ') + 14, text.lastIndexOf(';'))); assert.deepEqual(parsed(fixed.text), parsed(data)); assert.match(fixed.out, /side from the client: \+# to Level of all Spell Skills on Wand: prefix, not suffix/); assert.match(fixed.out, /families from the client: #% increased Attack Speed on Ring/); assert.match(fixed.out, /left out, not in the client's table: Flasks gain # charges per Second on Belt/); assert.match(fixed.out, /values from the client: \+# to Level of all Spell Skills on Wand: '\+2 to Level of all Spell Skills', not '\+3 /); assert.match(fixed.out, /values from the client: .* on Wand: '26–31% increased Cast Speed, Gain 7–11%/);
+  // What Craft of Exile's file does not have at all, taken away again: the three Essences of Sorcery, Essence of Hysteria on gloves, and every essence on Grasping Mail.
+  for (const b of Object.values(B)) { if (b.jewel) continue; const all = b.name === 'Grasping Mail', gone = e => all || /^(Lesser |Greater )?Essence of Sorcery$/.test(e.n) || e.n === 'Essence of Hysteria' && /^Gloves/.test(b.name);
+    b.mods = b.mods.filter(m => !(m.essOnly && m.ess.every(gone))); for (const m of b.mods) if (m.ess) { m.ess = m.ess.filter(e => !gone(e)); if (!m.ess.length) delete m.ess; } }
+  assert.equal(Object.values(B).filter(b => !b.jewel).flatMap(b => b.mods.flatMap(m => m.ess || [])).filter(e => /Sorcery$/.test(e.n) && !/^Perfect/.test(e.n)).length, 0);
+  const fixed = again(data.slice(0, at) + JSON.stringify(B) + ';\n'); const parsed = text => JSON.parse(text.slice(text.indexOf('const BASES = ') + 14, text.lastIndexOf(';'))); assert.deepEqual(parsed(fixed.text), parsed(data));
+  assert.match(fixed.out, /added from the client's table: Greater Essence of Sorcery on Wand, #% more Spell Damage \(42–46\)/); assert.match(fixed.out, /added from the client's table: Essence of Hysteria on Gloves \(STR\), #% increased Critical Damage Bonus \(25–29\), a modifier that only it gives/); assert.match(fixed.out, /added from the client's table: Essence of the Body on Grasping Mail/);
+  assert.match(fixed.out, /not added, the client's table has no modifier for such a base: Essence of Enhancement on Grasping Mail/); assert.match(fixed.out, /side from the client: \+# to Level of all Spell Skills on Wand: prefix, not suffix/); assert.match(fixed.out, /families from the client: #% increased Attack Speed on Ring/); assert.match(fixed.out, /left out, not in the client's table: Flasks gain # charges per Second on Belt/); assert.match(fixed.out, /values from the client: \+# to Level of all Spell Skills on Wand: '\+2 to Level of all Spell Skills', not '\+3 /); assert.match(fixed.out, /values from the client: .* on Wand: '26–31% increased Cast Speed, Gain 7–11%/);
 });
 
 test('Orb of Alchemy text: a Normal or Magic item, and a Magic item loses its affixes', () => {
