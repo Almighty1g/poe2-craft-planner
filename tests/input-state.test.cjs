@@ -445,3 +445,16 @@ test('have it, want it better: the mod that is there goes and the better tier is
   h.shareReload(); assert.deepEqual([h.row(life).role.value, h.row(life).tier.value, h.row(life).up.value], ['up', '4', '3']);
   h.row(life).up.value = '4'; h.generate(); assert.match(h.element('#warn').textContent, /pick a better tier than the one you have, or tag it “keep”/);
 });
+
+test('patch 1.0.1 in the review box: an item with the numbers from before the patch is read at its tier and told what a Divine Orb brings; other numbers than the planner has are named', () => {
+  const lineOf = h => (h.element('#importreview').innerHTML.match(/<li>[^<]*increased Spell Damage.*?<\/li>/) || [''])[0], put = range => { const text = REAL.amulet.replace('46(42-48)% increased Spell Damage', range); const h = loadUI(); h.paste(text, 'Amulet', 'custom'); return h; };
+  // As the owner's amulet is: the range of patch 1.0.1, and nothing to say.
+  const now = put('46(42-48)% increased Spell Damage'); assert.match(lineOf(now), /^<li>✓ 46% increased Spell Damage <span class="legend">\(prefix · T1 · 40% larger by the item&#39;s quality\)<\/span><\/li>$/);
+  // The same amulet before the patch (39 to 45), which no Divine Orb has touched since: the same tier, kept, and what the orb would bring.
+  const old = put('44(39-45)% increased Spell Damage'); assert.equal(lineOf(old), '<li>✓ 44% increased Spell Damage <span class="legend">(prefix · T1 · 40% larger by the item&#39;s quality)</span> — these are the numbers from before patch 1.0.1. A Divine Orb brings the new ones: 42–48% increased Spell Damage.</li>');
+  assert.deepEqual([old.row('5696').role.value, old.row('5696').tier.value], ['keep', '0']); assert.equal(old.UI.state().importIssues.length, now.UI.state().importIssues.length, 'nothing more is asked');
+  // A range that the planner has neither as it is nor as it was: read by the tier that the game names, and said plainly.
+  const other = put('47(44-50)% increased Spell Damage'); assert.equal(lineOf(other), '<li>✓ 47% increased Spell Damage <span class="legend">(prefix · T1 · 40% larger by the item&#39;s quality)</span> — <b>the game shows other numbers than the planner has</b> (T1: 42–48% increased Spell Damage). The planner\'s data may be older than the game.</li>');
+  // Saved and loaded again, the notice is still there.
+  old.shareReload(); assert.match(lineOf(old), /these are the numbers from before patch 1\.0\.1\. A Divine Orb brings the new ones: 42–48% increased Spell Damage\./);
+});

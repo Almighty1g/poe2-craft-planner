@@ -612,7 +612,8 @@ test('its cost in closed form: Transmutation, start over when a Life modifier ca
   // fresh ring as well; one try in 1/(1-p) goes on to the essence.
   const weight = m => m.tiers.filter(t => t.ilvl <= 30).reduce((n, t) => n + t.weight, 0), pool = ring.mods.filter(m => !m.des).reduce((n, m) => n + weight(m), 0);
   const p = weight(life) / pool, orb = 0.4, base = 5, essence = 9.1;
-  assert.ok(Math.abs(p - 8 / 143) < 1e-12, `${weight(life)} of ${pool}`);
+  // (4,000 of 73,000. Before patch 1.0.1 it was 4,000 of 71,500: the four kinds of damage on a ring and Cast Speed weigh more since, Life Regeneration less.)
+  assert.ok(Math.abs(p - 4 / 73) < 1e-12, `${weight(life)} of ${pool}`);
   assert.ok(Math.abs(plan.expected - ((orb + p * base) / (1 - p) + essence)) < 1e-9, `${plan.expected}`);
   // The step is marked, and the note says what it rests on, for which essence.
   const step = plan.steps.find(s => s.kind === 'essence_upgrade');

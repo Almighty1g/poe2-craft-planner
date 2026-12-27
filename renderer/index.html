@@ -170,7 +170,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🔨 PoE2 Craft Planner <span>· patch 1.0 · currency &amp; omen recipe builder</span></h1>
+  <h1>🔨 PoE2 Craft Planner <span>· game data of patch <span id="datapatch" title="The planner's mod data is for this patch of the game. After a newer patch some numbers can differ until the planner is updated.">1.0.1</span> · currency &amp; omen recipe builder</span></h1>
   <p class="sub">Pick a base, check the prefixes &amp; suffixes you want on the finished item, and get the step-by-step
     orb&nbsp;+&nbsp;omen sequence to craft it — with the reasoning, rough odds, and a cost estimate.</p>
 
@@ -262,7 +262,10 @@
     prefixes/suffixes (spawn weights, tiers, tags, Essence mappings) <b>plus 200+ desecrated mods</b>
     (Amanamu/Ulaman/Kurgal) — is generated from
     <a href="https://www.craftofexile.com/?game=poe2" target="_blank" rel="noopener">Craft of Exile</a>'s 1.0 dataset,
-    so the mod lists and odds are live-patch accurate. Odds shown are first-order (weight ÷ side pool); real crafting
+    with what patch <b id="datapatch2">1.0.1</b> changed since: the new values on rings and amulets and its two essences are the game's
+    own, and the three mods that its notes say appear more or less often have their weights changed by that much (the game
+    publishes no weights). An item from before the patch can still show the old numbers; the planner says so when you paste
+    one. Odds shown are first-order (weight ÷ side pool); real crafting
     also blocks already-present mods and group conflicts, so treat them as a strong guide.
   </div>
 </div>
@@ -280,6 +283,9 @@
 
 /* ===================== UI ===================== */
 const $=s=>document.querySelector(s);
+// Which patch of the game the mod data is for: that of the client whose tables the facts were made from (client-facts.js).
+const DATA_PATCH=CLIENT_FACTS.patch.split(".").slice(0,3).join(".");
+for(const id of ["#datapatch","#datapatch2"]){ const el=$(id); if(el) el.textContent=DATA_PATCH; }
 let pricesReady=false;   // true once the price code below has run
 const baseSel=$("#base"), modcols=$("#modcols"), warn=$("#warn"), out=$("#out");
 let mode="custom";   // "custom" | "perfect" | "finish" | "jewel" | "ref"
@@ -548,7 +554,9 @@ function renderImportReview(){
   const said=r=>[r.side||"",r.tier?"T"+r.tier:"",r.fractured?"Fractured":"",r.crafted?"Crafted":"",r.desecrated?"Desecrated":"",r.increased?`${r.increased}% larger by the item's quality`:""].filter(Boolean).join(" · ");
   const readRows=importRead.map(r=>`<li>${r.unknown?"•":r.kind?"!":"✓"} ${inputEscape(r.line.replace(/(\d)\([^)]*\)/g,"$1"))}${said(r)?` <span class="legend">(${inputEscape(said(r))})</span>`:""}${
     r.kind==="unrevealed"?" — not revealed yet: reveal it at the Well of Souls first, which costs nothing":r.kind==="mark"?" — a Forgemark: reforge the item first":
-    r.unknown?` — the planner doesn't know this mod. It stays on your item as it is${r.fractured?"":", and it can be removed like any other mod"}.`:""}</li>`).join("");
+    r.unknown?` — the planner doesn't know this mod. It stays on your item as it is${r.fractured?"":", and it can be removed like any other mod"}.`:
+    r.old?` — these are the numbers from before patch 1.0.1. A Divine Orb brings the new ones: ${inputEscape(r.now)}.`:
+    r.other?` — <b>the game shows other numbers than the planner has</b>${r.now?` (${inputEscape(r.now)})`:""}. The planner's data may be older than the game.`:""}</li>`).join("");
   // A fractured mod never leaves the item. One that the planner doesn't know is no pick of the player's, so it is an extra mod: the plan allows for it.
   const stays=importOthers.filter(o=>o.fractured).map(o=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(o.line.replace(/(\d)\([^)]*\)/g,"$1"))}. The plan goes around it.</p>`).join("")+(importMeta.stays||[]).map(n=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(n)}. It is set to “keep”.</p>`).join("");
   const quality=importMeta.quality?`<p>Quality: +${importMeta.quality.pct}% (${inputEscape(importMeta.quality.name)} modifiers).</p>`:"";
@@ -608,6 +616,9 @@ function importItemText(text){
       importIssues.push({key:importIssues.length,line,flags,side:entry.side||null,candidates:found.map(x=>x.m.id),resolution:null}); continue;
     }
     const {m,tiers}=found[0], ti=tiers.length===1?tiers[0]:-1;
+    // The numbers in the text against the planner's own: those from before a patch (a Divine Orb brings the new ones), or others
+    // altogether (the planner's data may then be older than the game). Said in the review box, not passed over.
+    if(found[0].old && ti>=0) Object.assign(read,{old:true,now:m.tiers[ti].val}); else if(item.told && !found[0].exact) Object.assign(read,{other:true},ti>=0?{now:`${m.tiers[ti].t}: ${m.tiers[ti].val}`}:{});
     if(ti<0) noTier.push(line);
     if(mode==="perfect" && ti<0){
       importIssues.push({key:importIssues.length,line,flags,side:entry.side||null,candidates:[m.id],resolution:null}); continue;
@@ -861,7 +872,8 @@ function applyCraft(c){
   const side=x=>x==="prefix"||x==="suffix", line=x=>String(x||"a mod that the planner doesn't know").slice(0,300);
   importOthers=nextMode==="finish"&&Array.isArray(stored.others)?stored.others.filter(o=>o&&side(o.type)).slice(0,8).map(o=>({line:line(o.line),type:o.type,fractured:o.fractured===true,crafted:o.crafted===true,des:o.des===true})):[];
   importRead=(Array.isArray(stored.read)?stored.read:[]).filter(r=>r&&typeof r.line==="string").slice(0,16).map(r=>({line:line(r.line),side:side(r.side)?r.side:null,tier:Number.isInteger(r.tier)?r.tier:null,increased:Number.isInteger(r.increased)?r.increased:0,
-    fractured:r.fractured===true,crafted:r.crafted===true,desecrated:r.desecrated===true,unknown:r.unknown===true,...(r.kind==="unrevealed"||r.kind==="mark"?{kind:r.kind}:{})}));
+    fractured:r.fractured===true,crafted:r.crafted===true,desecrated:r.desecrated===true,unknown:r.unknown===true,...(r.kind==="unrevealed"||r.kind==="mark"?{kind:r.kind}:{}),
+    ...(r.old===true?{old:true}:r.other===true?{other:true}:{}),...(typeof r.now==="string"?{now:line(r.now)}:{})}));
   const b=BASES[c.base], known=id=>b.mods.some(m=>m.id===id);
   importIssues=(Array.isArray(stored.issues)?stored.issues:[]).map((issue,key)=>({key,line:String(issue.line||"Unresolved saved line"),
     candidates:(Array.isArray(issue.candidates)?issue.candidates:[]).filter(known),

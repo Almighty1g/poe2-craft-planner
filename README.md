@@ -429,6 +429,17 @@ and into the checker, each written from the source, not copied from the other. A
    After a patch do this before step 4: `build_data.py` reads from this file which Liquid Emotion adds what to a jewel, and it
    holds every modifier that only an essence or alloy gives against it: the side, the groups and the values are the client's.
    `python3 build_data.py --again` does the same for the `data.js` already there, without a download.
+6. **When a patch is newer than Craft of Exile's file:** `build_data.py` puts in what the patch changed, each time it runs
+   (`patch_1_0_1`). For patch 1.0.1 (23 December 2026) those are 22 value ranges on rings and amulets, which are the client's own
+   and agree with the patch notes line by line, and three changes to how often a modifier appears ("25% more often"), which only
+   the notes give: the game publishes no weights, so the weights of the file are multiplied by that much, the modifiers are
+   marked (`w101`), and a plan that rolls for one of them says what its odds rest on (code `patch_weight` on those steps). Each
+   changed tier keeps its range from before (`was`): "Existing items can be updated by using a Divine Orb", so an item can still
+   show it. The reader takes both ranges and says which one it saw; a range that is neither is said to be another ("the game
+   shows other numbers than the planner has"). That needs the ranges in the text, as the game copies them. Lines
+   without them (typed by hand, or from an old copy) are read by their number alone, so a roll from before the patch that is
+   below the range of now reads as the tier below. The script stops when the file has neither the old nor the new value, so a later
+   file of Craft of Exile's that has the patch in it is noticed. The page's header names the patch that the data is for.
 
 ## Build the Windows app and release an update
 - `npm run dist` builds `dist/PoE2-Craft-Planner-Setup-<version>.exe`, an installer for one user without admin rights. It works on
@@ -454,4 +465,4 @@ in a window. Build again as above for a fresh `.exe`.
 - **Size:** Electron apps bundle a browser engine, so the app is ~350 MB unpacked (~145 MB zipped). That's the
   cost of the easy cross-platform path. If size ever matters, the tiny alternative is Tauri (~10 MB), which
   needs a Windows or cloud build.
-- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Bloodmarks not modelled yet).
+- Mod data © Craft of Exile (community tooling), with the changes of patch 1.0.1 from the game client and its patch notes. Crafting logic and data target **patch 1.0.1** (Bloodmarks not modelled yet).

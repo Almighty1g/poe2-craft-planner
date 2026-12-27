@@ -15,6 +15,8 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 
 A pull request cannot contain its own last commit hash. The table and the sections name the last commit that changes code or tests; the commit after it only touches this file.
 
+**The numbers of the worked examples are those of the data with patch 1.0.1 in it** (23 December 2026). That patch made three kinds of modifier on rings and amulets appear more or less often, so every pool on a ring or an amulet weighs something else than when the sections were written, and the examples in 1.5, 3.5, 4.5 and 6.5 were worked out again: the steps and the reasoning are the same, the weights and so the costs differ by up to 2%. The example in 4.5 picks the first modifiers of the ring's list, which is ordered by weight, so its ring has other suffixes than before.
+
 Catalysts and quality are not part of this work; they stay with their branch.
 
 ## The ranking, and why
@@ -99,13 +101,13 @@ Nothing new in the order: these are the essence steps of #29 on more items. What
 
 A ring of item level 30 wants Life T3 (modifier level 38), others may stay. Transmutation 0.23 ex, Essence of the Body 9.10 ex, fresh rings 5 ex.
 
-1. Normal ring: Orb of Transmutation. The Life tiers that roll at level 30 weigh 4,000 of 71,500, so p = 8/143 = 0.055944 of the rings get a Life modifier that is too low.
+1. Normal ring: Orb of Transmutation. The Life tiers that roll at level 30 weigh 4,000 of 73,000, so p = 4/73 = 0.054795 of the rings get a Life modifier that is too low.
 2. Magic ring with a Life modifier (p): the essence is refused ("This item already has a mod of this type"), so the plan starts over: 5 ex and back to 1.
 3. Any other Magic ring (1 - p): the essence, 9.10 ex, finished. This step carries `essence_level`.
 
-Cost = (0.23 + p x 5) / (1 - p) + 9.10 = **9.6399 ex**. Solver: 9.6399. Played out 20,000 times: 9.635, standard error 0.009. With `essencesBelowLevel: false` there is no plan (`target_cannot_roll`).
+Cost = (0.23 + p x 5) / (1 - p) + 9.10 = **9.6332 ex**. Solver: 9.6332. Played out 20,000 times: 9.632, standard error 0.009. With `essencesBelowLevel: false` there is no plan (`target_cannot_roll`).
 
-`essence-grades` does the same for the choice of grade (0.7701 ex by hand and by the solver).
+`essence-grades` does the same for the choice of grade (0.7706 ex by hand and by the solver).
 
 ### 1.6 Tests
 
@@ -253,7 +255,7 @@ Action kind: `mark` with `grade: "upgrading"` (no new kind). Price and tool keys
 
 ### 3.3 Design choices
 
-- **Two uses, not one.** The obvious use is to lift a tier that is one short. The other one follows from the same text and is worth more: marking a modifier that is good enough locks it for the price of one currency, without the odds of a Fracturing Orb. In the example ring of the test the locking is what brings the plan from 404 ex down to 27.5 ex.
+- **Two uses, not one.** The obvious use is to lift a tier that is one short. The other one follows from the same text and is worth more: marking a modifier that is good enough locks it for the price of one currency, without the odds of a Fracturing Orb. In the example ring of the test the locking is what brings the plan from 405 ex down to 28 ex.
 - **Lock only where the highest tier cannot roll.** The game refuses the mark on a highest tier, and a position does not say which of the good tiers is on the item. On nearly every modifier the highest tier is far above level 35, so little is lost.
 - **One bit per wanted modifier** instead of a count per grade: which modifier comes back is the whole point. Both uses set the same bit, because the Reforge gives the same position. The price is that the Reforge step cannot tell which use it follows; its code is given when the plan locks that modifier anywhere.
 - **Included in the limit of two marks per item** from #30. Marking three wanted modifiers for one Reforge would sometimes be better still; the note says that the plan places two at most.
@@ -275,10 +277,10 @@ Action kind: `mark` with `grade: "upgrading"` (no new kind). Price and tool keys
 A Rare ring of item level 30 with Life T5 (modifier level 24) and a Mana modifier. Wanted: Life T4 (level 33, cannot roll here), any Cold Resistance, nothing else. Sanguar Oil 5 ex (typed), Chaos Orb 1 ex, the same ring again 20 ex.
 
 1. Sanguar Oil on Life, then the Reforge: Life T4, fractured. Both steps carry `upgrade_level`.
-2. Chaos Orb: Life cannot go, so it takes the other modifier. The ring then has only Life, whatever was taken, and the new modifier is drawn from the same pool every time: Cold Resistance weighs 3,000 of 67,500, p = 2/45.
-3. Until Cold Resistance comes: 1/p = 22.5 orbs.
+2. Chaos Orb: Life cannot go, so it takes the other modifier. The ring then has only Life, whatever was taken, and the new modifier is drawn from the same pool every time: Cold Resistance weighs 3,000 of 69,000, p = 1/23.
+3. Until Cold Resistance comes: 1/p = 23 orbs.
 
-Cost = 5 + 22.5 = **27.5 ex**. Solver: 27.5. Played out 20,000 times: 27.63, standard error 0.16. With a Chaos Orb before the mark on every such ring: 49.51 ex.
+Cost = 5 + 23 = **28 ex**. Solver: 28. Played out 20,000 times: 28.10, standard error 0.16. With a Chaos Orb before the mark on every such ring: 49.98 ex.
 
 ### 3.6 Tests
 
@@ -375,7 +377,7 @@ A Rare ring with two prefixes to keep, one prefix slot open, and three suffixes 
 3. Preserved Collarbone (77.13 ex): the Mark becomes the Unrevealed Desecrated modifier.
 4. Reveal: 0.3 finished; 0.7 a miss, and the ring is bought again for 50 ex.
 
-V = 158.94 + 0.7 x (50 + V), so V = 193.94 / 0.3 = **646.4667 ex**. Solver: 646.4667. Played out 20,000 times: 650.55, standard error 4.15. With the essence at once on every such ring: 913.75 ex, because half the Marks land on the open prefix slot.
+V = 158.94 + 0.7 x (50 + V), so V = 193.94 / 0.3 = **646.4667 ex**. Solver: 646.4667. Played out 20,000 times: 647.65, standard error 4.12. With the essence at once on every such ring: 912.87 ex, because half the Marks land on the open prefix slot.
 
 ### 4.6 Tests
 
@@ -598,13 +600,13 @@ No new action kind or key: `chaos` with `removal: "whittle"` and `omen:whittle` 
 
 A full Rare ring: three prefixes and two suffixes to keep, all of modifier level 75 or higher, and a Lightning Resistance of level 13. Cold Resistance T3 or better (level 60) wanted. Omen 1,161.5 ex, Chaos Orb 2,000 ex, another such ring 5,000 ex. (The orb is that dear so that no gamble without the omen pays, which keeps the sum short.)
 
-With the omen the orb takes the Lightning Resistance: 13 is below 75. The prefixes are full, so a suffix comes, of 82,600 weight in all.
+With the omen the orb takes the Lightning Resistance: 13 is below 75. The prefixes are full, so a suffix comes, of 82,450 weight in all.
 
-1. Cold Resistance T3 or better, 3,000: finished. p = 0.036320.
-2. A modifier of level 75 or higher, 2,000: the omen could take a kept one now. Another ring. h = 0.024213.
+1. Cold Resistance T3 or better, 3,000: finished. p = 0.036386.
+2. A modifier of level 75 or higher, 2,000: the omen could take a kept one now. Another ring. h = 0.024257.
 3. Anything else: it is the lowest again, so the same step once more.
 
-V = w + (1 - p - h) V + h (5,000 + V), so V = (3,161.5 + 0.024213 x 5,000) / 0.036320 = **90,379.97 ex**. Solver: 90,379.97. Played out 5,000 times: 89,896, standard error 1,244. Without the omen the ring costs 567,699 ex, and the lower limit is 87,047.
+V = w + (1 - p - h) V + h (5,000 + V), so V = (3,161.5 + 0.024257 x 5,000) / 0.036386 = **90,221.89 ex**. Solver: 90,221.89. Played out 5,000 times: 91,357, standard error 1,258. Without the omen the ring costs 573,368 ex, and the lower limit is 86,889.
 
 ### 6.6 Tests
 

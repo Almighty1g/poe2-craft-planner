@@ -44,7 +44,9 @@ FACTION_MTYPE = {"39": "Amanamu", "40": "Kurgal", "41": "Ulaman"}  # defensive /
 # essences ("Removes a random modifier and augments a Rare item with a new guaranteed modifier") and are stored with them. Every other
 # essence upgrades a Magic item to Rare ("u").
 REPLACE_ESS = {"Essence of Delirium", "Essence of Horror", "Essence of Hysteria",
-               "Essence of Insanity", "Essence of the Abyss", "Essence of the Breach"}
+               "Essence of Insanity", "Essence of the Abyss", "Essence of the Breach",
+               # patch 1.0.1; their own text: "Removes a random modifier and augments a Rare Caster Weapon / Martial Weapon with a new guaranteed modifier"
+               "Essence of the Sanguar", "Bloodbound Essence"}
 def essence_kind(name): return "r" if (name.startswith("Perfect ") or name in REPLACE_ESS or name.endswith(" Alloy")) else "u"
 
 def truthy(x): return str(x) in ("1", "true", "True")
@@ -306,12 +308,17 @@ def values_in(name, text):
     return found.groups()
 
 # ---- What the client's table gives a base and Craft of Exile's file does not have ----
-# The text of a modifier that only an essence gives and that no base of its class has in the file: (essence, base) -> (text, tags).
+# The text of a modifier that only an essence gives and that no base of its class has in the file: (essence, the client's item
+# class) -> (text, tags).
 # Essence of Hysteria on gloves gives the modifier that an amulet rolls at modifier level 45 (the client's table names that very
-# one); gloves themselves cannot roll it.
+# one); gloves themselves cannot roll it. The two essences of patch 1.0.1 are not in the file at all: Essence of the Sanguar is for
+# staves and wands, Bloodbound Essence for martial weapons (the client's table; the texts are the game's own).
 ESSENCE_TEXT = {
-    **{("Essence of Hysteria", f"Gloves ({a})"): ("#% increased Critical Damage Bonus", ["damage", "critical"])
-       for a in ("STR", "DEX", "INT", "STR/DEX", "STR/INT", "DEX/INT")},
+    ("Essence of Hysteria", "Gloves"): ("#% increased Critical Damage Bonus", ["damage", "critical"]),
+    **{("Essence of the Sanguar", c): ("Empowered Spells inflict Corrupted Blood on Hit equal to #% of Damage Dealt", []) for c in ("Staves", "Wands")},
+    **{("Bloodbound Essence", c): ("Critical Hits with this weapon inflicts Corrupted Blood on Hit equal to #% of Damage Dealt", [])
+       for c in ("One Hand Swords", "One Hand Axes", "One Hand Maces", "Two Hand Swords", "Two Hand Axes", "Two Hand Maces", "Spears", "Bows",
+                 "Quarterstaves", "Daggers", "Crossbows", "Flails", "Talismans", "Traps")},
 }
 # An essence with several modifiers gives the one that the base can have. Essence of Enhancement has six in the client's table, one
 # for each kind of armour with one or two defences. None of them is for a base with all three, as Grasping Mail is: what the essence
@@ -359,8 +366,8 @@ def add_essences(data):
                 if own:
                     made = json.loads(min(own)); made = {k: made[k] for k in ("id", "name", "type", "groups", "tags", "tiers")}
                 elif several: continue                              # (one of several, and not one that this base can have)
-                elif (essence, b["name"]) in ESSENCE_TEXT:
-                    name, tags = ESSENCE_TEXT[(essence, b["name"])]
+                elif any((essence, c) in ESSENCE_TEXT for c in client_classes(b["name"])):
+                    name, tags = next(ESSENCE_TEXT[(essence, c)] for c in client_classes(b["name"]) if (essence, c) in ESSENCE_TEXT)
                     if name.count("#") != len(values): raise SystemExit(f"{said}: the text {name!r} does not have one # for each value of the client's table")
                     new = iter(values)
                     made = {"id": "essence_" + essence.replace(" ", ""), "name": name, "type": side, "groups": sorted(families), "tags": tags,
@@ -371,6 +378,53 @@ def add_essences(data):
                 mine["ess"].append(entry(level, ti))
                 print(f"  added from the client's table: {said}, {made['name']} ({', '.join(values)}), a modifier that only it gives")
         b["mods"].sort(key=lambda x: (x["type"] != "prefix", -x["tiers"][0]["weight"]))
+    return data
+
+
+# ---- Patch 1.0.1 (23 December 2026) ----
+# Craft of Exile's file is from before it. The values are those of the client's tables of 1.0.1.2.2, which agree line by line with
+# the patch notes: "The values on a number of underperforming offensive jewellery modifiers have been buffed. Existing items can
+# be updated by using a Divine Orb". An item that was not updated still has the old range, so a tier keeps it as "was".
+# By modifier level: (the range before, the range now).
+PATCH_VALUES = {
+    "Amulet": {"#% increased Spell Damage": {1: ("9–14", "14–18"), 16: ("15–20", "19–23"), 33: ("21–26", "24–28"), 46: ("27–32", "29–34"), 60: ("33–38", "35–41"), 75: ("39–45", "42–48")}},
+    "Ring": {f"#% increased {x} Damage": {8: ("8–12", "12–14"), 16: ("13–17", "15–18"), 33: ("18–22", "19–23"), 46: ("23–28", "24–28")} for x in ("Fire", "Cold", "Lightning", "Chaos")},
+}
+# The same notes: "The Cast Speed Modifiers on Rings and Amulets now appear 25% more often." "The increased Fire, Cold, Lightning
+# and Chaos Damage modifiers on Rings can now roll roughly 50% more often." "The Life Regeneration Modifiers on Rings and Amulets
+# now appear 20% less often." The game's own tables hold no weights at all (only whether a modifier can roll), so these three
+# sentences are all there is. The weights of the file are multiplied by them, and the modifier is marked (w101: the factor), so
+# that a plan which rests on one of them says so.
+# How often a modifier appears is not its weight: it also depends on what else can roll. Measured on the pools of item levels 30, 60
+# and 82 with these weights: Cast Speed comes 1.25 to 1.27 times as often among the suffixes and Life Regeneration 0.80 to 0.81
+# times, which is what the notes say. Each of the four kinds of damage comes 1.38 to 1.40 times as often among a ring's prefixes,
+# not 1.5 times: the four grew together, and the pool with them. If the notes mean that each of them appears half as often again,
+# their factor would be about 1.65 (1.63 to 1.68 by item level). Which of the two the notes mean is not known; they say "roughly".
+# The factor here is the plain reading of the number, and a plan that rolls for one of these says how far off that can be.
+# (base, modifier) -> (the weight of its tiers in the file, the factor).
+PATCH_WEIGHTS = {("Ring", "#% increased Cast Speed"): (1000, 1.25), ("Amulet", "#% increased Cast Speed"): (800, 1.25),
+                 **{("Ring", f"#% increased {x} Damage"): (500, 1.5) for x in ("Fire", "Cold", "Lightning", "Chaos")},
+                 ("Ring", "# Life Regeneration per second"): (1000, 0.8), ("Amulet", "# Life Regeneration per second"): (1000, 0.8)}
+
+def patch_1_0_1(data, weights=True):
+    """The values and the weights that patch 1.0.1 changed, on the data as Craft of Exile's file has it. Each is held against what the
+    file had before: if it has something else, the file has moved on and this table has to be looked at again."""
+    for b in data.values():
+        for m in b["mods"]:
+            if m.get("des") or m.get("essOnly"): continue
+            values = PATCH_VALUES.get(b["name"], {}).get(m["name"])
+            for t in m["tiers"] if values else []:
+                if t["ilvl"] not in values: continue
+                old, new = (m["name"].replace("#", v) for v in values[t["ilvl"]])
+                if t["val"] == old: print(f"  patch 1.0.1: {m['name']} on {b['name']}, level {t['ilvl']}: {new!r}, was {old!r}")
+                elif t["val"] != new: raise SystemExit(f"{m['name']} on {b['name']}, level {t['ilvl']}: the file has {t['val']!r}, neither the value before patch 1.0.1 nor the one after")
+                t["val"], t["was"] = new, old
+            if values and any(t["ilvl"] not in values and "was" in t for t in m["tiers"]): raise SystemExit(f"{m['name']} on {b['name']}: a tier that the patch did not change has an old value")
+            had, factor = PATCH_WEIGHTS.get((b["name"], m["name"]), (None, None))
+            if not (weights and factor) or m.get("w101") == factor: continue
+            if any(t["weight"] != had for t in m["tiers"]): raise SystemExit(f"{m['name']} on {b['name']}: the file has other weights than {had}, the one before patch 1.0.1: take it out of PATCH_WEIGHTS if the file has caught up")
+            for t in m["tiers"]: t["weight"] = round(had * factor)
+            m["w101"] = factor; print(f"  patch 1.0.1: {m['name']} on {b['name']} rolls {factor} times as often: weight {round(had * factor)}, was {had}")
     return data
 
 
@@ -452,6 +506,7 @@ if __name__ == "__main__":
         except Exception as e:
             print("Time-Lost fetch skipped:", e)
     add_emotions(data)
+    patch_1_0_1(data)
     fix_essences(data)
     add_essences(data)
     as_of = args.as_of or datetime.date.today().isoformat()

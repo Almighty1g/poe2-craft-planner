@@ -75,7 +75,7 @@ test('an essence above the item\'s level: planned, marked on its card, and gone 
   const card = cards.find(c => /Use Essence of the Body 9\.1 ex/.test(c));
   assert.match(card, /⚠ Not confirmed in game: that Essence of the Body works on an item whose level is too low for its mod\. One player saw a Greater Essence do that in patch 0\.5\. To plan without it, untick “Allow essences above my item's level”\./);
   assert.equal(cards.filter(c => /Not confirmed/.test(c)).length, 1, 'the Orb of Transmutation and the fresh base rest on nothing');
-  near(view.plan.expected, 9.639925925925926, 'the review document\'s worked example');
+  near(view.plan.expected, 9.633188405797101, 'the review document\'s worked example');
   const none = E.solverForPage(Object.assign(C, {essencesBelowLevel: false}), {trials: 0}); assert.equal(none.plan.ok, false);
 });
 
@@ -149,7 +149,7 @@ test('levels are told where another one needs another step, also when the plan d
 
 test('the heading claims the cheapest plan only where that is proven; else the answer says why not, and below which cost there is none', () => {
   const {V, view} = solved('Omen of Whittling'), say = (plan, longer) => text(V.planViewHTML({...view, plan: {...view.plan, ...plan}}, {startPrice: 5000, finish: true, longer})), omen = more => ({searched: true, atBest: 87047, lines: 4, ...more});
-  assert.match(say({}, true), /^Best plan found for this craft .* A cheaper plan may exist, but none below 87,047 ex by the planner's averages\. You can see more of the mod levels on your item than this plan goes by\./); assert.doesNotMatch(say({}, true), /⚠ A cheaper|Search longer/, 'more time would not help');
+  assert.match(say({}, true), /^Best plan found for this craft .* A cheaper plan may exist, but none below 86,889 ex by the planner's averages\. You can see more of the mod levels on your item than this plan goes by\./);      // (87,047 ex before the weights of patch 1.0.1) assert.doesNotMatch(say({}, true), /⚠ A cheaper|Search longer/, 'more time would not help');
   assert.match(say({provenCheapest: true}), /^Cheapest plan for this craft .* Cheapest goes by the planner's averages\. You see the very mods on your item, so at times you can do a little better\./); assert.doesNotMatch(say({provenCheapest: true}).split('After every step')[0], /cheaper plan may exist/);
   for (const more of [{oddsBasis: 'placeholder'}, {guessedPrices: ['Chaos Orb'], reliable: false}]) assert.match(say({provenCheapest: true, ...more}), /^Best plan found for this craft /, 'proven with odds or prices that nobody knows');
   // Cut short: the reason at the top, and more time where the page can give it.

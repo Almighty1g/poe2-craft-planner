@@ -46,7 +46,9 @@ function askRead(source,about){
       // that the game's text names, fractured, crafted or desecrated as the text says. Nothing is asked.
       if(!found.length && entry.side){ put("other",[{side:entry.side,unknown:true,fractured:!!fractured,crafted:!!crafted,desecrated:!!entry.desecrated,name:entry.text}]); continue; }
       if(!found.length) return stop("One mod is new to the planner",`It doesn't know ${askSaid(entry.text)} on this base, so it can't tell what comes next.`);
-      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.increased?{increased:entry.increased}:{})}), [{m,tiers}]=found, twin=found.length===1&&tiers.length===1?readTwin(base,m,tiers[0],x=>about.targets.some(t=>t.id===x.id && t.type===x.type)):null;
+      // (old: the text has the numbers that the tier had before patch 1.0.1. other: it has numbers that the planner's list does not have at all.)
+      const odd=found.some(x=>x.old)?{old:true}:text.told&&!found.some(x=>x.exact)?{other:true}:{};
+      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.increased?{increased:entry.increased}:{}),...odd}), [{m,tiers}]=found, twin=found.length===1&&tiers.length===1?readTwin(base,m,tiers[0],x=>about.targets.some(t=>t.id===x.id && t.type===x.type)):null;
       if(twin) parts.push({ask:"mod",entry,twin:true,options:[as(twin.m,twin.ti),as(m,tiers[0])]}); else put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
     }
   }
@@ -101,7 +103,8 @@ function askTold(base,{entry,options},about){
   const [o]=options, open=options.length>1; if(o.unrevealed) return `an unrevealed desecrated ${entry.side||"mod"}${open||o.outside||about.conditional?"":", from this plan's bone"}`;
   if(o.unknown) return `${askPlain(entry)} (${[o.side,o.fractured?"fractured":"",o.crafted?"crafted":"",o.desecrated?"desecrated":"","not known to the planner"].filter(Boolean).join(", ")})`;
   if(!o.id) return `${entry.text}${open?"":o.name?` on ${o.name}`:o.other?" on another mod":""}`;
-  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des?"desecrated":"",open||base.jewel?"":`level ${t.ilvl}`].filter(Boolean).join(", ");
+  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des?"desecrated":"",open||base.jewel?"":`level ${t.ilvl}`,
+    o.old&&!open?`the numbers from before patch 1.0.1; a Divine Orb brings ${(ranges=>ranges.length===1?ranges[0]:t.val)(t.val.match(/[\d.]+(?:–[\d.]+)?/g)||[])}`:"",o.other?"the game shows other numbers than the planner has":""].filter(Boolean).join(", ");
   return askPlain(entry)+(more&&` (${more})`);
 }
 // The item as it was read, for the player to see: what counts for the goal, and what else is on it.

@@ -21,7 +21,9 @@ test('one ring, three markets: three different plans, each confirmed by playing 
   for (const [name, low, high, mustUse, mustNotUse] of [
     ['BUILTIN_LIKE', 200, 270, ['Greater Chaos Orb', 'Omen of Dextral Erasure'], ['Orb of Annulment']],
     ['LIVE_LIKE', 1200, 1700, ['Orb of Annulment', 'Perfect Orb of Augmentation'], ['Omen of Dextral Annulment', 'Omen of Sinistral Annulment', 'Omen of Dextral Erasure', 'Omen of Sinistral Erasure']],
-    ['CHEAP_OMENS', 1100, 1500, ['Orb of Annulment', 'Omen of Dextral Annulment'], ['Greater Chaos Orb']],
+    // (With the weights of patch 1.0.1 the ring's pools are larger, and this market's plan also re-rolls with Chaos Orbs and the cheap
+    // Erasure omens for part of the way; before, it used no Chaos Orb of any grade. The three plans still differ in their tools.)
+    ['CHEAP_OMENS', 1100, 1500, ['Orb of Annulment', 'Omen of Dextral Annulment', 'Omen of Sinistral Erasure'], []],
   ]) {
     const E = engineFor(name), C = ringCraft(E), plan = E.solvePlan(C);
     assert.equal(plan.ok, true, name); assert.equal(plan.reliable, true, `${name}: every price is given`);

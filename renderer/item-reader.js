@@ -74,11 +74,16 @@ function readMatches(base,entry,told){
     if(entry.side && m.type!==entry.side) continue;
     const t=texts.find(t=>t.words===readVal(m.name).words || t.words===readVal(m.tiers[0].val).words); if(!t) continue;
     const fits=test=>m.tiers.map((x,i)=>i).filter(i=>{ const r=readVal(m.tiers[i].val).nums; return r.length===t.nums.length && t.nums.every((n,k)=>test(n,r[k])); }), within=(n,r)=>n.v>=r.lo&&n.v<=r.hi;
-    let tiers=told?fits((n,r)=>n.lo===r.lo&&n.hi===r.hi):fits(within); const exact=told&&tiers.length>0;
-    // The game's range is not in the list: the tier it names, where the roll fits that one; else every tier the roll fits.
+    let tiers=told?fits((n,r)=>n.lo===r.lo&&n.hi===r.hi):fits(within), exact=told&&tiers.length>0, old=false;
+    // The range that the tier had before a patch (tier.was: patch 1.0.1 raised some, and "existing items can be updated by using a
+    // Divine Orb", so an item that was not updated still shows it). Such an item is of that tier.
+    if(told && !tiers.length){ const before=m.tiers.map((x,i)=>i).filter(i=>{ const r=m.tiers[i].was?readVal(m.tiers[i].was).nums:[]; return r.length===t.nums.length && r.length>0 && t.nums.every((n,k)=>n.lo===r[k].lo&&n.hi===r[k].hi); });
+      if(before.length){ tiers=before; exact=true; old=true; } }
+    // The game's range is not in the list: the tier it names, where the roll fits that one; else every tier the roll fits. (exact: false
+    // then, and whoever shows the item says that the game has other numbers than the planner.)
     if(!tiers.length && told){ const near=fits(within); tiers=near.includes(entry.tier-1)?[entry.tier-1]:near; }
     if(tiers.length>1 && entry.tier && tiers.includes(entry.tier-1)) tiers=[entry.tier-1];
-    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[],fits:tiers.length>0,exact});
+    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[],fits:tiers.length>0,exact,...(old?{old:true}:{})});
   }
   const made=m=>(m.ess||[]).length>0, close=found.some(x=>x.fits)?found.filter(x=>x.fits):found;
   const kind=close.filter(told?({m})=>!!m.des===entry.desecrated && (entry.crafted?made(m):!m.essOnly):({m})=>(!entry.desecrated||m.des) && (!entry.crafted||made(m)));

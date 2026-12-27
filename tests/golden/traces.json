@@ -7,8 +7,8 @@
   "kinds": {
    "transmute": 2800,
    "regal": 1639,
-   "annul": 294856,
-   "exalt": 294260,
+   "annul": 294903,
+   "exalt": 294347,
    "essence_replace": 198,
    "essence_upgrade": 1161,
    "fracture": 349
@@ -242,19 +242,19 @@
   {
    "seed": 225,
    "craft": "Ring, item level 64, normal, standard; 0 kept, 0 junk, 4 wanted",
-   "steps": 39258,
+   "steps": 39400,
    "kinds": {
     "transmute": 200,
-    "annul": 19443,
+    "annul": 19492,
     "essence_upgrade": 199,
-    "exalt": 19415,
+    "exalt": 19508,
     "regal": 1
    },
    "ends": {
     "censored:action_cap": 188,
     "completed:targets_satisfied": 12
    },
-   "sha256": "2f5f6ee4ad0d268003eafc9b1a87d9f9ccb64ff2add0c5c49d289641a0e9e17f"
+   "sha256": "753346188faddee94c97569f6d5c6446440be125f14076e4faa229a94a503bf1"
   },
   {
    "seed": 231,
@@ -291,18 +291,18 @@
   {
    "seed": 247,
    "craft": "Amulet, item level 75, normal, challenge; 0 kept, 0 junk, 4 wanted",
-   "steps": 38190,
+   "steps": 38182,
    "kinds": {
     "transmute": 200,
     "regal": 200,
-    "annul": 18956,
-    "exalt": 18834
+    "annul": 18954,
+    "exalt": 18828
    },
    "ends": {
     "censored:action_cap": 178,
     "conditional:new_desecration_unknown_odds": 22
    },
-   "sha256": "575136091abd8404fd3c09a3bf3aa745a2a733cf978fe6803cbd62bf5ae042c2"
+   "sha256": "9d957a7a096dff90debbb817d3d74d84c7a779e4d36df7a0d7fe4f0437c5943d"
   },
   {
    "seed": 251,

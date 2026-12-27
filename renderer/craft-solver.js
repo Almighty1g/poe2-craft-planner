@@ -40,6 +40,8 @@ function solverModel(C,opts){
   T.forEach(t=>{ const q=!t.des && quality?quality.tiers.get(t.id+"|"+t.side):null; t.strict=q?q.strict:t.tier; const loose=q && catalysts?q.loose:t.strict;
     if(Math.max(t.strict,loose)!==t.tier){ t.tier=Math.max(t.strict,loose); const at=(base.mods.find(m=>!m.des && m.id===t.id && m.type===t.side)||{tiers:[]}).tiers[t.tier];
       t.flat=Object.assign({},t.flat,{ti:t.tier,tierIdx:t.tier},at?{ilvl:at.ilvl,weight:at.weight,tierLabel:at.t}:{}); } });
+  // (w101: a wanted modifier whose weight the planner changed by what the notes of patch 1.0.1 say, the factor; see build_data.py.)
+  T.forEach(t=>{ const raw=t.des?null:base.mods.find(m=>!m.des && m.id===t.id && m.type===t.side); t.w101=raw&&raw.w101||null; });
   const desWanted=C.desChance!=null?craftDesWanted(C):null, desAt=desWanted?T.findIndex(t=>t.des && t.id===desWanted.id):-1;
   // (The typed chance is taken to be for the reveal as the plan does it: with the lich omen when the modifier belongs
   // to a lord and the item takes that omen.)
@@ -2098,6 +2100,8 @@ function solverUnlike(R,steps){
 //   whittle_level   Omen of Whittling on an item with a wanted crafted or desecrated modifier that could go as well: that it
 //                   counts with its own modifier level; or with a fractured one that may be the lowest: that it is
 //                   passed over
+//   patch_weight    a step that rolls for a wanted modifier whose weight rests on the notes of patch 1.0.1 ("appear 25% more
+//                   often"): the game has no weights to check it against
 function solverUnconfirmed(M,s,a,locks){
   const C=M.C, live=s!==SOLVER_DEAD, side=a.output&&a.output.type;
   // (The Reforge turns one mark after another: this step is about the first of those on the item.)
@@ -2106,7 +2110,19 @@ function solverUnconfirmed(M,s,a,locks){
   return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,a.kind==="quality"?"catalyst_quality":null,
     live && solverWaits(s,a)?"before_reveal":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
-    live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null].filter(Boolean);
+    live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null,
+    live && SOLVER_ROLLS.includes(a.kind) && M.T.some((t,i)=>t.w101 && !s.t[i])?"patch_weight":null].filter(Boolean);
+}
+// The steps that draw a modifier from the pool of what can roll.
+const SOLVER_ROLLS=["transmute","augment","regal","exalt","alch","roll","chaos","reforge"];
+// Said by a plan that rolls for a modifier whose weight the planner took from the notes of patch 1.0.1.
+function patchWeightNote(M){
+  const said={1.25:"appears 25% more often",1.5:"can roll roughly 50% more often",0.8:"appears 20% less often"}, list=M.T.filter(t=>t.w101);
+  return `Patch 1.0.1 weights: ${list.map(t=>`“${t.name}” ${said[t.w101]||`comes ${t.w101} times as often`}`).join("; ")} since patch 1.0.1, by its notes (23 December 2026). `
+    +`The game has no weights to read, so the planner multiplied the weight it had by that much. `
+    // (build_data.py, PATCH_WEIGHTS: measured on the pools, the four kinds of damage come 1.38 to 1.40 times as often with a weight of 1.5 times.)
+    +(list.some(t=>t.w101===1.5)?`The four kinds of damage on a ring grew together, and the pool with them, so with that weight each comes about 40% more often, not 50%; if the notes mean 50% for each, ${list.filter(t=>t.w101===1.5).length>1?"these come":"this one comes"} a little more often still than the planner says. `:"")
+    +`How often a modifier appears is not quite its weight, and the notes give no more than these words: the odds of ${list.length>1?"these mods":"this mod"} are that uncertain.`;
 }
 // A step that changes an item whose desecrated modifier is not revealed yet.
 const solverWaits=(s,a)=>!!(s.u||s.hd) && !["reveal","restart","rebuy","reforge","roll"].includes(a.kind);
@@ -2256,6 +2272,7 @@ function solverCaveats(C,R){
   if(menu.some(a=>a.minLvl>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
   const catalysts=menu.find(a=>a.kind==="quality"); if(catalysts) out.push(qualityNote(C,catalysts));
   const strangers=solverStrangers(C); if(strangers.length) out.push(unknownNote(strangers));
+  if(R.M.T.some(t=>t.w101) && menu.some(a=>SOLVER_ROLLS.includes(a.kind))) out.push(patchWeightNote(R.M));
   const sockets=menu.filter(a=>a.kind==="socket"), free=C.runeSteps?C.runesFixed||[]:[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean);
   if(sockets.length) out.push(runeNote(C,sockets.map(a=>a.rune)));
   // (A rune the craft asks for that is no step of the plan: it has no price, or runes were not to be steps.)

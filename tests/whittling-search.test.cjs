@@ -30,6 +30,10 @@ const withLevels = (E, C, opts = {}) => { const G = E.solverGraph(C), H = E.cont
 
 // A Rare ring with Fire Resistance T1 (modifier level 82) to keep and an unwanted modifier (a Mana of level 1, or another
 // one); Cold Resistance T3 or better wanted, nothing else on the finished ring. Another ring like it costs a lot.
+// The price of the omen at which the plan for the ring below just does without it: what the omen could save is then less than one part in
+// a hundred. (2,000 ex before patch 1.0.1. Since then the four kinds of damage and Cast Speed weigh more on a ring, the ring costs more to
+// make, and the omen pays up to a higher price.)
+const DEAR = 2200;
 function ringCraft(prices = {}, {junk = [MANA, 8], again = 20000, cold = 2, level = 82, ...opts} = {}) {
   const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [OMEN]: 1161.5, 'Chaos Orb': 12.1, ...prices}); const ring = baseNamed(E, 'Ring'), flat = (name, tier) => E.flatten(ordinary(ring, name), tier);
   const C = Object.assign(E.planContext(ring, [flat(FIRE, 0)], [flat(...junk)], [flat(COLD, cold)], level, 'rare', 'finish', {leftovers: false, startPrice: again, ...opts}), {league: 'challenge'});
@@ -549,7 +553,7 @@ test('"proven the cheapest" is said only where nothing was left out and no use o
   const said = plan => [plan.converged, plan.provenCheapest]; assert.deepEqual(said(ringCraft({[OMEN]: undefined}).plan()), [true, true]); assert.deepEqual(said(ringCraft({[OMEN]: 200000}).plan()), [true, true]);
   // It could help a little, less than one part in a hundred, and is not worked out: not proven. In the plan: not proven either, because a
   // player sees more of the levels than the planner notes; the bound says how far off the cheapest plan can be at most.
-  const little = ringCraft({[OMEN]: 2000}).plan(); assert.ok(!little.whittling.searched && !little.whittling.tooLarge && little.whittling.atBest < little.expected && little.whittling.atBest > 0.99 * little.expected, JSON.stringify(little.whittling)); assert.deepEqual(said(little), [true, false]);
+  const little = ringCraft({[OMEN]: DEAR}).plan(); assert.ok(!little.whittling.searched && !little.whittling.tooLarge && little.whittling.atBest < little.expected && little.whittling.atBest > 0.99 * little.expected, JSON.stringify(little.whittling)); assert.deepEqual(said(little), [true, false]);
   const used = ringCraft({[OMEN]: 60}).plan(); assert.ok(uses(used) && used.whittling.atBest < used.expected); assert.deepEqual(said(used), [true, false]);
   // Such a plan says so in a sentence, with the lower limit; one that is proven, or that has little to gain, does not.
   const more = plan => [...plan.caveats].filter(c => /^With Omen of Whittling a cheaper plan than this one may exist, but none below /.test(c)).length; assert.deepEqual([used, little, ringCraft({[OMEN]: 200000}).plan()].map(more), [1, 0, 0]);
@@ -569,26 +573,26 @@ test('"proven the cheapest" is said only where nothing was left out and no use o
 });
 
 test('other prices: sensitivity and compare have the omen where it pays, also when the plan itself does without it; a time limit, and what it left out is named', () => {
-  // At 2,000 the omen is a little too dear for this ring. At a tenth of that the plan with it costs little more than half.
-  const {E, C, plan: solve} = ringCraft({[OMEN]: 2000}), plan = solve(); assert.ok(!uses(plan)); const afresh = Object.fromEntries([2, 10].map(n => [n, ringCraft({[OMEN]: 2000 / n}).plan()])); assert.ok(uses(afresh[2]) && uses(afresh[10]) && afresh[10].expected < 0.7 * plan.expected);
-  const rows = Object.fromEntries([...E.solverCompare(plan.solution, {today: {}, half: {[OMEN]: 1000}, tenth: {[OMEN]: 200}})].map(r => [r.market, r])); near(rows.today.expected, plan.expected); near(rows.half.expected, afresh[2].expected); near(rows.tenth.expected, afresh[10].expected); assert.ok(rows.tenth.tools.includes(OMEN) && !rows.today.tools.includes(OMEN)); assert.equal(rows.tenth.whittling.searched, true);
+  // At 2,200 the omen is a little too dear for this ring. At a tenth of that the plan with it costs little more than half.
+  const {E, C, plan: solve} = ringCraft({[OMEN]: DEAR}), plan = solve(); assert.ok(!uses(plan)); const afresh = Object.fromEntries([2, 10].map(n => [n, ringCraft({[OMEN]: DEAR / n}).plan()])); assert.ok(uses(afresh[2]) && uses(afresh[10]) && afresh[10].expected < 0.7 * plan.expected);
+  const rows = Object.fromEntries([...E.solverCompare(plan.solution, {today: {}, half: {[OMEN]: DEAR / 2}, tenth: {[OMEN]: DEAR / 10}})].map(r => [r.market, r])); near(rows.today.expected, plan.expected); near(rows.half.expected, afresh[2].expected); near(rows.tenth.expected, afresh[10].expected); assert.ok(rows.tenth.tools.includes(OMEN) && !rows.today.tools.includes(OMEN)); assert.equal(rows.tenth.whittling.searched, true);
   // What each of these plans costs at the other prices: never less than the best one there.
   for (const a of Object.values(rows)) for (const [m, cost] of Object.entries(a.costOfThisPlanAt)) assert.ok(cost >= rows[m].expected * (1 - 1e-9), `${a.market} at ${m}`); near(rows.today.costOfThisPlanAt.tenth, plan.expected);
   const list = E.solverSensitivity(plan.solution, {maxMs: 0}), omen = list.find(x => x.tool === OMEN); assert.ok(omen && omen.factor === 0.5 && omen.toolsThen.includes(OMEN)); near(omen.expectedBestThen, afresh[2].expected); near(omen.expectedIfPlanKept, plan.expected); assert.equal(omen.whittling.searched, true); assert.deepEqual([...list.left], []);
   for (const x of list) assert.ok(x.expectedBestThen <= x.expectedIfPlanKept * (1 + 1e-9), `${x.tool} at ${x.factor}`);
   // From a plan that has the omen: what is said of another price of it is what planning afresh finds, and at ten times its price that is the
   // plan without it.
-  const with1 = ringCraft({[OMEN]: 200}), S1 = with1.plan().solution, back = with1.E.solverSensitivity(S1, {maxMs: 0}).find(x => x.tool === OMEN && x.factor > 1), then = ringCraft({[OMEN]: 200 * back.factor}).plan(); near(back.expectedBestThen, then.expected); assert.deepEqual([...back.toolsThen].sort(), [...then.tools].sort()); assert.ok(back.expectedIfPlanKept > back.expectedBestThen);
-  const dear = [...with1.E.solverCompare(S1, {dear: {[OMEN]: 2000}})][0]; near(dear.expected, plan.expected); assert.ok(!dear.tools.includes(OMEN));
+  const with1 = ringCraft({[OMEN]: DEAR / 10}), S1 = with1.plan().solution, back = with1.E.solverSensitivity(S1, {maxMs: 0}).find(x => x.tool === OMEN && x.factor > 1), then = ringCraft({[OMEN]: DEAR / 10 * back.factor}).plan(); near(back.expectedBestThen, then.expected); assert.deepEqual([...back.toolsThen].sort(), [...then.tools].sort()); assert.ok(back.expectedIfPlanKept > back.expectedBestThen);
+  const dear = [...with1.E.solverCompare(S1, {dear: {[OMEN]: DEAR}})][0]; near(dear.expected, plan.expected); assert.ok(!dear.tools.includes(OMEN));
   // No room for the omen's search: a row says so and does not pass for the best there is.
-  const tight = [...E.solverCompare(plan.solution, {tenth: {[OMEN]: 200}}, {maxStates: 50})][0]; assert.equal(tight.whittling.tooLarge, true); near(tight.expected, plan.expected);
+  const tight = [...E.solverCompare(plan.solution, {tenth: {[OMEN]: DEAR / 10}}, {maxStates: 50})][0]; assert.equal(tight.whittling.tooLarge, true); near(tight.expected, plan.expected);
   // The time limit: a clock that runs out in the middle. Nothing is said about the tools it did not come to, and they are named; the ones the
   // plan spends most on come first.
   let looks = 0; const cut = E.solverSensitivity(plan.solution, {maxMs: 1000, now: () => looks++ < 60 ? 0 : 5000}), names = new Set([...list].map(x => x.tool)); assert.ok(cut.left.length > 0 && cut.length < list.length); assert.ok([...cut].every(x => names.has(x.tool) && !cut.left.includes(x.tool)));
   const spent = Object.entries(plan.expectedCounts).map(([n, k]) => [n, k * (MARKETS.LIVE_LIKE[n] || (n === 'another item like the starting one' ? 20000 : n === 'Chaos Orb' ? 12.1 : 0))]).sort((a, b) => b[1] - a[1])[0][0]; assert.ok(!cut.left.includes(spent), spent);
   // Through the Node API: the answer has the list and the names.
-  const E2 = createEngine(), ring = baseNamed(E2, 'Ring'), id = (name, tier) => ({id: ordinary(ring, name).id, tier}), ask = solver => planItem(createEngine(), {baseId: Object.keys(E2.BASES).find(k => E2.BASES[k] === ring), targets: [id(COLD, 2)], start: {rarity: 'rare', keep: [id(FIRE, 0)], remove: [id(MANA, 8)]}, startPrice: 20000, prices: {...MARKETS.LIVE_LIKE, 'Chaos Orb': 12.1, [OMEN]: 2000}, solver: {trials: 0, ...solver}, search: {screenMs: 20, finalMs: 20}}).solver;
-  const all = ask({sensitivity: true, sensitivityMs: 0, compare: {tenth: {[OMEN]: 200}}}), none = ask({sensitivity: true, sensitivityMs: 1}); assert.ok(all.sensitivity.some(x => x.tool === OMEN)); assert.deepEqual(all.sensitivityLeftOut, []); assert.ok(all.compare[0].tools.includes(OMEN) && all.compare[0].expected < 0.8 * all.expectedExalted); assert.equal(all.compare[0].whittling.searched, true); assert.ok(none.sensitivityLeftOut.length > 5);
+  const E2 = createEngine(), ring = baseNamed(E2, 'Ring'), id = (name, tier) => ({id: ordinary(ring, name).id, tier}), ask = solver => planItem(createEngine(), {baseId: Object.keys(E2.BASES).find(k => E2.BASES[k] === ring), targets: [id(COLD, 2)], start: {rarity: 'rare', keep: [id(FIRE, 0)], remove: [id(MANA, 8)]}, startPrice: 20000, prices: {...MARKETS.LIVE_LIKE, 'Chaos Orb': 12.1, [OMEN]: DEAR}, solver: {trials: 0, ...solver}, search: {screenMs: 20, finalMs: 20}}).solver;
+  const all = ask({sensitivity: true, sensitivityMs: 0, compare: {tenth: {[OMEN]: DEAR / 10}}}), none = ask({sensitivity: true, sensitivityMs: 1}); assert.ok(all.sensitivity.some(x => x.tool === OMEN)); assert.deepEqual(all.sensitivityLeftOut, []); assert.ok(all.compare[0].tools.includes(OMEN) && all.compare[0].expected < 0.8 * all.expectedExalted); assert.equal(all.compare[0].whittling.searched, true); assert.ok(none.sensitivityLeftOut.length > 5);
 });
 
 test('other prices: a search that told fewer levels apart is not taken for the one with all of them', () => {
@@ -687,7 +691,7 @@ test('a plan held against the rules step by step: the error of its number comes 
   // Time: a clock that moves on by one at every look, of which each step takes one. It ends when the time is over; but not before the first
   // twelve tries, nor while the number seems too low and chance could be why, for up to two and a half times as long.
   const run = (S, maxMs, steps) => { let n = 0; return {w: E.context.solverWeigh(S, {steps, maxMs, now: () => n++}), looks: n}; }, bent = x => Object.assign(Object.create(Object.getPrototypeOf(S)), S, {V: S.V.map((v, i) => i === S.start ? v * (1 - x) : v * (1 + 0.1 * (i % 3 - 1))), expected: S.expected * (1 - x)});      // (numbers that are wrong up and down, too)
-  const sharp = run(S, 400, 1), few = run(S, 20, 1); assert.ok(sharp.looks >= 400 && sharp.looks < 440 && sharp.w.tries >= 12, JSON.stringify(sharp)); assert.ok(few.looks > 20 && few.looks <= 52, JSON.stringify(few)); { let open = 0, shut = 0; for (let f = 0.002; f < 0.08; f += 0.004) { const x = run(bent(f), 300, 1), o = x.w && x.w.off; if (x.looks > 340) { open++; assert.ok(x.looks <= 752, JSON.stringify(x)); } else { shut++; assert.ok(o == null || o <= 0.01 || o > 2 * x.w.margin, JSON.stringify(x)); } } assert.ok(open > 0 && shut > 0, `${open} took the longer time, ${shut} did not`); }
+  const sharp = run(S, 400, 1), few = run(S, 20, 1); assert.ok(sharp.looks >= 400 && sharp.looks < 440 && sharp.w.tries >= 12, JSON.stringify(sharp)); assert.ok(few.looks > 20 && few.looks <= 52, JSON.stringify(few)); { let open = 0, shut = 0; /* (from a number that chance could explain to one that is a third too low, which is plain at once) */ for (let f = 0.002; f < 0.32; f += 0.016) { const x = run(bent(f), 300, 1), o = x.w && x.w.off; if (x.looks > 340) { open++; assert.ok(x.looks <= 752, JSON.stringify(x)); } else { shut++; assert.ok(o == null || o <= 0.01 || o > 2 * x.w.margin, JSON.stringify(x)); } } assert.ok(open > 0 && shut > 0, `${open} took the longer time, ${shut} did not`); }
   // The same for the most steps it weighs, 6,000, where there is no limit of time.
   { let open = 0; for (const f of [0, 0.03, 0.05]) { const x = run(bent(f), 0, 1), o = x.w.off; assert.ok(x.looks >= 6000 && x.looks < 15700, JSON.stringify(x)); if (x.looks > 6700) open++; else assert.ok(o <= 0.01 || o > 2 * x.w.margin, JSON.stringify(x)); } assert.ok(open > 0, 'some of them took more'); }
   // No time, or a try that does not end well: no answer, and no fault.

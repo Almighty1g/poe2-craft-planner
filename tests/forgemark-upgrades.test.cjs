@@ -136,8 +136,9 @@ test('the mark first: it lifts Life past the ring\'s level and locks it, and eve
     // By hand. After the Reforge the ring has a fractured Life and one other modifier. A Chaos Orb takes that one (it is the
     // only one it can take) and adds one from everything that rolls beside Life: always the same pool, whatever it took.
     const pool = ring.mods.filter(m => !m.des && !m.essOnly && m.name !== LIFE), weight = list => list.flatMap(m => m.tiers).filter(t => t.ilvl <= 30).reduce((n, t) => n + t.weight, 0), hit = weight([ordinary(ring, COLD)]);
-    assert.deepEqual([weight(pool), hit], [67500, 3000]); near(plan.expected, 5 + 1 * 67500 / 3000, 'the oil, and 22.5 Chaos Orbs');
-    assert.deepEqual([...plan.tools].sort(), ['Chaos Orb', OIL]); near(plan.expectedCounts['Chaos Orb'], 22.5); near(plan.expectedCounts[OIL], 1);
+    // (69,000 since patch 1.0.1; it was 67,500 before the four kinds of damage and Cast Speed came to weigh more and Life Regeneration less.)
+    assert.deepEqual([weight(pool), hit], [69000, 3000]); near(plan.expected, 5 + 1 * 69000 / 3000, 'the oil, and 23 Chaos Orbs');
+    assert.deepEqual([...plan.tools].sort(), ['Chaos Orb', OIL]); near(plan.expectedCounts['Chaos Orb'], 23); near(plan.expectedCounts[OIL], 1);
     assert.deepEqual([...plan.steps].slice(0, 3).map(s => s.kind), ['mark', 'reforge', 'chaos']);
     assert.equal(plan.steps[0].step, want === 3 ? `${OIL} on the tier just below +60–79 to maximum Life` : `${OIL} on +40–59 to maximum Life`);
     // The Chaos Orb first, and the plan's own steps from there on: it can take Life, and a ring without it is bought again.

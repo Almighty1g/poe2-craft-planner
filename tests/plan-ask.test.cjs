@@ -220,7 +220,7 @@ test('only what the text leaves open is asked, only where it matters, and one an
   const r = ringOf(), open = (mods, name) => r.paste(ringItem(r.E, mods).replace(new RegExp(`\\(Tier: \\d+\\)([^\\n]*\\n\\+)\\d+\\(\\d+-\\d+\\)(% to ${name} Resistance)`), '$19999(1-2)$2'));
   const cold = await open([[LIFE, 2], [COLD, 2]], 'Cold'); assert.equal(cold.parts[cold.question].ask, 'mod'); assert.match(r.V.askQuestion(cold, r.about).text, /^Which tier is “\+9999\(1-2\)% to Cold Resistance”\? Hold Alt over the item in the game to see it\.$/); assert.match(r.V.askQuestion(cold, r.about).labels[2], /^T3: \+31–35% to Cold Resistance$/);
   assert.equal((await r.pick(cold, 2)).answer.done, true); assert.ok(!(await r.pick(cold, 5)).answer.done);
-  const lost = await open([[LIFE, 2], [COLD, 7, {fractured: true}], [FIRE, 5]], 'Fire'); assert.ok(r.tried.at(-1) > 3); assert.equal(lost.question, undefined); assert.match(text(r.V.askHTML(lost, r.about, true)), /^Start over: .*Also on it: .*\+9999% to Fire Resistance \(tier not clear\)/, 'not asked, and not made out to be known');
+  const lost = await open([[LIFE, 2], [COLD, 7, {fractured: true}], [FIRE, 5]], 'Fire'); assert.ok(r.tried.at(-1) > 3); assert.equal(lost.question, undefined); assert.match(text(r.V.askHTML(lost, r.about, true)), /^Start over: .*Also on it: .*\+9999% to Fire Resistance \(tier not clear, the game shows other numbers than the planner has\)/, 'not asked, and not made out to be known');
 });
 
 test('a mark whose side or whose mod is not told, and a wand of a kind that is not known', async () => {
