@@ -491,3 +491,15 @@ test('a new Penumbra Ring on the Custom tab: five prefixes can be asked for, and
   // A plain ring is as it was.
   assert.match(ask('', prefixes.slice(0, 4)).warn, /^A Rare item can have at most 3 prefixes\./); const three = ask('', [...prefixes.slice(0, 3), ...suffixes]); assert.equal(three.warn, ''); assert.equal(three.C.baseType, null); assert.equal(three.C.cap, 3);
 });
+
+test('"Plan from this item" takes which base the item is from the item: a Penumbra Ring pasted into a plain ring\'s plan is planned as one', () => {
+  const RING = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Ring'), life = byName(RING, '+# to maximum Life'), fire = byName(RING, '+#% to Fire Resistance');
+  // The last plan was for a plain ring: Life and Fire Resistance.
+  const h = loadUI(); h.UI.planned({version: 2, base: RING, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 4}, {id: fire, ti: 4}]}); h.UI.askFinish(REAL.penumbra);
+  assert.equal(h.context.mode, 'finish'); assert.equal(h.element('#basekind').value, 'Penumbra Ring'); assert.equal(h.element('#ilvl').value, '79');
+  // Its five prefixes are set to go but for the fractured ones, and the two wanted mods are to add: for this ring, of which the page knows that it holds five and one.
+  assert.deepEqual(['5048', '5045', '5047', '5046', '5057'].map(id => h.row(id).role.value), ['keep', 'junk', 'junk', 'junk', 'junk']); assert.deepEqual([h.row(life).role.value, h.row(fire).role.value], ['add', 'add']);
+  h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1); assert.equal(h.calls[0].baseType, 'Penumbra Ring'); assert.equal(h.calls[0].start.mods.filter(m => m.type === 'prefix').length, 5);
+  // The other way round: the last plan was for a Penumbra Ring, and a plain ring is pasted.
+  const g = loadUI(); g.UI.planned({version: 2, base: RING, kind: 'Penumbra Ring', mode: 'custom', ilvl: 82, picks: [{id: life, ti: 4}]}); g.UI.askFinish(REAL.ring); assert.equal(g.element('#basekind').value, '');
+});

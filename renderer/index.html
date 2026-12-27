@@ -1295,6 +1295,8 @@ out.addEventListener("click",e=>{
 function askFinish(source){
   const goal=lastPlanned.ctx.craft, item=readItem(source), {ids,sure}=readBases(item), role=id=>modcols.querySelector(`select.rolesel[data-id="${id}"]`), tier=id=>modcols.querySelector(`select.tiersel[data-id="${id}"]`);
   if(!applyCraft(Object.assign({},goal,{base:ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
+  // (Which base of its class the item is, a Penumbra Ring or a plain one, is the item's to say and not the old plan's.)
+  { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
   importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true}));
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
   modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
