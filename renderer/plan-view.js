@@ -92,7 +92,8 @@ function planDraw(M,s,step,st,seen,goes,id){
 // each; on, the one that a Forgemark goes on.
 function planStepFor(kept,item){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
-  const real=item.mods.map((x,k)=>x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
+  // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
+  const real=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
   // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
   const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   // (A rune that the plan takes to be in every item is no news to it.)
@@ -120,7 +121,11 @@ function planStepFor(kept,item){
     if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...told(true)};
   }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
-  const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null; if(!own || step.kind==="mark"&&!on) return {outside:"unknown",position};
+  // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
+  // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
+  const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null;
+  const stranger=real.findIndex(m=>m.unknown && String(m.id).indexOf(UNKNOWN_MOD)===0 && !m.crafted && !m.des && (m.fractured?!M.leftovers:!M.btypes.some(b=>b.flag==="x" && b.side===m.type)));
+  if(!own || step.kind==="mark"&&!on) return stranger>=0?{outside:"stranger",by:stranger,position}:{outside:"unknown",position};
   const off=exact||x.dead?[]:odd.map(by=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([real[by]],t)))})).filter(o=>o.blocks.length);
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
   const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
@@ -156,6 +161,8 @@ function pvExtras(p,named,short){
   for(const side of ["prefix","suffix"]){
     const o=p.others[side], kinds=["crafted","desecrated","fractured"].filter(k=>o[k]), n=o.plain+kinds.reduce((sum,k)=>sum+o[k],0);
     if(n) out.push(`${n} other ${side}${n>1?"es":""}${kinds.length?` (${n===1?kinds[0]:pvJoin(kinds.map(k=>o[k]+" "+k))})`:""}`);
+    // (One that the planner doesn't know and that can go. A fractured, crafted or desecrated one is among the others above.)
+    if(o.unknown) out.push(o.unknown>1?`${o.unknown} ${side}es that the planner doesn't know`:`1 ${side} that the planner doesn't know`);
   }
   return out.length?pvJoin(out):"nothing else";
 }

@@ -26,7 +26,9 @@ function readItem(text){
     if(ruled(line)){ open=null; continue; }
     if(brace){
       const words=brace[1].split(" — ")[0], side=(/\b(Prefix|Suffix) Modifier\b/.exec(words)||[])[1], kind=words.split(/\b(?:Prefix|Suffix) Modifier\b/)[0];
-      open=side?{lines:[],side:side.toLowerCase(),tier:+(/\bTier: (\d+)/.exec(words)||[])[1]||null,crafted:/\bCrafted\b/.test(kind),fractured:/\bFractured\b/.test(kind),desecrated:/\bDesecrated\b/.test(kind)}:{skip:true}; if(side) mods.push(open); continue;
+      // (" — 20% Increased" at the end: the item's quality acts on this modifier, by that much. The numbers under it are the roll without it.)
+      open=side?{lines:[],side:side.toLowerCase(),tier:+(/\bTier: (\d+)/.exec(words)||[])[1]||null,crafted:/\bCrafted\b/.test(kind),fractured:/\bFractured\b/.test(kind),desecrated:/\bDesecrated\b/.test(kind),
+        increased:+(/ — (\d{1,3})% Increased$/.exec(brace[1])||[])[1]||0}:{skip:true}; if(side) mods.push(open); continue;
     }
     let bare=line.replace(/\s+— Unscalable Value$/,""), note; const flags={};
     while((note=/\s*\((fractured|crafted|desecrated|implicit|rune|enchant)\)\s*$/i.exec(bare))){ flags[note[1].toLowerCase()]=true; bare=bare.slice(0,note.index).trim(); }

@@ -26,7 +26,7 @@ function judge(E, plan) {
   // Some modifiers are in the planner's list twice, as one that rolls and as one that an essence gives. In the game they are the same, so an
   // item that has the other entry has what was asked for: where the plan knows such an item, that is what it has to go by.
   const raw = m => C.base.mods.find(x => x.id === m.id && x.type === m.type), twin = m => {
-    if (m.des || m.mark || m.unrevealed || M.T.some(t => t.id === m.id && t.side === m.type)) return m; const {val} = raw(m).tiers[m.ti];
+    if (m.des || m.mark || m.unrevealed || m.unknown || M.T.some(t => t.id === m.id && t.side === m.type)) return m; const {val} = raw(m).tiers[m.ti];
     for (const t of M.T) if (!t.des && t.side === m.type) { const at = raw(t.flat).tiers.findIndex(x => x.val === val); if (at >= 0) return E.sMod(raw(t.flat), at, {crafted: !!m.crafted, fractured: !!m.fractured}); } return m;
   };
   // An item with quality on it that is not finished with it: the plan goes by the item without the quality, and says that it was not counted.
@@ -91,7 +91,8 @@ async function pasteAlong(E, C, plan, {seed = 1, moves = 300, wrong = 0, what = 
   let item = E.craftStart(X), shown = null, bone = null, strayed = false; const fresh = () => { item = E.craftStart(X); shown = bone = null; strayed = false; };
   for (let n = 0; n < moves; n++) {
     // A reveal that missed: any desecrated modifier that the rules let on this item. It stays the same one until it is gone.
-    const hole = item.mods.find(m => m.unknown), as = m => ({...item, mods: item.mods.map(x => x === hole ? E.sMod(m, 0) : x)}), fits = m => m.type === hole.type && !E.simStateError(as(m), E.context.itemCap(X, item));
+    // (Not a modifier that the planner does not know, unknownMod: that one is on the item as the line it was read from.)
+    const hole = item.mods.find(m => m.unknown && m.des && !/^unknown:/.test(m.id)), as = m => ({...item, mods: item.mods.map(x => x === hole ? E.sMod(m, 0) : x)}), fits = m => m.type === hole.type && !E.simStateError(as(m), E.context.itemCap(X, item));
     if (!hole) shown = null; else if (!shown || !fits(shown)) shown = pick(R, desecrated.filter(fits)) || null;
     const real = hole && shown ? as(shown) : item, a = E.solverNextAction(X, J.policy, item);
     // Never in a player's hand: half an Orb of Alchemy, or the inside of a Reforge (the rules take no Forgemark beside a fractured mod).

@@ -277,6 +277,22 @@ text of the game says). Where a craft asks for both runes and the item has one s
 if the goal can be met with it, else the other, and names the one it leaves out. Both runes in one item are **not confirmed in
 game**, whether the plan sockets them or takes them to be there: a sentence says so, and the step carries the code `two_runes`.
 
+A modifier that the planner does not know (a line of a pasted item that is in no list of its base) stays on the item as an
+unnamed modifier: it holds its place on its side and is fractured, crafted or desecrated as the item's text says. Nothing is asked
+of the player. Its level, its group and its tags are not known, so:
+- a fractured one never leaves. It is an extra modifier that stays for good, and the page plans with extra modifiers allowed
+  for it and says so ("This mod is fractured, so it stays: …"). The engine itself calls such an item unfinishable where nothing
+  else may stay;
+- one that is not fractured can be removed like any other. Omen of Whittling is not a step while it is on the item: the omen
+  takes the modifier with the lowest level;
+- it is taken to be in no other modifier's way, and it is left out of the odds. That can only make a wanted modifier a little
+  likelier than stated. But if it is of the same kind as a wanted modifier, the game never adds that one while it is there, and the
+  plan would spend without end: the plan's note says so (it starts "Unknown mod:"), and what to make of many tries without a hit.
+In the item it is `E.unknownMod(side, {fractured, crafted, des, name}, n)`; a craft takes them as `opts.others` of
+`E.planContext`, `planItem` as `start.unknown: [{side, fractured, crafted, desecrated, text}]`, and a position counts one that
+can go under `others[side].unknown`. An item with an unrevealed desecrated modifier or a Forgemark is not planned from: the page
+says to reveal it or to reforge it first.
+
 Quality on rings and amulets is part of the search in a craft that asks for a modifier by value. Thirteen catalysts each add
 quality that makes one kind of modifier larger (Life, Mana, Defence, Physical, Fire, Cold, Lightning, Chaos, Attack, Caster, Speed,
 Attribute, Minion: the game's own table), up to 20%, or 40% with "+20% to Maximum Quality" (Essence of the Breach) on the item. So a

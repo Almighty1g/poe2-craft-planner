@@ -175,6 +175,42 @@ test('one that can go: the plan never uses the omen while it is on the item, rem
   }
 });
 
+// ---------- the page's side: "paste your item, get the next step" on a plan that was made from such an item ----------
+const {page} = require('./support/page-kit.cjs'), {asker, pasteAlong} = require('./support/paste-along.cjs'), {itemText, REAL} = require('./support/item-text.cjs');
+const pageEngine = () => { const E = page(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Omen of Whittling': 30}, {orb: 1, omen: 40, ess: 6, bone: 3, rune: 60, mark: 20}); return E; };
+const words = (V, r, about) => V.askHTML(r, about, true).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+
+test('paste the owner\'s ring into the plan that was made from it: the step for that very ring, with the unknown suffix named as what it is; and along the whole plan', async () => {
+  const E = pageEngine(), V = E.context.V, {C} = theRing(E, {change: true, leftovers: true, startPrice: 5000}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason);
+  const p = asker(E, C, plan), read = await p.paste(REAL.ring); assert.equal(read.problem, undefined, read.problem); assert.equal(read.question, undefined, 'nothing is asked');
+  assert.equal(read.answer.step, plan.steps[0].step); assert.equal(read.answer.id, plan.steps[0].id); const said = words(V, read, p.about);
+  assert.match(said, /^Use Greater Chaos Orb with Omen of Whittling/); assert.match(said, /The omen makes the orb take the mod with the lowest level\. On your item that is “18% increased Rarity of Items found” \(level 40\)\./);
+  assert.match(said, /Read from your item: Rare item\. Yours: .*Also on it: .*Enemies in your Storms have -23% to all Elemental Resistances \(suffix, fractured, not known to the planner\)/);
+  // The plan's own card for the starting item counts it among the others, as a fractured suffix.
+  assert.match(V.planViewHTML({plan, sim: null, check: null}, {startPrice: 5000, finish: true}).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '), /Also on it: #% increased Rarity of Items found \(marked to remove\) and 1 other suffix \(fractured/);
+  // Played along: every ring that the plan comes to is written as the game writes it, pasted, and gets the plan's own step.
+  const seen = await pasteAlong(E, C, plan, {seed: SHIFT + 5, moves: 300, what: 'the owner\'s ring'}); assert.ok(seen.items > 30 && seen.completed > 0 && seen.omen > 0, JSON.stringify(seen));
+  // The ring as it is when everything on it is wanted: finished.
+  const kept = theRing(E, {leftovers: true}).C, done = V.planForPage(kept, {maxMs: 0, simMs: 0, trials: 0}).plan;
+  if (done.ok) { const r = await asker(E, kept, done).paste(REAL.ring); assert.equal(r.answer.done, true); }
+  // A plan that was not made for an item with such a mod has no step for it, says why, and offers a plan from the item.
+  const fresh = Object.assign(E.planContext(named(E, 'Ring'), [], [], [E.flatten(mod(named(E, 'Ring'), FIRE, 'suffix'), 3)], 80, 'normal', 'custom', {leftovers: true, basePrice: 1}), {league: 'challenge'}), q = asker(E, fresh, V.planForPage(fresh, {maxMs: 0, simMs: 0, trials: 0}).plan);
+  const loose = await q.paste(itemText(named(E, 'Ring'), {rarity: 'rare', mods: [E.unknownMod('suffix', {name: 'a line of 5(1-9) things'}, 0)]}, 80, prng(3)));
+  assert.equal(loose.answer.outside, 'stranger'); assert.match(words(V, loose, q.about), /^This plan has no step for your item It has a mod that the planner doesn't know, “a line of 5 things”, and this plan was not made for an item with it\. A new plan from this item keeps that mod as it is\. Plan from this item/);
+});
+
+test('a plan from an item with a mod that can go, pasted along with a player who strays: the card names it, and no step is the omen while it is on', async () => {
+  const E = pageEngine(), V = E.context.V, ring = named(E, 'Ring'), fire = mod(ring, FIRE, 'suffix'), life = mod(ring, LIFE, 'prefix'), cold = mod(ring, COLD, 'suffix');
+  for (const leftovers of [true, false]) {
+    const C = Object.assign(E.planContext(ring, [E.flatten(life, 4)], [E.flatten(cold, 6)], [E.flatten(fire, 3)], 80, 'rare', 'finish', {others: [{type: 'suffix', name: 'a line of 5(1-9) things'}], leftovers, startPrice: 30}), {league: 'challenge'});
+    const {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason);
+    const cards = V.planViewHTML({plan, sim: null, check: null}, {startPrice: 30, finish: true}).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+    assert.match(cards, /1 suffix that the planner doesn't know/); assert.match(cards, /Unknown mod: your item has a mod that the planner does not know: “a line of 5 things”/); assert.doesNotMatch(cards, /undefined|NaN|\[object/);
+    const seen = await pasteAlong(E, C, plan, {seed: SHIFT + 7, moves: 300, wrong: 0.15, what: `extras ${leftovers ? 'may' : 'may not'} stay`}); assert.ok(seen.items > 30 && seen.completed > 0, JSON.stringify(seen));
+    const p = asker(E, C, plan), first = await p.paste(itemText(ring, E.craftStart(C), 80, prng(4))); assert.equal(first.answer.id, plan.steps[0].id); assert.doesNotMatch(first.answer.step, /Whittling/);
+    assert.match(words(V, first, p.about), /Also on it: .*a line of 5 things \(suffix, not known to the planner\)/);
+  }
+});
 
 test('through the Node entry point: start.unknown, with the plan worked out per craft as the answer', () => {
   const {planItem} = require('../engine.cjs'), E = engine(), ring = named(E, 'Ring'), baseId = Object.keys(E.BASES).find(k => E.BASES[k] === ring), id = (name, side, des) => mod(ring, name, side, des).id;

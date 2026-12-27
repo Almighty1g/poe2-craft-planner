@@ -41,7 +41,11 @@ function askRead(source,about){
       return {side:t.type,mark:"upgrading",name:`the one for ${t.name}`,label:`${tiers[ti].val} (${tiers[ti].t})${ti?" or a better tier":""}`,keeps:{id:t.id,ti}}; }).concat({side:sides[0],mark:"upgrading",other:true,label:"Another one, or a lower tier"}));
     else if(entry.mark) put("side",sides.map(side=>({side,mark:entry.mark})));
     else {
-      const found=readMatches(base,entry,text.told); if(!found.length) return stop("One mod is new to the planner",`It doesn't know ${askSaid(entry.text)} on this base, so it can't tell what comes next.`);
+      const found=readMatches(base,entry,text.told);
+      // A line that is in no list of this base: a mod that the planner doesn't know. It stays on the item as that (unknownMod), on the side
+      // that the game's text names, fractured, crafted or desecrated as the text says. Nothing is asked.
+      if(!found.length && entry.side){ put("other",[{side:entry.side,unknown:true,fractured:!!fractured,crafted:!!crafted,desecrated:!!entry.desecrated,name:entry.text}]); continue; }
+      if(!found.length) return stop("One mod is new to the planner",`It doesn't know ${askSaid(entry.text)} on this base, so it can't tell what comes next.`);
       const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured}), [{m,tiers}]=found, twin=found.length===1&&tiers.length===1?readTwin(base,m,tiers[0],x=>about.targets.some(t=>t.id===x.id && t.type===x.type)):null;
       if(twin) parts.push({ask:"mod",entry,twin:true,options:[as(twin.m,twin.ti),as(m,tiers[0])]}); else put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
     }
@@ -95,6 +99,7 @@ const askPlain=entry=>entry.text.replace(/(\d)\([^)]*\)/g,"$1");
 // (What is still open here makes no difference to the answer; it is not made out to be known.)
 function askTold(base,{entry,options},about){
   const [o]=options, open=options.length>1; if(o.unrevealed) return `an unrevealed desecrated ${entry.side||"mod"}${open||o.outside||about.conditional?"":", from this plan's bone"}`;
+  if(o.unknown) return `${askPlain(entry)} (${[o.side,o.fractured?"fractured":"",o.crafted?"crafted":"",o.desecrated?"desecrated":"","not known to the planner"].filter(Boolean).join(", ")})`;
   if(!o.id) return `${entry.text}${open?"":o.name?` on ${o.name}`:o.other?" on another mod":""}`;
   const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des?"desecrated":"",open||base.jewel?"":`level ${t.ilvl}`].filter(Boolean).join(", ");
   return askPlain(entry)+(more&&` (${more})`);
@@ -136,7 +141,8 @@ function askSays(read,about,more=""){
       :`Your item has ${has} on it already. The plan doesn't count it, and its cost is with all the catalysts: what a step leaves of the quality on an item is not documented.`)))+more;
   if(a.outside==="reveal") return askCard("Reveal the desecrated mod first",line("That costs nothing at the Well of Souls, and before it nobody can say what the mod is. Then copy the item again and paste it here.","")+more);
   if(a.outside) return askCard("This plan has no step for your item",line(esc(a.outside==="runes"?`It isn't made for an item with ${askRunes(read.text.runes)} in it, so it can't say what is best here.`
-    :a.outside==="blocks"?`${askNamed(read)(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`:"It never comes to an item like this one, so it can't say what is best here."),"")+more);
+    :a.outside==="blocks"?`${askNamed(read)(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`
+    :a.outside==="stranger"?`It has a mod that the planner doesn't know, ${askNamed(read)(a.by)}, and this plan was not made for an item with it. A new plan from this item keeps that mod as it is.`:"It never comes to an item like this one, so it can't say what is best here."),"")+more);
   if(a.done){ const left=about.conditional&&!read.had.length; return askCard(left?"The part this plan covers is finished":"Finished",line(left?"Every ordinary mod you want is on it. What is left is your desecrated mod: this plan stops before it, because no reveal chance was typed.":"Your item has everything you asked for. Stop here.","")+more,"asked-done"); }
   const card=planCards({steps:[Object.assign({chance:1,results:[]},a)]})[0], results=PV_AGAIN[card.kind]||card.results.length===1&&pvReason(card)?"":`Then: ${pvResults(card).map(t=>esc(t.replace(/back to this card$/,"an item like this one again"))).join(" · ")}`;
   return askCard(`${esc(pvStep(card))} <span class="price">${costDisp(card.price)}</span>`,line(esc(askWhy(read,about,card)))+line(results)+pvUnsure(card).map(t=>line(`<b>⚠ Not confirmed in game:</b> ${esc(t)}`,"unsure")).join("")+more);
