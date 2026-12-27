@@ -254,6 +254,7 @@ const blank = rarity => ({rarity, removed: null, added: null, fractured: null});
 // owed-next, annul, fracture, upgrade (an essence on a Magic item), swap (an essence on a Rare item), restart.
 function actOf(item, tools) {
   if (tools.some(t => RUNES[t])) return 'socket';
+  if (tools.some(t => CATALYSTS[t])) return 'quality';
   if (tools.length === 1 && tools[0] === NEW_BASE) return 'restart';
   if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
   if (tools.includes(REVEAL)) return 'reveal';
@@ -349,6 +350,30 @@ function socketRune(item, tools) {
   if (item[field]) return refuse('rune-limited-to-one', `${runes[0]} is in the item already.`);
   if (filled >= socketRoom(item.base)) return refuse('no-room-for-a-socket', 'The item has as many Augment Sockets as Artificer\'s Orbs can give it.');
   return {assumed: filled ? ['both runes can be in one item'] : [], results: [Object.assign(blank(item.rarity), {p: 1, socketed: field})]};
+}
+
+// ---------- quality on rings and amulets ----------
+// [glossary: Quality] "up to a default maximum of 20%"; "Rings and Amulets have a number of possible quality types that provide
+// bonuses to specific modifiers on the item." [item, each of the thirteen catalysts] "Adds quality that enhances Life modifiers on
+// a ring or amulet / Replaces other quality types" (Life, Mana, Defence, Physical, Fire, Cold, Lightning, Chaos, Attack, Caster,
+// Speed, Attribute, Minion). [item: Essence of the Breach] its modifier is "+20% to Maximum Quality".
+// [open] How much quality one catalyst adds (guides: 1 to 2 per cent), and what any other step leaves of an item's quality. So a
+// step here is "catalysts of one kind, as many as it takes", and after it only starting over is settled.
+// (What quality does to a value is no rule about steps. [players] three guides: 1% larger for each 1%; the planner's own, in craft-engine.js.)
+const CATALYSTS = {'Flesh Catalyst': 'life', 'Neural Catalyst': 'mana', 'Carapace Catalyst': 'defences', "Uul-Netol's Catalyst": 'physical', "Xoph's Catalyst": 'fire',
+  "Tul's Catalyst": 'cold', "Esh's Catalyst": 'lightning', "Chayula's Catalyst": 'chaos', 'Reaver Catalyst': 'attack', 'Sibilant Catalyst': 'caster',
+  'Skittering Catalyst': 'speed', 'Adaptive Catalyst': 'attribute', 'Necrotic Catalyst': 'minion'};
+const MORE_QUALITY = 'LocalMaximumQuality';            // the family of "+20% to Maximum Quality"
+const takesCatalysts = base => !base.jewel && /^(ring|amulet)$/i.test(base.name);
+const mostQuality = item => 20 + (item.mods.some(m => !unnamed(m) && !m.mark && (rawOf(item, m).groups || []).includes(MORE_QUALITY)) ? 20 : 0);
+// asked: the quality the step is to bring the item to (the planner's 20 or 40); without it, the most the item takes.
+function catalyse(item, tools, asked) {
+  if (tools.length !== 1) return refuse('one-tool', 'A step uses catalysts of one kind.');
+  if (!takesCatalysts(item.base)) return refuse('not-a-ring-or-amulet', `Catalysts add quality to rings and amulets, not to a ${item.base.name}.`);
+  const kind = CATALYSTS[tools[0]], has = item.quality && item.quality.kind === kind ? item.quality.percent : 0, most = mostQuality(item), to = asked == null ? most : asked;
+  if (to > most) return refuse('more-quality-than-the-item-takes', `This item takes ${most}% quality at most.`);
+  if (!(to > has)) return refuse('quality-already-there', 'The item has that much quality of this kind already.');
+  return {assumed: ['how many catalysts it takes is not known'], results: [Object.assign(blank(item.rarity), {p: 1, quality: {kind, percent: to}})]};
 }
 
 // ---------- the Mark of the Abyssal Lord ----------
@@ -455,7 +480,7 @@ function desecration(item, tools, wanted) {
 // removed and fractured are modifiers of the item passed in; added is {id, tier, crafted}.
 // start (optional): the item the craft started from, for the step that takes another one like it.
 // wanted (optional): {id, tier} of the desecrated modifier the craft is after, for the reveal.
-function use(item, tools, {league = 'challenge', start = null, wanted = null, chosen = null} = {}) {
+function use(item, tools, {league = 'challenge', start = null, wanted = null, chosen = null, quality = null} = {}) {
   // The modifiers an orb still owes come first, and only then: an Orb of Alchemy gives all four at once, an Exalted
   // Orb with Omen of Greater Exaltation both.
   const next = tools.length === 1 && tools[0] === NEXT_OWED;
@@ -479,6 +504,9 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
     return {assumed: [item.owed ? 'the two modifiers of a Greater Exaltation are drawn one after the other' : 'the four modifiers of an Orb of Alchemy are drawn one after another from the ordinary pool'],
       results: pool.map(c => Object.assign(blank('rare'), {p: c.weight / total, added: {id: c.id, tier: c.tier, crafted: false}, pending: item.pending - 1, owed: item.pending > 1 ? item.owed || null : null}))};
   }
+  // Catalysts; and with quality on the item no other step is settled: nothing says what it leaves of the quality.
+  if (tools.some(t => CATALYSTS[t])) return item.mods.some(m => m.mark) ? unsettled('step-on-marked-item', 'What an item with a Forgemark takes is not documented.') : catalyse(item, tools, quality);
+  if (item.quality && item.quality.percent > 0) return unsettled('step-on-item-with-quality', 'What another step leaves of an item\'s quality is not documented.');
   if (tools.some(t => RUNES[t]) || tools.includes(ARTIFICER)) return item.mods.some(m => m.mark) ? unsettled('step-on-marked-item', 'What an item with a Forgemark takes is not documented.') : socketRune(item, tools);
   if (tools.includes(REFORGE) || tools.some(t => MARKS[t])) return forgemark(item, tools, chosen);
   // Whether a Forgemark can be removed, and what else an item with one takes before the Reforge, is not documented.
@@ -631,13 +659,13 @@ function after(item, result) {
   // (A fresh base has no rune in it; the item bought again has what the starting one had.) runesAreSteps: false for a craft
   // that counts its runes as part of every item.
   const bare = item.runesAreSteps ? {plusSuffix: item.fixedSuffix || 0, plusCrafted: item.fixedCrafted || 0} : {};
-  if (result.reset) return Object.assign({}, item, bare, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0, owed: null});
+  if (result.reset) return Object.assign({}, item, bare, {rarity: 'normal', mods: [], corrupted: false, sanctified: false, mirrored: false, pending: 0, owed: null, quality: null});
   if (result.again) return Object.assign({}, item, item.runesAreSteps ? {plusSuffix: result.again.plusSuffix, plusCrafted: result.again.plusCrafted} : {}, {rarity: result.again.rarity, mods: result.again.mods.map(m => Object.assign({}, m)),
-    corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null});
+    corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null, quality: result.again.quality || null});
   const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
   const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
   if (result.added) mods.push(unnamed(result.added) ? Object.assign({crafted: false, fractured: false}, result.added) : {id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: !!result.added.fractured});
-  return Object.assign({}, item, result.socketed ? {[result.socketed]: 1} : {}, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
+  return Object.assign({}, item, result.socketed ? {[result.socketed]: 1} : {}, result.quality ? {quality: result.quality} : {}, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};
+module.exports = {CATALYSTS, takesCatalysts, mostQuality, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};

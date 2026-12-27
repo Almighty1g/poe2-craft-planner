@@ -21,6 +21,7 @@ function toolNames(E) {
   for (const b of Object.values(E.BASES)) for (const m of b.mods) for (const e of m.ess || []) names.set(e.n, 'ess');
   for (const n of Object.values(E.AUGMENT_RUNES || {serles: "Serle's Triumph"})) names.set(n, 'rune');
   for (const group of Object.values(E.MARK_TOOLS || {})) for (const n of Object.values(group)) names.set(n, 'mark');
+  for (const n of Object.values(E.CATALYSTS || {})) names.set(n, 'cat');            // (no price unless a test names one, like the Forgemark currencies)
   return names;
 }
 

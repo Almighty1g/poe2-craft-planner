@@ -343,7 +343,7 @@ function craftLeagueKind(name){
 }
 // Essences and bones: the 1.0 client flags no essence or abyssal bone as Standard-only, so the whole kind is
 // available in both. A test checks every modelled essence and bone name against STANDARD_ONLY_NAMES.
-const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both",mark:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
+const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both",mark:"both",cat:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
 // Every modelled tool has an explicit disposition: ORBS/OMENS entries carry av, essences and bones use their kind.
 // Anything unclassified returns undefined and is treated as unavailable in every league (fail closed).
 function toolAvailability(ledgerKey){
@@ -649,7 +649,69 @@ function rollFrom(tab,st,cap,R){
 // fresh Normal base (needs a base price).  rebuy: put the item aside and take another item like the one the craft
 // started from (needs that item's price).  desecrate: a bone adds an Unrevealed Desecrated modifier.  reveal: the
 // Well of Souls turns it into the desecrated modifier asked for, or into another one (see craftSpec).
-const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge","socket"];
+const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge","socket","quality"];
+// ---------- Quality on rings and amulets (catalysts) ----------
+// Glossary, Quality: "up to a default maximum of 20%. ... Rings and Amulets have a number of possible quality types
+// that provide bonuses to specific modifiers on the item." A catalyst: "Adds quality that enhances Life modifiers on
+// a ring or amulet / Replaces other quality types" (thirteen of them; the game's own table gives each one tag, and
+// says that the quality works on explicit and implicit modifiers that carry it). Essence of the Breach: "+20% to
+// Maximum Quality".
+//
+// From guides, not from the game's texts: each 1% of quality makes those modifiers' values 1% larger.
+// Not confirmed, and how the planner takes it: how much quality one catalyst adds (guides say 1 to 2%, more on
+// low-level items; counted as 1%, the least, so the plan never buys too few); how the game rounds a value (rounded
+// down); whether crafting leaves quality on the item (the plan applies it last, so nothing rests on that).
+const CATALYSTS={life:"Flesh Catalyst",mana:"Neural Catalyst",defences:"Carapace Catalyst",physical:"Uul-Netol's Catalyst",
+  fire:"Xoph's Catalyst",cold:"Tul's Catalyst",lightning:"Esh's Catalyst",chaos:"Chayula's Catalyst",attack:"Reaver Catalyst",
+  caster:"Sibilant Catalyst",speed:"Skittering Catalyst",attribute:"Adaptive Catalyst",minion:"Necrotic Catalyst"};
+const QUALITY_MAX=20, QUALITY_PER_CATALYST=1, MAX_QUALITY_GROUP="LocalMaximumQuality";
+function takesCatalysts(base){ return !!base && !base.jewel && /\b(ring|amulet)\b/i.test(base.name); }
+// The most quality an item takes: 20%, and 20% more with "+20% to Maximum Quality" on it.
+function qualityMax(mods){ return QUALITY_MAX+(mods.some(m=>(m.groups||[]).includes(MAX_QUALITY_GROUP))?20:0); }
+// The lowest value a tier of a modifier can roll, for a modifier whose text has one number ("+# to maximum Life",
+// "+# to Level of all Spell Skills"); null for any other.
+function tierFloor(raw,ti){
+  if(!raw || !raw.tiers[ti] || (raw.name.match(/#/g)||[]).length!==1) return null;
+  const pattern=raw.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace("#","(-?[\\d.]+)(?:–-?[\\d.]+)?");
+  const found=new RegExp("^"+pattern+"$").exec(raw.tiers[ti].val);
+  return found?parseFloat(found[1]):null;
+}
+// A value as it is with quality: 1% larger per 1% of quality, rounded down.
+function withQuality(value,percent){ return Math.floor(value*(100+percent)/100+1e-9); }
+// A wanted modifier that is asked for by value ("+4 or more to Level of all Spell Skills"): the wanted modifier for
+// planContext. Its tier is the lowest tier that has the value without quality; when no tier has it, quality has to
+// make up the difference (valueNeedsQuality), and the tier named is the best one.
+function wantValue(raw,minValue,extra){
+  let strict=-1; raw.tiers.forEach((t,k)=>{ const f=tierFloor(raw,k); if(f!=null && f>=minValue) strict=k; });
+  return Object.assign(flatten(raw,strict<0?0:strict),{minValue,name:raw.name.replace("#",minValue+" or more")},strict<0?{valueNeedsQuality:true}:{},extra||{});
+}
+// What quality can do for this craft, or null when no wanted modifier is asked for by value.
+//   tag, tool    the catalyst the plan uses (null: none helps), percent: the quality it brings the item to (its
+//                maximum: 20%, or 40% when "+20% to Maximum Quality" is a must of the craft), count: how many
+//                catalysts that is counted as
+//   tiers        per wanted modifier asked for by value (key: id and side): strict, the lowest tier that has the
+//                value without quality (-1: none), and loose, the lowest tier that has it with the quality (-1: none)
+// One kind of quality is on an item at a time. The plan uses the catalyst the caller names (C.qualityTag), else the
+// one that helps the most wanted modifiers.
+function craftQuality(C){
+  if(C.qualityPlan!==undefined) return C.qualityPlan;
+  const asked=(C.targets||[]).filter(t=>!t.des && typeof t.minValue==="number").map(t=>({t,raw:C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type)}))
+    .filter(x=>x.raw && tierFloor(x.raw,0)!=null);
+  if(!asked.length) return C.qualityPlan=null;
+  const isMust=t=>t.must!=null?!!t.must:!!t.isKeeper;
+  const percent=QUALITY_MAX+((C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP) && isMust(t))?20:0);
+  const lowest=(raw,ok)=>{ let k=-1; raw.tiers.forEach((t,i)=>{ if(ok(tierFloor(raw,i))) k=i; }); return k; };
+  const strictOf=x=>lowest(x.raw,f=>f>=x.t.minValue);
+  const looseOf=(x,tag)=>(x.raw.tags||[]).includes(tag)?lowest(x.raw,f=>withQuality(f,percent)>=x.t.minValue):-1;
+  let tag=null;
+  if(takesCatalysts(C.base)){
+    const helps=g=>asked.filter(x=>looseOf(x,g)>strictOf(x)).length, needs=g=>asked.filter(x=>strictOf(x)<0 && looseOf(x,g)>=0).length;
+    const kinds=Object.keys(CATALYSTS);
+    tag=C.qualityTag&&CATALYSTS[C.qualityTag]?C.qualityTag:kinds.filter(g=>helps(g)>0).sort((a,b)=>needs(b)-needs(a) || helps(b)-helps(a) || kinds.indexOf(a)-kinds.indexOf(b))[0]||null;
+  }
+  const tiers=new Map(asked.map(x=>[x.t.id+"|"+x.t.type,{strict:strictOf(x),loose:tag?Math.max(strictOf(x),looseOf(x,tag)):strictOf(x)}]));
+  return C.qualityPlan={tag,tool:tag?CATALYSTS[tag]:null,percent,count:Math.ceil(percent/QUALITY_PER_CATALYST),tiers};
+}
 // ---------- Forgemarks ----------
 // Glossary, Forgemarks: "Forgemarks are unfinished Modifiers ... Reforging the item ... will transform each Forgemark
 // into a new Fractured Modifier from the pool of Modifiers that could normally appear on the item", "Greater
@@ -833,6 +895,14 @@ function craftSpec(C,st,a,keep){
       const hit=!possible?0:a.echoes?1-(1-C.desChance)*(1-C.desChance):C.desChance;
       return {rarity:st.rarity,remove:{fixed:hidden},add:{options:[[hit,asked],[1-hit,desOther(hidden.type)]].filter(o=>o[0]>0)}};
     }
+    case "quality": {
+      // Catalysts, as many as bring the item's quality of that kind to the percentage named.
+      if(!takesCatalysts(C.base) || !CATALYSTS[a.tag] || CATALYSTS[a.tag]!==a.tool) return {refusal:"catalyst_not_for_item"};
+      const have=st.quality&&st.quality.tag===a.tag?st.quality.pct:0;
+      if(!(a.to>have)) return {refusal:"quality_already_there"};
+      if(a.to>qualityMax(st.mods)) return {refusal:"quality_above_maximum"};
+      return {rarity:st.rarity,quality:{tag:a.tag,pct:a.to}};
+    }
     case "mark": {
       const tools=markToolsFor(C.base), grade=MARK_GRADES[a.grade];
       if(!grade || !tools[a.grade] || a.tool!==tools[a.grade]) return {refusal:"wrong_mark_for_item"};
@@ -957,10 +1027,11 @@ function craftDraw(C,st,a,R,keep){
     }
   }
   const result={rarity:spec.rarity,removed,added,fractured:spec.fracture?pickUniform(spec.fracture.pool,R):null};
-  return spec.clear||spec.reset||spec.again||spec.socket||spec.pending!=null?craftExtras(result,spec):result;
+  return spec.clear||spec.reset||spec.again||spec.socket||spec.quality||spec.pending!=null?craftExtras(result,spec):result;
 }
 // The parts of a result that only the newer actions have.
 function craftExtras(result,spec){
+  if(spec.quality) result.quality=spec.quality;
   if(spec.clear) result.cleared=true;
   if(spec.reset) result.reset=true;
   if(spec.again) result.again=spec.again;
@@ -988,6 +1059,8 @@ function craftPrecheck(C,st,a){
   }
   if(st.corrupted||st.sanctified||st.mirrored) return "item_cannot_be_modified";
   if(a.kind!=="mark" && a.kind!=="reforge" && st.mods.some(m=>m.mark)) return "forgemarks_first";
+  // Quality is the last thing done to an item: whether any other step leaves it on the item is not documented.
+  if(a.kind!=="quality" && st.quality && st.quality.pct>0) return "quality_is_last";
   const needs=ORB_RARITY[a.kind];
   if(needs){
     if(!needs.includes(st.rarity)) return "wrong_rarity_for_orb";
@@ -1045,6 +1118,10 @@ const CRAFT_REFUSAL_TEXT={
   already_marked:"A Forgemark cannot be applied to a Forgemark.",
   mark_not_planned_on_this_modifier:"The planner does not place a Forgemark on a crafted or desecrated modifier.",
   nothing_to_reforge:"There is no Forgemark on the item to reforge.",
+  catalyst_not_for_item:"Catalysts add quality to rings and amulets, each kind with its own catalyst.",
+  quality_already_there:"The item already has that much quality of this kind.",
+  quality_above_maximum:"The item does not take that much quality: 20% at most, 40% with \"+20% to Maximum Quality\" on it.",
+  quality_is_last:"The planner applies quality last: whether another step leaves it on the item is not documented.",
   forgemarks_first:"With a Forgemark on the item the planner only marks and reforges: what else such an item takes is not documented.",
   essence_needs_room_on_its_side:"The essence's modifier needs a slot on its own side: that side is full, and the removal is not named to come from it.",
   essence_above_item_level:"The essence's modifier is above the item's level, and this craft is set to keep essences within it.",
@@ -1070,7 +1147,7 @@ const CRAFT_REFUSAL_TEXT={
 function craftOutcomes(C,st,a,keep){
   const refusal=craftRefusal(C,st,a,keep);
   if(refusal) throw Object.assign(new Error(`${a.kind}: ${CRAFT_REFUSAL_TEXT[refusal]||refusal}`),{code:refusal});
-  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.again||spec.socket||spec.pending!=null;
+  const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.again||spec.socket||spec.quality||spec.pending!=null;
   const make=(p,removed,added,fractured)=>{ const r={p,rarity:spec.rarity,removed,added,fractured}; return extra?craftExtras(r,spec):r; };
   if(spec.fracture) return spec.fracture.pool.map(m=>make(1/spec.fracture.pool.length,null,null,m));
   const removals=craftRemovals(spec), out=[];
@@ -1101,6 +1178,8 @@ function craftResultRunes(st,result){
 function craftResultState(st,result){
   const next=Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
   if(st.runes) next.runes=craftResultRunes(st,result);
+  if(result.quality) next.quality={tag:result.quality.tag,pct:result.quality.pct};
+  if(result.reset||result.again) delete next.quality;
   if(result.reset) next.corrupted=next.sanctified=next.mirrored=false;
   if(result.again){ next.corrupted=!!result.again.corrupted; next.sanctified=!!result.again.sanctified; next.mirrored=!!result.again.mirrored; }
   if(result.pending>0){ next.pending=result.pending; if(result.owed) next.owed=result.owed; else delete next.owed; }
@@ -1176,6 +1255,10 @@ function craftMenu(C){
     menu.push({kind:"reveal",echoes:false,ledger:{}},{kind:"reveal",echoes:true,ledger:{"omen:ab_echoes":1}});
     menu.push({kind:"annul",side:"des",ledger:{"orb:annul":1,"omen:ab_light":1}});
   }
+  // Quality: the catalysts of the kind this craft uses (craftQuality), as many as bring the item to the quality it
+  // plans with. Only a craft that asks for a modifier by value has the step.
+  const quality=craftQuality(C);
+  if(quality && quality.tag) menu.push({kind:"quality",tag:quality.tag,to:quality.percent,tool:quality.tool,ledger:{["cat:"+quality.tool]:quality.count}});
   // Forgemarks: one mark step per grade this base has a currency for (the modifier to mark is chosen per item, see
   // craftMarkActions), and the Reforge, which costs nothing.
   const marks=markToolsFor(C.base);
@@ -1520,7 +1603,8 @@ function policyAction(C,policy,st,rt){
   return {stageId:"validate",kind:"terminal",status:"failed",reason:"incomplete_policy"};
 }
 
-function simSnapshot(st){ return Object.assign(st.runes?{runes:st.runes.slice()}:{},{rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{}); }
+function simSnapshot(st){ return Object.assign(st.runes?{runes:st.runes.slice()}:{},{rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{},
+  st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{}); }
 function simStopReason(opts){
   if(opts.signal && opts.signal.aborted) return "cancelled";
   if(opts.deadline && (opts.now||Date.now)()>=opts.deadline) return "deadline";
@@ -1556,6 +1640,7 @@ function* simTrialSteps(C,S,R,opts){
     if(simStateError({rarity:result.rarity,mods},runes?runeLimits(C,runes):C.cap)) return finish("failed","illegal_result_state");
     for(const [k,q] of Object.entries(a.ledger||{})){ counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); }
     st.rarity=result.rarity; st.mods=mods; if(runes) st.runes=runes;
+    if(result.quality) st.quality={tag:result.quality.tag,pct:result.quality.pct}; else if(result.reset||result.again) delete st.quality;
     if(result.pending!=null){ st.pending=result.pending; st.owed=result.pending>0?result.owed||null:null; }
     if(result.reset){ st.corrupted=st.sanctified=st.mirrored=false; st.pending=0; st.owed=null; rt.replUsed=false; }
     if(result.again){ st.corrupted=!!result.again.corrupted; st.sanctified=!!result.again.sanctified; st.mirrored=!!result.again.mirrored; st.pending=0; st.owed=null; rt.replUsed=false; }

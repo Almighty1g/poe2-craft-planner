@@ -28,9 +28,14 @@ function baseText(base) {
 // (Drawn one by one: a sort with a random comparison takes as many numbers from R as the version of Node likes, and the same seed then
 // gives other items.)
 function shuffled(list, R) { const from = [...list], out = []; while (from.length) out.push(from.splice(Math.min(from.length - 1, Math.floor(R() * from.length)), 1)[0]); return out; }
+// The quality of a ring or amulet: the words are the game's own table's ("Quality (Life Modifiers)"), the form of the line that of the
+// real copies below. How the game then shows the numbers of a modifier that the quality enlarges is not known from a real copy; the
+// lines here are as without quality, and the tests of the reader try the other forms.
+const QUALITY = {life: 'Life', mana: 'Mana', defences: 'Defence', physical: 'Physical', fire: 'Fire', cold: 'Cold', lightning: 'Lightning', chaos: 'Chaos', attack: 'Attack', caster: 'Caster', speed: 'Speed', attribute: 'Attribute', minion: 'Minion'};
 function itemText(base, item, level, R = prng(1)) {
   const [cls, type, defence] = baseText(base), rare = item.rarity === 'rare', runes = (item.runes || []).map(r => ({serles: '+1 Suffix Modifier allowed (rune)', astrids: 'Can have 1 additional Crafted Modifier (rune)'})[r]), mods = shuffled(item.mods.map(m => modText(base, m, R)), R).flat();
-  const parts = [[`Item Class: ${cls}`, `Rarity: ${cap(item.rarity)}`, ...(rare ? ['Dread Loop'] : []), item.rarity === 'magic' ? `Hale ${type} of the Fox` : type], defence, ['Requires: Level 65, 108 Int'], runes.length ? ['Sockets: S S '] : [], [`Item Level: ${level}`], runes, /Wand|Staff/.test(type) ? ['Grants Skill: Level 19 Mana Drain'] : [], base.name === 'Ring' ? ['{ Implicit Modifier — Elemental, Cold, Resistance }', '+25(20-30)% to Cold Resistance'] : [], mods, item.mods.some(m => m.fractured) ? ['Fractured Item'] : []];
+  const quality = item.quality && item.quality.pct > 0 ? [`Quality (${QUALITY[item.quality.tag]} Modifiers): +${item.quality.pct}% (augmented)`] : [];
+  const parts = [[`Item Class: ${cls}`, `Rarity: ${cap(item.rarity)}`, ...(rare ? ['Dread Loop'] : []), item.rarity === 'magic' ? `Hale ${type} of the Fox` : type], quality, defence, ['Requires: Level 65, 108 Int'], runes.length ? ['Sockets: S S '] : [], [`Item Level: ${level}`], runes, /Wand|Staff/.test(type) ? ['Grants Skill: Level 19 Mana Drain'] : [], base.name === 'Ring' ? ['{ Implicit Modifier — Elemental, Cold, Resistance }', '+25(20-30)% to Cold Resistance'] : [], mods, item.mods.some(m => m.fractured) ? ['Fractured Item'] : []];
   return parts.filter(p => p.length).map(p => p.join('\r\n')).join('\r\n--------\r\n');
 }
 // Three items that players posted in the official forum: patch 0.5.2 (with braces), 0.2 (with braces) and 0.3 (bare lines, one modifier not revealed).

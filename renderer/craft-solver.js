@@ -33,6 +33,15 @@ function solverModel(C,opts){
   if(toAdd) want.push({id:toAdd.id,side:toAdd.type,tier:simTier(toAdd),groups:toAdd.groups||[],name:toAdd.name,
     needsCrafted:false,needsFractured:false,source:null,des:true,must:toAdd.must!==false,flat:toAdd});
   const T=want, n=T.length;
+  // A wanted modifier that is asked for by value ("+120 or more to maximum Life", craftQuality): tier is the worst tier that has the
+  // value with the quality that catalysts bring, strict the worst one that has it without (-1: none has). An item with the modifier
+  // at a tier between the two needs the quality (position field nq), and the catalysts are the last step of its craft. Every other
+  // wanted modifier has strict = tier. opts.quality: false where the catalysts are no step of this search (no price, another league):
+  // then only strict counts.
+  const quality=craftQuality(C), catalysts=!!quality && !!quality.tag && !(opts && opts.quality===false);
+  T.forEach(t=>{ const q=!t.des && quality?quality.tiers.get(t.id+"|"+t.side):null; t.strict=q?q.strict:t.tier; const loose=q && catalysts?q.loose:t.strict;
+    if(Math.max(t.strict,loose)!==t.tier){ t.tier=Math.max(t.strict,loose); const at=(base.mods.find(m=>!m.des && m.id===t.id && m.type===t.side)||{tiers:[]}).tiers[t.tier];
+      t.flat=Object.assign({},t.flat,{ti:t.tier,tierIdx:t.tier},at?{ilvl:at.ilvl,weight:at.weight,tierLabel:at.t}:{}); } });
   const desWanted=C.desChance!=null?craftDesWanted(C):null, desAt=desWanted?T.findIndex(t=>t.des && t.id===desWanted.id):-1;
   // (The typed chance is taken to be for the reveal as the plan does it: with the lich omen when the modifier belongs
   // to a lord and the item takes that omen.)
@@ -49,7 +58,7 @@ function solverModel(C,opts){
   T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.i===i)) || ((t.needsCrafted||t.source) && !t.essU.length && !t.essR.length) || t.needsFractured)); });
   // Every ordinary modifier of the base is a target, a blocker of one or more targets (same group), or "other".
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
-  const hit=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];
+  const hit=T.map(()=>({})), hitQ=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];      // (hitQ: the tiers that need the quality)
   // A blocker that is crafted or desecrated can only be on the item the craft starts with; it is a type of its own.
   // A kind of blocker is the modifiers of one group on one side: they cannot be on an item together, so at most one
   // of a kind is there. A wanted modifier with two groups (some desecrated ones: "Dexterity and Intelligence") has
@@ -73,14 +82,15 @@ function solverModel(C,opts){
   // fractured, so nothing can remove it any more. The game refuses that on a modifier of the highest tier, and a
   // position does not record the tier: it is a step only where the highest tier cannot roll on this item.
   // (Only where the mark is a step of the search: telling the low tiers apart costs positions and is of no other use.)
-  const lifts=!opts || opts.lifts!==false, markable=t=>lifts && !t.des && !t.needsCrafted && !t.needsFractured && !t.source;
+  // (Not on one that is asked for by value: which tier the mark's better one is says nothing of the value without the quality.)
+  const lifts=!opts || opts.lifts!==false, markable=t=>lifts && !t.des && !t.needsCrafted && !t.needsFractured && !t.source && t.strict===t.tier && typeof t.flat.minValue!=="number";
   T.forEach((t,i)=>{ t.nextType=markable(t) && targetUpgradable(C,t.flat)?blockerType(t.side,[i],"n","",groupKey(t)):null; t.lockable=markable(t) && targetLockable(C,t.flat); });
   // (One of them on the starting item that is to be removed: like any modifier marked for removal it has to go again in
   // whatever tier it comes back, so both kinds have to go.)
   for(const m of C.start.mods){ const i=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type); if(i>=0 && !m.crafted && !simSatisfies(m,T[i].flat)) for(const k of [T[i].lowType,T[i].nextType]) if(k!=null) btypes[k].go=true; }
   const others=[], kindMods=[];                                        // (kindMods: the modifiers of each kind of blocker, with the tiers that count)
   const ofKind=(k,m,keep)=>{ (kindMods[k]=kindMods[k]||[]).push([m,keep]); };
-  levels.forEach(L=>{ junk[L]=W(); T.forEach((t,i)=>{ hit[i][L]=0; low[i][L]=0; }); });
+  levels.forEach(L=>{ junk[L]=W(); T.forEach((t,i)=>{ hit[i][L]=0; hitQ[i][L]=0; low[i][L]=0; }); });
   const weightAt=(m,L)=>eligibleTiers(m,L,ilvl).reduce((s,x)=>s+(x.t.weight>0?x.t.weight:0),0);
   for(const m of base.mods){
     if(m.des || m.crafted) continue;
@@ -88,7 +98,7 @@ function solverModel(C,opts){
     if(ti>=0){
       // A target that must be crafted or fractured is never satisfied by a roll: every tier of it then only blocks.
       const rollable=!T[ti].needsCrafted && !T[ti].needsFractured && !T[ti].source;
-      levels.forEach(L=>eligibleTiers(m,L,ilvl).forEach(({t,i})=>{ if(!(t.weight>0)) return; if(rollable && i<=T[ti].tier) hit[ti][L]+=t.weight; else if(T[ti].nextType!=null && i===T[ti].tier+1) bw[T[ti].nextType][L]=(bw[T[ti].nextType][L]||0)+t.weight; else low[ti][L]+=t.weight; }));
+      levels.forEach(L=>eligibleTiers(m,L,ilvl).forEach(({t,i})=>{ if(!(t.weight>0)) return; if(rollable && i<=T[ti].strict) hit[ti][L]+=t.weight; else if(rollable && i<=T[ti].tier) hitQ[ti][L]+=t.weight; else if(T[ti].nextType!=null && i===T[ti].tier+1) bw[T[ti].nextType][L]=(bw[T[ti].nextType][L]||0)+t.weight; else low[ti][L]+=t.weight; }));
       if(T[ti].nextType!=null) ofKind(T[ti].nextType,m,i=>i===T[ti].tier+1);
       continue;
     }
@@ -150,9 +160,10 @@ function solverModel(C,opts){
   // Without a chance for the reveal a desecrated modifier still to be added is not part of the search; the plan then
   // ends on a Rare item that has a slot open for it on its side (reserve) and no desecrated modifier in the way.
   const pending=C.desChance==null?craftDesToAdd(C):null;
-  const M={C,base,ilvl,levels,T,n,need,hit,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,
+  const M={C,base,ilvl,levels,T,n,need,hit,hitQ,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,
     // (lines, notes: only in a search with levels, solverLines; track: the steps note which unwanted modifier leaves or comes.)
     lines:null,notes:null,track:false,pool:{others,find,roots},kindMods,
+    quality:catalysts?quality:null,
     des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?augmentSockets(base):0,runesFixed:C.runeSteps?solverRuneBits(C.runesFixed):0};
   // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
   // before solving. They were not asked for, so they have to go.
@@ -241,7 +252,7 @@ function solverLines(M,most,rolls){
   for(const m of start){ if(m.crafted || m.des || m.fractured || m.mark || T.some(t=>simSatisfies(m,t.flat))) continue; const k=kindOf(m); if(k>=0) known[k+2]=modLevel(C,m); else spare[m.type==="prefix"?0:1].push(modLevel(C,m)); }
   // Any other was put there by some orb. rolls: how many modifiers the plan draws at each minimum level, as shares (solverRolls; without
   // them all count as drawn without a minimum); each of the draws gives a modifier by its part of the whole pool of that level.
-  const part=levels.map((l,k)=>{ const pool=M.junk[l].prefix+M.junk[l].suffix+T.reduce((n,t,i)=>n+M.hit[i][l]+M.low[i][l],0)+M.bw.reduce((n,b)=>n+b[l],0); return pool>0?(rolls?rolls[k]:k?0:1)/pool:0; });
+  const part=levels.map((l,k)=>{ const pool=M.junk[l].prefix+M.junk[l].suffix+T.reduce((n,t,i)=>n+M.hit[i][l]+M.hitQ[i][l]+M.low[i][l],0)+M.bw.reduce((n,b)=>n+b[l],0); return pool>0?(rolls?rolls[k]:k?0:1)/pool:0; });
   const prior=g=>{
     if(priors[g]) return priors[g];
     const i=g<2?-1:T.findIndex(t=>t.lowType===g-2), at=k=>g<2?draws(solverDrawKey(M,g?"suffix":"prefix",k,0,0)):draws(SOLVER_DRAW_KIND+(g-2)*nL+k).concat(i<0?[]:draws(SOLVER_DRAW_LOW+i*nL+k));
@@ -495,12 +506,14 @@ const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>
 //  rn: the runes in the item's sockets, one bit each (only in a craft whose runes are steps; 0 otherwise),
 //  mk: {prefix, suffix} the Forgemarks on each side, by grade [plain, Greater, Perfect],
 //  up: the wanted modifiers with an Upgrading Forgemark on them (on the tier just below the wanted one, or on one that
-//  is good enough), one bit each (0: none). The Reforge gives the wanted modifier, fractured, in both cases}
+//  is good enough), one bit each (0: none). The Reforge gives the wanted modifier, fractured, in both cases,
+//  nq: the wanted modifiers that are on the item at a tier which only has the value asked for with the quality of the
+//  craft's catalysts, one bit each (0: none), q: 1 once those catalysts have been used (the last step of a craft)}
 const SOLVER_DEAD="dead";
 function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,hd:0,am:"",rn:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
-  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0}; }
+  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0,nq:0,q:0}; }
 function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,hd:s.hd,am:s.am,rn:s.rn,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
-  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up}; }
+  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,nq:s.nq,q:s.q}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
 // How many Forgemarks a plan places on one item. The game sets no limit; each further mark multiplies the items the
 // search has to work out, and most of what marks save comes with the first. The search tries two; when that makes
@@ -519,7 +532,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":s.hd?"h":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"")+(s.note?"~"+s.note:"");
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":s.hd?"h":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"")+(s.nq?"n"+s.nq:"")+(s.q?"Q":"")+(s.note?"~"+s.note:"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -527,7 +540,7 @@ function solverKey(s){
 // an Upgrading Forgemark on one that it has no use for. With a list (odd) such modifiers are put on that instead, and the answer is for
 // the item without them: then dead is only an item that is lost.
 function solverPosition(M,st,odd){
-  const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0; s.rn=solverRuneBits(st.runes);
+  const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0; s.rn=solverRuneBits(st.runes); s.q=M.quality&&st.quality&&st.quality.tag===M.quality.tag&&st.quality.pct>=M.quality.percent?1:0;      // (the quality that the craft's catalysts bring, no other)
   if(s.pend && st.owed){ s.os=st.owed.side; s.ol=st.owed.minLvl; }
   const found=M.lines?[]:null;                                       // (the plain unwanted modifiers, with their levels)
   for(const m of st.mods){
@@ -538,7 +551,7 @@ function solverPosition(M,st,odd){
     if(isAbyssMark(m) && !M.T.some(t=>t.id===m.id && t.side===m.type)){ if(m.fractured) return SOLVER_DEAD; s.am=m.type; continue; }
     if(m.unrevealed){ const D=M.des; if(D && m.type===D.side && (!m.lord || m.lord===T_LORD(M,D)) && D.level>=(m.minLvl||0)) s.u=1; else { s.jd[m.type]++; s.hd=1; } continue; }
     const i=M.T.findIndex((t,k)=>!s.t[k] && simSatisfies(m,t.flat));
-    if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted||M.T[i].either?1:0; continue; }
+    if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted||M.T[i].either?1:0; if(m.ti>M.T[i].strict) s.nq|=1<<i; continue; }
     const mask=solverMask(M,m);
     if(m.fractured){
       // An unwanted modifier that can never be removed ends the craft, unless other modifiers may stay and this is
@@ -583,7 +596,8 @@ function solverDone(M,s){
   if(s===SOLVER_DEAD || s.pend!==0 || s.u || s.am || solverMarked(s)) return false;
   // A desecrated modifier that is still to come needs a Rare item with a slot open on its side.
   if(M.reserve && (s.r!=="rare" || solverCount(M,s,M.reserve)>=craftLimits(solverCap(M,s),"rare")[M.reserve])) return false;
-  let on=0; for(let i=0;i<M.n;i++){ if(s.t[i]) on++; else if(M.T[i].must) return false; }
+  // (A wanted modifier at a tier that needs the quality counts once the catalysts have been used.)
+  let on=0; for(let i=0;i<M.n;i++){ if(s.t[i] && (s.q || !(s.nq>>i&1))) on++; else if(M.T[i].must) return false; }
   if(on<M.need) return false;
   if(s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix) return false;
   for(let k=0;k<s.b.length;k++) if(s.b[k] && (!M.leftovers || M.btypes[k].go)) return false;
@@ -611,6 +625,7 @@ function solverAdd(M,s,sideList,L,rarity){
       if(t.des || t.side!==x || s.t[i] || solverBlocked(M,s,i)) return;
       const h=M.hit[i][L], w=M.low[i][L];
       if(h>0){ const u=solverClone(s); u.r=rarity; u.t[i]=1; if(t.either) u.c[i]=1; total+=h; out.push([h,u,"hits "+t.name]); }
+      const hq=M.hitQ[i][L]; if(hq>0){ const u=solverClone(s); u.r=rarity; u.t[i]=1; if(t.either) u.c[i]=1; u.nq|=1<<i; total+=hq; out.push([hq,u,SOLVER_NEEDS_QUALITY+"hits "+t.name]); }
       if(w>0){ const u=solverClone(s); u.r=rarity; u.b[t.lowType]++; total+=w; out.push([w,u,"a tier of "+t.name+" that is too low",comes(t.lowType+2,SOLVER_DRAW_LOW+i*M.levels.length+l)]); }
     });
     M.btypes.forEach((b,k)=>{
@@ -632,7 +647,7 @@ function solverRemove(M,s,sideList){
     if(!s.t[i] || s.f[i] || !sideList.includes(t.side)) return;
     // A desecrated keeper, or one that had to be crafted and has no essence, cannot be put back once it is gone.
     // If it is a must that ends the craft (t.lost); if not, the item simply goes on without it.
-    const gone=t.lost?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; return u; })();
+    const gone=t.lost?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; u.nq&=~(1<<i); return u; })();
     out.push([1,gone,"loses "+t.name]); count++;
   });
   M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.name?"removes "+b.name:"removes a blocker",M.track && b.flag!=="c" && b.flag!=="d"?{o:k+2}:null]); count+=s.b[k]; } });
@@ -682,6 +697,8 @@ function solverNextUpgrade(M,s){
   return best;
 }
 const solverWhittles=a=>a.kind==="chaos" && a.removal==="whittle";
+// How a result reads that brings a wanted modifier at a tier which has the value asked for only with the quality.
+const SOLVER_NEEDS_QUALITY="at a tier that needs the quality: ";
 // What one of the engine's actions does to a position, or null when it cannot be used there.
 function solverOutcomes(M,s,a){
   const C=M.C, both=M.sides, sidesOf=x=>x==="any"?both:[x];
@@ -709,7 +726,7 @@ function solverOutcomes(M,s,a){
     const g=SOLVER_GRADES.indexOf(a.grade), grade=MARK_GRADES[a.grade], u=solverClone(s);
     if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>grade.maxItemLvl || M.ilvl<grade.minLvl) return null;
     // An Upgrading Forgemark goes on a wanted modifier, one tier too low or good enough, and keeps it there.
-    if(a.cls.lock!=null){ const i=a.cls.lock, t=M.T[i]; if(!t.lockable || !s.t[i] || s.c[i]) return null; u.t[i]=0; u.up|=1<<i; return [[1,u,"an Upgrading Forgemark on "+t.name]]; }
+    if(a.cls.lock!=null){ const i=a.cls.lock, t=M.T[i]; if(!t.lockable || !s.t[i] || s.c[i]) return null; u.t[i]=0; u.nq&=~(1<<i); u.up|=1<<i; return [[1,u,"an Upgrading Forgemark on "+t.name]]; }
     if(a.cls.up!=null){ const t=M.T[a.cls.up]; if(t.nextType==null || !s.b[t.nextType]) return null; u.b[t.nextType]--; u.up|=1<<a.cls.up; return [[1,u,"an Upgrading Forgemark on the tier just below "+t.name,M.track?{o:t.nextType+2,best:true}:null]]; }
     if(a.cls.j){ if(!s.j[a.cls.j]) return null; u.j[a.cls.j]--; u.mk[a.cls.j][g]++; return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of another "+a.cls.j,M.track?{o:a.cls.j==="prefix"?0:1,best:true}:null]]; }
     const k=a.cls.b, b=M.btypes[k]; if(!b || !s.b[k] || b.flag==="c" || b.flag==="d") return null;
@@ -733,7 +750,7 @@ function solverOutcomes(M,s,a){
     if(dead>0) out.push([dead,SOLVER_DEAD,"a fractured modifier that has to go"]);
     return out;
   }
-  if(s!==SOLVER_DEAD && solverMarked(s) && a.kind!=="restart" && a.kind!=="rebuy") return null;
+  if(s!==SOLVER_DEAD && (solverMarked(s) || s.q) && a.kind!=="restart" && a.kind!=="rebuy") return null;      // (with a mark only mark and Reforge; after the catalysts nothing)
   if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base",M.track?{z:1}:null]];
   // Another item like the starting one: from any item but that one itself (and pointless when it cannot be finished).
   if(a.kind==="rebuy") return C.startPrice==null||solverKey(s)===M.startKey||M.startPosition===SOLVER_DEAD?null:[[1,solverClone(M.startPosition),"the starting item again",M.track?{z:2}:null]];
@@ -797,7 +814,7 @@ function solverOutcomes(M,s,a){
       const i=M.T.findIndex(t=>t.id===a.targetId && solverRecipe(t,a));
       if(i<0 || s.t[i] || solverBlocked(M,s,i) || solverCrafted(M,s)>=craftedCap(solverCap(M,s))) return null;
       const t=M.T[i], lim=craftLimits(solverCap(M,s),"rare"), recipe=solverRecipe(t,a);
-      const put=u=>{ if(solverCount(M,u,t.side)>=lim[t.side]) return null; const v=solverClone(u); v.r="rare"; v.t[i]=1; v.c[i]=1; if(recipe.output.fractured) v.f[i]=1; return [[1,v,"adds "+t.name]]; };
+      const put=u=>{ if(solverCount(M,u,t.side)>=lim[t.side]) return null; const v=solverClone(u); v.r="rare"; v.t[i]=1; v.c[i]=1; if(recipe.output.fractured) v.f[i]=1; if(recipe.ti>t.strict) v.nq|=1<<i; return [[1,v,(recipe.ti>t.strict?SOLVER_NEEDS_QUALITY:"")+"adds "+t.name]]; };
       if(a.kind==="essence_upgrade") return s.r==="magic"?put(s):null;
       if(s.r!=="rare") return null;
       if(a.random){
@@ -811,6 +828,12 @@ function solverOutcomes(M,s,a){
       // (The tested strategies' own step: only when exactly one modifier on the omen's side can be hit.)
       if(solverRemovable(M,s,a.side)!==1) return null;
       return solverChain(solverRemove(M,s,[a.side]),put);
+    }
+    case "quality": {
+      // The catalysts: the last step, on an item that is finished but for the quality. (What another step leaves of the quality is
+      // not documented, so nothing comes after them.)
+      if(!s.nq || s.q || !M.quality) return null; const u=solverClone(s); u.q=1;
+      return solverDone(M,u)?[[1,u,"the quality that "+M.T.filter((t,i)=>s.nq>>i&1).map(t=>t.name).join(" and ")+" need"+(s.nq&(s.nq-1)?"":"s")]]:null;
     }
     case "socket": {
       // A rune in a new socket: each once, as many as the item has room for. The item's limits are wider from then on.
@@ -894,7 +917,8 @@ function* solverListWork(C,opts){
   // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
   const priced=k=>k===NEW_BASE || k===SAME_ITEM || priceSource(keyName(k).name)!=="guess", leftOut=new Set(), whittles=[];
   const lifter=craftMenu(C).find(a=>a.kind==="mark" && a.grade==="upgrading");
-  const M=solverModel(C,{lifts:maxMarks>0 && !!lifter && Object.keys(lifter.ledger).every(k=>opts.guessed || priced(k))}); M.maxMarks=maxMarks;
+  const catalyst=craftMenu(C).find(a=>a.kind==="quality"), usable=a=>!!a && Object.keys(a.ledger).every(k=>toolAvailable(k,league) && (opts.guessed || priced(k)));
+  const M=solverModel(C,{lifts:maxMarks>0 && !!lifter && Object.keys(lifter.ledger).every(k=>opts.guessed || priced(k)),quality:usable(catalyst)}); M.maxMarks=maxMarks;
   // (Where every modifier has the same level, as on jewels, the lowest is any of them: the omen does nothing there.)
   const depths=new Set([...C.start.mods,...M.T.filter(t=>t.des).map(t=>t.flat),...M.T.flatMap(t=>t.essU.concat(t.essR)).map(r=>r.output)].map(m=>modLevel(C,m)).concat(C.base.mods.flatMap(m=>m.des?[]:eligibleTiers(m,0,C.itemLvl).map(({t})=>t.ilvl)))), apart=depths.size>1;
   const offered=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league))).filter(a=>{
@@ -991,7 +1015,7 @@ function* solverListWork(C,opts){
             const u=states[act.to[k]]; if(u===SOLVER_DEAD){ to[k]=act.to[k]; continue; }
             // The item in between shares its modifiers with the item underneath (a position is never changed once
             // it is made), and remembers which item that is.
-            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,u:u.u,hd:u.hd,am:u.am,rn:u.rn,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up};
+            const z={r:u.r,pend:1,os:a.side,ol:a.minLvl,u:u.u,hd:u.hd,am:u.am,rn:u.rn,t:u.t,f:u.f,c:u.c,b:u.b,j:u.j,jc:u.jc,jd:u.jd,jf:u.jf,mk:u.mk,up:u.up,nq:u.nq,q:u.q};
             to[k]=fresh(z); underOf.set(to[k],act.to[k]);
           }
           list.push(Object.assign(new SolverStep(m2,to,act.p,()=>act.why),M.track?{chg:act.chg}:{}));
@@ -1093,7 +1117,8 @@ function solverSize(M,menu){
     T.forEach((t,i)=>{ if(t.side!==x) return; const options=bound(i)?[]:[none];
       if(t.des){ if(des) options.push([1,0,0,1,1]); }
       else { const has=M.hit[i][0]>0 || start.t[i] && !start.c[i], from=gives.has(t.id) || start.c[i], rolls=has || t.either && from, made=from && !t.either;
-        for(const f of bound(i) && start.f[i]?[1]:most>0?[0,1]:[0]){ if(rolls) options.push([1,f,0,0,1]); if(made && !(f && !orb && !start.f[i])) options.push([1,f,1,0,1]); }
+        // (loose: it can also be there at a tier that has the value asked for only with the quality of the catalysts.)
+        const loose=M.hitQ[i][0]>0 || start.nq>>i&1?2:1; for(const f of bound(i) && start.f[i]?[1]:most>0?[0,1]:[0]){ if(rolls) options.push([1,f,0,0,loose]); if(made && !(f && !orb && !start.f[i])) options.push([1,f,1,0,t.essU.concat(t.essR).some(r=>r.ti<=t.strict) && t.essU.concat(t.essR).some(r=>r.ti>t.strict)?2:1]); }
         if(!bound(i)) btypes.forEach((b,k)=>{ if(b.side===x && b.mask[0]===i && (can(k) || k===t.lowType && M.low[i][0]>0)) options.push(as(b)); }); }
       choose(options); });
     btypes.forEach((b,k)=>{ if(b.side===x && can(k) && !(b.mask.length && T[b.mask[0]].side===x)) choose([none,as(b)]); });
@@ -1876,7 +1901,7 @@ const solverHidden=(M,s)=>s.u?M.des.side:s.hd?(s.jd.prefix?"prefix":"suffix"):nu
 function solverDescribe(M,s){
   if(s===SOLVER_DEAD) return "an item that cannot be finished";
   const rarity=s.r[0].toUpperCase()+s.r.slice(1), parts=[];
-  M.T.forEach((t,i)=>{ parts.push(t.name+(s.t[i]?" on"+(s.f[i]?" (fractured)":"")+(s.c[i] && !M.T[i].either?" (crafted)":""):s.up>>i&1?" under an Upgrading Forgemark":solverBlocked(M,s,i)?" blocked":" missing")); });
+  M.T.forEach((t,i)=>{ parts.push(t.name+(s.t[i]?" on"+(s.f[i]?" (fractured)":"")+(s.c[i] && !M.T[i].either?" (crafted)":"")+(s.nq>>i&1?s.q?" (with the quality)":" (needs the quality)":""):s.up>>i&1?" under an Upgrading Forgemark":solverBlocked(M,s,i)?" blocked":" missing")); });
   M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(b.name?`${b.name} still to remove`:`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
   for(const x of M.sides){ const d=s.hd?0:s.jd[x], n=s.j[x]+s.jc[x]+d; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(d?" (one desecrated)":""));
     if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
@@ -1947,6 +1972,9 @@ function solverPositionData(M,s){
     ...(s.am?{abyssalMark:s.am}:{}),
     // The runes in its sockets (present only in a craft whose runes are steps, when there is one).
     ...(s.rn?{runes:solverRunes(s).map(r=>AUGMENT_RUNES[r])}:{}),
+    // The wanted modifiers that are on the item at a tier which has the value asked for only with the quality of the craft's
+    // catalysts (present only when there is one), and quality: true once the catalysts have been used.
+    ...(s.nq?{needsQuality:M.T.filter((t,i)=>s.nq>>i&1).map(t=>t.name)}:{}),...(s.q?{quality:true}:{}),
     // What the plan goes by of the levels of the unwanted modifiers (present only in a plan whose search followed them and on an
     // item that has some): levels, see solverNoteData, and in it text, the same in words. And for one unwanted modifier unwantedLevel,
     // {from, below}; for several unwantedLevels, that of the highest one on each side, as far as it is known.
@@ -1974,6 +2002,7 @@ function solverStepText(a){
   if(a.kind==="rebuy") return "start over on another item like the starting one";
   if(a.kind==="reforge") return "reforge at the Reforging Bench";
   if(a.kind==="socket") return AUGMENT_RUNES[a.rune]+" in a new socket (Artificer's Orb)";
+  if(a.kind==="quality") return `${a.tool} until the item has ${a.to}% quality`;
   if(a.kind==="mark") return solverTools(a).join(" + ")+" on "+(a.what||"a modifier of your choice");
   const names=solverTools(a), omens=names.filter(n=>/^Omen /.test(n)), rest=names.filter(n=>!/^Omen /.test(n));
   return rest.join(" + ")+(a.kind==="desecrate" && a.side==="mark"?" on the Mark of the Abyssal Lord":"")+(omens.length?" with "+omens.join(" and "):"");
@@ -1981,7 +2010,7 @@ function solverStepText(a){
 // What was added between two positions, in words: "hits +# to maximum Life; another suffix".
 function solverAddedText(M,s,u){
   const parts=[];
-  M.T.forEach((t,i)=>{ if(u.t[i] && !s.t[i]) parts.push("hits "+t.name); });
+  M.T.forEach((t,i)=>{ if(u.t[i] && !s.t[i]) parts.push((u.nq>>i&1?SOLVER_NEEDS_QUALITY:"")+"hits "+t.name); });
   M.btypes.forEach((b,k)=>{ const n=u.b[k]-s.b[k]; if(n>0) parts.push(b.name?"brings back "+b.name+", which was marked for removal"
     :`${n>1?n+" modifiers":"a modifier"} that block${n>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
   for(const x of M.sides){ const n=u.j[x]-s.j[x]; if(n>0) parts.push(n>1?`${n} other ${x}es`:"another "+x); }
@@ -2218,6 +2247,7 @@ function solverUnlike(R,steps){
 //                   good enough can be of the best tier the item's level allows)
 //   abyss_mark      Essence of the Abyss, and the bone that replaces its Mark
 //   two_runes       both runes in one item
+//   catalyst_quality  the catalysts: how much larger a value gets with quality, how it is rounded, and how many catalysts it takes
 //   emotion_side    a Liquid Emotion on a jewel with no slot left on the new modifier's side: that the removal comes
 //                   from that side
 //   before_reveal   an orb or an essence on an item with an Unrevealed Desecrated modifier: that it works, and that it can
@@ -2230,7 +2260,7 @@ function solverUnconfirmed(M,s,a,locks){
   // (The Reforge turns one mark after another: this step is about the first of those on the item.)
   const lifted=!live?-1:a.kind==="mark"&&solverLifts(a)?(a.cls.up!=null?a.cls.up:a.cls.lock):a.kind==="reforge"&&s.up?solverNextUpgrade(M,s):-1;
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
-  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,
+  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,a.kind==="quality"?"catalyst_quality":null,
     live && solverWaits(s,a)?"before_reveal":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null].filter(Boolean);
@@ -2318,6 +2348,14 @@ function upgradeNote(M,steps){
 }
 // Said by a plan that uses Omen of Whittling.
 const WHITTLE_NOTE="Omen of Whittling: the Chaos Orb takes the modifier with the lowest modifier level. That is not the tier (players' reports; the omen says “the lowest level modifier”). The plan uses it only where the lowest one that can be removed is a modifier you did not ask for, for certain. With the omen active the game shows which modifier will go when you hold the orb over the item: look before you click.";
+// Said by a plan that uses catalysts. (a: its step.)
+function qualityNote(C,a){
+  const count=a.ledger["cat:"+a.tool];
+  return `Quality: ${a.tool}s add quality to a ring or amulet that makes its ${a.tag} modifiers larger (the game's own text and table; ${a.to}% at most on this item). `
+    +`Not confirmed in game, and how the plan takes it: each 1% of quality makes those values 1% larger (three guides say so, no text of the game), a value is rounded down, `
+    +`and one catalyst adds 1% (guides say 1 to 2%, more on a low item level), so ${count} are counted and you may need fewer. The plan uses them last: whether another step leaves quality on the item is not documented. `
+    +`It goes by the lowest value a tier can roll, so a modifier it calls good enough is so whatever it rolled.`;
+}
 // Said by a plan that sockets a rune.
 function runeNote(C,runes){
   const what={serles:"Serle's Triumph (one more suffix)",astrids:"Astrid's Creativity (a second crafted modifier)"};
@@ -2365,6 +2403,7 @@ function solverCaveats(C,R,G=R){
   if(solverHolds(R,(s,a)=>s!==SOLVER_DEAD && !!a && solverWaits(s,a))) out.push("On some items the plan uses an orb or an essence before it reveals the desecrated modifier, or takes one away without revealing it. The game's texts neither allow nor forbid that; a player reports that an essence works there and can take the unrevealed modifier away, as the plan has it.");
   if(menu.some(a=>a.two)) out.push(GREATER_EXALTATION_NOTE);
   if(menu.some(a=>a.minLvl>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
+  const catalysts=menu.find(a=>a.kind==="quality"); if(catalysts) out.push(qualityNote(C,catalysts));
   const sockets=menu.filter(a=>a.kind==="socket"), free=C.runeSteps?C.runesFixed||[]:[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean);
   if(sockets.length) out.push(runeNote(C,sockets.map(a=>a.rune)));
   // (A rune the craft asks for that is no step of the plan: it has no price, or runes were not to be steps.)
@@ -2422,7 +2461,7 @@ function* solverWeighWork(S,opts){
   // Results that are one item to the plan are looked up once: those with new modifiers of one kind and one class.
   const kinds=new Map(), kindOf=m=>{
     if(!m) return ""; const id=m.id+"."+m.ti; if(m.crafted || m.des || m.fractured || m.mark || m.unrevealed || !M.lines) return id; let k=kinds.get(id); if(k) return k;
-    const t=M.T.findIndex(x=>simSatisfies(m,x.flat)), mask=solverMask(M,m), b=M.mustGo.has(m.id)?M.mustGo.get(m.id):mask?solverBlockerKind(M,m,mask):-1; k=t>=0?"wanted "+t:(b>=0?"kind "+b:mask?id:m.type)+"/"+M.lv.classOf(modLevel(C,m)); kinds.set(id,k); return k;
+    const t=M.T.findIndex(x=>simSatisfies(m,x.flat)), mask=solverMask(M,m), b=M.mustGo.has(m.id)?M.mustGo.get(m.id):mask?solverBlockerKind(M,m,mask):-1; k=t>=0?"wanted "+t+(m.ti>M.T[t].strict?" with quality":""):(b>=0?"kind "+b:mask?id:m.type)+"/"+M.lv.classOf(modLevel(C,m)); kinds.set(id,k); return k;
   };
   let items=0, tries=0, sum=0, squares=0; const error=()=>Math.sqrt(Math.max(0,squares/tries-(sum/tries)**2)/(tries-1)), said=()=>tries<W.least?null:{off:sum/tries,margin:error(),tries};
   // (sharp: go on until the error is known this well, or for so many items, opts.most. Every now and then it says how far it is: weighed.)
@@ -2527,6 +2566,16 @@ function solverSmallest(C,opts){
 // many milliseconds more than that, whichever is less, counted from the start of it all.
 const SOLVER_AT_ONCE=2500, SOLVER_COSTS={runes:0.1,second:0.11,first:0.17,abyss:0.4,essence:0.05,either:0.03}, SOLVER_OMEN=0.6;
 const SOLVER_LISTING=0.45, SOLVER_FITS=0.9, SOLVER_LAST=0.3, SOLVER_GRACE=0.3, SOLVER_MORE=[1.3,2000];
+// The craft as its goal is checked. A wanted modifier that is asked for by value counts at the worst tier that has the value with the
+// quality of the craft's catalysts, where those are a step of the search (they have a price); else at the tier that has it by itself.
+// (So a value whose own tier is above the item's level is no impossible goal when a tier within it does with the quality.)
+function solverGoalContext(C,opts){
+  const q=craftQuality(C), step=q && q.tag?craftMenu(C).find(a=>a.kind==="quality"):null;
+  if(!step || !Object.keys(step.ledger).every(k=>toolAvailable(k,C.league||"challenge") && (opts.guessed || priceSource(keyName(k).name)!=="guess"))) return C;
+  const targets=C.targets.map(t=>{ const x=t.des?null:q.tiers.get(t.id+"|"+t.type); if(!x || !(x.loose>x.strict)) return t;
+    return Object.assign({},t,flatten(C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type),x.loose),{name:t.name}); });
+  return Object.assign({},C,{targets});
+}
 function solvePlan(C,opts){ return solverRun(solvePlanWork(C,opts)); }
 function* solvePlanWork(C,opts){ return yield* solverApartWork(solverPlanWork(C,opts||{})); }
 function* solverPlanWork(asked,opts){
@@ -2537,12 +2586,23 @@ function* solverPlanWork(asked,opts){
   const setting={goal:craftGoal(C),goalNote:craftGoalNote(C,"solver"),goalNotes:[craftGoalNote(C,"solver"),craftGoalNote(C,"staged")]};
   if(C.atLeast!=null && C.atLeast>setting.goal.wanted) return Object.assign({ok:false,reason:"impossible-goal",detail:"at_least_more_than_wanted"},setting);
   if(startError) return Object.assign({ok:false,reason:"invalid-item",detail:startError},setting);
-  const goal=craftGoalError(C);
+  const goal=craftGoalError(solverGoalContext(C,opts));
   if(goal){
+    // Would the catalysts make it a goal, which have no price? (A value whose own tier is above the item's level.) Then the answer names them.
+    const catalysts=craftMenu(C).find(a=>a.kind==="quality");
+    if(catalysts && !craftGoalError(solverGoalContext(C,{guessed:true}))) return Object.assign({ok:false,reason:"impossible-goal",detail:"needs_quality_without_a_price",leftOut:Object.keys(catalysts.ledger).map(k=>keyName(k).name)},setting);
     // Would a rune make it a goal, one that has no price? Then the answer names what is missing.
     const could=(C.runeSteps||[]).length?null:runeContext(asked,()=>true), gone=could && (could.runeSteps||[]).length && !craftGoalError(could)
       ?[...could.runeSteps.map(r=>"rune:"+AUGMENT_RUNES[r]),"orb:artificer"].map(k=>keyName(k).name).filter(n=>priceSource(n)==="guess"):[];
     return Object.assign({ok:false,reason:"impossible-goal",detail:gone.length?"needs_a_rune_without_a_price":goal},gone.length?{leftOut:gone}:{},setting);
+  }
+  // A wanted modifier that is asked for by value which no tier of it has: with the quality that the item's catalysts bring it may, and
+  // then the catalysts need a price.
+  const wish=craftQuality(C), short=wish?[...wish.tiers.values()].filter(q=>q.strict<0):[];
+  if(short.length){
+    const step=craftMenu(C).find(a=>a.kind==="quality"), keys=step?Object.keys(step.ledger):[], priced=keys.every(k=>opts.guessed || priceSource(keyName(k).name)!=="guess"), here=keys.every(k=>toolAvailable(k,C.league||"challenge"));
+    if(!step || short.some(q=>q.loose<0) || !here) return Object.assign({ok:false,reason:"impossible-goal",detail:"value_out_of_reach"},setting);
+    if(!priced) return Object.assign({ok:false,reason:"impossible-goal",detail:"needs_quality_without_a_price",leftOut:keys.map(k=>keyName(k).name)},setting);
   }
   // A desecrated modifier above the item's level cannot be revealed on it.
   const hoped=C.desChance!=null?craftDesToAdd(C):null;
@@ -2638,7 +2698,10 @@ function* solverPlanWork(asked,opts){
     abyss:G.abyss,
     // The runes that were steps of the search, by name (null: none was); runesDropped: true when some were left out
     // because the search grew too large with them.
-    runes:C.runeSteps&&C.runeSteps.length?C.runeSteps.map(r=>AUGMENT_RUNES[r]):null,...(runesDropped?{runesDropped:true}:{}),
+    runes:C.runeSteps&&C.runeSteps.length?C.runeSteps.map(r=>AUGMENT_RUNES[r]):null,
+    // Quality (catalysts on a ring or amulet), in a craft that asks for a modifier by value: {tag, tool, percent, count, used}; used: the
+    // plan can come to an item that needs them. null: no wanted modifier is asked for by value, or no catalyst helps one.
+    quality:G.M.quality?{tag:G.M.quality.tag,tool:G.M.quality.tool,percent:G.M.quality.percent,count:G.M.quality.count,used:solverPlanMenu(R).some(a=>a.kind==="quality")}:null,...(runesDropped?{runesDropped:true}:{}),
     // Wanted modifiers that roll and that an essence gives as well, by name, where the search was too large to tell the two ways apart
     // (either) or came without the essence's (oneWay). Absent when there is none.
     ...(either.length?{either}:{}),...(oneWay.length?{oneWay}:{}),

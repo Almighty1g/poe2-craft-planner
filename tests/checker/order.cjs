@@ -17,8 +17,9 @@ const rules = require('./rules.cjs');
 const key = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier}`;
 const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
 // (A step that sockets a rune has one result and leaves the rarity what it is, so its line does not name the rarity.)
-const resultKey = r => [r.socketed ? 'rune' : r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
-const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ') + (item.runesAreSteps ? ` runes ${item.plusSuffix}${item.plusCrafted}` : '');
+// (So does a step with catalysts.)
+const resultKey = r => [r.socketed ? 'rune' : r.quality ? 'quality' : r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
+const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ') + (item.runesAreSteps ? ` runes ${item.plusSuffix}${item.plusCrafted}` : '') + (item.quality ? ` quality ${item.quality.kind} ${item.quality.percent}` : '');
 // Everything a step could do at that point, with the chances, as one comparable line.
 // (A reveal's results have no chance: what the Well of Souls offers is not published.)
 const shapeOf = results => results.map(r => `${resultKey(r)}=${r.p == null ? 'not known' : r.p.toFixed(12)}`).sort().join(' ; ');
@@ -32,7 +33,8 @@ function replay(start, steps, opts) {
   for (let i = 0; i < steps.length; i++) {
     // (A Forgemark replaces the modifier the player chose: the one the recorded step removed, if the item has it.)
     const s = steps[i], mark = s.tools.some(t => rules.MARKS[t]), chosen = mark && s.removed ? item.mods.find(m => !m.mark && m.id === s.removed.id) || null : null;
-    const verdict = rules.use(item, s.tools, mark ? Object.assign({}, opts, {chosen}) : opts);
+    // (Catalysts: the quality that the recorded step brought the item to.)
+    const verdict = rules.use(item, s.tools, mark ? Object.assign({}, opts, {chosen}) : s.quality != null ? Object.assign({}, opts, {quality: s.quality}) : opts);
     if (verdict.refused) return {ok: false, at: i, why: 'refused', rule: verdict.rule, text: verdict.refused};
     if (verdict.unsettled) return {ok: false, at: i, why: 'unsettled', rule: verdict.rule, text: verdict.unsettled};
     const want = [key(s.removed), key(s.added), s.fractured || '-'].join(' ');
@@ -81,6 +83,7 @@ const LABELS = {
   mark: ['needs-rare', 'mark'],
   socket: ['rune'],
   reforge: ['reforge'],
+  quality: ['catalysts'],
 };
 function labels(item, unit) {
   const step = stepsOf(unit)[0], act = rules.actOf(item, step.tools), set = new Set(LABELS[act]);
@@ -153,6 +156,8 @@ const PRECEDENCE = [
   {id: 'AU5b', first: 'restart', later: 'rune', relation: 'first', text: 'An item takes each of these runes once; a fresh base has none and takes it again.', source: 'client table: limited to one'},
   {id: 'AU5c', first: 'rune-for-a-suffix', later: 'rune-for-a-suffix', relation: 'closes', text: 'An item takes one Serle\'s Triumph.', source: 'client table: limited to one'},
   {id: 'AU5d', first: 'rune-for-a-crafted', later: 'rune-for-a-crafted', relation: 'closes', text: 'An item takes one Astrid\'s Creativity.', source: 'client table: limited to one'},
+  // Quality. What the game's texts leave open decides the order here.
+  {id: 'QU1', first: 'any-step', later: 'catalysts', relation: 'first', text: 'What another step leaves of an item\'s quality is not documented, so the catalysts come after every other step; and with "+20% to Maximum Quality" wanted, after the step that adds it.', source: 'item texts of the catalysts and of Essence of the Breach; no text says what crafting does to quality'},
   // Buying another item like the starting one. What that item is differs from craft to craft, so these entries are
   // about every step: after the purchase the steps act on that item, not on the one worked on before.
   {id: 'RB1', first: 'buys-again', later: 'any-step', relation: 'first', text: 'After buying the starting item again a step can be one that the item worked on before would have refused; such a step comes after the purchase.', source: 'what buying the item again is'},

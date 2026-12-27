@@ -132,8 +132,9 @@ test('the engine says the same as the checker about every exchange, apart from t
 
 test('every entry of the precedence table is seen at work', () => {
   // Entries about two steps that cannot both be in one legal craft are checked directly, below.
-  // (DE10: a bone on the Mark beside a Fracturing Orb with four modifiers in all is too rare to count on, and has a test of its own.)
-  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2', 'DE10', 'AU5c', 'AU5d']);
+  // (DE10: a bone on the Mark beside a Fracturing Orb with four modifiers in all is too rare to count on, and has a test of its own.
+  // QU1: catalysts are a step only of a craft that asks for a modifier by value, which these walks do not; its test is in quality.test.cjs.)
+  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2', 'DE10', 'AU5c', 'AU5d', 'QU1']);
   const idle = order.PRECEDENCE.filter(e => !direct.has(e.id) && !SWAPS.used[e.id]).map(e => e.id);
   assert.deepEqual(idle, []);
 });
