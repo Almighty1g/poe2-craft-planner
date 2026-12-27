@@ -12,6 +12,7 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | 6 | Omen of Whittling in the search | #36 | `30703d2` | built, planned when the omen has a price; one part labelled "not confirmed"; the search with levels rebuilt by the fixes below | does a crafted or desecrated modifier count with its own level; is a fractured one passed over; what does the omen do together with an Erasure omen |
 | 4 to 6 | Fixes after the review of #34 to #36 (section 7) | branch `fix/review-of-runes-and-whittling`, on #36 | `078ade8` | sound plans with Forgemarks and the omen, "proven" only where it is, runes and sockets, essence data | what the page has to change (7.7, 8.8) |
 | 4 to 6 | Fixes after the second review (section 8) | the same branch | `8234ebe` | the number of a plan with the omen is held against the rules before it is given out; no impossible costs; the limit of time; values of four essences and alloys | what the page has to change (8.8) |
+| 1 to 6 | One entry for one modifier, what goes first when the time is short, a real item with a Forgemark (sections 9 to 12) | branch `feat/double-entries`, on the page's branch | `312e2b2` | 26 modifiers that stood twice are one; heavy crafts get better plans in the same time | what the page has to change (9.9); 10.7; 11 |
 
 A pull request cannot contain its own last commit hash. The table and the sections name the last commit that changes code or tests; the commit after it only touches this file.
 
@@ -812,6 +813,8 @@ What it cannot do: find an error that sits in a rare and very dear turn which no
 
 ### 8.3 Room and time
 
+(Section 10 changed the order and how much time each search gets. This is how it was.)
+
 - **Order.** Too large, a search is made again with one Forgemark per item in place of two, then without a rune that the goal can do without, then without Forgemarks, then without Essence of the Abyss. The runes went last before. They multiply the items by 3.4 to 6.1 and are seldom used. Of 24 crafts that are too large with everything, 8 are too large with one mark and the runes as well. On three of these the runes without a mark are too large too; on three the plan with a mark and no rune costs less (up to 2.2 times); and on two it costs the same.
 - **Time.** All searches share the one limit. One that can still be made smaller gets 45 in 100 of what is left. In a hurry the runes go first and come back when there is time; where the time ran out on one search the next is the smallest, which gets three tenths of the whole at least.
 - **The first plan is a poor one** (132,138 ex on that staff, 41 times the best), and takes nearly all of the solving time. The rounds after it are quick, so it always gets some (`grace`).
@@ -912,3 +915,230 @@ Nothing for the cost: `plan.expected` is the number to give to a person. The res
 7. **A note is in `caveats`** where the cost was raised. `plan.calculated` and `plan.weighed` are there to show more of it.
 8. **The new values** (8.4) in pasted items: Perfect Essence of Sorcery gives a wand +2, no longer +3. One test of the page pastes the old line.
 9. **Time.** At a limit of six seconds the answer can take up to 9.7 s on this machine, and playing it out comes on top.
+
+---
+
+## 9. One entry for one modifier
+
+Branch `feat/double-entries`, on the page's branch (`feat/plan-page-new-steps`, `0f06ae51`). Last code commit `312e2b2`; the same for sections 10 to 12.
+
+The page's work found modifiers that stand twice in the list of a base: once as one that rolls, once as one that an essence or alloy gives. The player means the same modifier either way. But the two had plans of their own: a wand with +2 to Level of all Spell Skills cost 310 ex by the one and 9 by the other. Now it is one entry, which can come either way.
+
+### 9.1 The rule
+
+| Claim | Mark | Where to check |
+|---|---|---|
+| An essence's modifier is a Crafted modifier, and an item holds one of them (two with Astrid's Creativity). | [game text] | Glossary, *Crafted Modifiers*; the rune's text. |
+| Perfect Essence of Sorcery and Mystic Alloy give a modifier of their own with the words, numbers, side and family of one that rolls, at another level: 72 where the roll has 35 (wand) or 55 (staff), and 45 where it has 65. The three lower Essences of Seeking give staves the very modifiers that roll (levels 21, 28, 41). | [game text] | The client's tables of essences and of modifiers. |
+| Two modifiers of one family are not on one item. So the essence cannot be used while the roll is there, nor can the roll come while the essence's is. | [game text] | Message "This item already has a mod of this type". |
+| Omen of Whittling goes by the level of the very modifier: 72 for the essence's, 35 for the roll's. | [game text] for the level; that a crafted one counts with its own is [assumed] (6.1) | Code `whittle_level`. |
+
+### 9.2 Which are the same
+
+`build_data.py` decides (`join_doubles`): the side, the words, the families, and every tier's numbers have to be those of a tier that rolls. It prints what it joins and what it leaves apart.
+
+- **Joined: 26 entries with 38 tiers on 12 bases.** Perfect Essence of Sorcery (*+# to Level of all Spell Skills*, T2) on all six wands and six staves. Mystic Alloy (*+# to maximum number of Elemental Infusions*, T2) on the wands and staves of no kind, of fire, of ice and of lightning. Lesser Essence of Seeking, Essence of Seeking and Greater Essence of Seeking (*#% increased Critical Hit Chance for Spells*, T5, T4, T3) on the six staves.
+- **Apart: *#% increased Exposure Effect* on eight wands and staves.** Prismatic Alloy gives 40–50 %. The rolls are 25–40 and 41–55 %. That is no tier of the roll.
+- **Apart: *+# to Shade Limit* on daggers.** The words and the number are the same, but the second one comes from the Well of Souls, not from an essence. To the game that is another kind of modifier: it is marked as Desecrated, an item takes one, it cannot be fractured, and Omen of Light takes it and nothing else. It is the 27th of the page's list.
+
+A test walks through all bases: no two entries of one kind have the same words, side, family and numbers.
+
+### 9.3 What changed
+
+- `build_data.py`: `join_doubles` puts the essence on the tier with its numbers: `ess: [{n, lvl, kind, ti, was}]`. `lvl` is the level of what the essence gives, `was` the entry that it had, `[id, number of the tier]`. `part_doubles` takes them apart again before `fix_essences`, so `--again` on the finished file gives the same file.
+- `renderer/data.js`: 3,477 modifiers instead of 3,503. No weight, tier or other entry changed.
+- `craft-engine.js`
+  - `tierLevel(raw, ti, crafted)`, used by `modLevel`: a crafted modifier has the level of what the essence gives. That is what Omen of Whittling sees.
+  - `essLevel` of a flattened modifier, `essenceFits`: with essences kept within the item's level the essence's own level counts. Mystic Alloy fits an item of level 50, the roll does not.
+  - `runeContext`: next to another crafted modifier the essence's way needs Astrid's Creativity. The entry for the essence was given that rune without being asked for, and so is the one entry (`joinedTargets`). With "no runes" (`runeSteps: false`) it is not.
+  - `formerMod(base, id, tier)`: what an old entry is today. `currentCraft(craft, base)`: a saved craft with today's entries.
+- `craft-solver.js`: a wanted modifier that can come either way has two levels for the omen (`level` and `madeLevel`, `line` and `madeLine`). 
+  - `solverSmallest`: the smallest search there is, for a craft that is too large. There one such modifier counts as crafted however it came (`either`). Both ways stay open, on exactly as many items as the entry that rolls had. So there is a plan wherever one of the two entries had one, and it is no dearer than the essence's. Further ones come by rolls only (`oneWay`). The plan says so in a sentence and in two fields, and claims no lower limit then.
+- `engine.cjs`: `planItem` takes an old id. On the starting item it means the essence's, so it is crafted.
+- `index.html`: a saved craft goes through `currentCraft`. `plan-ask.js`: two item levels are not the same to a plan when an essence's level lies between them, and "Yours:" shows the level of what the essence gave. `plan-view.js`: the box above the cards names a modifier whose two ways were too much for the search. Without that it would have put it down to the omen.
+- `tests/checker/rules.cjs`: the level of a crafted modifier, written from the client's table.
+
+**Saved crafts.** The essence's old entry becomes the one entry at the tier with the same numbers; on an item it is marked as crafted. A craft that had both, the roll to remove and the essence's to add, becomes "there, wanted better". One saved in the tab "All T1" opens in the tab with tiers, because the essence's numbers are the second tier now. A tier that was left open stays open.
+
+### 9.4 Design choices
+
+- **One entry with two ways, not two linked entries.** The search already knows modifiers that roll and that an essence gives (Life, resistances). The second entry was an accident of the data's source, which lists what is under an essence's own id by itself.
+- **The old id is kept in the data (`was`), not in a table of its own.** So it cannot get lost, and a refresh makes it again.
+- **The rune comes without being asked for.** The strict reading of "only what the goal cannot do without" would have left it out, since the modifier can roll. Then a craft saved with the essence's entry cost up to 3.7 times as much as before.
+- **In the smallest search the two ways are not told apart, and none is left out.** The first version let the modifier come by rolls only there. Two of 141 random crafts came out 2.9 and 8.5 times as dear as the essence's entry had been. To choose the essence's way in its place would need a guess, and has as many items as both. Counting a rolled one as crafted needs no guess: the plan only thinks that the item can take less than it can.
+- **That is not done from the start.** Then no essence can give another modifier next to one that rolled, and the omen cannot be worked out where the two have different levels. On the 141 random crafts it would have cost 4.5 per cent more on average.
+- **Not joined by hand.** A list of names would have to be looked after. The rule needs none.
+
+### 9.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs one-entry`
+
+A Rare wand with one suffix that may stay, +2 to Level of all Spell Skills or better wanted. Perfect Essence of Sorcery at 60 ex takes the suffix and adds the modifier: **60 ex**. By rolls alone, which is all that the ordinary entry had, 245.09 ex.
+
+### 9.6 How it was compared
+
+Before: the plan for each of the two entries, on the code of `0f06ae51`. Now: the plan for the one.
+
+- **All 38 tiers in 1,900 crafts**: ten kinds of craft (from a base with and without a price, item levels 25 to 82, one to three wanted modifiers, found items with other modifiers on them), three markets, two prices of the omen. Without the omen in the plan (1,140): **none is dearer** than the better of the two, 468 cost the same to the last digit, 672 less, by up to 9 per cent. A wand with the one modifier: 136.7 and 8.0 ex before, 7.8 now.
+- **With the omen** a plan's own number rests on guesses (8.1), and 12 of 760 came out up to 1.5 per cent higher. So 152 crafts were measured by the rules instead: none really costs more (at most 0.4 per cent, within the error), and the best 15 per cent less.
+- **Random crafts with a joined modifier, everything priced, six seconds:** 141 crafts on the twelve bases, against the better of the two old entries. 53 cost the same, 68 less, 7 have a plan where neither entry had one, and none lost its plan. Three came out dearer: by 0.2 and 0.7 per cent, which is the measuring of the omen (8.1), and one by 5.0 per cent, because two ways to the modifier left no time for the runes. On average a plan costs 0.63 times what it did. They take no longer: half were done after 4.4 s (before 5.0 s), nine of ten after 6.8 s (6.9 s), the longest took 8.8 s (9.7 s).
+- **Random crafts on all other bases:** 304 crafts on 53 bases with no such modifier, without a limit of time and with little room. 302 cost the same to the last digit. Two cost less, by the order of section 10: a body armour 2,050 ex in place of 3,516, and gloves 21,589 in place of 22,079.
+
+### 9.7 Tests
+
+`tests/one-entry.test.cjs`:
+
+| Test | Without the change |
+|---|---|
+| no modifier stands twice in the list of a base; two that read alike and are not the same do | 26 stand twice |
+| an essence noted on what rolls adds nothing to the rolls | (guards the change: every pool is the one with two entries) |
+| the level of what an essence gives is its own: the omen, the essence's step and the independent rules | the omen takes the wrong modifier on a wand |
+| an essence can be within an item's level where the roll with the same numbers is not | no plan at item level 50 |
+| every one of them: the plan costs no more than the better of the plans for the two entries | 29 times as much on average for the entry that rolls |
+| next to another crafted modifier the essence's way needs Astrid's Creativity | dearer than the essence's entry |
+| where telling two ways apart is more than the search has room for, both stay open | no plan, or up to 8.5 times as dear |
+| which modifier is taken like that | |
+| a plan that counts it as crafted however it came, on a small made-up base: the cost on full items is the cost it states, to the last digit | |
+| the same on random crafts: every result is one that the plan foresees | |
+| an old entry is found by its id: a saved craft and a request with it mean the same as before | unknown modifier |
+
+In the page's tests: a saved craft with the old entry in every tab, with both entries, with an open tier and with an unfinished import; a pasted item; an item that rolled the modifier by itself.
+
+### 9.8 Weak points
+
+- **A search can be larger.** A modifier that can come two ways adds items (by a tenth to a half). In a craft that just fitted into the time, something else can go now: a rune, or a level for the omen. Section 10 makes up for most of that.
+- **The smallest search can be dearer than the entry that rolls was**, where another wanted modifier comes from an essence as well: that one then has to come first. None of the random crafts showed it.
+- **The tested strategies** (the older, fixed orders of steps) now have both ways as well. For a staff with *Critical Hit Chance for Spells* and nothing else they are up to a fifth dearer than for the essence's entry: when the modifier rolls by itself on the Magic item they go on by a longer way. The search's plan is not affected.
+- **Found on the way, not changed:** the client lets the three lower Essences of Sorcery give *#% more Spell Damage* on wands, staves and foci, and Essence of Hysteria work on gloves. The planner's data has neither (a test names them). They would be two more ways to a modifier that rolls.
+
+### 9.9 What the page has to change
+
+- `readTwin` in `item-reader.js` and the `twin` parts in `plan-ask.js` have nothing left to do.
+- The list shows the level of the roll. Where the essence's is another one (`tiers[].ilvl` against `ess[].lvl`), the page could say so: "level 35, or 72 from Perfect Essence of Sorcery".
+- With the box for the runes off, a plan can still use Astrid's Creativity for a joined modifier. The box says "only when your picks can't do without one". "…or the essence for one of them" would be exact.
+
+---
+
+## 10. What goes first when the time is short
+
+Asked: the engine gives up levels for Omen of Whittling before the last Forgemark. A bow cost 43,056 ex that way and 23,590 without Forgemarks (in a search of a minute). Is there a better order, or a cheap way to choose, without a longer wait?
+
+There is a better one, and most of what a heavy craft lost, it did not lose by the order. But an order alone is not the answer (10.5): the smallest search has to come first. That is the next branch.
+
+### 10.1 What was wrong
+
+1. **A search that could not end in its time was begun all the same**, and given up when 45 in 100 of the time were gone. Then came the next smaller one. The heaviest crafts spent four of their six seconds on lists that nobody used, and what was left went to the smallest search there is.
+2. **The search with levels was judged by the time that the first one had taken.** How large it is depends on how many levels are told apart and how many modifiers an item has: five to twenty times as many items. So one that took too long was begun, and one that would have fitted was not.
+3. **It took everything along that the first search had**, Forgemarks and runes too, also when the plan had no use for them.
+4. **The solving stopped by the clock**, at times in the middle of rounds of a tenth of a second that each took a half off the cost. The same bow came out at 102,000 or at 600,000 ex.
+
+And a fault: for a few crafts the search with levels came to costs below nothing, or to no plan at all (10.4).
+
+### 10.2 What each thing is worth
+
+73 heavy crafts of three hands (the review's and those of section 8, and the page agent's), each worked out to the end with everything and without one thing at a time.
+
+| | Cost without it, on average | Items with it | |
+|---|---|---|---|
+| the runes | 1.11 times | 3 to 6 times | 40 crafts, two marks in both |
+| two marks in place of one | 1.12 | 2.1 times | 68 crafts |
+| one mark in place of none | 1.18 | 1.8 times | 68 crafts |
+| Essence of the Abyss | 1.5 | 1.6 times | 22 crafts that are after a desecrated modifier |
+| all levels for the omen in place of one | 1.15 | twice | 46 crafts; in place of two 1.04, of three 1.02 |
+
+And the question itself, marks without the omen against the omen without marks:
+
+| The plan with marks, no omen | Without marks, all levels |
+|---|---|
+| uses no mark (18 crafts) | **never dearer, a quarter cheaper on average.** With the same number of levels the cost is the same to the last digit, marks or not |
+| uses a mark (52 crafts) | a seventh dearer on average, but nearly a fifth cheaper, or more, on one in ten |
+
+So "does the plan in hand use a mark?" is the cheap way to choose.
+
+### 10.3 The rule now
+
+- **How large a search will be is counted first** (`solverSize`), in about a millisecond: in how many ways a Rare item can be filled with what the search tells apart. On half of these lists the count is the very number of items, on eight of ten it is 0.8 to 1.3 times that, and twice at most. With the pace of the first few hundred items it says how long the list will take, on eight of ten to a quarter.
+- **A list that takes too long by that is given up** after a twelfth of its time (when it would take 1.6 times as long as it has) or after a fifth (1.25 times). The next ones are passed over without a list as long as the count says the same of them.
+- **The order of the first search in a hurry**: everything; without the runes; one mark; no mark; no Essence of the Abyss. Without a limit of time one mark comes before the runes, as it was. New in both is that the runes can go and both marks stay.
+- **The search with levels is counted too** (`solverLevelSize`). It is made with as many levels as can be listed in three fifths of the time that is left, by the count. First with everything, where that is quick. Else without the tools that the plan has no use for. That needs no new list: `solverWithout` takes them out of the one that is there.
+- **Where the plan uses a mark and not all levels fitted, the search without marks has its turn after that**, if there is time for more levels. The cheaper plan is taken.
+- **What is learned on the way is used.** A list with levels that had too many items shows how many of the counted ones come up, and the next number of levels is judged by that. And when a plan with some of the levels is there and time is left, the search is made once more with as many levels as that time is enough for, by what the last list has taken.
+- **The solving goes on where it pays**: as long as every round makes the plan cheaper by over a hundredth, up to 1.3 times the whole limit of time and two seconds over it at most.
+- `whittling.without` names what the search with levels did without, and the plan says it in a sentence.
+- `keepRunes`: a caller that has the plan without runes already can ask for one with them or none. The page does: its second search is over at once where the runes are too much for it. Before, it worked out the first one's craft again.
+
+### 10.4 Costs that cannot be told
+
+A focus with a fractured resistance to keep: on a fresh base that one would have to be fractured again, next to four wanted ones. The first plan costs 10^18 ex from there. With prices of 1 that is more than the arithmetic can hold, and what came out was −1.3 × 10^18. Every other item was then led to that fresh base, and the search ended without a plan. The omen saves a fifth on that focus; it was never found.
+
+Now such a cost counts as unknown (above 10^12, or below nothing), so no item is led there. And a round that comes out dearer than the one before is taken back: the search goes on from the plan before, with that one's exact costs everywhere (`held`, `strict` in `solverSolve`). That can happen where the costs it began with were not those of a plan in this very graph. On one body armour it took 72 seconds and came to nothing; now 4.5.
+
+### 10.5 The result
+
+219 heavy crafts, each searched for six seconds of processor time before and now, one after the other in the same process. (Before: the one entry of section 9, and the old order.)
+
+| | The search by itself, any rune allowed | The page: without runes, then with them |
+|---|---|---|
+| the same cost | 146 | 174 |
+| cheaper | 60, of them 43 by over 5 per cent | 27, of them 17 by over 5 per cent |
+| dearer | 9, of them 3 by over 5 per cent | 15, of them 7 by over 5 per cent |
+| a plan where there was none, and the other way round | 2 and 0 | 1 and 0 |
+| on average | 0.905 times the cost | 0.985 times |
+| time: half of them, nine of ten, the longest | 4.6, 7.0, 9.7 s (before 4.5, 7.4, 10.3) | 6.7, 12.4, 22.2 s (before 8.2, 14.1, 20.8) |
+
+The search by itself gains most, because it used to lose the omen's levels to Forgemarks and runes. The page gains less: its first search never had runes. The dearer ones sit at the edge of the time (10.7). Run again, most of them come out the same.
+
+The bow of the question, in a search of a minute: 28,246 ex, with two of five levels. Before 43,056. Without Forgemarks from the start it still costs less, 23,590 ex, because the search with them takes a third of the minute first. In six seconds it is a poor plan either way (122,000 to 152,000 ex). **So the order alone does not settle it.** The smallest search has to come first, as a floor. That is the next piece of work.
+
+### 10.6 Tests
+
+| Test | |
+|---|---|
+| *the count of what a search will have in it is close to what it then has* | against finished lists of random crafts |
+| *a finished graph without some of its tools is the graph that is listed without them* | the same items, and the same cost from each of 46,000 |
+| *the count of the notes says how large the search with levels will be* | |
+| *with little time the omen's search has fewer levels, but first it does without the tools that the plan has no use for* | the choice at five amounts of time, against the rule written down again |
+| *what goes first when the search grows too large*, *the time for one craft is shared* | changed: the order, the early end, what is passed over, `keepRunes` |
+| *the rounds after the first plan are quick* | and go on while they pay |
+| *an item from which the craft hardly ever ends has no cost that can be told* | without the change: no plan |
+| *little room or little time* | changed: a clock that ticks in place of one that jumps |
+| *time that is left goes to more levels, and a list that had too many items shows how many the next one will have* | against the rule, on a clock that stands still and on a quick one |
+| *a rune is tried by default* | the page's second search keeps the runes to the end |
+
+### 10.7 Weak points
+
+- **The figures of 10.2 are averages of 73 crafts at made-up prices.** Where marks are dirt cheap or the omen is very dear, the other order can be better. That is why the rule looks at the plan in hand and takes the cheaper of two where it can.
+- **"Costs nothing" is what was measured, not a proof.** Of 130 random crafts one was 4 per cent dearer without the marks that its plan without the omen had no use for.
+- **At the edge chance decides.** Whether a list of 2.6 seconds fits into 2.7 depends on what else the computer does. The heaviest crafts still get one plan or another from one time to the next, up to three times as dear.
+- **The limit of time is still no hard one.** The first plan of a large list is finished whatever the clock says.
+
+---
+
+## 11. A real item with a Forgemark
+
+A copy of a corrupted Rare two-hand mace of item level 83 from patch 1.0 (`REAL.maul` in `tests/support/item-text.cjs`), and with it a look at the client's table of modifiers.
+
+| The item shows | The engine | |
+|---|---|---|
+| "Fractured Suffix Modifier" without a name, tier 1, with the line "Greater Forgemark" | a modifier of its own with that side; now with `fractured: true` as well | was `false` |
+| two more suffixes and three prefixes next to it | the mark fills a slot of its side: three and three are full | as before |
+| nothing of the modifier that it replaced | gone; only an Upgrading mark keeps its modifier | as before |
+| a crafted and a desecrated modifier next to it | an item can be so | as before |
+| "Corrupted" and "Fractured Item" below | a corrupted item takes no step, the Reforge neither | as before |
+
+The client's table has Forgemarks as modifiers without a name, **prefixes and suffixes** (a test reads it where there is an export). So a mark can take the place of a prefix. The checker had that as an assumption (one wiki says suffixes only); it is none any more.
+
+**Does it change what is allowed while a mark is on the item?** For the plans, no: they do nothing but mark and reforge then.
+
+- *Can another modifier be fractured?* By the game's texts a Fracturing Orb refuses an item with a Fractured modifier, and the mark is shown as one. [game text] for the rule, not shown for this case.
+- *Do Chaos, Annulment and essences leave the mark alone?* They should: "A Fractured Modifier … cannot be removed or altered". Not shown.
+- *Does it count for "four modifiers"?* That is a rule of the Fracturing Orb only, and see above.
+- *Can a second mark go on?* "There is no limit to the number of Forgemarks an item can have." The planner goes by that sentence. Two things make it less than certain: the first mark is a Fractured modifier, which otherwise refuses a mark, and in the client's table the marks of a side are of one family.
+
+**What stays "not confirmed"**, in the plans and here: that the new modifier comes on the side of the mark; that the usual weights decide which one it is; that several marks can be turned one after another; what an orb or an essence does to a marked item; a mark on a crafted or desecrated modifier; how an Upgrading mark is shown. One item proves what its text shows. The note in the plans is unchanged.
+
+## 12. An item that is lost, and one with a modifier the plan does not know
+
+`solverPosition(M, st)` says `"dead"` to both. With a list as third argument it tells them apart: a modifier that the plan does not know is put on the list, and the answer is for the item without it. `"dead"` is then only an item that is lost. Without the list nothing has changed, so everything that asks as before gets the same answer. The page works it out by itself today (`planStepFor`); it can use the list, and name the modifier.
+
+Test: *an item that is lost and one with a modifier that the plan does not know are told apart*: by hand, and on 4,000 random rings against the page's own way.
