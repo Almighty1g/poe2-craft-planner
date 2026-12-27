@@ -20,6 +20,7 @@ function mergePrices(live,manual){
   const byName={}, meta={}, unusable=[];
   for(const [name,ex] of Object.entries(live.byName||{})) if(okPrice(ex)){
     byName[name]=ex; meta[name]={source:"live", ts:(live.times&&live.times[name])||live.ts||0};
+    if(okPrice(live.traded&&live.traded[name])) meta[name].traded=live.traded[name];
   }
   const rates={};
   for(const unit of ["divine","chaos"]) if(okPrice(live.rates&&live.rates[unit])) rates[unit]=live.rates[unit];
@@ -42,6 +43,18 @@ function mergePrices(live,manual){
   byName["Exalted Orb"]=1; delete meta["Exalted Orb"];
   return {byName, meta, rates, loaded, ts:live.ts||0, unusable};
 }
+// Live prices that rest on few trades and matter to this craft: easy to push around, so worth a look in the game.
+// counts: what an average craft uses up. Only items that make up at least a twentieth of its cost are named.
+const THIN_TRADES=50;
+function thinPrices(counts){
+  const rows=[]; let total=0;
+  for(const [k,n] of Object.entries(counts||{})){
+    if(k.startsWith("base:")||!(n>0)) continue;
+    const {name,kind}=keyName(k), cost=n*unitPrice(name,kind), m=PRICES.meta&&PRICES.meta[name]; total+=cost;
+    if(priceSource(name)==="live" && m && m.traded<THIN_TRADES) rows.push({name,cost,traded:m.traded});
+  }
+  return rows.filter(r=>r.cost>=0.05*total).sort((a,b)=>a.traded-b.traded).map(({name,traded})=>({name,traded:Math.max(1,Math.round(traded))}));
+}
 // Saved manual prices: {league:{name:{amount,unit,ts}}}. Unreadable or invalid entries are dropped, never used.
 function cleanManual(saved){
   const out={};
@@ -50,13 +63,16 @@ function cleanManual(saved){
     if(m && !manualProblem(n,m.amount,m.unit)) (out[lg]=out[lg]||{})[n]={amount:m.amount,unit:m.unit,ts:Number.isFinite(m.ts)?m.ts:0};
   return out;
 }
-// Every item the engine can spend: new orbs and omens show up here as soon as the engine knows them.
-function pricedNames(){
-  const names=new Set();
-  for(const [k,o] of Object.entries(ORBS)) if(k!=="exalt" && k!=="essence") names.add(o.n);   // "essence" is a generic stand-in
-  for(const o of Object.values(OMENS)) names.add(o.n);
-  for(const b of Object.values(BONES)) for(const t of Object.keys(BONE_TIERS)) names.add(`${t} ${b.bone}`);
-  for(const b of Object.values(BASES)) for(const m of b.mods) for(const e of m.ess||[]) if(e.n) names.add(e.n);
-  if(typeof AUGMENT_RUNES!=="undefined") for(const n of Object.values(AUGMENT_RUNES)) names.add(n);   // Serle's Triumph, Astrid's Creativity
-  return [...names].sort((a,b)=>a.localeCompare(b));
+// Every item the engine can spend, by in-game name, with the engine's key for it: new orbs, omens, runes and Forgemark
+// currencies show up here as soon as the engine knows them.
+function pricedTools(){
+  const tools=new Map();
+  for(const [k,o] of Object.entries(ORBS)) if(k!=="exalt" && k!=="essence") tools.set(o.n,"orb:"+k);   // "essence" is a generic stand-in
+  for(const [k,o] of Object.entries(OMENS)) tools.set(o.n,"omen:"+k);
+  for(const b of Object.values(BONES)) for(const t of Object.keys(BONE_TIERS)) tools.set(`${t} ${b.bone}`,`bone:${t} ${b.bone}`);
+  for(const b of Object.values(BASES)) for(const m of b.mods) for(const e of m.ess||[]) if(e.n) tools.set(e.n,"ess:"+e.n);
+  for(const n of Object.values(AUGMENT_RUNES)) tools.set(n,"rune:"+n);            // Serle's Triumph, Astrid's Creativity
+  for(const grades of Object.values(MARK_TOOLS)) for(const n of Object.values(grades)) tools.set(n,"mark:"+n);   // the Irons, Hides, Golds, the three Sanguar ones
+  return tools;
 }
+function pricedNames(){ return [...pricedTools().keys()].sort((a,b)=>a.localeCompare(b)); }

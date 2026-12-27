@@ -18,6 +18,11 @@ goes into the first line of data.js.
 What the Liquid Emotions add to jewels is not in Craft of Exile's file. It comes
 from renderer/client-facts.js (side and family of each outcome, from the game
 client) and is matched to the jewel's own modifiers here.
+
+What only an essence or alloy gives is held against the same facts (fix_essences):
+Craft of Exile's file has a few of these as they were before patch 1.0. To apply that
+to the data.js that is already there, without a download:
+    python3 build_data.py --again
 """
 import argparse, datetime, json, os, re, urllib.request
 
@@ -264,19 +269,101 @@ def add_emotions(data):
     return data
 
 
-def timeless_from(path):
-    """The Time-Lost jewels of a data.js that is already there."""
-    js = open(path, encoding="utf-8").read()
+# ---- Modifiers that only an essence or alloy gives ----
+def client_classes(name):
+    """The client's item classes that one of Craft of Exile's bases stands for."""
+    if re.match(r"Emerald|Ruby|Sapphire|Time-Lost ", name): return ["Jewels"]
+    if re.match(r"Body Armour|Grasping Mail", name): return ["Body Armours"]
+    if name.startswith("Shield"): return ["Tower Shields", "Bucklers", "Targes", "Crest Shields"]
+    for start in ("Boots", "Gloves", "Helmet"):
+        if name.startswith(start): return [start if start.endswith("s") else start + "s"]
+    if name == "Focus": return ["Foci"]
+    if name == "Warstaff": return ["Quarterstaves"]
+    if name.endswith("Staff"): return ["Staves"]
+    if name.endswith("Wand"): return ["Wands"]
+    return [name + "s"]
+
+def client_outcomes(essences, essence, name):
+    """What this essence or alloy adds to this base, by the client: a set of (side, modifier level, families, ranges of its values)."""
+    out = set()
+    for classes, adds in essences.get(essence, {}).items():
+        if not set(client_classes(name)) & set(classes.split(", ")): continue
+        for a in ([adds] if isinstance(adds, str) else adds):
+            side, level, rest = a.split(" ", 2)
+            families, values = rest.split(": ")
+            out.add((side, int(level), frozenset(families.split(" + ")), tuple(values.split(", "))))
+    return out
+
+def values_in(name, text):
+    """The numbers of a modifier's text, one for each # of its name: "26–31" and "7–11"."""
+    found = re.fullmatch("(.+?)".join(re.escape(part) for part in name.split("#")), text)
+    if not found: raise SystemExit(f"the text {text!r} is not one of {name!r}")
+    return found.groups()
+
+def fix_essences(data):
+    """What only an essence or alloy gives, as the client's table has it: the side, the families and the values are taken from there,
+    and an outcome it does not have is left out. Craft of Exile's file still has some from before patch 1.0: the modifier of Perfect
+    Essence of Sorcery as a suffix (it is a prefix), that of Swift Alloy on a ring without its second family, one for Swift Alloy on a
+    belt (the client has none), and other values for Perfect Essence of Sorcery, Transcendent Alloy (wands and foci), Essence of
+    Horror and The Runebinder's Alloy (sceptres)."""
+    essences = client_facts()["essences"]
+    for b in data.values():
+        if b.get("jewel"): continue                                 # (what a Liquid Emotion adds: add_emotions)
+        keep = []
+        for m in b["mods"]:
+            if not m.get("essOnly"): keep.append(m); continue
+            outcomes = {o for e in m.get("ess", []) for o in client_outcomes(essences, e["n"], b["name"])}
+            found = {(side, families) for side, level, families, values in outcomes if any(t["ilvl"] == level for t in m["tiers"])}
+            # (One of several outcomes, or one for each side as the Mark of the Abyssal Lord: the one that fits as it is.)
+            found = {o for o in found if o == (m["type"], frozenset(m["groups"]))} or found
+            if not found: print(f"  left out, not in the client's table: {m['name']} on {b['name']}"); continue
+            if len(found) != 1: raise SystemExit(f"{m['name']} on {b['name']}: the client's table has more than one outcome that fits")
+            (side, families), = found
+            if side != m["type"]: print(f"  side from the client: {m['name']} on {b['name']}: {side}, not {m['type']}"); m["type"] = side
+            if families != frozenset(m["groups"]): print(f"  families from the client: {m['name']} on {b['name']}: {sorted(families)}"); m["groups"] = sorted(families)
+            # (A modifier without a number in its text has a value that is only on or off, or none that the text tells.)
+            for t in m["tiers"] if "#" in m["name"] else []:
+                own = {values for s, level, f, values in outcomes if (s, level, f) == (side, t["ilvl"], families)}
+                if len(own) != 1 or m["name"].count("#") != len(min(own)): raise SystemExit(f"{m['name']} on {b['name']}, level {t['ilvl']}: the client's table does not have one range for each number of the text")
+                values, = own
+                if sorted(values_in(m["name"], t["val"])) == sorted(values): continue
+                old, new = t["val"], iter(values); t["val"] = re.sub("#", lambda _: next(new), m["name"])
+                print(f"  values from the client: {m['name']} on {b['name']}: {t['val']!r}, not {old!r}")
+            keep.append(m)
+        b["mods"] = sorted(keep, key=lambda x: (x["type"] != "prefix", -x["tiers"][0]["weight"]))
+    return data
+
+
+def bases_of(js):
+    """The bases in the text of a data.js."""
     i = js.index("const BASES = ") + len("const BASES = ")
-    return {k: v for k, v in json.loads(js[i:js.rindex(";")]).items() if v.get("timeless")}
+    return json.loads(js[i:js.rindex(";")])
+
+def data_from(path):
+    """The bases of a data.js that is already there."""
+    return bases_of(open(path, encoding="utf-8").read())
+
+def timeless_from(path):
+    """Its Time-Lost jewels."""
+    return {k: v for k, v in data_from(path).items() if v.get("timeless")}
+
+
+def render(data, as_of):
+    """The text of data.js."""
+    return (f"/* PoE2 1.0 mod data — generated by build_data.py from Craft of Exile (craftofexile.com), its data file as downloaded on {as_of}. */\n"
+            "const BASES = " + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Regenerate renderer/data.js.")
     ap.add_argument("--source", help="a saved copy of Craft of Exile's PoE2 data file; nothing is downloaded")
     ap.add_argument("--as-of", help="the day that copy was downloaded (YYYY-MM-DD); default: today")
+    ap.add_argument("--again", action="store_true", help="apply the client's facts to the data.js that is there; nothing is downloaded")
     args = ap.parse_args()
-    if args.source:
+    if args.again:
+        args.as_of = re.search(r"downloaded on (\d{4}-\d\d-\d\d)", open("renderer/data.js", encoding="utf-8").readline()).group(1)
+        data = data_from("renderer/data.js")
+    elif args.source:
         raw = open(args.source, encoding="utf-8").read()
         data = build(json.loads(raw[raw.index("{"):]))
         data.update(timeless_from("renderer/data.js"))
@@ -291,9 +378,8 @@ if __name__ == "__main__":
         except Exception as e:
             print("Time-Lost fetch skipped:", e)
     add_emotions(data)
+    fix_essences(data)
     as_of = args.as_of or datetime.date.today().isoformat()
-    js = f"/* PoE2 1.0 mod data — generated by build_data.py from Craft of Exile (craftofexile.com), its data file as downloaded on {as_of}. */\n"
-    js += "const BASES = " + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n"
-    open("renderer/data.js", "w").write(js)
+    open("renderer/data.js", "w", encoding="utf-8").write(render(data, as_of))
     total = sum(len(v["mods"]) for v in data.values())
     print(f"Wrote data.js — {len(data)} bases, {total} modifiers.")

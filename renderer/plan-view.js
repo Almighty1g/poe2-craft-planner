@@ -1,0 +1,482 @@
+/* The planner's answer on the page: the order craft-solver.js worked out, as cards, with its shopping list.
+ * Loaded after craft-solver.js. No DOM access: it turns a solved craft into HTML. */
+
+// A mod that is marked to remove can be in the way of one you want, too. The engine has it in both of its lists then (toRemove and
+// blockers), and on the item it is one mod: blockers[].named says which one it is, and the cards go by its name.
+function planNamed(M,p){
+  for(const k of p.dead?[]:M.btypes) if(k.name && k.mask.length && p.toRemove.includes(k.name) && !p.blockers.some(b=>b.named===k.name)){
+    const same=p.blockers.find(b=>!b.named && b.hasToGo && b.count===1 && b.side===k.side && b.blocks.join()===k.mask.map(i=>M.T[i].name).join()); if(same) same.named=k.name; }
+  return p;
+}
+const pvBlocking=p=>p.blockers.filter(b=>!b.named);
+const planAllNamed=plan=>{ if(plan.ok && plan.solution) for(const s of plan.steps) planNamed(plan.solution.M,s.position); return plan; };
+// The engine's answer to a craft, with that in the items of the plan; and the same for a plan that is there already, played out.
+function planSolved(C,options){ const view=solverForPage(C,options); planAllNamed(view.plan); return view; }
+function planPlayed(C,plan,options){
+  const {trials=300,simMs=1500,seed=12345}=options||{}, sim=trials>0?solverSimulate(C,planAllNamed(plan).solution,trials,seed,{maxMs:simMs}):null;
+  return {plan,sim,check:solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)),html:solverPlanHTML(plan,sim)};
+}
+// A craft that may use a rune whenever that is cheaper (C.runes) is worked out twice, with that and without. The runes make it three to
+// four times as large, and in the time there is the search may have to leave out more for them than they are worth. So the cheaper of
+// the two plans is taken: the runes never cost a player a plan. runesLate: that is the one without them. Since the other search has all
+// that this one has and more, it was not made to the end, and a plan with a rune may cost less than any limit that this one states.
+// (A search ends when hardly anything changes any more. So two that ran to their end can differ by some millionths.)
+function planCheaper(bare,full){
+  if(!bare || !bare.plan.ok || full && full.plan.ok && full.plan.expected<=bare.plan.expected*(1+1e-4)) return full||bare; const {plan}=bare;
+  Object.assign(plan,{runesLate:true,provenCheapest:false,caveats:plan.caveats.map(x=>x.replace(/, but (?:none|not) below [^:]*? by the planner's averages/,""))}); if(plan.whittling) plan.whittling=Object.assign({},plan.whittling,{atBest:null}); return bare;
+}
+// Both, one after the other. Each gets the six seconds of a search: where a rune is worth it, both searches are mostly slow. (options.maxMs:
+// for a longer search. The one with the runes gets the rest of that, and six seconds at least.)
+function planBoth(C,options,maxMs,left){
+  const without=Object.assign({},C,{runes:null}), bare=planSolved(without,Object.assign({},options,{trials:0})), best=planCheaper(bare,planSolved(C,Object.assign({},options,{maxMs:Math.max(Math.min(maxMs,6000),left())})));
+  return best===bare&&best.plan.ok?planPlayed(without,best.plan,options):best;
+}
+// The plan for the page. A craft that is too large loses its runes, and levels that Omen of Whittling goes by, before its last Forgemark. That
+// can be the wrong way round. So a longer search with a quarter of its time left looks at the craft without Forgemarks as well.
+function planForPage(C,options){
+  const began=Date.now(), {maxMs=6000}=options||{}, left=()=>maxMs-(Date.now()-began), best=C.runes===true&&maxMs>0?planBoth(C,options,maxMs,left):planSolved(C,options);
+  const {plan}=best, omen=plan.whittling||{}; if(!(maxMs>6000) || left()<maxMs/4 || !plan.ok || !plan.marksPerItem || !plan.runesDropped && !plan.runesLate && !omen.linesOf && !omen.tooLarge) return best;
+  try{ const other=solvePlan(C,{maxMs:left(),maxMarks:0}); return other.ok && other.expected<plan.expected?planPlayed(C,other,options):best; }catch(e){ return best; }      // (whatever comes of it: there is a plan already)
+}
+// What it takes to say what a solved plan does with single items (planStepFor), without the search's own tables, which are four times as
+// large: for every item the plan has a step for, that step, what is to go from there, and what can come of it, by the solver's key.
+function planKeep(plan){
+  // (The cost that a plan gives out can be higher than its own calculation. What is still to go on an item goes with it.)
+  const R=plan.solution, more=plan.expected/plan.calculated, {C,M,menu,cost}=R, steps=new Map(), said=new Map([["",0]]), word=w=>{ if(!said.has(w)) said.set(w,said.size); return said.get(w); };
+  R.choice.forEach((a,id)=>{
+    if(!a || R.done[id] || R.through[id]) return;      // (through: an item in between, while an orb still owes a modifier)
+    const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?0:word(what); by.set(w,(by.get(w)||0)+chance); }      // ("": nothing has changed)
+    steps.set(solverKey(R.states[id]),{id,m:a.m,toGo:more*R.V[id],words:Uint32Array.from(by.keys()),chances:Float64Array.from(by.values())});
+  });
+  return {C,M,menu,cost,steps,said:[...said.keys()],locks:new Set(solverPlanMenu(R).filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
+}
+// What can come of an orb that draws one or two modifiers by weight, or of the Reforge of one or two marks, on this very item: [{chance,
+// what, to}], or null for any other step. The plan's own chances are an average over all items that are alike to it, it knows only roughly
+// which modifier is the lowest for Omen of Whittling, and it takes one mark after the other. The rules tell the chances of this one; the
+// words are the solver's, by the position that each result comes to. (An Orb of Alchemy clears the item first, so what comes of it is
+// the same for all.)
+// st: the item as it is; seen: its modifiers as the plan sees them; goes: what the omen can take.
+function planDraw(M,s,step,st,seen,goes,id){
+  const marks=st.mods.filter(m=>m.mark).length; if(!["transmute","augment","regal","exalt","chaos"].includes(step.kind) && !(step.kind==="reforge" && marks<3)) return null;
+  const key=s=>solverKey(s).replace(/~.*/,""), as=new Map(st.mods.map((m,k)=>[m,seen[k]])), look=x=>solverPosition(M,Object.assign({},x,{mods:x.mods.map(m=>as.get(m)||m)})), said=new Map(), by=new Map();
+  if(step.two || marks>1){      // (what the two are to the goal says what the pair is; the second draw goes by what the first one left)
+    const rest=st.mods.filter(m=>!m.mark), bare=m=>m.fractured?Object.assign({},m,{fractured:false}):m, to=(...ms)=>look(Object.assign({},st,{mods:rest.concat(ms.map(bare))})), from=to(), kinds=new Map(), pairs=new Map(), kind=m=>{ const at=m.id+"."+m.ti; if(!kinds.has(at)) kinds.set(at,key(to(m))); return kinds.get(at); };
+    for(const a of craftOutcomes(M.C,st,step)){ const x=craftResultState(st,a), one=kind(a.added); for(const b of craftOutcomes(M.C,x,step.two?{kind:"roll",ledger:{}}:step)){ const pair=one+" "+kind(b.added);
+      if(!pairs.has(pair)) pairs.set(pair,[look(craftResultState(x,b))===SOLVER_DEAD?"a fractured mod that has to go":solverAddedText(M,from,to(a.added,b.added)),0]); pairs.get(pair)[1]+=a.p*b.p; } }
+    for(const [what,p] of pairs.values()) by.set(what,(by.get(what)||0)+p); return [...by].map(([what,chance])=>({chance,what,to:-1}));
+  }
+  const tell=(u,what)=>{ const k=key(u), had=said.get(k); said.set(k,!had?what:had.split(" / ").includes(what)?had:`${had} / ${what}`); };
+  if(goes) for(const k of goes){ const u=look(Object.assign({},st,{mods:st.mods.filter((m,i)=>i!==k)})); if(u===SOLVER_DEAD) tell(u,"loses a mod you need for good"); else for(const [,v,what] of solverAdd(M,u,M.sides,step.minLvl,"rare")||[]) tell(v,what); }
+  else for(const [,u,what] of solverOutcomes(M,s,step)||[]) tell(u,what);
+  for(const o of craftOutcomes(M.C,st,step)){
+    const u=look(craftResultState(st,o)), k=key(u); let what=k===key(s)?"":said.get(k);
+    // (On an item that has strayed from the plan a roll can come that the solver has no words for: say, when the crafted modifier on it is not the
+    // one that the craft began with. Then it is said the way the solver does: what goes, and what has been added.)
+    if(what==null){
+      const rest=o.removed?look(Object.assign({},st,{mods:st.mods.filter(m=>m!==o.removed)})):s; if(rest===SOLVER_DEAD || u===SOLVER_DEAD) return null;
+      const gone=o.removed&&!goes?(solverRemove(M,s,M.sides)||[]).find(([,v])=>v!==SOLVER_DEAD && key(v)===key(rest)):null; if(o.removed && !goes && !gone) return null;
+      what=(gone?gone[2]+", then ":"")+solverAddedText(M,rest,u);
+    }
+    by.set(what,(by.get(what)||0)+o.p);
+  }
+  return [...by].map(([what,chance])=>({chance,what,to:what?-1:id}));
+}
+// What the plan does with one real item: an entry like those of plan.steps, or {done: true}, or {outside: why} where it has no step for
+// such an item. No search is made. (planForPage, planKeep, planDraw and this are all that the page knows of the solver's insides.)
+// why: runes, it is not made for those in the item; illegal, no item can be so; unknown, it never comes to one; blocks, a desecrated
+// modifier on it (by) keeps wanted ordinary ones (blocks) off, and the step does not reckon with that. (That it keeps the wanted
+// desecrated one off is no news to a plan: an item takes only one, so a reveal that missed is always cleared first.)
+// item: {rarity, runes, mods}, each modifier {id, side, ti, crafted, fractured}, {side, unrevealed: true} for one from the plan's own
+// bone, or {side, mark: its grade, keeps: {id, ti}} (keeps: the wanted modifier that an Upgrading Forgemark is on; without it, it is on
+// another one). The answer names modifiers by their place in that list: goes, the ones Omen of Whittling can take, with levels, that of
+// each; on, the one that a Forgemark goes on.
+function planStepFor(kept,item){
+  const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
+  const real=item.mods.map((x,k)=>x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
+  // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
+  const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
+  // (A rune that the plan takes to be in every item is no news to it.)
+  const given=C.runeSteps?C.runesFixed||[]:[C.extraSuffix&&"serles",C.extraCrafted&&"astrids"], runes=(item.runes||[]).filter(r=>!given.includes(r)), at=mods=>({rarity:item.rarity,mods,corrupted:false,sanctified:false,mirrored:false,...(C.runeSteps||runes.length?{runes}:{})});
+  if(runes.length && !(C.runeSteps && runeSets(C).some(set=>set.length===runes.length && runes.every(r=>set.includes(r))))) return {outside:"runes"};
+  if(simStateError({rarity:item.rarity,mods:stand},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
+  // The item as it is, which the plan knows when the craft began with such a modifier; else with the plan's unknown one in its place.
+  const look=mods=>{ const st=at(mods), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
+  let x=look(real); const exact=!odd.length||!!x.own||x.done; if(!exact) x=look(stand);
+  // The solver also calls an item dead when it has a modifier in a wanted one's place that the plan never meets. Lost is only one that is
+  // dead with everything unwanted taken off that an orb can still take off.
+  if(x.dead && solverPosition(M,at(stand.filter(m=>m.fractured||wanted(m))))===SOLVER_DEAD) x.own=kept.steps.get(solverKey(x.s));
+  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
+  const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null; if(!own || step.kind==="mark"&&!on) return {outside:"unknown",position};
+  const off=exact||x.dead?[]:odd.map(by=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([real[by]],t)))})).filter(o=>o.blocks.length);
+  if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
+  const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
+  const goes="omen:whittle" in step.ledger?mods.map((m,k)=>k).filter(k=>levels[k]===low && !mods[k].fractured):null;
+  const results=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id)||[...own.words].map((w,i)=>({chance:own.chances[i],what:kept.said[w],to:w?-1:own.id}));
+  return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),
+    ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{})};
+}
+const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
+const pvBig=x=>x[0].toUpperCase()+x.slice(1);
+const pvJoin=list=>list.length<2?list.join(""):list.slice(0,-1).join(", ")+" and "+list[list.length-1];
+// When the item is finished, in the player's words.
+function planStop(plan){
+  const g=plan.goal||{}, some=g.wanted>g.atLeast;
+  const have=some?`at least ${g.atLeast} of your ${g.wanted} mods are on${g.must&&g.must.length?`, including ${pvJoin(g.must)}`:""}`:"every mod you want is on";
+  return `Stop when ${have}${g.leftovers?". Extra mods can stay.":" and nothing else is."}`;
+}
+// What else is on the item, as a player would say it. named: which of your mods a mod is in the way of. short: those of
+// your mods that the item has exactly one tier too low (pvShort).
+function pvExtras(p,named,short){
+  const out=[], many=(n,one,more)=>n===1?one:`${n} ${more}`;
+  if(p.unrevealed) out.push(p.unrevealedWanted===false?`an unrevealed desecrated ${p.unrevealedSide} that can't be the one you want`:"an unrevealed desecrated mod");
+  if(p.abyssalMark) out.push(`the Mark of the Abyssal Lord (a ${p.abyssalMark})`);
+  for(const side of ["prefix","suffix"]) for(const [grade,n] of Object.entries(p.marks?p.marks[side]:{})) if(n){
+    const mark=(grade==="plain"?"":pvBig(grade)+" ")+"Forgemark"; out.push(many(n,`a ${mark} in place of a ${side}`,`${mark}s in place of ${side}es`));
+  }
+  for(const name of p.marks&&p.marks.upgrading||[]) out.push(`an Upgrading Forgemark on ${name}`);
+  if((p.toRemove||[]).length) out.push(`${pvJoin(p.toRemove)} (marked to remove)`);
+  const blockers=pvBlocking(p); if(named) for(const b of blockers) out.push(b.blocks.length===1&&short&&short.has(b.blocks[0])?`a mod one tier short of ${b.blocks[0]}`:many(b.count,"a mod","mods")+` in the way of ${pvJoin(b.blocks)}`);
+  else if(blockers.length) out.push(many(blockers.reduce((n,b)=>n+(b.count||1),0),"1 mod in the way of one you want","mods in the way of ones you want"));
+  for(const side of ["prefix","suffix"]){
+    const o=p.others[side], kinds=["crafted","desecrated","fractured"].filter(k=>o[k]), n=o.plain+kinds.reduce((sum,k)=>sum+o[k],0);
+    if(n) out.push(`${n} other ${side}${n>1?"es":""}${kinds.length?` (${n===1?kinds[0]:pvJoin(kinds.map(k=>o[k]+" "+k))})`:""}`);
+  }
+  return out.length?pvJoin(out):"nothing else";
+}
+// Which of your mods an item has exactly one tier too low. The search tells such an item apart, because an Upgrading
+// Forgemark can lift that mod, but its position does not say so. The words of the step and of the results that lead to
+// the item do. Returns item id -> names.
+function pvShort(plan){
+  const at=new Map(plan.steps.map(s=>[s.id,s.position])), short=new Map(), has=(id,n)=>short.has(id)&&short.get(id).has(n), add=(id,n)=>{ if(!short.has(id)) short.set(id,new Set()); short.get(id).add(n); };
+  for(const s of plan.steps){ const on=/ on the tier just below (.+)$/.exec(s.step||""); if(on) add(s.id,on[1]); }
+  for(let grew=true;grew;){ grew=false;
+    for(const s of plan.steps) if(!PV_AGAIN[s.kind]) for(const r of s.results||[]) for(const b of (at.get(r.to)||{}).blockers||[]){ const n=b.blocks[0];
+      if(b.blocks.length===1 && !has(r.to,n) && (r.what.includes(`a tier of ${n} that is one too low`) || has(s.id,n) && !r.what.includes(n))){ add(r.to,n); grew=true; } } }
+  return short;
+}
+// A plan with Omen of Whittling goes by the levels of the mods nobody asked for (position.levels; crafted, desecrated and
+// fractured ones are not counted). The levels of your mods cut the scale into ranges. levels.lowest: the kinds of mod that have
+// one in the lowest range with a mod in it. With more than one kind, each has one there, and which is the lower one is not known.
+const pvSide=what=>(/^another (prefix|suffix)$/.exec(what)||[])[1], pvBlocks=what=>(/^a modifier that blocks (.+)$/.exec(what)||[])[1], pvOdd=o=>["crafted","desecrated","fractured"].filter(k=>o[k]);
+const pvLowest=p=>p.levels?[...new Set(p.levels.lowest.map(x=>x.what))].sort():[];
+const pvMany=(what,p)=>pvSide(what)?p.others[pvSide(what)].plain:pvBlocking(p).reduce((sum,b)=>sum+(b.blocks.join(" and ")===pvBlocks(what)?b.count:0),0)||1;
+// A kind of mod, in the engine's words, as a card calls it on this item: "the other prefix", "one of the other suffixes", "the
+// mod in the way of ...", or its name. all: the text has already left out the ones that are not counted.
+function pvCalled(what,s,short,all){
+  const p=s.position, side=pvSide(what), blocks=pvBlocks(what), n=pvMany(what,p), odd=side&&!all?pvOdd(p.others[side]):[];
+  return side?(n>1?`one of the other ${side}es`:`the other ${side}`)+(odd.length?` that ${n>1?"aren't":"isn't"} ${odd.join(" or ")}`:"")
+    :!blocks?`“${what}”`:n>1?`one of the mods in the way of ${blocks}`:(short.get(s.id)||new Set()).has(blocks)?`the mod one tier short of ${blocks}`:`the mod in the way of ${blocks}`;
+}
+const pvSpan=r=>r.from==null?`below ${r.below}`:r.below==null?`${r.from} or higher`:`${r.from} to ${r.below-1}`;
+const pvMeet=(a,b)=>(a.from==null||b.below==null||a.from<b.below)&&(b.from==null||a.below==null||b.from<a.below);
+// The range of the lowest mod over several items, as one text; nothing when it can be any level.
+function pvRange(items){
+  const low=r=>r.from==null?-Infinity:r.from, high=r=>r.below==null?Infinity:r.below, out=[];
+  for(const r of items.map(s=>s.position.levels.range).sort((a,b)=>low(a)-low(b))){ const last=out[out.length-1]; if(last && low(r)<=high(last)){ if(high(r)>high(last)) last.below=r.below; } else out.push({from:r.from,below:r.below}); }
+  return out.some(r=>r.from==null && r.below==null)?"":"mod level "+out.map(pvSpan).join(" or ");
+}
+// All that the plan knows of the levels on one item with several such mods: the lowest range with a mod in it and what is in
+// there, and how many are below the levels further up. Where there is more than one kind it is told which (counts[].by): two items
+// can agree in the numbers and still need different steps.
+const pvKinds=p=>["prefix","suffix"].filter(x=>p.others[x].plain).map(x=>"another "+x).concat(p.toRemove,pvBlocking(p).map(b=>"a modifier that blocks "+b.blocks.join(" and ")));
+function pvExact(s,short){
+  const p=s.position, {of,range,mods,counts}=p.levels, who=pvLowest(p);
+  if(mods){
+    const [a,b]=mods; if(a.from===b.from && a.below===b.below) return "both mod level "+pvSpan(a);
+    return a.what===b.what?`one mod level ${pvSpan(a)}, the other ${pvSpan(b)}`:`${pvCalled(a.what,s,short,true)}: mod level ${pvSpan(a)}, ${pvCalled(b.what,s,short,true)}: ${pvSpan(b)}`;
+  }
+  const here=counts.find(x=>x.below===range.below), known=(here||{count:range.below==null?of:null}).count, several=who.filter(what=>pvMany(what,p)>1), up=counts.filter(x=>x.count>0 && x.below>range.below), end=up.findIndex(x=>x.count===of);
+  if(known===of) return "all mod level "+pvSpan(range);
+  const only=known!=null || !pvKinds(p).every(what=>who.includes(what));
+  // (How many of a kind are in there is known when the plan tells the kinds apart at this level, or when it is the only kind with
+  // several mods. Else it is "other suffixes", one or more.)
+  const told=here&&here.by, call=what=>{ const n=told?(told.find(k=>k.what===what)||{}).count:known!=null&&several.length===1?known-(who.length-1):0, kind=pvSide(what)?`other ${pvSide(what)}es`:`mods in the way of ${pvBlocks(what)}`; return pvMany(what,p)<2?pvCalled(what,s,short,true):n?`${n} of the ${kind}`:only&&(who.length<2||several.length>1)?kind:`at least one of the ${kind}`; };
+  // Some of a kind, by how many of them there are: "the other prefix", "both other suffixes", "2 of the 3 mods in the way of ...".
+  const some=k=>{ const side=pvSide(k.what), blocks=pvBlocks(k.what), kind=side?`other ${side}es`:`mods in the way of ${blocks}`; return k.of===1?pvCalled(k.what,s,short,true):k.count<k.of?`${k.count} of the ${k.of} ${kind}`:`${k.of===2?"both":`all ${k.of}`} ${kind}`; };
+  const below=x=>x.count===of?`all below ${x.below}`:(x.by||[]).length>1?`below ${x.below}: ${pvJoin(x.by.filter(k=>k.count).map(some))}`:`${x.count} of the ${of} below ${x.below}`;
+  return `mod level ${pvSpan(range)}: ${only?"only ":""}${pvJoin(who.map(call))}${known!=null&&!told&&several.length>1?`, ${known} in all`:""}${range.from!=null?", none lower":""}${(end<0?up:up.slice(0,end+1)).map(x=>"; "+below(x)).join("")}`;
+}
+// What a card says of the levels on items that read the same otherwise. No item of others, which read the same too and take
+// another step, may fit it as well. So: the level of the lowest mod, or also which one that is, or all there is to know.
+function pvLevels(items,others,omen,short){
+  const p=items[0].position; if(!items.every(s=>s.position.levels) || !others.length&&!omen) return "";
+  if(p.levels.of===1){
+    const what=p.levels.lowest[0].what, level=pvRange(items), odd=pvOdd(p.others[pvSide(what)]||{}), alone=!["prefix","suffix"].some(x=>pvOdd(p.others[x]).length) && !p.unrevealed && !p.abyssalMark && !p.marks;
+    return level&&!alone?`${odd.length?`the one that isn't ${odd.join(" or ")}`:pvCalled(what,items[0],short)}: ${level}`:level;
+  }
+  const meets=test=>others.some(({position:o})=>o.levels && items.some(({position:q})=>pvMeet(q.levels.range,o.levels.range) && test(pvLowest(q),pvLowest(o))));
+  const odd=[...new Set(["prefix","suffix"].flatMap(x=>pvOdd(p.others[x])))], left=odd.reduce((n,k)=>n+p.others.prefix[k]+p.others.suffix[k],0), lowest="the lowest"+(odd.length?` that isn't ${odd.join(" or ")}`:"")+": ";
+  if(!omen && !meets(()=>true)) return pvRange(items)&&lowest+pvRange(items);
+  if(meets((a,b)=>a.some(what=>b.includes(what)))) return (left?`leaving out the ${odd.join(" and ")} one${left>1?"s":""}, `:"")+[...new Set(items.map(s=>pvExact(s,short)))].join("; or ");
+  const by=new Map(); for(const s of items){
+    const kinds=pvLowest(s.position), who=kinds.length>1&&pvKinds(s.position).every(what=>kinds.includes(what))?s.position.levels.of===2?"either one":"any of them":kinds.map(what=>pvCalled(what,s,short)).join(" or ");
+    if(!by.has(who)) by.set(who,[]); by.get(who).push(s); }
+  return lowest+[...by].map(([who,list])=>[who,pvRange(list)].filter(Boolean).join(", ")).join("; or ");
+}
+// Every way in which the items of one card read: text -> the items that read so.
+function pvWays(items,named,short){
+  const ways=new Map(); for(const s of items){ const text=pvExtras(s.position,named,short.get(s.id)); if(!ways.has(text)) ways.set(text,[]); ways.get(text).push(s); }
+  return ways;
+}
+// What else is on the items of each card (c.extras). Next to a card with the same heading every way is listed. The levels of the
+// mods are told where they decide: where two cards read the same or the same item takes another step at other levels (unlike), and
+// on a card with Omen of Whittling. Without such a neighbour "anything else" will do for more than three (c.any).
+function pvTellApart(cards,short){
+  for(const c of cards){
+    if(c.position.dead){ c.extras=[]; continue; }
+    const near=cards.filter(x=>x!==c && !x.position.dead && pvItem(x)===pvItem(c)), same=(text,named)=>near.filter(x=>x.step!==c.step).flatMap(x=>pvWays(x.items,named,short).get(text)||[]);
+    const omen=pvUses(c,"omen:whittle"), unlike=items=>items.flatMap(s=>(s.unlike||[]).map(levels=>({position:{levels}})));
+    let named=true, ways=[...pvWays(c.items,true,short)];
+    if(ways.length>3 && !unlike(c.items).length){ const brief=[...pvWays(c.items,false,short)]; if(!brief.some(([text])=>same(text,false).length)){ named=false; ways=brief; } }
+    c.extras=ways.map(([text,items])=>{
+      const level=pvLevels(items,same(text,named).concat(unlike(items)),omen,short);
+      return level&&text.endsWith(")")?`${text.slice(0,-1)}; ${level})`:level?`${text} (${level})`:text; });
+    c.any=!near.length && !omen && !unlike(c.items).length && c.extras.length>3;
+  }
+  return cards;
+}
+const pvAlsoText=c=>c.any?"anything else":c.extras.join(", or ");
+// How an item gets to where nothing can finish it any more, from the results that lead there. (The engine keeps no more of
+// such an item than that.)
+const pvLost=what=>/^loses /.test(what)?`${what.slice(6)} is gone and can't be put back`:/modifier that has to go$/.test(what)?"a mod you can't keep is fractured, so it stays for good":what;
+// Positions that show the same wanted modifiers and call for the same step are one card: the player reads
+// "none of your mods > start over" once, not once for every kind of miss. (With Omen of Whittling only where the same mod
+// goes, so that the card can name it.)
+function planCards(plan){
+  const cards=new Map(), lost=new Set(plan.steps.filter(s=>s.position.dead).map(s=>s.id)); planAllNamed(plan);
+  for(const s of plan.steps){
+    if(s.done || !s.step) continue;
+    const p=s.position;
+    if(p.dead){ const ways=new Set(plan.steps.flatMap(x=>x.results||[]).filter(r=>lost.has(r.to)).flatMap(r=>r.what.split(" / ")).map(pvLost));
+      cards.set("dead",{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:s.chance||0,toGo:s.toGo,results:[],merged:1,items:[s],lost:[...ways]}); continue; }
+    // One Reforge turns every Forgemark. The engine takes them one by one; the items in between are never in a player's hand.
+    if(s.kind==="reforge" && (p.fractured.length || p.others.prefix.fractured || p.others.suffix.fractured)) continue;
+    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.unrevealedWanted===false,p.abyssalMark||"",p.runes||[],p.marks||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
+    const c=cards.get(key), w=s.chance||0;
+    if(!c) cards.set(key,{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:w,toGo:s.toGo,results:s.results||[],merged:1,items:[s]});
+    else {
+      const total=c.weight+w; if(total>0) c.toGo=(c.toGo*c.weight+s.toGo*w)/total;
+      c.weight=total; c.merged++; c.items.push(s);
+    }
+  }
+  const short=pvShort(plan);
+  return pvTellApart([...cards.values()],short).map(c=>Object.assign(c,{short,unsure:[...new Set(c.items.flatMap(s=>s.unconfirmed||[]))]}));
+}
+function pvItem(c){
+  const p=c.position; if(p.dead) return "An item that can't be finished any more";
+  const rarity=pvBig(p.rarity), runes=(p.runes||[]).length?`; ${escapeHTML(pvJoin(p.runes))} socketed`:"";
+  if(p.rarity==="normal") return "A fresh Normal base"+runes;
+  if(p.pending>0) return `${rarity} item, partway through an Orb of Alchemy`+runes;
+  const mark=n=>escapeHTML(n)+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"");
+  return `${rarity} item with ${p.on.length?pvJoin(p.on.map(mark)):"none of your mods"}${runes}`;
+}
+// The two ways to give an item up: a step of the player's, not a currency.
+const PV_AGAIN={restart:"Start over on a fresh base",rebuy:"Start over: buy another one like the item you started with"};
+const pvUses=(c,key)=>key in c.ledger, pvWords=c=>c.items.flatMap(s=>s.results||[]).map(r=>r.what);
+// The sides on which the Mark of the Abyssal Lord can land.
+const pvMarkSides=c=>["prefix","suffix"].filter(x=>pvWords(c).some(w=>w.endsWith("the Mark of the Abyssal Lord as a "+x)));
+const pvRune=c=>(Object.keys(c.ledger).find(k=>k.startsWith("rune:"))||"").slice(5);
+// What to do, as a sentence. A reveal and a reforge are things you do at a place, not things you use up.
+const pvStep=c=>PV_AGAIN[c.kind]||(c.kind==="reveal"||c.kind==="reforge"?pvBig(c.step):c.kind==="socket"?`Use ${ORBS.artificer.n} to add a socket, then put ${pvRune(c)} in it`:"Use "+c.step);
+// A step that is taken while a desecrated mod is still unrevealed, and whether it can take that mod. (One that a bone left on the
+// other side, in the Mark's place, can't become the wanted mod: there is nothing to wait for, and nothing to reveal.)
+const pvWaits=c=>!!c.position.unrevealed && !PV_AGAIN[c.kind] && c.kind!=="reveal" && c.kind!=="reforge";
+const pvTakesHidden=c=>pvWords(c).some(w=>w.includes("Unrevealed Desecrated"));
+// Why a step is there, where its name does not say it: what the omen, the Mark, a rune or a Forgemark does here.
+function pvReason(c){
+  const p=c.position; if(p.dead) return "";
+  if(pvUses(c,"omen:whittle")){
+    // The mod that goes. All items of the card agree in it, but one can have a single other suffix and the next one three.
+    const gone=pvLowest(p).map(what=>[...new Set(c.items.map(s=>pvCalled(what,s,c.short)))].join(", or ")), tops=c.items.map(s=>s.position.levels.range.below), top=tops.includes(null)?null:Math.max(...tops);
+    return `The omen makes the orb take the mod with the lowest level. Here that is ${gone.join(" or ")}${gone.length>1?", whichever is lower":""}. `
+      +(p.on.some(n=>!p.fractured.includes(n))&&top!=null?`Its level is below ${top}, and your mods that could go are all level ${top} or higher.`:"None of your mods can go.")
+      +" With the omen on, hold the orb over the item and the game marks the mod that will go. If it marks one of yours, stop.";
+  }
+  if(pvUses(c,"ess:"+ABYSS_ESSENCE)){
+    const goes=pvUses(c,"omen:sin_cryst")?"prefix":pvUses(c,"omen:dex_cryst")?"suffix":"mod", on=pvMarkSides(c);
+    return `One ${goes} goes at random. In its place the item gets “Bears the Mark of the Abyssal Lord”, ${on.length===1?`as a ${on[0]}`:"as a prefix or a suffix, half and half"}. The next bone turns that Mark into a desecrated mod.`;
+  }
+  if(c.kind==="desecrate" && p.abyssalMark) return pvWords(c).some(w=>/not asked for/.test(w))
+    ?`The Mark is on the wrong side for your mod. The bone turns it into a desecrated ${p.abyssalMark} you didn't ask for.`
+    :`The bone takes the Mark away and puts an unrevealed desecrated ${p.abyssalMark} in its place. It needs no free slot and no Necromancy omen.`;
+  if(c.kind==="socket"){
+    const serles=pvRune(c)===AUGMENT_RUNES.serles;
+    return `The item can then hold ${serles?"one more suffix":"a second crafted mod, the kind essences give"}. The rune is permanent: you can't take it out or replace it, and nothing else fits in that socket.${serles?` Players report that you can wear only one item with ${AUGMENT_RUNES.serles}.`:""} If your item has a free socket, leave out the ${ORBS.artificer.n}.`;
+  }
+  if(c.kind==="mark" && Object.values(MARK_TOOLS).some(g=>g.upgrading && pvUses(c,"mark:"+g.upgrading))) return "At the Reforge this mod comes back one tier better and fractured, so nothing can remove it any more.";
+  // (A plan that goes by mod levels counts on the lower ones staying, for Omen of Whittling.)
+  const side=pvSide((/ on (another (?:prefix|suffix))$/.exec(c.step)||[])[1]); if(c.kind==="mark" && c.items.some(({position:q})=>q.levels && (side?q.others[side].plain:Math.max(0,...q.blockers.map(b=>b.count)))>1)) return "If there is more than one, mark the one with the highest mod level.";
+  if(c.kind==="reforge"){
+    const kept=p.marks&&p.marks.upgrading||[], rolled=["prefix","suffix"].some(x=>p.marks && Object.values(p.marks[x]).some(n=>n>0));
+    return [kept.length?`${pvJoin(kept)} ${kept.length>1?"come":"comes"} back fractured, so nothing can remove ${kept.length>1?"them":"it"} any more.`:"",
+      rolled?`Each ${kept.length?"other ":""}Forgemark turns into a new random mod that is fractured: it stays for good.`:""].filter(Boolean).join(" ");
+  }
+  return "";
+}
+const pvWhy=c=>[!pvWaits(c)?"":c.position.unrevealedWanted===false?"You don't need to reveal the desecrated mod: it can't be the one you want.":`Don't reveal the desecrated mod yet. ${pvTakesHidden(c)?"This can take it away, and then the reveal would have been wasted.":"If this goes wrong, the reveal would have been wasted."}`,pvReason(c)].filter(Boolean).join(" ");
+// What a step rests on that nobody has confirmed in the game, by the engine's codes (steps[].unconfirmed). Always shown: a
+// code that is not in this list still gets a line.
+const PV_UNSURE={
+  forgemark:()=>"that the new mod comes on the side of the mod you marked, and with the usual odds.",
+  essence_level:c=>`that ${(Object.keys(c.ledger).find(k=>k.startsWith("ess:"))||"ess:an essence").slice(4)} works on an item whose level is too low for its mod. One player saw a Greater Essence do that in patch 0.5. To plan without it, untick “Allow essences above my item's level”.`,
+  upgrade_level:()=>"that the better tier can be one your item's level is too low for. Players say it can.",
+  abyss_mark:c=>c.kind==="desecrate"?"that the desecrated mod comes on the Mark's side, and that the reveal then offers yours as often as you typed."
+    :pvMarkSides(c).length>1?"that the bone's mod comes on the side the Mark is on."
+    :"that the Mark goes to the side with room when the other side is full, and that the bone's mod then comes on that side. Players say the game may refuse the essence here and take it on another try.",
+  two_runes:()=>"that one item can hold both Serle's Triumph and Astrid's Creativity.",
+  emotion_side:()=>"which mod goes when the new mod's side is full. The plan takes it to be one from that side, as a player's guide says.",
+  before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence.")
+    +(c.position.unrevealedWanted===false?" If the game doesn't allow it, reveal the mod first: that costs nothing.":""),
+  whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
+};
+const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
+// What can come out of the step on a card of one item, likeliest first. Results that read the same are told once, with their
+// chances together; one that leads back to the same item (a mod goes and its like comes) says so. (With Omen of Whittling the
+// reason has said what goes, so only what comes is left to tell.)
+function pvResults(c){
+  const told=pvUses(c,"omen:whittle")&&pvLowest(c.position).length===1, by=new Map();
+  for(const r of c.results){ const what=r.to===c.items[0].id?"back to this card":(told?r.what.replace(/(^| \/ )removes .+?, the lowest in level, then /g,"$1"):r.what).replace(/ \/ /g,", or "); by.set(what,(by.get(what)||0)+r.chance); }
+  return [...by].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([what,chance])=>`${pvChance(chance)} ${what}`);
+}
+const pvMarks=p=>p.marks?(p.marks.upgrading||[]).length+["prefix","suffix"].reduce((n,x)=>n+Object.values(p.marks[x]).reduce((a,b)=>a+b,0),0):0;
+// Results are exact for one position; a merged card has several, so it only says what comes next. A Reforge of several
+// Forgemarks has more to it than the one the engine takes first. One certain result that the reason tells is not said twice.
+const pvOneResult=c=>c.merged===1 && !PV_AGAIN[c.kind] && c.results.length>0 && !(c.results.length===1 && pvReason(c)) && !(c.kind==="reforge" && pvMarks(c.position)>1);
+// What tells the item on a card, next to its heading. (There is nothing to say of a fresh base.)
+const pvTell=c=>c.position.dead?(c.lost.length?`You get here when ${c.lost.length>4?"a mod you need is gone for good, or one you can't keep is fractured":c.lost.join(", or when ")}`:"")
+  :c.position.pending>0||c.position.rarity==="normal"&&pvAlsoText(c)==="nothing else"?"":`Also on it: ${pvAlsoText(c)}`;
+function planCardHTML(c,n){
+  const line=(text,cls)=>text?`<p class="${cls||"why"}">${text}</p>`:"";
+  return `<div class="step"><div class="num">${n}</div><div><h4>${pvItem(c)}</h4>${line(pvTell(c)&&escapeHTML(pvTell(c))+".")}
+    <p><b>${escapeHTML(pvStep(c))}</b> <span class="price">${costDisp(c.price)}</span></p>${line(escapeHTML(pvWhy(c)))}${line(pvOneResult(c)?`Then: ${pvResults(c).map(escapeHTML).join(" · ")}`:"")}${
+    pvUnsure(c).map(text=>line(`<b>⚠ Not confirmed in game:</b> ${escapeHTML(text)}`,"unsure")).join("")}</div></div>`;
+}
+// What an average craft uses up. The numbers are the plan's own (how many of each tool a finished craft uses on average,
+// starting over included), so the list always adds up to the plan's cost. The first base or item is not part of either.
+const PV_RARE=0.05;   // a tool that fewer than one craft in twenty needs is only named
+const PV_SOURCE={manual:["","your price"," ✏️"],live:["","live price",""],unit:["","the unit prices are measured in",""],
+  builtin:[" na",`built-in estimate from ${FALLBACK_DATE}`," est."],guess:[" na","no price available: rough guess"," ?"],unknown:[" na","unknown source"," est."]};
+const PV_ICON={omen:"🃏",ess:"🟢",bone:"🦴",rune:"🔷",mark:"🔨"};
+function planShoppingHTML(plan,basePrice,startPrice){
+  const counts=Object.assign({},plan&&plan.expectedCounts), fresh=solverToolName(NEW_BASE), same=solverToolName(SAME_ITEM), bases=counts[fresh]||0, again=counts[same]||0;
+  delete counts[fresh]; delete counts[same];
+  const tools=pricedTools(), used=Object.entries(counts).filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]); if(!used.length && !bases && !again) return "";
+  // (Pricing a tool can note it as unpriced for the older recipe's own warning; that note is kept out of it.)
+  return solverApart(()=>{
+    let stock=0; const rows=[], rare=[];
+    for(const [name,n] of used){
+      const key=name===ORBS.exalt.n?"orb:exalt":tools.get(name)||"orb:", kind=key.split(":")[0], unit=unitPrice(name,kind), qty=Math.ceil(n-1e-9), [cls,why,mark]=PV_SOURCE[priceSource(name)]||PV_SOURCE.unknown;
+      if(n<PV_RARE){ rare.push(name); continue; }
+      stock+=unit*qty;
+      rows.push(`<label class="shopitem"><input type="checkbox"><span class="qty">×${qty.toLocaleString()}</span><span>${PV_ICON[kind]||(ORBS[key.slice(4)]||{}).e||"•"} ${escapeHTML(name)}</span><span class="price${cls}" title="${why}">≈ ${costDisp(unit*qty)}${mark}</span></label>`);
+    }
+    const found=(plan.steps[0].position||{}).rarity!=="normal", lots=[];      // the craft starts from an item, not from a fresh base
+    const lot=(n,what,price,first)=>lots.push(`About <b>${(Math.ceil(n-1e-9)+(first?1:0)).toLocaleString()}</b> ${what}${first?", counting the first. After the first":""}: ≈ ${costDisp(price*n)} at your price of ${costDisp(price)} each.`);
+    if(again>0) lot(again,"items like the one you start with",startPrice,true);
+    if(bases>0) lot(bases,found?"fresh bases":"bases in all",basePrice,!found);
+    const box=lots.length?`<div class="shoplist"><h4>🧱 Bases</h4>${lots.map(x=>`<p style="margin:0">${x}</p>`).join("")}</div>`:"";
+    return box+`<div class="shoplist"><h4>🛒 Shopping list <span style="color:var(--muted);font-weight:400">— rough amounts to stock before you start</span></h4>${rows.join("")}
+    ${rare.length?`<p class="legend" style="margin:8px 0 0"><b>Rarely needed</b> (fewer than 1 craft in 20): ${escapeHTML(pvJoin(rare))}.</p>`:""}
+    <div class="shoptotal">${lots.length?"Together with the bases":"In all"}: ≈ <b>${costDisp(plan.expected)}</b> <span style="color:var(--muted);font-size:12.5px">on average, the same as the plan's cost · buying the rounded-up amounts in this list ≈ ${costDisp(stock)}</span></div>
+    <p class="legend" style="margin-top:8px">Amounts are the average for one finished item, starting over included, rounded up. One craft can need far fewer or far more. ${priceSourceNote(used.map(([name])=>name))}</p></div>`;
+  });
+}
+const PV_LONGER='<button class="btn sm ghost" type="button" id="searchlonger">⏳ Search longer (up to a minute)</button>';
+// The tools a plan had to do without, and the way to type a price for them.
+const pvSkipped=names=>names.length?`<p class="legend"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. Add one under My prices to include it. <button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p>`:"";
+// view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, longer, ask}. runes: the names a craft
+// may socket whenever that is cheaper (the engine only names one without a price when the item cannot do without it).
+// longer: the page can search again with more time. ask: it can say what to do with a pasted item (plan-ask.js).
+function planViewHTML(view,options){
+  const {plan,sim}=view, o=options||{}, hasBase=Number.isFinite(o.basePrice)&&o.basePrice>=0, whittling=plan.whittling||{};
+  const bought=Number.isFinite(o.startPrice);
+  const cards=planCards(plan), done=planStop(plan), spread=sim&&sim.completed&&sim.allFinished&&sim.standardError>0?2*sim.standardError:null, verdict=(view.check||{}).verdict;
+  const check=!sim||!sim.completed?"Not played out.":sim.allFinished
+    ?`Checked by playing it ${sim.completed} times: ${costDisp(sim.mean)} on average${spread?`, give or take ${costDisp(spread)}`:""}.${verdict==="within-chance"?" That is a bit off the plan's number, but no more than luck explains.":""}`
+    :`Playing it out ran out of time (${sim.completed} of ${sim.trials} finished), so that check is incomplete.`;
+  const warn=[], unsure=cards.filter(c=>c.unsure.length).length;
+  if(verdict==="differs"||verdict==="unsound") warn.push(`<b>⚠ The check doesn't fit:</b> ${escapeHTML(view.check.note)}`);
+  if(plan.oddsBasis==="placeholder") warn.push("<b>⚠ The odds for this base aren't known.</b> Use the steps, not the costs.");
+  if(unsure) warn.push(`<b>⚠ Not confirmed in game:</b> ${unsure} of the ${cards.length} cards below ${unsure>1?"rest":"rests"} on something nobody has confirmed. ${unsure>1?"Each of them says":"It says"} what.`);
+  if(plan.guessedPrices.length) warn.push(`<b>⚠ Rests on a guess:</b> no price for ${escapeHTML(pvJoin(plan.guessedPrices))}.`);
+  if(plan.builtinPrices.length) warn.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
+  const thin=sim&&sim.completed?thinPrices(sim.counts):[];
+  if(thin.length) warn.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
+  // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Else a line says
+  // why there may be a cheaper one, and below which cost there is none. Both hold by the planner's averages, and the page says so. (The
+  // engine gives no limit where something was left out for size, and neither does planCheaper where that was a rune.)
+  const cheapest=plan.provenCheapest && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length;
+  const large=[plan.marksPerItem===0?"Forgemarks":plan.marksPerItem===1?"a second Forgemark on the same item":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean), omen=OMENS.whittle.n;
+  const known=whittling.atBest!=null&&!large.length, limit=!known?"":costDisp(whittling.atBest)===costDisp(plan.expected)?", but not by much":`, but none below ${costDisp(whittling.atBest)} by the planner's averages`;
+  const cut=[plan.converged?"":"The search ran out of time.",
+    whittling.tooLarge?`${omen} wasn't tried, because that takes more time or room than the search had.`:"",
+    plan.runesLate?"A rune wasn't tried to the end, because that takes more time or room than the search had.":"",
+    whittling.linesOf?`For ${omen} the plan only tells ${whittling.lines} of the ${whittling.linesOf} levels of your mods apart, so it uses the omen less than it could.`:""].filter(Boolean);
+  if(cheapest) warn.push("<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.");
+  else if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
+  else if(!plan.provenCheapest && !large.length) warn.push(whittling.refused?`<b>A cheaper plan may exist${limit}.</b> ${omen} could help, but the search found no plan with it that is sure to finish.`:whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`
+    :`<b>${omen} could save a little more,</b> but less than 1%, so it wasn't tried.`);
+  if(large.length) warn.push(`<b>⚠ Left out:</b> ${pvJoin(large)}. With ${large.length>1||/^(Forgemarks|runes)$/.test(large[0])?"them":"that"} this craft is too big to work out.`);
+  if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
+  // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)
+  const des=plan.desecration, has=name=>plan.tools.includes(name);
+  if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note:`your desecrated mod is in this plan, at the chance you typed: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
+    +(des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
+  if(cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))) warn.push("<b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.");
+  if(o.finish){ if(!bought) warn.push("<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item."); }
+  else if(!hasBase) warn.push("<b>Tip:</b> type what a new base costs, next to the prices above. Starting over is often much cheaper than fixing a bad item.");
+  const left=[...new Set([...plan.leftOut,...(o.runes||[]).filter(n=>priceSource(n)==="guess")])].sort();
+  return `<div class="simbox planview"><h4>${cheapest?"Cheapest plan for this craft":"Best plan found for this craft"}</h4>
+    <div class="simgrid"><div class="simstat hl"><b>${costDisp(plan.expected)}</b><span>average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span></div></div>
+    <p class="legend">${check} Any one craft can cost much less or much more.</p>
+    ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
+    <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>
+    ${o.ask?askBoxHTML():""}<p style="margin:14px 0 0"><b>${o.ask?"Or go by the cards: after":"After"} every step, look at your item, find the card that matches, and do what it says.</b></p>
+    ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
+    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
+    ${pvSkipped(left)}<ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
+}
+// No plan. Where a price is all that is missing the page says which one. A craft that was too much for the search is said to be that, with
+// what the player can do about it (view.longer: there can be more time; view.again: this was with more time already; recipe: a tested
+// one follows below). For the rest it has the engine's words.
+function planNoneHTML(view,recipe){
+  const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview"><h4>${title}</h4><p>${text}</p>`;
+  if(plan.detail==="needs_a_rune_without_a_price") return box("Your picks need a rune",`They only fit on one item with a rune in it, and there's no price for ${escapeHTML(pvJoin(left))}. Type what ${left.length>1?"they cost":"it costs"} under My prices and the plan will include ${left.length>1?"them":"it"}.`)
+    +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+  if(plan.reason==="search-limited"){
+    const time=plan.detail==="time", ways=[time&&view.longer?PV_LONGER:"","Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks.",
+      time?"Close what keeps your PC busy, then press Generate again.":""].filter(Boolean);
+    return box("No plan: this craft is too big",`${!time?"It can lead to more different items than the planner can keep track of.":view.again?"Even a minute wasn't enough to work it out.":"The time ran out before the planner had worked it out."} That doesn't mean your item can't be made. You can:`)
+      +`<ul class="notes">${ways.map(x=>`<li>${x}</li>`).join("")}</ul>${recipe?"<p>Or use the recipe below. It was tested for this craft, but it can cost more than a plan would.</p>":""}${pvSkipped(left)}</div>`;
+  }
+  return (view&&view.html||"")+(left.length?`<div class="simbox planview">${pvSkipped(left)}</div>`:"");
+}
+// The same cards as plain text, for the Copy steps button.
+function planText(plan,title){
+  const bare=h=>h.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
+  const lines=[title,`Average cost: about ${costDisp(plan.expected)}. After every step, find the line that matches your item.`,""];
+  planCards(plan).forEach((c,i)=>{
+    const why=pvWhy(c);
+    lines.push(`${i+1}. ${bare(pvItem(c))}${pvTell(c)&&` (${pvTell(c).replace(/^./,x=>x.toLowerCase())})`}: ${pvStep(c).replace(/^./,x=>x.toLowerCase())} (${costDisp(c.price)})`,...(why?["   "+why]:[]),...pvUnsure(c).map(text=>"   Not confirmed in game: "+text));
+  });
+  lines.push("",planStop(plan));
+  return lines.join("\n");
+}
+// Base prices the user typed: {league:{baseId:{amount,unit}}}. Zero is allowed: a base can be free to its owner.
+function baseProblem(amount,unit){
+  if(!MANUAL_UNITS.includes(unit)) return "Pick Exalted, Chaos or Divine.";
+  return typeof amount==="number" && Number.isFinite(amount) && amount>=0 && amount<=MANUAL_MAX?null:"Enter a base price of 0 or more.";
+}
+function cleanBases(saved){
+  const out={};
+  if(!saved || typeof saved!=="object") return out;
+  for(const [lg,items] of Object.entries(saved)) if(items && typeof items==="object") for(const [id,m] of Object.entries(items))
+    if(BASES[id] && m && !baseProblem(m.amount,m.unit)) (out[lg]=out[lg]||{})[id]={amount:m.amount,unit:m.unit};
+  return out;
+}
+// In Exalted, or null when nothing usable was typed (null means the planner never starts over).
+function basePriceExalted(entry,rates){
+  if(!entry || baseProblem(entry.amount,entry.unit)) return null;
+  const rate=entry.unit==="exalted"?1:rates&&rates[entry.unit];
+  return Number.isFinite(rate)&&rate>0?entry.amount*rate:null;
+}

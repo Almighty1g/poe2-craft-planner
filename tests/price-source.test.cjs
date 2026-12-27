@@ -25,7 +25,7 @@ test('unknown formats are refused and bad lines are dropped, never used', () => 
   for (const bad of [null, {}, {core: {}, lines: []}, page([['A', 1]], {primary: 'chaos'}), page([['A', 1]], {rates: {exalted: 0, chaos: 1}}),
     page([['A', 1]], {rates: {exalted: 1}}), page([['A', 0], ['B', -1], ['C', '5'], ['D', NaN], ['E', Infinity], ['F', 1e300]])]) assert.throws(() => S.parseOverview(bad));
   assert.deepEqual(Object.keys(S.parseOverview(page([['<img src=x>', 1], ['__proto__', 1], ['x'.repeat(99), 1], ['Good Orb', 1]])).prices), ['Good Orb']);
-  assert.deepEqual(S.parseOverview(page([])), {prices: {}, rates: null});
+  assert.deepEqual(S.parseOverview(page([])), {prices: {}, traded: {}, rates: null});
 });
 test('one pass asks once per category, spaced out, with an honest agent; then the cache answers for an hour, even after a restart', async () => {
   const t = setup({answer: good}), r = await t.src.prices(LG);
@@ -79,4 +79,13 @@ test('leagues: public ones only, current first, built-in list when the site is u
 });
 test('the packaged app includes the price source', () => {
   assert.ok(require('../package.json').build.files.includes('price-source.js'));
+});
+
+test('how many were traded comes from the value traded, survives a restart, and is dropped when the feed drops it', async () => {
+  const {parseOverview} = require('../price-source.js');
+  const feed = v => ({core: {primary: 'divine', rates: {exalted: 300, chaos: 25}}, items: [{id: 'a', name: 'Omen A'}, {id: 'b', name: 'Omen B'}],
+    lines: [{id: 'a', primaryValue: 0.01, volumePrimaryValue: v}, {id: 'b', primaryValue: 2}]});
+  const got = parseOverview(feed(4.2));
+  assert.ok(Math.abs(got.traded['Omen A'] - 420) < 1e-9); assert.ok(!('Omen B' in got.traded)); assert.equal(got.prices['Omen B'], 600);
+  for (const bad of [0, -1, NaN, '7', null]) assert.ok(!('Omen A' in parseOverview(feed(bad)).traded), String(bad));
 });

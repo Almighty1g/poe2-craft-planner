@@ -2,7 +2,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {createEngine} = require('../engine.cjs');
 const book = fs.readFileSync(path.join(__dirname, '../renderer/price-book.js'), 'utf8');
-const make = () => { const E = createEngine({extra: book + '\nglobalThis.B={mergePrices,manualProblem,cleanManual,pricedNames,unitPrice,setTally:t=>{craftTally=t;}};'}); return {E, B: E.context.B}; };
+const make = () => { const E = createEngine({extra: book + '\nglobalThis.B={mergePrices,manualProblem,cleanManual,pricedNames,pricedTools,unitPrice,setTally:t=>{craftTally=t;}};'}); return {E, B: E.context.B}; };
 const plain = x => JSON.parse(JSON.stringify(x));
 const live = {byName: {'Orb of Annulment': 120, 'Chaos Orb': 12, 'Divine Orb': 300}, rates: {divine: 300, chaos: 12}, times: {'Orb of Annulment': 500}, ts: 900};
 const m = (amount, unit = 'exalted') => ({amount, unit, ts: 1000});
@@ -48,6 +48,15 @@ test('the price list covers every orb, omen, bone and essence the engine can spe
   const {E, B} = make(), names = new Set(B.pricedNames());
   for (const o of [...Object.values(E.ORBS), ...Object.values(E.OMENS)]) if (o.n !== 'Exalted Orb' && o.n !== 'Essence') assert.ok(names.has(o.n), o.n);
   for (const n of ['Preserved Collarbone', 'Essence of the Body']) assert.ok(names.has(n), n);
+});
+test('every tool that any step can use has a price box, with the kind the engine gives it: the Forgemark currencies too', () => {
+  const {E, B} = make(), tools = B.pricedTools(), names = new Set(B.pricedNames()), missing = new Set();
+  for (const base of Object.values(E.BASES)) for (const level of [30, 82]) {
+    const des = base.mods.find(m => m.des), C = E.planContext(base, [], [], des ? [E.flatten(des, 0)] : [], level, 'normal', 'custom', {desChance: 0.5, basePrice: 1, runeSteps: true});
+    for (const a of E.craftMenu(E.runeContext(C, () => true))) for (const key of Object.keys(a.ledger)) { const {name} = E.keyName(key); if (name === 'Exalted Orb' || key.startsWith('base:')) continue; if (!names.has(name)) missing.add(name); else assert.equal(tools.get(name), key); }
+  }
+  assert.deepEqual([...missing], []);
+  for (const n of ['Sanguar Resin', 'Sanguar Thread', 'Sanguar Oil', 'Vermilion Gold', 'Raw Bloodstone', "Artificer's Orb", "Serle's Triumph", "Astrid's Creativity", 'Essence of the Abyss', 'Liquid Disgust', 'Omen of Whittling']) assert.ok(names.has(n), n);
 });
 test('nothing on screen names the old price site', () => {
   for (const f of ['../renderer/craft-engine.js', '../renderer/index.html', '../renderer/price-book.js', '../main.js', '../preload.js']) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /poe2scout/i, f);

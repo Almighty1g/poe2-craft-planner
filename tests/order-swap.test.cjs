@@ -132,7 +132,8 @@ test('the engine says the same as the checker about every exchange, apart from t
 
 test('every entry of the precedence table is seen at work', () => {
   // Entries about two steps that cannot both be in one legal craft are checked directly, below.
-  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2', 'AU5c', 'AU5d']);
+  // (DE10: a bone on the Mark beside a Fracturing Orb with four modifiers in all is too rare to count on, and has a test of its own.)
+  const direct = new Set(['RA4', 'RA5', 'RA6', 'RA8', 'CR1', 'FR6', 'RS1', 'RS2', 'RS3', 'RS4', 'DE2', 'DE10', 'AU5c', 'AU5d']);
   const idle = order.PRECEDENCE.filter(e => !direct.has(e.id) && !SWAPS.used[e.id]).map(e => e.id);
   assert.deepEqual(idle, []);
 });
@@ -164,6 +165,18 @@ test('steps that close a later step off: after the first, the second is refused 
     });
   }
   assert.deepEqual(closes.map(e => e.id).filter(id => !seen[id]), [], 'each of these entries was met');
+});
+
+test('DE10: a bone on the Mark takes away one of the four modifiers that a Fracturing Orb needs, so with only four the orb comes first; used the other way round it is refused', () => {
+  // Three ordinary modifiers and the Mark: four that can be fractured. The bone puts a desecrated one in place of the Mark, and those cannot.
+  const base = Object.values(E.BASES).find(b => b.name === 'Ring'), C = Object.assign(E.planContext(base, [], [], [], 82, 'normal', 'custom', {}), {league: 'challenge'}), raw = name => base.mods.find(m => m.name === name && !m.des && !m.essOnly), marks = base.mods.filter(m => m.groups.includes('EssenceAbyss')), rare = mods => ({rarity: 'rare', mods, corrupted: false, sanctified: false, mirrored: false});
+  const three = ['+# to maximum Life', '+#% to Fire Resistance', '+#% to Cold Resistance'].map(n => E.sMod(raw(n), 3)), orb = E.craftMenu(C).find(a => a.kind === 'fracture'), bone = E.craftMenu(C).find(a => a.kind === 'desecrate' && a.side === 'mark' && !a.lord && /^Preserved/.test(a.bone)), take = (st, a) => { const [o] = E.craftOutcomes(C, st, a), named = m => m && (m.unrevealed ? {unrevealed: true} : {id: m.id, tier: m.ti}); return {step: {tools: bridge.toolsOf(E, a.ledger, a.kind), removed: named(o.removed), added: named(o.added), fractured: o.fractured ? o.fractured.id : null}, next: E.craftResultState(st, o)}; };
+  for (const mark of marks) for (const more of [[], [E.sMod(raw('+# to maximum Mana'), 3)]]) {
+    const st = rare([...three, ...more, E.sMod(mark, 0, {crafted: true})]), first = take(st, orb), then = take(first.next, bone), item = bridge.itemOf(E, C, st), turned = order.swapped(item, [first.step, then.step], 0, bridge.optionsOf(E, C)), what = `${mark.type}, ${st.mods.length} modifiers`;
+    const why = order.explains(order.labels(item, first.step), order.labels(order.replay(item, [first.step], bridge.optionsOf(E, C)).item, then.step), turned.kind).map(e => e.id); if (turned.kind !== 'same') assert.ok(why.includes('DE10'), `${what}: ${why}`);
+    // With five it is allowed either way, and the orb has other chances.
+    assert.deepEqual([turned.kind, turned.rule], more.length ? ['differs', undefined] : ['illegal', 'needs-4-fracturable'], what); const after = E.craftResultState(st, E.craftOutcomes(C, st, bone)[0]); assert.equal(E.craftRefusal(C, after, orb), more.length ? null : 'ineligible_fracture', what);
+  }
 });
 
 test('SL6: Omen of Greater Exaltation needs two open slots, so the removal that opens the second one comes first; used the other way round the orb is refused', () => {

@@ -1,0 +1,103 @@
+/* Reads the text of an item, as the game copies it with Ctrl+C. Loaded after craft-engine.js. No DOM access.
+ * Since patch 0.5 that text has a line in braces before every modifier, with its side, its tier and what kind it is, and the
+ * range of the roll behind each number:
+ *   { Fractured Crafted Prefix Modifier "Incanter's" (Tier: 3) — Damage, Caster }
+ *   88(75-89)% increased Spell Damage
+ * Older copies have the bare lines, "88% increased Spell Damage (crafted)". Both are read; what a text leaves open stays open. */
+
+// The lines of the two runes that a plan can socket, in the game's words.
+const RUNE_LINES={serles:/^\+1 Suffix Modifier allowed$/i,astrids:/^Can have 1 additional Crafted Modifier$/i};
+// Lines that are no modifier of the item.
+const READ_META=/^(?:Item Class:|Rarity:|Item Level:|Requires:|Requirements:?$|Level:|Str:|Dex:|Int:|Strength:|Dexterity:|Intelligence:|Quality\b[^:]*:|Armour:|Evasion Rating:|Energy Shield:|Runic Ward:|Block chance:|(?:Physical|Elemental|Fire|Cold|Lightning|Chaos) Damage:|Critical Hit Chance:|Attacks per Second:|Reload Time:|Spirit:|Radius:|Limited to:|Sockets:|Rune Sockets:|Stack Size:|Grants Skill:|(?:Twice )?Corrupted$|Sanctified$|Mirrored$|Unidentified$|Fractured Item$|Split$|Unmodifiable$|Note:|Right click|Shift click|Place into)/i;
+const READ_GRADE=/^(Greater |Perfect |Upgrading )?Forgemark\b/i;
+
+// An item's text taken apart. mods: one entry per modifier, {lines, text, side, tier, crafted, fractured, desecrated} and, where it is
+// no ordinary one, unrevealed or mark (the grade of a Forgemark). told: the text says of each what it is (the new format).
+function readItem(text){
+  const raw=String(text).replace(/[\u200b\ufeff]/g,"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean), has=re=>raw.some(l=>re.test(l)), told=has(/^\{.*\b(?:Prefix|Suffix) Modifier\b.*\}$/);
+  const head=re=>{ const l=raw.find(l=>re.test(l)); return l?l.replace(re,"").trim():null; }, ruled=l=>/^[-─]+$/.test(l), level=head(/^Item Level:\s*(?=\d)/i), top=raw.findIndex(ruled), first=raw.findIndex(l=>/^Rarity:/i.test(l));
+  // Full item headers come before the item level. A fragment without them is taken as modifier lines.
+  const at=raw.findIndex(l=>/^Item Level:\s*\d/i.test(l)), from=at>=0?at+1:first>=0?first+3:0, mods=[], runes=[]; let open=null;
+  for(const line of raw.slice(from)){
+    const brace=/^\{\s*(.*?)\s*\}$/.exec(line);
+    if(ruled(line)){ open=null; continue; }
+    if(brace){
+      const words=brace[1].split(" — ")[0], side=(/\b(Prefix|Suffix) Modifier\b/.exec(words)||[])[1], kind=words.split(/\b(?:Prefix|Suffix) Modifier\b/)[0];
+      open=side?{lines:[],side:side.toLowerCase(),tier:+(/\bTier: (\d+)/.exec(words)||[])[1]||null,crafted:/\bCrafted\b/.test(kind),fractured:/\bFractured\b/.test(kind),desecrated:/\bDesecrated\b/.test(kind)}:{skip:true}; if(side) mods.push(open); continue;
+    }
+    let bare=line.replace(/\s+— Unscalable Value$/,""), note; const flags={};
+    while((note=/\s*\((fractured|crafted|desecrated|implicit|rune|enchant)\)\s*$/i.exec(bare))){ flags[note[1].toLowerCase()]=true; bare=bare.slice(0,note.index).trim(); }
+    if(flags.rune) runes.push(...Object.keys(RUNE_LINES).filter(r=>RUNE_LINES[r].test(bare)));
+    if(open&&open.skip || /^\(.*\)$/.test(bare) || READ_META.test(bare) || flags.implicit||flags.rune||flags.enchant) continue;
+    const hidden=(/^Desecrated (Prefix|Suffix)$/i.exec(bare)||[])[1], mark=READ_GRADE.exec(bare), odd=hidden?{unrevealed:true,desecrated:true}:mark?{mark:(mark[1]||"plain").trim().toLowerCase()}:null;
+    // (These two may come without a line in braces of their own.)
+    if(open && !(odd && open.lines.length)){ open.lines.push(bare); if(odd) Object.assign(open,odd); }
+    else if(odd || !told) mods.push(Object.assign({lines:[bare],side:hidden?hidden.toLowerCase():null,tier:null,crafted:!!flags.crafted,fractured:!!flags.fractured,desecrated:!!flags.desecrated},odd||{}));
+  }
+  // (A desecrated modifier without a line of its own is one that is not revealed.)
+  for(const m of mods){ if(!m.lines.length && m.desecrated) m.unrevealed=true; m.text=m.lines.join(" / "); }
+  const defence=[["STR",/^Armour:/i],["DEX",/^Evasion Rating:/i],["INT",/^Energy Shield:/i]].filter(([,re])=>has(re)).map(([a])=>a).join("/");
+  return {itemClass:head(/^Item Class:\s*/i),rarity:first<0?null:raw[first].replace(/^Rarity:\s*/i,"").toLowerCase(),names:first<0?[]:raw.slice(first+1,top<first?first+3:top),itemLevel:level==null?null:parseInt(level,10),defence,told,mods,runes,
+    corrupted:has(/^(?:Twice )?Corrupted$/i),sanctified:has(/^Sanctified$/i),mirrored:has(/^Mirrored$/i),unidentified:has(/^Unidentified$/i)};
+}
+
+// A single line (two parts, " / ", for a modifier with two lines) as an entry of its own, where nothing else is known of it.
+const readLine=line=>({lines:String(line).split(" / "),text:String(line),side:null,tier:null,crafted:false,fractured:false,desecrated:false,told:/\d\([-+\d.]+[-–][-+\d.]+\)/.test(line)});
+
+// ---------- which modifier of the planner's list a text means ----------
+// Words that the list and the game put differently.
+const READ_SAME=[[/\ban additional attack\b(?!s)/,"1 additional attacks"],[/spirit reservation efficiency of skills/,"spirit reservation efficiency"],[/increased movement speed penalty while readied/,"reduced movement speed penalty while readied"],
+  [/effect of socketed items/,"effect of socketed augment items"],[/^allocates .+$/,"allocates a random notable passive skill"],[/radius to large(?=\d)/,"radius to large "]];
+// A text without its numbers, and the numbers: {v} the roll, {lo, hi} its range, given when the text itself has the range.
+function readWords(s){
+  let t=String(s).replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g,"$1").toLowerCase(); for(const [a,b] of READ_SAME) t=t.replace(a,b);
+  const nums=[]; t=t.replace(/(\d+(?:\.\d+)?)\(([-+]?\d+(?:\.\d+)?)[-–]([-+]?\d+(?:\.\d+)?)\)|\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)(?:\s*[–—]\s*(\d+(?:\.\d+)?))?/g,(all,v,lo,hi,a,b,n,m)=>{
+    nums.push(v!=null?{v:+v,lo:+lo,hi:+hi,given:true}:a!=null?{lo:+a,hi:+b}:m!=null?{lo:+n,hi:+m}:{v:+n,lo:+n,hi:+n}); return "#"; });
+  return {words:t.replace(/\+#/g,"#").replace(/,/g," ").replace(/\s+/g," ").trim(),nums};
+}
+const readKnown=new Map(), readVal=s=>{ let w=readKnown.get(s); if(!w) readKnown.set(s,w=readWords(s)); return w; };
+const readOrders=l=>l.length<2?[l]:l.length>4?[l]:l.flatMap((x,i)=>readOrders(l.filter((_,k)=>k!==i)).map(r=>[x,...r]));
+// The modifiers of a base that an entry can be: [{m, tiers, fits}], tiers by place in its list, the ones that fit the numbers. (A modifier with
+// two lines can have them in either order.) Of several that read alike the numbers decide, then its kind, where the text has it: only an
+// essence, an alloy or a Liquid Emotion crafts one, and only the Well of Souls gives a desecrated one. Where the range in the text is that of one
+// and the kind that of another, which only has the roll in its range, both stay: the player can tell.
+function readMatches(base,entry,told){
+  const texts=readOrders(entry.lines).map(l=>readWords(l.join(" "))), found=[];
+  for(const m of base.mods){
+    if(entry.side && m.type!==entry.side) continue;
+    const t=texts.find(t=>t.words===readVal(m.name).words || t.words===readVal(m.tiers[0].val).words); if(!t) continue;
+    const fits=test=>m.tiers.map((x,i)=>i).filter(i=>{ const r=readVal(m.tiers[i].val).nums; return r.length===t.nums.length && t.nums.every((n,k)=>test(n,r[k])); }), within=(n,r)=>n.v>=r.lo&&n.v<=r.hi;
+    let tiers=told?fits((n,r)=>n.lo===r.lo&&n.hi===r.hi):fits(within); const exact=told&&tiers.length>0;
+    // The game's range is not in the list: the tier it names, where the roll fits that one; else every tier the roll fits.
+    if(!tiers.length && told){ const near=fits(within); tiers=near.includes(entry.tier-1)?[entry.tier-1]:near; }
+    if(tiers.length>1 && entry.tier && tiers.includes(entry.tier-1)) tiers=[entry.tier-1];
+    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[],fits:tiers.length>0,exact});
+  }
+  const made=m=>(m.ess||[]).length>0, close=found.some(x=>x.fits)?found.filter(x=>x.fits):found;
+  const kind=close.filter(told?({m})=>!!m.des===entry.desecrated && (entry.crafted?made(m):!m.essOnly):({m})=>(!entry.desecrated||m.des) && (!entry.crafted||made(m)));
+  return !kind.length?close:kind.some(x=>x.exact)?kind:close.filter(x=>x.exact||kind.includes(x));
+}
+// The list has some modifiers twice, as one that rolls and as one that an essence gives. In the game they are the same: the words and the
+// numbers do not tell them apart. This gives the other entry of a modifier at one of its tiers, {m, ti}, if it is one of those asked for.
+function readTwin(base,m,ti,asked){
+  if(m.des || asked(m)) return null; const val=m.tiers[ti].val;
+  for(const x of base.mods) if(x!==m && !x.des && x.type===m.type && asked(x)){ const at=x.tiers.findIndex(t=>t.val===val); if(at>=0) return {m:x,ti:at}; } return null;
+}
+
+// ---------- which base of the planner a text means ----------
+const READ_CLASS={Warstaff:"Quarterstaves",Staff:"Staves",Focus:"Foci",Gloves:"Gloves",Boots:"Boots"};
+// Wands and staves that roll spell modifiers of one kind only, by the name of the base. The others roll all of them.
+const READ_KIND={Chaos:["Withered Wand","Primordial Wand","Rending Staff"],Physical:["Bone Wand","Offering Wand","Druidic Staff","Reaping Staff"],Fire:["Volatile Wand","Searing Wand","Ashen Staff","Pyrophyte Staff"],Ice:["Frigid Wand","Gelid Staff","Icicle Staff"],Lightning:["Galvanic Wand","Voltaic Staff","Paralysing Staff"],
+  "":["Attuned Wand","Siphoning Wand","Acrid Wand","Torture Wand","Critical Wand","Dueling Wand","Chiming Staff","Roaring Staff","Sanctified Staff","Dark Staff","Ravenous Staff"]};
+// The ids of the planner's bases that this item can be: one, none, or several where the text does not tell (sure: false).
+function readBases(item){
+  const name=item.names.join(" "), kinds=Object.keys(READ_KIND).filter(k=>READ_KIND[k].some(n=>name.includes(n))), sure=!/^(Wands|Staves)$/.test(item.itemClass)||kinds.length>0;
+  const fits=b=>{
+    const armour=/^(Shield|Helmet|Gloves|Boots|Body Armour) \((.+)\)$/.exec(b.name), magic=/^(?:(\w+) )?(Wand|Staff)$/.exec(b.name), many=n=>READ_CLASS[n]||n+"s", grasping=/Grasping Mail/.test(name);
+    if(b.jewel) return item.itemClass==="Jewels" && name.includes(b.name) && /Time-Lost/.test(name)===/Time-Lost/.test(b.name);
+    if(b.name==="Grasping Mail") return grasping;
+    if(armour) return !grasping && (armour[1]==="Shield"?/^(?:\w+ )?Shields$|^Bucklers$|^Targes$/.test(item.itemClass):many(armour[1])===item.itemClass) && (!item.defence||item.defence===armour[2]);
+    return magic?item.itemClass===many(magic[2]) && (!kinds.length||kinds.includes(magic[1]||"")):item.itemClass===many(b.name);
+  };
+  return {ids:Object.keys(BASES).filter(k=>fits(BASES[k])),sure};
+}

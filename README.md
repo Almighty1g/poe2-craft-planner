@@ -17,7 +17,12 @@ poe2-craft-planner-app/
 ├─ renderer/          the actual app (the web UI)
 │  ├─ index.html      the UI
 │  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
-│  ├─ craft-solver.js works out the order of steps for a craft: the cheapest step on every item that can come up (no DOM)
+│  ├─ craft-solver.js works out the order of steps for a craft: a step for every item that can come up, at the lowest cost it finds (no DOM)
+│  ├─ item-reader.js  reads an item's text as the game copies it: its base, its modifiers and their tiers (no DOM)
+│  ├─ plan-view.js    turns that order into the page's cards, notes and shopping list (no DOM)
+│  ├─ plan-ask.js     "paste your item, get the next step": what the plan does with exactly that item (no DOM)
+│  ├─ price-book.js   the user's own prices merged with the live ones, and the list of everything that can have a price
+│  ├─ solve-worker.js runs the solver beside the page, so the window keeps responding, and then answers for pasted items
 │  ├─ data.js         mod database (from Craft of Exile)
 │  └─ client-facts.js facts read from the game client: Standard-only items, minimum modifier levels, bones (generated)
 ├─ engine.cjs         runs the same engine in Node (used by tests and other tools)
@@ -87,6 +92,8 @@ lowest; the order of steps is its result. Both answers are returned, and the pag
 const r = planItem(E, {baseId, targets, itemLevel: 82, prices, basePrice: 5, solver: {trials: 400}});
 r.solver.ok                      // false with a reason: 'impossible-goal', 'invalid-item', 'search-limited', 'no-certain-plan'
 r.solver.expectedExalted         // the expected cost of the plan
+r.solver.calculatedExalted       // the plan's own calculation; expectedExalted is higher where the plan turned out to cost more on
+                                 // full items (weighed, only for a plan that goes by modifier levels, see Omen of Whittling below)
 r.solver.simulated               // the same plan played out on full items: meanExalted, standardErrorExalted, agrees
 r.solver.steps                   // the items the craft most often passes through: item, position, step, tools, price,
                                  // toGo, chance, and for every result its chance and which item it leads to;
@@ -96,16 +103,32 @@ r.solver.tools, r.solver.priceSources
 r.solver.leftOut                 // tools that were not considered because they have no price at all
 r.solver.builtinPrices           // tools of the plan priced from the dated built-in table
 r.solver.reliable                // false when the plan spends something whose price is only a guess (solver: {guessed: true})
-r.solver.provenCheapest          // false when the search was cut short by solver.maxMs, or was a narrow one (see whittling);
-                                 // the plan is still valid
+r.solver.searchFinished          // false when the search was cut short by solver.maxMs; the plan is still valid
+r.solver.provenCheapest          // true only when nothing cheaper is left: the search came to its end, nothing was left out for
+                                 // its size, and no use of Omen of Whittling could cost less (see whittling below)
 ```
+"Proven" holds by what the planner goes by: modifiers that are neither wanted nor in a wanted one's way are counted, not
+named, and what they take out of a roll is an average. Who sees the very modifiers on an item can at times do a little better.
+
 `solver: {sensitivity: true}` adds which prices the plan hangs on: for each tool, the nearest change of its price
 (half, double, a tenth, ten times) that makes another plan the best one, what the old plan would then cost and what
-the new one costs. `solver: {compare: {name: {tool: price}}}` solves the same craft under several price tables and
-says what each table's plan would cost at the others' prices. `solver: false` skips the solver.
+the new one costs. That solves the craft again for every tool, so it stops after 20 seconds (`sensitivityMs`, 0 for no
+limit). The tools the plan spends most on come first, and `sensitivityLeftOut` names those there was no time for.
+`solver: {compare: {name: {tool: price}}}` solves the same craft under several price tables and
+says what each table's plan would cost at the others' prices. Omen of Whittling is in all of these plans wherever it pays
+at the prices in question, also when the plan itself does without it. The costs in both are the plans' own calculations, like
+`calculatedExalted`. `solver: false` skips the solver.
 By default the search stops after 20 seconds and the playing-out after 3 (`maxMs`, `simMs`); a plan from a search
-that was cut short is valid and marked `provenCheapest: false`. Pass `maxMs: 0, simMs: 0` for an answer that
+that was cut short is valid and marked `searchFinished: false`. Pass `maxMs: 0, simMs: 0` for an answer that
 repeats exactly for a fixed `seed` however long it takes.
+
+A craft can be too large for the search (40,000 items) or for its time. Then the search is made again with less in it: one
+Forgemark per item in place of two, no rune that the goal can do without, no Forgemark, no Essence of the Abyss. The plan says
+what was left out, and states no lower limit then. All of these searches share the one limit of time: a search that can still
+be made smaller gets 45 in 100 of what is left, and the solving gets the rest. The limit is no hard one, because a search that
+has begun to solve finishes its first plan. With six seconds, as on the page, 85 crafts with every tool priced took 3.4 seconds in the
+middle, nine in ten of them 6.5 at most and the longest 9.2; a quiver with a Forgemark and Omen of Whittling took 9.4. For
+one of the 85 even the smallest search was too long: then there is no plan, and the answer says so (`search-limited`, `time`).
 
 Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
 aim for every wanted modifier and remove everything else), and the answer says so in `goalNote`.
@@ -141,7 +164,14 @@ What the plan promises and what it does not: it finishes for certain (a craft th
 answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
 modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
-numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name. Desecration is part of the search when a chance for the reveal is given.
+numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name.
+
+Desecration is part of the search when a chance for the reveal is given. Between the bone and the reveal every other
+step is open as well. It can pay to wait: an essence that has to make room may take the unrevealed modifier, and then the
+reveal is saved. The game's texts neither allow nor forbid that; one player reports an essence that did it. A plan waits
+only where that is cheaper, and such a step carries the code `before_reveal`. So does a step that removes an unrevealed
+modifier which cannot become the wanted one, because the bone took the place of the Mark on the other side:
+`position.unrevealed` is true for both, `unrevealedSide` names the side, and `unrevealedWanted` tells them apart.
 
 A step that adds more than one modifier (an Orb of Alchemy: four; an Exalted Orb with Omen of Greater Exaltation:
 two) is listed once, with the items it ends on. The omen is used only when two slots are open, on the side omen's
@@ -167,8 +197,9 @@ take the other, so a plan often fills the side it does not want first, and names
 The game's glossary says that a bone always replaces the Mark. **Not confirmed in game** (code `abyss_mark` on both
 steps): that the desecrated modifier comes on the Mark's side, that the Mark ends on the side that has room (players
 report that the game sometimes refuses the essence there and takes it on another try), that a lich omen works on that
-bone, and that the reveal then offers the modifier with the chance that was typed. The essence makes for more items to
-work out; a search that grows too large is made again without it, and the plan says so (`solver.caveats`).
+bone (one player reports that it did not), and that the reveal then offers the modifier with the chance that was typed.
+The essence makes for more items to work out; a search that grows too large is made again without it, and the plan says so
+(`solver.caveats`).
 
 A Liquid Emotion on a Rare jewel is the same swap without an omen (the basic ones on Rubies, Emeralds and Sapphires,
 the Ancient ones on Time-Lost jewels): one modifier goes at random, the emotion's own comes as the crafted one. What
@@ -198,24 +229,47 @@ says so, and a step that relies on it carries the code `upgrade_level`. No saved
 a price to have them in the plan.
 
 Omen of Whittling makes a Chaos Orb remove the modifier with the lowest modifier level (the level, not the tier: players'
-reports). The search uses it where a single unwanted modifier is on the item and its level is below that of every wanted
-one that can be removed: that modifier then goes for certain. This takes a second search that follows the levels, on
-three to four times as many items, so a bound comes first: only where the omen could save one per cent or more is that
-search made. `solver.whittling` says what happened: `searched`, `atBest` (used this way, no plan with the omen costs less),
-`narrow` when a large craft only got a quicker search, whose plan need not be the cheapest (`provenCheapest` is false), and
-`tooLarge` when there was no room or no time for that either. Not confirmed in game, and marked on the steps that rest on it: that
-a crafted or desecrated modifier counts with its own modifier level, and that the omen passes over a fractured one.
+reports). The search uses it where the lowest of the modifiers that can be removed is one nobody asked for, for certain,
+however many of those are on the item. For that it has to know levels: a second search notes on every item how the levels of
+its unwanted modifiers compare with those of the wanted ones (`steps[].position.levels`: in words under `text`, and what the
+omen would take under `lowest`; with three and more of them `counts` says how many of each kind lie below each wanted one).
+`steps[].unlike` has the levels at which the same item needs another step, for a listed step where there are any. The second
+search works out seven to fourteen times as many items, so a lower limit comes first: what the
+craft would cost if the omen always took the modifier the plan would like to lose. Only where that saves one per cent or more
+is the second search made.
+`solver.whittling` says what happened: `searched`; `atBest`, that lower limit (however the omen is used, no plan costs less by
+the planner's averages; null when it is not known, or when Forgemarks, a rune or Essence of the Abyss were left out for size and
+a plan with them could cost less); `lines`, how many levels of the wanted modifiers were told apart, with `linesOf`, of how
+many, when there was no room or no time for all of them; `tooLarge` when there was none for the second search at all; and
+`refused` when it came to no plan that is sure to end. The plan
+ends for certain, whatever the levels are that it does not know. It is the cheapest of the plans that go by these notes. A
+player sees more on the item than the notes say, so a cheaper plan may exist: `provenCheapest` is true only when the plan
+costs no more than `atBest`. On an item whose modifiers all have the same level, a jewel, the omen does nothing and is no step.
+
+With three and more unwanted modifiers a note does not tell every level, and the planner guesses the rest: from the orbs the
+plan rolls with, whatever has happened to the item since. Mostly the number is right to one or two parts in a hundred, now and
+then it is too low by ten. So a plan that uses the omen is held against the rules before its number is given out: it is played
+out on full items for a second, and at every step what the step really gives, on average, is compared with what the plan
+expects of it (`solver.weighed`: `off`, the error of the number as a part of it, `margin`, its standard error, and `tries`).
+That finds the error far sooner than the costs of the tries would. Where the plan surely costs over one part in a hundred more,
+`expectedExalted` is the higher number, `toGo` and `expectedCounts` go with it, and a note says so. A plan that surely costs more
+than the one without the omen is not used.
+Not confirmed in game, and marked on the steps that rest on it (code `whittle_level`): that a
+crafted or desecrated modifier counts with its own modifier level, and that the omen passes over a fractured one.
 
 Serle's Triumph (one more suffix) and Astrid's Creativity (a second crafted modifier) are steps of the search in a craft
-that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give). A rune
-is there for good, and an item that is given up takes its rune along, so the plan sockets it as late as it can. It
+that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give, on this base
+or at this item level). A rune is there for good, and an item that is given up takes its rune along, so the plan sockets it as late as it can. It
 pays for every rune, and for an Artificer's Orb with each: whether an item has a free socket it cannot see. A fresh
-base has no rune. `start.runes: ["Serle's Triumph"]` says that the starting item holds one. `runeSteps: true` lets the
-plan socket either rune wherever that is cheaper; it is not the default, because the socket is worth something the
-planner does not know. `runeSteps: false` keeps to the old reading, a rune that is on every item from the start and
-costs nothing; so does a rune without a price, and the plan says so. Rings, amulets, belts, quivers and jewels take no
+base has no rune. `start.runes: ["Serle's Triumph"]` says that the starting item holds one; the item is then held to the
+limits that its own runes give (four suffixes, two crafted modifiers). `runeSteps: true` lets the plan socket either rune
+wherever that is cheaper; it is not the default, because the socket is worth something the planner does not know.
+`runeSteps: false` keeps to the old reading, a rune that is on every item from the start and costs nothing; so does a rune
+without a price, and the plan says so. It fills a socket like any other. Rings, amulets, belts, quivers and jewels take no
 rune. Body armour and two-handed weapons have room for two sockets, other weapons and armour for one (four guides; no
-text of the game says). Both runes in one item are **not confirmed in game** (code `two_runes`).
+text of the game says). Where a craft asks for both runes and the item has one socket, the plan takes the one it can pay for
+if the goal can be met with it, else the other, and names the one it leaves out. Both runes in one item are **not confirmed in
+game**, whether the plan sockets them or takes them to be there: a sentence says so, and the step carries the code `two_runes`.
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
@@ -231,6 +285,65 @@ The crafting rules themselves can be asked directly. With `C = E.planContext(...
 `{rarity, mods}`: `E.legalCraftActions(C, item)` lists what can be used on it now, `E.craftRefusal(C, item, action)`
 says why an action cannot be used, `E.craftOutcomes(C, item, action)` gives every result with its exact chance,
 and `E.craftResultState(item, result)` gives the item afterwards.
+
+### The next step for a pasted item
+The plan has a step for every item it can come to, thousands of them; the page lists the likeliest. For the others there is the
+box above the cards: copy the item in the game, paste it, and the page shows the step for exactly that item. How it goes:
+1. `readItem` (`renderer/item-reader.js`) reads the text. Since patch 0.5.0 the game always copies the advanced form, with the side, the
+   tier and the range of every modifier, so the text settles nearly everything. `readMatches` finds the modifier and its tiers
+   in the data by its words and its range. Import on the Finish My Item tab uses the same reader.
+2. `askRead` (`renderer/plan-ask.js`) holds it against the plan's base and item level, and lists every reading of what is open.
+3. `planStepFor(kept, item)` (`renderer/plan-view.js`) says what the solved plan does with an item. It never searches: it looks the item
+   up, as it is and then as the plan sees it (a reveal that missed is any "desecrated modifier that was not asked for" to the plan).
+   Where the real item differs from what the plan reckons with, it says that the plan has no step. The plan's chances are an average over
+   items that are alike to it; those on this card are worked out by the rules for the item itself (`planDraw`). `planKeep(plan)` is the
+   part of the solution that all this takes, a quarter of its size. The worker that solved the craft holds it until the plan is dropped.
+4. `askPlan` asks for all readings at once. Only if the player would be told different things does it put a question, one at a time.
+
+An item outside the plan is said to be outside, with a button that fills it in under Finish My Item with the same goal: a
+new plan, never made without being asked for. `tests/plan-ask.test.cjs` plays plans out on full items, writes each one as the game's text and
+pastes it. What the page has to say is worked out in `tests/support/paste-along.cjs`, from the solver's own step and from what the rules allow
+on the item as it really is, not from the page's code. Do not steer a test around an awkward item: that is where the mistakes were.
+
+### When the engine learns a new step
+The page draws `solver.steps`, so a new step shows up by itself, but some of it needs words:
+- a new code in `steps[].unconfirmed` needs a sentence in `PV_UNSURE` (`renderer/plan-view.js`). Until it has one the card
+  still says that part of the step is not confirmed, with the code; a test compares the two lists.
+- a new field of `steps[].position` needs words in `pvItem` or `pvExtras`. Without them two items that call for different
+  steps can read the same on the page; a test draws random crafts and looks for that.
+- the levels of the mods nobody asked for (`position.levels`) are told on a card only where they decide: where two cards read
+  the same otherwise, or the same item needs another step at other levels (`steps[].unlike`). Then all of it has to be there, also
+  which kinds of mod are below a level (`counts[].by`), not only how many. `tests/support/card-reader.cjs` plays a plan out as a
+  player who knows nothing but the cards, and it must come to the plan's step and see Omen of Whittling take the mod its card
+  names. It counts the mods a card speaks of, too. Words that it does not know make it stop, so new ones are written there a second time.
+- one mod can be in two lists of a position: marked to remove, and in the way of a wanted one. `planSolved` notes that
+  (`blockers[].named`), so that a card names it once. The worker sends the plan off without its tables, so what the cards need
+  of those has to be put into the steps before that.
+- a new currency gets its price box from the engine's own tables (`pricedTools` in `renderer/price-book.js`); a test walks
+  through every step of every base. A tool without a price is never given one: the plan names it as skipped.
+- a new kind of modifier or mark on an item needs its line in `readItem`, its reading in `askRead` and its state in `planStepFor`. Only
+  `planSolved`, `planForPage`, `planKeep`, `planStepFor` and `planDraw` know the solver's insides.
+
+What the page asks of the solver: `essencesBelowLevel` as the box says (ticked by default, like the engine);
+`startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"
+is ticked, which it is by default; a saved craft keeps what its player chose. A goal that needs a rune gets one without any
+box. Runes make the search three to four times as large, and for them it may leave out more than they are worth. So such a
+craft is worked out twice, one after the other in one worker, without the runes and then with them, and `planCheaper` takes the cheaper plan:
+trying a rune costs a player time, never the plan. (Of 63 heavy crafts 17 are cheaper with a rune, by up to three quarters. Most of
+those are slow both ways, so neither search can be skipped, and each has six seconds. A longer search has a minute for both.) When it is the
+plan without a rune (`runesLate`), the page says that a rune wasn't tried to the end, and it gives no limit below which there is no
+cheaper plan. The worker runs beside the test of the older strategies. Do not give the second search a worker of its own: all workers of a
+page share one heap of about 4 GB, a large search takes one to two of them, and when the heap is full the whole page is gone.
+When a craft is too large the engine gives up runes, and levels that Omen of Whittling goes by, before the last Forgemark. That can be the wrong way
+round (a bow cost twice as much), so a longer search with time left looks at the craft without Forgemarks as well.
+
+The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and a line says
+why a cheaper one may exist and below which cost none does (`whittling.atBest`). Both hold by the planner's averages, and the page
+says that too. When the time was too short, or Omen of Whittling was left out or told fewer levels apart for it (`tooLarge`,
+`linesOf`), the page offers a longer search of up to a minute. A craft that is too much even without all that ends without
+a plan (`search-limited`); `planNoneHTML` says so and what the player can do.
+
+`node tests/browser-smoke.cjs` drives the real page in Chromium (it needs Playwright; see the top of the file).
 
 ### Changing the engine without changing what it does
 - `npm test` includes `tests/golden-traces.test.cjs`: 20 crafts, 4,000 simulated trials, every step pinned.
@@ -262,7 +375,9 @@ and into the checker, each written from the source, not copied from the other. A
    `python3 build_client_facts.py --export <folder>`. The tables themselves are never committed; only the
    small derived file `renderer/client-facts.js` is, and its header names the patch it came from.
    With `POE2_CLIENT_EXPORT=<folder>` set, `npm test` also checks that the committed file matches the export.
-   After a patch do this before step 4: `build_data.py` reads from this file which Liquid Emotion adds what to a jewel.
+   After a patch do this before step 4: `build_data.py` reads from this file which Liquid Emotion adds what to a jewel, and it
+   holds every modifier that only an essence or alloy gives against it: the side, the groups and the values are the client's.
+   `python3 build_data.py --again` does the same for the `data.js` already there, without a download.
 
 ## Build the Windows app
 - `npm run dist:dir` → builds the unpacked x64 app into `dist/win-unpacked/` (what we ship). **Run this on

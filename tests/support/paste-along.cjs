@@ -1,0 +1,104 @@
+'use strict';
+// "Paste your item, get the next step", held against the solver and the rules. A plan is played out on full items; every item is written as the
+// game's text and pasted. What the page has to say is worked out here from the solver's own step and from what the rules allow on the
+// item as it really is, not from the page's code.
+const assert = require('node:assert/strict');
+const {itemText} = require('./item-text.cjs'), {prng, pick} = require('./random-crafts.cjs');
+
+// The plan as the page asks it: from what is kept of it, without the solution.
+function asker(E, C, plan) {
+  const V = E.context.V, kept = V.planKeep(plan), base = Object.keys(E.BASES).find(id => E.BASES[id] === C.base), about = V.askAbout(Object.assign({}, C, {recipe: {base}}), plan), tried = [];
+  return {V, kept, about, tried, ask: async items => { tried.push(items.length); return items.map(x => V.planStepFor(kept, x)); }, async paste(source) { return V.askPlan(V.askRead(source, about), about, this.ask); }, async pick(read, option) { return V.askPlan(V.askPick(read, read.question, option), about, this.ask); }};
+}
+
+// What a plan has to say to an item: {done}, {action, id, real: the item it goes by} or {outside: why}.
+// item: as the craft holds it. real: the same item with the desecrated modifier that is really on it, where the craft only knows that it
+// is one that was not asked for. bone: what the unrevealed modifier came from, "own" for the bone and the omens of this plan.
+function judge(E, plan) {
+  const S = plan.solution, {C, M} = S, policy = E.solverPolicy(C, S), key = x => E.solverKey(E.solverPosition(M, x)), text = a => E.context.solverStepText(a);
+  const on = (t, x) => x.mods.some(m => E.context.simSatisfies(m, t.flat)), wanted = m => M.T.some(t => on(t, {mods: [m]})), again = a => a.kind === 'restart' || a.kind === 'rebuy';
+  const own = new Set(S.choice.filter(Boolean).map(c => text(S.menu[c.m])));      // the steps that the plan takes anywhere
+  // The wanted mods that can't come while this one is on the item, by the rules: the ordinary ones, or all.
+  const keptOff = (m, x, all) => M.T.filter(t => (all || !t.des) && !on(t, x) && E.context.addRefusal({rarity: 'rare', mods: [m]}, E.sMod(t.flat, t.tier), 3) === 'modifier_group_taken').map(t => t.name);
+  // Lost for good: a mod that has to stay is gone and nothing puts it back, or one that has to go is fractured. (Where extra mods may stay that is one
+  // in a wanted one's way, one that the player set to go, and to the solver a crafted or a desecrated one.)
+  const lost = x => M.T.some(t => t.lost && !on(t, x)) || x.mods.some(m => m.fractured && !wanted(m) && (!C.leftovers || m.crafted || m.des || M.mustGo.has(m.id) || keptOff(m, x, true).length > 0));
+  // Some modifiers are in the planner's list twice, as one that rolls and as one that an essence gives. In the game they are the same, so an
+  // item that has the other entry has what was asked for: where the plan knows such an item, that is what it has to go by.
+  const raw = m => C.base.mods.find(x => x.id === m.id && x.type === m.type), twin = m => {
+    if (m.des || m.mark || m.unrevealed || M.T.some(t => t.id === m.id && t.side === m.type)) return m; const {val} = raw(m).tiers[m.ti];
+    for (const t of M.T) if (!t.des && t.side === m.type) { const at = raw(t.flat).tiers.findIndex(x => x.val === val); if (at >= 0) return E.sMod(raw(t.flat), at, {crafted: !!m.crafted, fractured: !!m.fractured}); } return m;
+  };
+  function due(item, real, bone) {
+    if (item.mods.some(m => twin(m) !== m)) { const as = x => ({...x, mods: x.mods.map(twin)}), mine = as(item), d = plain(mine, real === item ? mine : as(real), bone); if (d.done || d.action) return d; }
+    return plain(item, real, bone);
+  }
+  function plain(item, real, bone) {
+    if (item.mods.some(m => m.unrevealed) && bone !== 'own') return {outside: 'reveal'};
+    for (const x of real === item ? [item] : [real, item]) {
+      const a = E.solverNextAction(C, policy, x), k = key(x); if (a.kind === 'terminal') { if (a.status === 'completed') return {done: true}; continue; }
+      // (The solver has one word, dead, for an item that is lost and for one with a mod that it does not know in a wanted one's place.)
+      if (k === 'dead' && (x !== item || !lost(item))) continue;
+      const off = x === real || again(a) || 'omen:ab_light' in a.ledger ? [] : real.mods.filter(m => m.des && !item.mods.includes(m)).flatMap(m => keptOff(m, x)); if (off.length) return {outside: 'blocks', off};
+      return {action: a, id: S.index.get(k), real};
+    }
+    return {outside: 'unknown'};
+  }
+  return {S, C, M, key, policy, own, text, wanted, again, lost, due};
+}
+
+// Pastes one item and compares. on: what to say when it is wrong. Returns the kind of the answer, for the count.
+async function pasteOne(E, page, J, {item, real: pasted, bone, R, on, count = () => {}}) {
+  const {V, about} = page, {C, S} = J, source = itemText(C.base, pasted, C.itemLvl, R), say = `${on}: ${source}\n`; let read = await page.paste(source);
+  while (read.question != null) {      // the player knows what the text does not tell
+    const {ask, options} = read.parts[read.question], took = read.parts.filter(p => p.ask === 'under' && p.options.length === 1).map(p => (p.options[0].keeps || {}).id); count(`asked: ${ask}`); assert.ok(['under', 'bone', 'mod'].includes(ask), say + ask);
+    const marked = ask === 'under' && item.mods.find(m => m.keeps && options.some(o => o.side === m.type) && !took.includes(m.keeps.id)), right = options.findIndex(o => ask === 'mod' ? pasted.mods.some(m => m.id === o.id && m.type === o.side && m.ti === o.ti) : ask === 'bone' ? !o.outside === (bone === 'own') : o.keeps && o.keeps.id === marked.keeps.id && marked.keeps.ti <= o.keeps.ti); read = await page.pick(read, right < 0 ? options.length - 1 : right);      // ("Another one, or a lower tier" is the last)
+  }
+  assert.equal(read.problem, undefined, say + read.problem); const said = read.answer, mods = read.parts.map((p, k) => p.options[read.pick[k]]), due = J.due(item, pasted, bone), {action: a, real} = due, html = V.askHTML(read, about, true); assert.doesNotMatch(html, /undefined|NaN|\[object/, say);
+  if (!a) { assert.deepEqual([!!said.done, said.outside], [!!due.done, due.outside], say + JSON.stringify(said)); if (due.off) assert.equal([...said.blocks].sort().join(), [...due.off].sort().join(), say); return due.done ? 'completed' : `outside: ${due.outside}`; }
+  assert.equal(said.step, J.text(a), say + JSON.stringify(said).slice(0, 300)); assert.equal(said.id, due.id, say); assert.equal(said.price, S.cost[S.choice[due.id].m], say); assert.ok(Math.abs(said.results.reduce((sum, r) => sum + r.chance, 0) - 1) < 1e-9, say);
+  // "Still to get" names the wanted mods that are not on this very item.
+  if (!said.position.dead) assert.equal([...said.position.missing, ...said.position.blocked].sort().join(), J.M.T.filter(t => !real.mods.some(m => E.context.simSatisfies(m, t.flat))).map(t => t.name).sort().join(), say);
+  // An unrevealed modifier: whether a reveal could ever make it the wanted one, by the rules (so without what is on the item beside it, which may go
+  // first). Where it can't, the card says that there is no need to reveal it.
+  const hidden = real.mods.filter(m => m.unrevealed), reveal = hidden.length && S.menu.find(x => x.kind === 'reveal'); if (reveal && !J.again(a)) { const alone = {...real, mods: hidden}, could = E.craftOutcomes(C, alone, reveal).some(o => o.p > 0 && E.craftResultState(alone, o).mods.some(m => J.M.T.some(t => t.des && E.context.simSatisfies(m, t.flat)))), words = html.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'");
+    count(could ? 'hidden: maybe yours' : 'hidden: not yours'); assert.ok(words.includes(`an unrevealed desecrated ${hidden[0].type}`), say + words); assert.equal(/You don't need to reveal the desecrated mod: it can't be the one you want\./.test(words), !could && a.kind !== 'reveal' && a.kind !== 'reforge', say + words); if (!could) assert.doesNotMatch(words, /Don't reveal the desecrated mod yet|would have been wasted/, say); }
+  if (J.again(a)) return a.kind;
+  // The rules let the player do it on this very item. What the card says can be hit is what can come, as often as the rules make it. (A result
+  // that loses the item is told as that and nothing else.)
+  assert.equal(E.craftRefusal(C, real, a), null, say); const draw = (x, act, p) => E.craftOutcomes(C, x, act).map(o => [p * o.p, E.craftResultState(x, o)]);
+  let outs = a.kind === 'mark' || a.kind === 'alch' ? [] : draw(real, a, 1); if (a.two) outs = outs.flatMap(([p, x]) => draw(x, {kind: 'roll', ledger: {}}, p)); else if (a.kind === 'reforge') while (outs[0][1].mods.some(m => m.mark)) outs = outs.flatMap(([p, x]) => draw(x, a, p));
+  if (outs.length) for (const t of J.M.T) if (!t.des && !real.mods.some(m => E.context.simSatisfies(m, t.flat))) {
+    const can = outs.filter(([, x]) => x.mods.some(m => E.context.simSatisfies(m, t.flat)) && !J.lost(x)).reduce((n, [p]) => n + p, 0), told = said.results.filter(r => r.what.split(/ \/ |; /).some(w => ['hits ', 'adds ', 'to '].some(x => w.replace(/, fractured$/, '').endsWith(x + t.name)))).reduce((n, r) => n + r.chance, 0);
+    assert.ok(told > 0 === can > 0 && Math.abs(told - can) < 1e-9, `${say}${t.name}: told ${told}, by the rules ${can}`);
+  }
+  const level = m => E.context.modLevel(C, m), free = real.mods.filter(m => !m.fractured);
+  if (a.removal === 'whittle') { const low = Math.min(...free.map(level)); assert.equal(said.goes.map(k => mods[k].id).sort().join(), free.filter(m => level(m) === low).map(m => m.id).sort().join(), say); return 'omen'; }
+  if (a.kind === 'mark') { const own = real.mods.find(m => m.id === a.modId), m = mods[said.on]; assert.ok(m.id === own.id || m.side === own.type && level({id: m.id, ti: m.ti}) === level(own), say); }      // (of two alike either will do)
+  return a.kind;
+}
+
+// Plays a plan out and pastes every item. wrong: how often the player does something else that the rules allow. page: where the items are pasted.
+// Returns what was seen.
+async function pasteAlong(E, C, plan, {seed = 1, moves = 300, wrong = 0, what = '', seen = {}, page = asker(E, C, plan)} = {}) {
+  const J = judge(E, plan), {S} = J, X = S.C, R = prng(seed), listed = new Set(plan.steps.map(s => s.id)), once = new Set(), count = k => { seen[k] = (seen[k] || 0) + 1; }, desecrated = C.base.mods.filter(m => m.des && !J.M.T.some(t => t.des && t.id === m.id));
+  let item = E.craftStart(X), shown = null, bone = null, strayed = false; const fresh = () => { item = E.craftStart(X); shown = bone = null; strayed = false; };
+  for (let n = 0; n < moves; n++) {
+    // A reveal that missed: any desecrated modifier that the rules let on this item. It stays the same one until it is gone.
+    const hole = item.mods.find(m => m.unknown), as = m => ({...item, mods: item.mods.map(x => x === hole ? E.sMod(m, 0) : x)}), fits = m => m.type === hole.type && !E.simStateError(as(m), E.context.itemCap(X, item));
+    if (!hole) shown = null; else if (!shown || !fits(shown)) shown = pick(R, desecrated.filter(fits)) || null;
+    const real = hole && shown ? as(shown) : item, a = E.solverNextAction(X, J.policy, item);
+    // Never in a player's hand: half an Orb of Alchemy, or the inside of a Reforge (the rules take no Forgemark beside a fractured mod).
+    const half = a.kind === 'roll' || item.pending > 0 || item.mods.some(m => m.mark) && item.mods.some(m => m.fractured) || hole && !shown, id = `${J.key(item)} ${real.mods.map(m => `${m.id}.${m.ti}`).sort()} ${bone}`; if (hole && !shown) count('no such mod');
+    if (!half && !once.has(id)) {
+      once.add(id); count('items'); count(listed.has(S.index.get(J.key(item))) ? 'listed' : 'unlisted'); for (const m of item.mods) for (const k of ['mark', 'unrevealed', 'unknown', 'crafted', 'fractured']) if (m[k]) count(k); if ((item.runes || []).length) count('rune');
+      const kind = await pasteOne(E, page, J, {item, real, bone, R, on: what, count}); count(kind); assert.ok(strayed || kind !== 'outside: unknown' && kind !== 'outside: reveal', `${what}: the plan has a step for every item that it comes to`);
+    }
+    if (a.kind === 'terminal') { fresh(); continue; }
+    const others = wrong && R() < wrong && !(item.pending > 0) ? E.legalCraftActions(X, item).filter(x => x.kind !== 'mark' || x.modId != null) : [], act = others.length ? pick(R, others) : a, out = E.craftDraw(X, item, act, R); if (others.length) { count('wrong steps'); strayed = true; }
+    if (out.refusal) { fresh(); continue; } item = E.craftResultState(item, out); if (J.again(act)) { shown = null; strayed = !J.own.has(J.text(act)); }      // (a fresh base can be off the path, too: where the plan only buys the found item again)
+    if (act.kind === 'desecrate') bone = J.own.has(J.text(act)) ? 'own' : 'another'; if (!item.mods.some(m => m.unrevealed)) bone = null;
+  }
+  return seen;
+}
+module.exports = {asker, judge, pasteOne, pasteAlong};
