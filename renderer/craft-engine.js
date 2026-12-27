@@ -238,7 +238,14 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(meta.rarity && !["magic","rare"].includes(meta.rarity)) return `The imported ${meta.rarity} item is not a Magic or Rare item supported by these finishing steps.`;
   if(meta.corrupted||meta.sanctified||meta.mirrored) return `This imported item is ${meta.corrupted?"corrupted":meta.sanctified?"sanctified":"mirrored"} and cannot use these crafting steps.`;
   if(meta.unidentified) return "Identify the item before importing its modifiers.";
-  const start=[...keepers,...junk], goal=[...keepers,...targets];
+  // (meta.unrevealed, meta.marks: how many Unrevealed Desecrated modifiers and Forgemarks the pasted item has. Nobody can say what
+  // either will be, so the item is planned from once it is revealed or reforged.)
+  if(meta.unrevealed) return "Your item has an unrevealed desecrated mod. Reveal it at the Well of Souls first (that costs nothing), then copy the item and paste it again.";
+  if(meta.marks) return "Your item has a Forgemark on it. Reforge the item first, then copy it and paste it again: the planner can't plan from an item with a mark on it.";
+  // meta.others: the modifiers of the item that the planner does not know, [{type, fractured, crafted, des}]. Each holds a place on
+  // its side; a fractured one is on the finished item too.
+  const others=(meta.others||[]).map((o,n)=>unknownMod(o.type||o.side,o,n));
+  const start=[...keepers,...junk,...others], goal=[...keepers,...targets,...others.filter(o=>o.fractured)];
   if(start.concat(targets).some(m=>m.unresolved)) return "Choose an actual tier for every selected modifier before Generate.";
   if(junk.some(m=>m.fractured)) return "A fractured modifier cannot be removed. Keep it or use a different item.";
   if(targets.some(m=>m.fractured)) return "Fractured marks an existing locked modifier; it cannot be promised for a new target.";
@@ -542,7 +549,7 @@ function sMod(mod,ti,extra){
   return Object.assign({id:mod.id,type:mod.type,ti,tierIdx:ti,groups:[...(mod.groups||[])],tags:[...(mod.tags||[])],
     des:!!mod.des,crafted:!!mod.crafted,fractured:!!mod.fractured,faction:mod.faction||null,
     name:mod.tiers&&mod.tiers[ti]?mod.tiers[ti].val:mod.name,
-    source:mod.source||null},extra||{});
+    source:mod.source||null},mod.unknown?{unknown:true}:{},extra||{});      // (unknown: one that the planner does not know stays that, unknownMod)
 }
 function simTier(t){ return Number.isInteger(t.tierIdx)?t.tierIdx:Number.isInteger(t.ti)?t.ti:0; }
 function simSatisfies(x,t){
@@ -732,6 +739,16 @@ const DES_UNREVEALED="desecrated:unrevealed", DES_OTHER="desecrated:other";
 const desStandIn=(id,side,extra)=>Object.assign({id,type:side,ti:0,tierIdx:0,groups:[],tags:[],des:true,crafted:false,fractured:false,faction:null,source:null},extra);
 function desUnrevealed(side,lord,minLvl){ return desStandIn(DES_UNREVEALED,side,{unrevealed:true,lord:lord||null,minLvl:minLvl||0,name:"Unrevealed Desecrated modifier"}); }
 function desOther(side){ return desStandIn(DES_OTHER,side,{unknown:true,name:"a desecrated modifier that was not asked for"}); }
+// A third one: a modifier of an item in the player's hand that the planner does not know, a line of the item's text that is in
+// no list of this base. It holds a slot on its side and is fractured, crafted or desecrated as the text says. Its level, its group
+// and its tags are not known: Omen of Whittling is refused while one that can go is on the item (craftSpec, as for the two above),
+// and it is taken to be in no other modifier's way. (flags: {fractured, crafted, des, name: the line}; n keeps two of them apart.)
+const UNKNOWN_MOD="unknown:";
+function unknownMod(side,flags,n){
+  const f=flags||{};
+  return {id:UNKNOWN_MOD+(n||0),type:side,ti:0,tierIdx:0,groups:[],tags:[],des:!!(f.des||f.desecrated),crafted:!!f.crafted,fractured:!!f.fractured,faction:null,source:null,
+    unknown:true,name:f.name||"a modifier that the planner does not know"};
+}
 // ---------- the Mark of the Abyssal Lord ----------
 // Essence of the Abyss puts "Bears the Mark of the Abyssal Lord" on a Rare item, as a prefix or a suffix (the client's
 // table of outcomes has the same weight for both: CLIENT_FACTS.weightedEssences). Glossary: "Desecrating an item with the Mark of the Abyssal Lord modifier always
@@ -1094,7 +1111,7 @@ const CRAFT_REFUSAL_TEXT={
   omen_not_for_this_bone:"The lich omens are for the desecration of weapons and jewellery, and are not planned with a Gnawed bone.",
   nothing_to_reveal:"There is no Unrevealed Desecrated modifier on the item.",
   reveal_needs_a_chance:"The planner reveals only when the craft names the desecrated modifier it wants and the chance that a reveal offers it.",
-  unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of this desecrated modifier is not known.",
+  unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of one modifier on this item is not known: a desecrated one that is not revealed or was not asked for, or one that the planner does not know.",
   rune_already_socketed:"This rune is in the item already, and an item takes one of it.",
   no_room_for_a_socket:"Artificer's Orbs give body armour and two-handed weapons two Augment Sockets and every other weapon or armour one.",
   no_start_price:"Buying the starting item again needs its price.",
@@ -1840,7 +1857,9 @@ function buildPolicyPlan(C, result){
 // Compatibility entry points also use the shared simulator/policy; no separate analytic recipe exists.
 function planContext(base, keepers, junk, targets, itemLvl, rarity, mode, opts){
   const ordinary=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(m=>Object.assign({},m,{isKeeper:true})));
-  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx))},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode,opts);
+  // opts.others: modifiers of the starting item that the planner does not know (unknownMod), [{type, fractured, crafted, des, name}].
+  const others=(opts&&opts.others||[]).map((o,n)=>unknownMod(o.type||o.side,o,n));
+  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx)).concat(others)},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode,opts);
   C.plan={keepers,junk,targets,itemLvl:C.itemLvl,rarity}; C.desTargets=keepers.concat(targets).filter(m=>m.des);
   return C;
 }

@@ -172,10 +172,12 @@ const rawOf = (item, m) => {
 // A third one is a Forgemark ({mark: grade, side}): an unfinished modifier that holds the slot of the one it replaced.
 // An Upgrading Forgemark is on a modifier that stays what it is ({mark: 'upgrading', side, keeps: {id, tier}}): its group
 // is still on the item.
-const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark);
+// A fourth one is a modifier of an item in the player's hand that nobody could name ({stranger: true, side, desecrated}): a line
+// of its text that is in no list. It holds a slot on its side; it is crafted, fractured or desecrated as the text says.
+const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark || m.stranger);
 const sideOf = (item, m) => unnamed(m) ? m.side : rawOf(item, m).type;
 const levelOf = (item, m) => unnamed(m) ? null : rawOf(item, m).tiers[m.tier].ilvl;
-const isDesecrated = (item, m) => m.mark ? false : unnamed(m) || !!rawOf(item, m).des;
+const isDesecrated = (item, m) => m.mark ? false : m.stranger ? !!m.desecrated : unnamed(m) || !!rawOf(item, m).des;
 const onSide = (item, side) => item.mods.filter(m => sideOf(item, m) === side);
 const groupsOn = item => item.mods.flatMap(m => m.keeps ? rawOf(item, m.keeps).groups || [] : unnamed(m) ? [] : rawOf(item, m).groups || []);
 // What an essence does on this base: the raw data lists, per modifier, the essences that give it and at which tier.

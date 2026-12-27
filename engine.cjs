@@ -20,7 +20,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck','solverSpread',
   'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext',
   // quality (catalysts)
-  'CATALYSTS','wantValue','tierFloor','withQuality','craftQuality','takesCatalysts'];
+  'CATALYSTS','wantValue','tierFloor','withQuality','craftQuality','takesCatalysts','unknownMod'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -126,6 +126,12 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
   const mods = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must}));
   if (start != null && (typeof start !== 'object' || Array.isArray(start))) throw Error('start must be an object');
   const keepers = start ? (start.keep || []).map(flat) : [], junk = start ? (start.remove || []).map(flat) : [];
+  // start.unknown: modifiers of the starting item that are in no list of this base, [{side, fractured, crafted, desecrated, text}].
+  // Each stays on the item as an unnamed modifier that holds its place (see README, "A modifier that the planner does not know").
+  const others = start && start.unknown != null ? start.unknown : [];
+  if (!Array.isArray(others) || others.some(o => !o || (o.side !== 'prefix' && o.side !== 'suffix') || ['fractured', 'crafted', 'desecrated'].some(k => o[k] != null && typeof o[k] !== 'boolean')))
+    throw Error('start.unknown holds {side: "prefix" or "suffix", fractured, crafted, desecrated, text}');
+  const unknown = others.map(o => ({type: o.side, fractured: o.fractured === true, crafted: o.crafted === true, des: o.desecrated === true, name: typeof o.text === 'string' ? o.text.slice(0, 300) : undefined}));
   const rarity = start ? start.rarity : 'normal';
   if (mode == null) mode = start ? 'finish' : 'custom';
   const conflict = E.findConflict(mods);
@@ -145,7 +151,7 @@ function planWith(E, {baseId, targets, runeSteps = null, itemLevel = 82, mode, s
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
   if (desChance != null && !(typeof desChance === 'number' && desChance > 0 && desChance <= 1)) throw Error('desChance must be a number above 0 and up to 1');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {})};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
