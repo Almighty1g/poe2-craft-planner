@@ -2781,7 +2781,8 @@ function* solverPlanWork(asked,opts){
   // go on an item and every count of the plan with it. A plan that then costs more than the one without the omen is not used.
   let passing=solverPassing(R), weighed=null, more=1;
   if(R.base && opts.weigh!==false){
-    weighed=solverWeigh(R,{now:clock,steps:passing.visits.reduce((n,x)=>n+x,0),maxMs:opts.maxMs>0?Math.min(SOLVER_WEIGH.maxMs,Math.max(SOLVER_WEIGH.part/2*opts.maxMs,Math.min(SOLVER_WEIGH.part*opts.maxMs,left().maxMs))):0});
+    // (Stopped in the middle of it: the plan is as it is, and its number is not held against anything yet.)
+    try{ yield {what:"check"}; weighed=yield* solverWeighWork(R,{now:clock,steps:passing.visits.reduce((n,x)=>n+x,0),maxMs:opts.maxMs>0?Math.min(SOLVER_WEIGH.maxMs,Math.max(SOLVER_WEIGH.part/2*opts.maxMs,Math.min(SOLVER_WEIGH.part*opts.maxMs,left().maxMs))):0}); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; }
     // (Of the number a small error is no matter. Against the plan without the omen it is, where the omen saves no more than that.)
     const sure=weighed && weighed.off>2*weighed.margin?1+weighed.off:1; if(sure>1+SOLVER_WEIGH.small) more=sure;
     const other=searched.filter(run=>run.plain.certain).sort((a,b)=>a.plain.expected-b.plain.expected)[0]; if(sure>1 && other && sure*R.expected>=other.plain.expected){ best=other; R=other.plain; passing=solverPassing(R); weighed=null; more=1; }

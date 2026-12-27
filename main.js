@@ -8,7 +8,11 @@ const os = require("os");
 // The search for a plan runs in a worker of the page. Without this its heap can be as small as a quarter of the computer's memory; 4 GB is the most
 // that a page can have. (The large tables of the search are not in that heap. How much they may take the page works out from "memory".)
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=4096");
-ipcMain.handle("memory", () => ({ total: os.totalmem(), free: os.freemem() }));
+ipcMain.handle("memory", () => {
+  // (What a Mac calls free leaves out what only holds copies of files. The kilobytes of Electron's own numbers.)
+  const { fileBacked = 0, purgeable = 0 } = process.platform === "darwin" ? process.getSystemMemoryInfo() : {};
+  return { total: os.totalmem(), free: os.freemem() + 1024 * (fileBacked + purgeable) };
+});
 
 /* ===================== HARDWARE-LOCKED LICENSING ===================== */
 // The app unlocks only with a key signed (by the private keygen) for THIS machine's HWID.
