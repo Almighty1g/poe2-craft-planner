@@ -1823,7 +1823,7 @@ function* solverPassesWork(V,ids,at,to,p,price,over,within){
   }
   return back();
 }
-const SOLVER_MOST=1e12, SOLVER_GROUP=40, SOLVER_DIRECT=1200, SOLVER_SPARSE=200000, SOLVER_FIRST_PASSES=20, SOLVER_FEW_PASSES=4, SOLVER_ROUND=80, SOLVER_ROUNDS=12;
+const SOLVER_MOST=1e12, SOLVER_GROUP=40, SOLVER_DIRECT=100, SOLVER_SPARSE=200000, SOLVER_FIRST_PASSES=20, SOLVER_FEW_PASSES=4, SOLVER_ROUND=80, SOLVER_ROUNDS=12;
 const SOLVER_MIN_STEP=1e-9;
 function solveCraft(C,opts){ return solverSolve(solverGraph(C,opts),null,opts); }
 
@@ -1940,7 +1940,8 @@ function* solverOmenWork(G,R,opts){
   if(!best) return {R,whittling};
   const {S}=best; if(!S) return {R,whittling:best.whittling};
   // (Cut short, and nothing cheaper in hand: then the omen was not worked out, and the plan says so.)
-  const cheaper=S.certain && (!R.certain || S.expected<R.expected); if(!cheaper && !S.converged) return {R,whittling};
+  // (At the same cost the plan without levels is the simpler one.)
+  const cheaper=S.certain && (!R.certain || S.expected<R.expected*(1-1e-9)); if(!cheaper && !S.converged) return {R,whittling};
   return {R:cheaper?Object.assign(S,{positions:Math.max(S.positions,G.positions),plain:R}):R,whittling:best.whittling};      // (positions: the larger of the two searches)
 }
 // The plan of a graph with levels H: {S, whittling}, S being its solution, or null where it is of no use. P: the solution without levels of the
@@ -2153,17 +2154,26 @@ function solverResults(R,i,a){
   const before=R.menu[a.m].kind==="alch"?solverFresh(R.M):R.states[i];
   return [...cur].map(([j,p])=>[p,j,R.states[j]===SOLVER_DEAD||before===SOLVER_DEAD?"an item that can no longer be finished":solverAddedText(R.M,before,R.states[j])]);
 }
+// The same without the words: a map from each item to its chance.
+function solverLeads(R,i){
+  if(!R.flat){ const sum=new Map(); for(const [p,j] of solverResults(R,i,R.choice[i])) sum.set(j,(sum.get(j)||0)+p); return sum; }      // (a plan that somebody has written by hand)
+  const {flat,base,through,taken,menu}=R; let cur=new Map(), next=cur; const put=(j,p)=>{ next.set(j,(next.get(j)||0)+p); };
+  const step=(j,u,scale)=>{ const again=flat.again(u), a=menu[flat.entry(u)], owes=a.kind==="alch" || a.two || a.kind==="roll", f=scale/again; flat.each(u,(x,p)=>{ if(!base || owes || base[x]>=0) put(x,p*f); else flat.each(flat.from[x],(y,w)=>put(y,p*f*w)); }); if(again>1) put(j,scale*(1-1/again)); };
+  step(i,taken[i],1);
+  for(let more=true;more;){ more=false; for(const j of cur.keys()) if(through[j]){ more=true; break; } if(!more) break; next=new Map(); for(const [j,p] of cur) if(!through[j]) put(j,p); else step(j,taken[j]===SOLVER_NONE?flat.from[j]:taken[j],p); cur=next; }
+  return cur;
+}
 // ---------- which items a craft passes through ----------
 // The plan as a chain over the items it can reach from the start: for each, where its step leads and how likely.
 // (Item 0 is the start. A finished item, and one the plan has no step for, lead nowhere.)
 function solverPlanChain(R){
+  // (results: whether the plan has a step there.)
   const ids=[R.start], at=new Map([[R.start,0]]), succ=[], results=[];
   for(let n=0;n<ids.length;n++){
-    const i=ids[n], a=R.choice[i];
-    if(R.done[i] || !a){ succ.push([]); results.push(null); continue; }
-    const list=solverResults(R,i,a), merged=new Map();
-    for(const [p,j] of list){ if(!at.has(j)){ at.set(j,ids.length); ids.push(j); } const v=at.get(j); merged.set(v,(merged.get(v)||0)+p); }
-    succ.push([...merged]); results.push(list);
+    const i=ids[n];
+    if(R.done[i] || !(R.taken?R.taken[i]!==SOLVER_NONE:R.choice[i])){ succ.push([]); results.push(false); continue; }
+    const list=[]; for(const [j,p] of solverLeads(R,i)){ let v=at.get(j); if(v==null){ at.set(j,v=ids.length); ids.push(j); } list.push([v,p]); }
+    succ.push(list); results.push(true);
   }
   return {ids,at,succ,results};
 }
@@ -2211,12 +2221,12 @@ function solverLoopVisits(chain,group,local){
   return B;
 }
 // The same for a group too large for elimination: the equations y(v) (1 - self(v)) = given(v) + the sum of p y(u) over the
-// [u, p] that links(v) lists, by passes (solverPasses). order: the group in the order in which a craft comes to its items (or the
-// other way round), so that one pass carries a value a long way.
+// links of v that stay in the group, by passes (solverPasses). order: the group in the order in which a craft comes to its items (or the
+// other way round), so that one pass carries a value a long way. links: from[v] to from[v+1] are those of v in to and p; inside(v, u); place: room for a number for every item.
 function solverGroupPasses(order,given,links,self){
-  const m=order.length, at=new Map(order.map((v,x)=>[v,x])), from=new Int32Array(m+1), link=[], part=[];
-  order.forEach((v,x)=>{ for(const [u,p] of links(v)){ link.push(at.get(u)); part.push(p); } from[x+1]=link.length; });
-  const U=Int32Array.from(link), P=Float64Array.from(part), start=Float64Array.from(order,given), scale=Float64Array.from(order,v=>1/(1-Math.min(self[v],1-1e-15))), y=new Float64Array(m);
+  const m=order.length, at=links.place, from=new Int32Array(m+1); order.forEach((v,x)=>{ at[v]=x; }); let long=0; for(const v of order) for(let e=links.from[v];e<links.from[v+1];e++) if(links.inside(v,links.to[e])) long++;
+  const U=new Int32Array(long), P=new Float64Array(long); let k=0; for(let x=0;x<m;x++){ const v=order[x]; for(let e=links.from[v],end=links.from[v+1];e<end;e++) if(links.inside(v,links.to[e])){ U[k]=at[links.to[e]]; P[k++]=links.p[e]; } from[x+1]=k; }
+  const start=Float64Array.from(order,given), scale=Float64Array.from(order,v=>1/(1-Math.min(self[v],1-1e-15))), y=new Float64Array(m);
   if(solverPasses(y,Int32Array.from(order,(v,x)=>x),from,U,P,start,scale,1e-10)) return y;
   // (Should they not get there: plain passes, thousands if need be.)
   for(let pass=0;pass<20000;pass++){
@@ -2243,14 +2253,16 @@ function solverPassing(R){
   const inside=loops.map(group=>solverLoopVisits(chain,group,local));
   const self=Float64Array.from(chain.succ,(list,v)=>{ let sum=0; if(v!==0) for(const [j,p] of list) if(j===v) sum+=p; return sum; });
   const toGo=v=>R.V[chain.ids[v]];
-  const into=chain.succ.map(()=>[]); chain.succ.forEach((list,u)=>list.forEach(([v,p])=>{ if(v!==0 && v!==u) into[v].push([u,p]); }));
+  // (Who leads on to an item, but for the start and the item itself, and where an item leads: flat lists, those of item v from from[v] to from[v+1].)
+  const listed=(count,fill)=>{ const from=new Int32Array(n+1); count(v=>{ from[v+1]++; }); for(let v=0;v<n;v++) from[v+1]+=from[v]; const at=from.slice(0,n), to=new Int32Array(from[n]), p=new Float64Array(from[n]); fill((v,u,q)=>{ to[at[v]]=u; p[at[v]++]=q; }); return {from,to,p,place:new Int32Array(n)}; };
+  const each=f=>{ for(let u=0;u<n;u++) for(const x of chain.succ[u]) if(x[0]!==0 && x[0]!==u) f(u,x[0],x[1]); }, into=listed(put=>each((u,v)=>put(v)),put=>each((u,v,p)=>put(v,u,p))), out=listed(put=>each(u=>put(u)),put=>each((u,v,p)=>put(u,v,p))); into.inside=out.inside=(v,u)=>groupOf[u]===groupOf[v];
   // How often one attempt is at each item: groups in the order an attempt meets them.
   const perAttempt=new Float64Array(n);
   for(let k=loops.length-1;k>=0;k--){
     const group=loops[k], m=group.length, B=inside[k];
-    const entering=group.map(v=>{ let sum=v===0?1:0; for(const [u,p] of into[v]) if(groupOf[u]!==k) sum+=p*perAttempt[u]; return sum; });
+    const entering=group.map(v=>{ let sum=v===0?1:0; for(let e=into.from[v];e<into.from[v+1];e++) if(groupOf[into.to[e]]!==k) sum+=into.p[e]*perAttempt[into.to[e]]; return sum; });
     if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=entering[w]*B[w*m+x]; perAttempt[group[x]]=sum; }
-    else { const order=group.slice().sort((a,b)=>toGo(b)-toGo(a) || a-b), y=solverGroupPasses(order,v=>entering[local[v]],v=>into[v].filter(([u])=>groupOf[u]===k),self); order.forEach((v,x)=>{ perAttempt[v]=y[x]; }); }
+    else { const order=group.slice().sort((a,b)=>toGo(b)-toGo(a) || a-b), y=solverGroupPasses(order,v=>entering[local[v]],into,self); order.forEach((v,x)=>{ perAttempt[v]=y[x]; }); }
   }
   // The chance that an attempt which is at an item finishes before it is back at the start: groups from the end.
   const finishes=new Float64Array(n);
@@ -2259,7 +2271,7 @@ function solverPassing(R){
     if(m===1 && !chain.results[group[0]]){ finishes[group[0]]=R.done[chain.ids[group[0]]]?1:0; continue; }
     const leaving=group.map(v=>{ let sum=0; for(const [j,p] of chain.succ[v]) if(j!==0 && groupOf[j]!==k) sum+=p*finishes[j]; return sum; });
     if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=B[x*m+w]*leaving[w]; finishes[group[x]]=sum; }
-    else { const order=group.slice().sort((a,b)=>toGo(a)-toGo(b) || a-b), y=solverGroupPasses(order,v=>leaving[local[v]],v=>chain.succ[v].filter(([j])=>j!==v && j!==0 && groupOf[j]===k),self); order.forEach((v,x)=>{ finishes[v]=y[x]; }); }
+    else { const order=group.slice().sort((a,b)=>toGo(a)-toGo(b) || a-b), y=solverGroupPasses(order,v=>leaving[local[v]],out,self); order.forEach((v,x)=>{ finishes[v]=y[x]; }); }
   }
   const q=finishes[0], chance=new Float64Array(n), visits=new Float64Array(n);
   for(let v=0;v<n;v++){
@@ -2339,7 +2351,7 @@ function solverBranches(R,opts,passing){
     const i=chain.ids[v], a=R.choice[i], entry={id:i,item:solverDescribe(R.M,R.states[i]),position:solverPositionData(R.M,R.states[i]),chance:P.chance[v]};
     if(R.done[i]) return Object.assign(entry,{done:true,toGo:0});
     if(!a) return Object.assign(entry,{stuck:true,toGo:R.V[i]});
-    const step=R.menu[a.m], results=chain.results[v].map(([p,j,what])=>({chance:p,what,to:j,done:!!R.done[j]})).sort((x,y)=>y.chance-x.chance);
+    const step=R.menu[a.m], results=solverResults(R,i,a).map(([p,j,what])=>({chance:p,what,to:j,done:!!R.done[j]})).sort((x,y)=>y.chance-x.chance);
     const open=solverUnconfirmed(R.M,R.states[i],step,locks);
     return Object.assign(entry,{step:solverStepText(step),kind:step.kind,tools:solverTools(step),ledger:Object.assign({},step.ledger),price:R.cost[a.m],toGo:R.V[i],results},open.length?{unconfirmed:open}:{});
   });

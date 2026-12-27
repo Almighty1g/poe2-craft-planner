@@ -558,9 +558,10 @@ test('little room or little time: fewer levels told apart, or the plan without t
 test('"proven the cheapest" is said only where nothing was left out and no use of the omen could cost less', () => {
   // No price for the omen: the search without levels is all there is. Too dear: the bound says that it cannot help.
   const said = plan => [plan.converged, plan.provenCheapest]; assert.deepEqual(said(ringCraft({[OMEN]: undefined}).plan()), [true, true]); assert.deepEqual(said(ringCraft({[OMEN]: 200000}).plan()), [true, true]);
-  // It could help a little, less than one part in a hundred, and is not worked out: not proven. In the plan: not proven either, because a
+  // It could help a little, less than one part in a hundred. With a limit of time it is not worked out then: not proven. In the plan: not proven either, because a
   // player sees more of the levels than the planner notes; the bound says how far off the cheapest plan can be at most.
-  const little = ringCraft({[OMEN]: 2000}).plan(); assert.ok(!little.whittling.searched && !little.whittling.tooLarge && little.whittling.atBest < little.expected && little.whittling.atBest > 0.99 * little.expected, JSON.stringify(little.whittling)); assert.deepEqual(said(little), [true, false]);
+  const little = ringCraft({[OMEN]: 2000}).plan({maxMs: 60000}); assert.ok(!little.whittling.searched && !little.whittling.tooLarge && little.whittling.atBest < little.expected && little.whittling.atBest > 0.99 * little.expected, JSON.stringify(little.whittling)); assert.deepEqual(said(little), [true, false]);
+  const tried = ringCraft({[OMEN]: 2000}).plan(); assert.equal(tried.whittling.searched, true); near(tried.expected, little.expected, 'nothing to gain here'); assert.equal(tried.solution.base, undefined, 'at the same cost the plan without levels'); assert.deepEqual(said(tried), [true, false]);
   const used = ringCraft({[OMEN]: 60}).plan(); assert.ok(uses(used) && used.whittling.atBest < used.expected); assert.deepEqual(said(used), [true, false]);
   // Such a plan says so in a sentence, with the lower limit; one that is proven, or that has little to gain, does not.
   const more = plan => [...plan.caveats].filter(c => /^With Omen of Whittling a cheaper plan than this one may exist, but none below /.test(c)).length; assert.deepEqual([used, little, ringCraft({[OMEN]: 200000}).plan()].map(more), [1, 0, 0]);
