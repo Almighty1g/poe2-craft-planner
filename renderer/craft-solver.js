@@ -2552,15 +2552,17 @@ function* solverSimulateWork(C,R,n,seed,opts){
   opts=opts||{};
   const policy=solverPolicy(C,R), rng=mulberry(seed==null?12345:seed), costs=[], reasons={}, counts={}; let trials=0, cut=0;
   const clock=opts.now||Date.now, deadline=opts.maxMs>0?clock()+opts.maxMs:null, trialOpts=deadline?Object.assign({},opts,{deadline}):opts;
-  yield* solverApartWork((function*(){
+  // (Ended by whoever drives it: then it is about the tries that there were.)
+  try{ yield* solverApartWork((function*(){
     let steps=0; for(let i=0;i<n;i++){
       if(deadline && clock()>=deadline) break; if(opts.most>0 && steps>=opts.most){ n=i; break; }
-      const run=simTrialSteps(C,policy,rng,trialOpts); let t; for(let k=1;;k++){ const step=run.next(); if(step.done){ t=step.value; break; } if((k&63)===0) yield {what:"check"}; } trials++; steps+=t.operations; yield {what:"check"};
+      const run=simTrialSteps(C,policy,rng,trialOpts); let t; for(let k=1;;k++){ const step=run.next(); if(step.done){ t=step.value; break; } if((k&63)===0) yield {what:"check"}; } trials++; steps+=t.operations;
       reasons[t.reason]=(reasons[t.reason]||0)+1;
       if(t.status==="completed"){ costs.push(t.cost); for(const k in t.counts) counts[k]=(counts[k]||0)+t.counts[k]; }
       else if(t.status==="censored") cut++;
+      yield {what:"check"};
     }
-  })());
+  })()); }catch(e){ if(e!==SOLVER_STOP) throw e; n=trials; }
   const m=costs.length, mean=m?costs.reduce((a,b)=>a+b,0)/m:Infinity;
   const variance=m>1?costs.reduce((a,b)=>a+(b-mean)*(b-mean),0)/(m-1):0;
   for(const k in counts) counts[k]/=m||1;
