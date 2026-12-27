@@ -776,6 +776,7 @@ function captureCraft(){
 
 function applyCraft(c){
   if(!c||!BASES[c.base]||!Array.isArray(c.picks)){warn.textContent="Couldn't load that craft (unknown base or missing modifiers).";return false;}
+  c=currentCraft(c,BASES[c.base]);      // (a mod that used to stand twice in the list is one entry now)
   const nextMode=c.mode||"custom";
   if(!["custom","perfect","finish","jewel"].includes(nextMode)||!!BASES[c.base].jewel!==(nextMode==="jewel")){
     warn.textContent="Couldn't load that craft (the base and crafting mode do not match).";return false;

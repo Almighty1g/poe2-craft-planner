@@ -73,11 +73,11 @@ test('a mark replaces the chosen modifier and holds its slot; what it is refused
   // Raw Bloodstone has no such limit.
   const ruby = baseNamed('Ruby'), R = context(ruby), gem = apart(ruby, 1);
   assert.equal(E.craftRefusal(R, item('rare', [gem.prefixes[0], gem.suffixes[0]]), markStep(R, 'plain', gem.prefixes[0])), null);
-  // The step itself: one result, the chosen modifier gone, a mark of that grade on its side.
+  // The step itself: one result, the chosen modifier gone, a mark of that grade on its side. The mark is a Fractured modifier, as a real item shows.
   for (const [chosen, grade] of [[p1, 'greater'], [s1, 'perfect']]) {
     const out = E.craftOutcomes(C, st, markStep(C, grade, chosen));
     assert.equal(out.length, 1); assert.equal(out[0].p, 1); assert.equal(out[0].removed, chosen);
-    assert.deepEqual([out[0].added.mark, out[0].added.type, out[0].added.fractured, out[0].added.crafted, [...out[0].added.groups]], [grade, chosen.type, false, false, []]);
+    assert.deepEqual([out[0].added.mark, out[0].added.type, out[0].added.fractured, out[0].added.crafted, [...out[0].added.groups]], [grade, chosen.type, true, false, []]);
     const next = E.craftResultState(st, out[0]);
     assert.equal(next.mods.length, 3); assert.equal(E.simStateError(next, C.cap), null);
     assert.ok(!next.mods.some(m => m.id === chosen.id));
@@ -207,9 +207,23 @@ test('the checker says the same about every mark and every Reforge on a set of i
   assert.equal(asked(ring, 'rare', [p1], 'Eternal Gold', 0, 49).rule, 'item-level-below-minimum');
   assert.equal(asked(ring, 'rare', [p1], 'Auric Gold', null).rule, 'no-modifier-chosen');
   assert.equal(asked(ring, 'rare', [p1], checker.REFORGE, null).rule, 'nothing-to-reforge');
-  // A prefix can be marked: the checker says on whose word.
-  assert.deepEqual(asked(ring, 'rare', [p1, s1], 'Auric Gold', 0).assumed, ['a Forgemark can replace a prefix']);
+  // A prefix can be marked like a suffix: the client's table has marks of both kinds (tests/client-facts.test.cjs).
+  assert.deepEqual(asked(ring, 'rare', [p1, s1], 'Auric Gold', 0).assumed, []);
   assert.deepEqual(asked(ring, 'rare', [p1, s1], 'Auric Gold', 1).assumed, []);
+});
+
+test('a real item of patch 1.0 with a Greater Forgemark is one of the engine\'s: the mark has a suffix slot of its own, is fractured, and sits next to a crafted and a desecrated modifier', () => {
+  const P = require('./support/page-kit.cjs').page(), {REAL} = require('./support/item-text.cjs'), V = P.context.V, read = V.readItem(REAL.maul), base = Object.values(P.BASES).find(b => b.name === 'Two Hand Mace');
+  const mods = read.mods.map((m, k) => { if (m.mark) return P.context.forgeMark({id: `was:${k}`, type: m.side, ti: 0, groups: []}, m.mark); const [{m: raw, tiers}] = V.readMatches(base, m, read.told); return P.sMod(raw, tiers[0], {crafted: m.crafted, fractured: m.fractured}); }), mark = mods.find(m => m.mark), st = {rarity: 'rare', mods, corrupted: false, sanctified: false, mirrored: false};
+  assert.deepEqual(read.mods.map(m => [m.side, m.fractured, m.crafted, m.desecrated]), mods.map(m => [m.type, m.fractured, m.crafted, m.des]), 'the engine\'s item has the flags that the game shows'); assert.deepEqual([mark.mark, mark.type, mark.fractured], ['greater', 'suffix', true]);
+  const C = Object.assign(P.planContext(base, [], [], [], read.itemLevel, 'normal', 'custom', {}), {league: 'challenge'}), item = bridge.itemOf(P, C, st); assert.equal(P.simStateError(st, C.cap), null); assert.deepEqual([...checker.problems(item)], []); assert.deepEqual(['prefix', 'suffix'].map(x => mods.filter(m => m.type === x).length), [3, 3]);
+  // The three suffixes fill their side: without the mark there would be room for one more.
+  assert.notEqual(P.simStateError({...st, mods: [...mods, P.sMod(base.mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly && !mods.some(x => x.groups.some(g => m.groups.includes(g)))), 0)]}, C.cap), null);
+  // While it is on the item the planner only marks and reforges, by its own choice. What orbs and essences do to such an item nobody has shown; a second mark is the game's
+  // own words ("There is no limit"), so that the mark is itself fractured does not stand in its way.
+  setPrices(P, {...MARKETS.LIVE_LIKE, 'Sanguine Iron': 5}); const says = a => P.craftRefusal(C, st, a), menu = P.craftMenu(C); for (const kind of ['chaos', 'annul', 'exalt', 'fracture']) assert.ok(menu.filter(a => a.kind === kind).length > 0 && menu.filter(a => a.kind === kind).every(a => says(a) === 'forgemarks_first'), kind);
+  const more = P.craftMarkActions(C, st).filter(a => a.grade === 'greater'); assert.deepEqual([...more].map(a => String(says(a))).sort(), ['already_marked', 'mark_not_planned_on_this_modifier', 'mark_not_planned_on_this_modifier', 'null', 'null', 'null']); for (const a of more.filter(x => says(x) === null)) assert.equal(bridge.compareAction(P, C, st, a).agree, true);
+  assert.equal(says({...menu.find(a => a.kind === 'reforge')}), null); assert.equal(P.craftRefusal(C, {...st, corrupted: true}, menu.find(a => a.kind === 'reforge')), 'item_cannot_be_modified');
 });
 
 // ---------- 3. the search ----------

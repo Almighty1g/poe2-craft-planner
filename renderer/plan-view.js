@@ -26,9 +26,10 @@ function planCheaper(bare,full){
   Object.assign(plan,{runesLate:true,provenCheapest:false,caveats:plan.caveats.map(x=>x.replace(/, but (?:none|not) below [^:]*? by the planner's averages/,""))}); if(plan.whittling) plan.whittling=Object.assign({},plan.whittling,{atBest:null}); return bare;
 }
 // Both, one after the other. Each gets the six seconds of a search: where a rune is worth it, both searches are mostly slow. (options.maxMs:
-// for a longer search. The one with the runes gets the rest of that, and six seconds at least.)
+// for a longer search. The one with the runes gets the rest of that, and six seconds at least. keepRunes: it does not fall back on a craft
+// without them, for that is what the first one was: so where they are too much for it, it is over at once.)
 function planBoth(C,options,maxMs,left){
-  const without=Object.assign({},C,{runes:null}), bare=planSolved(without,Object.assign({},options,{trials:0})), best=planCheaper(bare,planSolved(C,Object.assign({},options,{maxMs:Math.max(Math.min(maxMs,6000),left())})));
+  const without=Object.assign({},C,{runes:null}), bare=planSolved(without,Object.assign({},options,{trials:0})), best=planCheaper(bare,planSolved(C,Object.assign({},options,{keepRunes:true,maxMs:Math.max(Math.min(maxMs,6000),left())})));
   return best===bare&&best.plan.ok?planPlayed(without,best.plan,options):best;
 }
 // The plan for the page. A craft that is too large loses its runes, and levels that Omen of Whittling goes by, before its last Forgemark. That
@@ -408,10 +409,12 @@ function planViewHTML(view,options){
   const cheapest=plan.provenCheapest && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length;
   const large=[plan.marksPerItem===0?"Forgemarks":plan.marksPerItem===1?"a second Forgemark on the same item":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean), omen=OMENS.whittle.n;
   const known=whittling.atBest!=null&&!large.length, limit=!known?"":costDisp(whittling.atBest)===costDisp(plan.expected)?", but not by much":`, but none below ${costDisp(whittling.atBest)} by the planner's averages`;
-  const cut=[plan.converged?"":"The search ran out of time.",
+  const ways=[...(plan.either||[]),...(plan.oneWay||[])], cut=[plan.converged?"":"The search ran out of time.",
     whittling.tooLarge?`${omen} wasn't tried, because that takes more time or room than the search had.`:"",
     plan.runesLate?"A rune wasn't tried to the end, because that takes more time or room than the search had.":"",
-    whittling.linesOf?`For ${omen} the plan only tells ${whittling.lines} of the ${whittling.linesOf} levels of your mods apart, so it uses the omen less than it could.`:""].filter(Boolean);
+    whittling.linesOf?`For ${omen} the plan only tells ${whittling.lines} of the ${whittling.linesOf} levels of your mods apart, so it uses the omen less than it could.`:"",
+    whittling.without?`With ${omen} the search had no time or room for ${pvJoin(whittling.without)}.`:"",
+    ways.length?`${escapeHTML(pvJoin(ways))} can roll or come from an essence. The search had no time or room to look at both in full.`:""].filter(Boolean);
   if(cheapest) warn.push("<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.");
   else if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
   else if(!plan.provenCheapest && !large.length) warn.push(whittling.refused?`<b>A cheaper plan may exist${limit}.</b> ${omen} could help, but the search found no plan with it that is sure to finish.`:whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`

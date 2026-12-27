@@ -122,13 +122,17 @@ By default the search stops after 20 seconds and the playing-out after 3 (`maxMs
 that was cut short is valid and marked `searchFinished: false`. Pass `maxMs: 0, simMs: 0` for an answer that
 repeats exactly for a fixed `seed` however long it takes.
 
-A craft can be too large for the search (40,000 items) or for its time. Then the search is made again with less in it: one
-Forgemark per item in place of two, no rune that the goal can do without, no Forgemark, no Essence of the Abyss. The plan says
-what was left out, and states no lower limit then. All of these searches share the one limit of time: a search that can still
-be made smaller gets 45 in 100 of what is left, and the solving gets the rest. The limit is no hard one, because a search that
-has begun to solve finishes its first plan. With six seconds, as on the page, 85 crafts with every tool priced took 3.4 seconds in the
-middle, nine in ten of them 6.5 at most and the longest 9.2; a quiver with a Forgemark and Omen of Whittling took 9.4. For
-one of the 85 even the smallest search was too long: then there is no plan, and the answer says so (`search-limited`, `time`).
+A craft can be too large for the search (40,000 items) or for its time. Then the search is made again with less in it: no rune
+that the goal can do without, one Forgemark per item in place of two, no Forgemark, no Essence of the Abyss. (Without a limit of
+time the second Forgemark goes before the runes.) In the smallest search a wanted modifier that rolls and that an essence gives as
+well counts as crafted however it came (`either` in the plan). The plan says what was left out, and states no lower limit then.
+How large a search will be is counted beforehand (`solverSize`), so one that is far too large is given up at once or after a
+twelfth of its time. All of these searches share the one limit of time: a search that can still be made smaller gets 45 in 100 of
+what is left at most, and the solving gets the rest. The limit is no hard one, because a search that has begun to solve finishes
+its first plan. Of 219 heavy crafts searched for six seconds, half were done after 4.6 s, nine of ten after 7.0 s, and the longest
+took 9.7 s (on a busy computer). When even the smallest search is too long there is no plan, and the answer says so
+(`search-limited`, `time`).
+A caller that has the plan without runes already can pass `keepRunes: true` to `solvePlan`: then there is a plan with them or none.
 
 Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
 aim for every wanted modifier and remove everything else), and the answer says so in `goalNote`.
@@ -185,7 +189,10 @@ removal is on the omen's side; without one it is anywhere. Each modifier that ca
 likely, and a plan that uses the step says so. When the side of the new modifier is full the plan names that side
 with the omen; players report that the removal then comes from that side anyway, and the planner does not rely on
 it. The modifiers that only an essence or alloy gives are in the data (`essOnly: true`, weight 0: they never
-roll) and are asked for like any other. The modifier of Essence of the Breach is crafted and fractured at once.
+roll) and are asked for like any other. A modifier that rolls and that an essence gives as well, with the same words and numbers, is one
+entry, and the search takes the cheaper way to it. (Five essences and alloys have an entry of their own for it in the data's source. `build_data.py` puts
+them together and keeps the old id: `planItem` and saved crafts still take it. Where what the essence gives has another modifier
+level than the roll, `ess[].lvl` has it.) The modifier of Essence of the Breach is crafted and fractured at once.
 Where several grades of an essence give the wanted tier or a better one, their prices decide which one is used. On an
 item below the level of its modifier an essence is a step like any other, and the plan says that this is not
 confirmed in patch 1.0 (code `essence_level` on the step). An essence that gives one of several modifiers (those of the
@@ -212,7 +219,8 @@ real, and the plan says so; what an emotion adds is certain.
 
 Forgemarks are steps of the search too: a mark in place of a modifier the plan names (in the grade's currency for
 the kind of item: the Irons, the Hides, the Golds, Raw Bloodstone), then the Reforge, which turns each mark into a
-Fractured modifier. Two things about them are **not confirmed in game** and are taken as the natural reading: the
+Fractured modifier. A mark is a prefix or a suffix of its own, by the client's table, and a real item shows one in a suffix slot, as a
+Fractured modifier next to a crafted and a desecrated one. Two things about them are **not confirmed in game** and are taken as the natural reading: the
 new modifier comes on the side of the modifier that was marked, and the usual weights decide which one it is.
 Every plan that uses a mark says so (code `forgemark` on the steps). The plan marks ordinary modifiers on Rare items
 only, does nothing but mark and reforge while a mark is on the item, and takes several marks to be turned one after
@@ -234,13 +242,15 @@ however many of those are on the item. For that it has to know levels: a second 
 its unwanted modifiers compare with those of the wanted ones (`steps[].position.levels`: in words under `text`, and what the
 omen would take under `lowest`; with three and more of them `counts` says how many of each kind lie below each wanted one).
 `steps[].unlike` has the levels at which the same item needs another step, for a listed step where there are any. The second
-search works out seven to fourteen times as many items, so a lower limit comes first: what the
+search works out five to twenty times as many items, so a lower limit comes first: what the
 craft would cost if the omen always took the modifier the plan would like to lose. Only where that saves one per cent or more
 is the second search made.
 `solver.whittling` says what happened: `searched`; `atBest`, that lower limit (however the omen is used, no plan costs less by
 the planner's averages; null when it is not known, or when Forgemarks, a rune or Essence of the Abyss were left out for size and
 a plan with them could cost less); `lines`, how many levels of the wanted modifiers were told apart, with `linesOf`, of how
-many, when there was no room or no time for all of them; `tooLarge` when there was none for the second search at all; and
+many, when there was no room or no time for all of them; `without`, the tools that this second search did without for the same reason
+(Forgemarks, runes, Essence of the Abyss: first those that the plan had no use for, which costs nothing; Forgemarks that it uses only
+where the plan without them turns out cheaper); `tooLarge` when there was no room or no time for the second search at all; and
 `refused` when it came to no plan that is sure to end. The plan
 ends for certain, whatever the levels are that it does not know. It is the cheapest of the plans that go by these notes. A
 player sees more on the item than the notes say, so a cheaper plan may exist: `provenCheapest` is true only when the plan
@@ -334,8 +344,8 @@ those are slow both ways, so neither search can be skipped, and each has six sec
 plan without a rune (`runesLate`), the page says that a rune wasn't tried to the end, and it gives no limit below which there is no
 cheaper plan. The worker runs beside the test of the older strategies. Do not give the second search a worker of its own: all workers of a
 page share one heap of about 4 GB, a large search takes one to two of them, and when the heap is full the whole page is gone.
-When a craft is too large the engine gives up runes, and levels that Omen of Whittling goes by, before the last Forgemark. That can be the wrong way
-round (a bow cost twice as much), so a longer search with time left looks at the craft without Forgemarks as well.
+When a craft is too large the engine decides by a count, and by whether the plan in hand uses a Forgemark, what goes first (docs/review/remaining-mechanics.md,
+section 10). A longer search with time left still looks at the whole craft without Forgemarks as well.
 
 The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and a line says
 why a cheaper one may exist and below which cost none does (`whittling.atBest`). Both hold by the planner's averages, and the page

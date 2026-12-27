@@ -11,7 +11,8 @@ function lines(val, R) {
 function modText(base, m, R) {
   const Side = cap(m.type), brace = (kind, name, rest = '') => `{ ${kind}${Side} Modifier "${name}"${rest} }`;
   if (m.unrevealed) return R() < 0.5 ? [brace('Desecrated ', ''), `Desecrated ${Side}`] : [`Desecrated ${Side}`];
-  if (m.mark) return [brace('', ''), `${m.mark === 'plain' ? '' : cap(m.mark) + ' '}Forgemark`];
+  // (A mark in place of a modifier reads as in REAL.maul. How one reads that keeps its modifier, an Upgrading one, nobody has shown.)
+  if (m.mark) return m.keeps || m.mark === 'upgrading' ? [brace('', ''), 'Upgrading Forgemark'] : [brace('Fractured ', '', ' (Tier: 1)'), `${m.mark === 'plain' ? '' : cap(m.mark) + ' '}Forgemark — Unscalable Value`];
   const {ti} = m, raw = base.mods.find(x => x.id === m.id && x.type === m.type), own = lines(raw.tiers[ti].val, R); if (R() < 0.5) own.reverse();
   return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (raw.des ? 'Desecrated ' : ''), 'Any', `${raw.essOnly ? '' : ` (Tier: ${ti + 1})`}${R() < 0.7 ? ' — Life, Attack' : ''}`), ...own];
 }
