@@ -55,12 +55,19 @@ What is derived, and from where:
                    Bloodforged modifiers by their id: the kinds of item each can
                    be on (the tags of its spawn weights that are above zero, in their order), then the side, the modifier
                    level, the modifier families and the range of each value, with its sign
+    treeMods       Mods and PassiveSkills: the minion modifiers that only the Genesis Tree puts on an item (their one spawn weight
+                   above zero is on the tag genesis_tree_minion), by their id: the kinds of item, then the side, the modifier level,
+                   the modifier families, the range of each value and, in brackets, the modifier's tags. The kinds are those with a
+                   passive on their part of the tree that allows minion modifiers (rings and belts; the amulets' part has none), less
+                   those that the modifier's own spawn weights rule out
 """
 import argparse, json, os, re, sys
 
-TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats", "Tags", "ConquerorsCurrencyTypes"]
+TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats", "Tags", "ConquerorsCurrencyTypes", "PassiveSkills"]
 # The stats of a base's own modifier that change what the item can hold: how many prefixes and suffixes, and how much quality.
 HOLDS = {"local_maximum_prefixes_allowed_+": "prefix", "local_maximum_suffixes_allowed_+": "suffix", "local_maximum_quality_+": "quality"}
+# The Genesis Tree: the tag that its minion modifiers have their spawn weight on, and the stat of the passive that allows them.
+TREE_TAG, TREE_STAT = "genesis_tree_minion", "brequel_reward_enable_minion_modifiers"
 JEWELS = ["Ruby", "Emerald", "Sapphire", "Diamond"]
 SIDES = {1: "prefix", 2: "suffix"}      # Mods.GenerationType
 STATS = ["Stat" + str(n) for n in range(1, 7)]
@@ -117,6 +124,7 @@ def derive(export, patch):
     need(t["LiquidEmotionOutcomes"], "LiquidEmotionOutcomes", "BaseItemType", "RadiusJewel", *[j + s for j in JEWELS for s in ("Prefix", "Suffix")])
     need(t["Mods"], "Mods", "Id", "Level", "GenerationType", "Families", *STATS, *[s + "Value" for s in STATS], "Domain", "ImplicitTags", "SpawnWeight_Tags", "SpawnWeight_Values")
     need(t["Tags"], "Tags", "Id")
+    need(t["PassiveSkills"], "PassiveSkills", "Stats", "BrequelTree")
     need(t["ConquerorsCurrencyTypes"], "ConquerorsCurrencyTypes", "ItemClasses", "Name", *UNNAMED["ConquerorsCurrencyTypes"])
     need(t["ModFamily"], "ModFamily", "Id")
     need(t["Essences"], "Essences", "BaseItemType")
@@ -238,6 +246,34 @@ def derive(export, patch):
                 sys.exit(f"ConquerorsCurrencyTypes: the mark of {name} has no name")
             vials[name] = {"classes": list(dict.fromkeys(cls(i) for i in r["ItemClasses"])), "mark": mark, "minModLevel": int(r["_c3"]), "mods": {k: mods[k] for k in sorted(mods)}}
 
+    # The Genesis Tree. It has a part for each kind of item (BrequelTree), and the stats of a part name its kind: "brequel_reward_
+    # breach_ring_chance_%". Minion modifiers can come where a passive of that part allows them.
+    parts = {}
+    for p in t["PassiveSkills"]:
+        if p["BrequelTree"] is not None:
+            parts.setdefault(p["BrequelTree"], set()).update(t["Stats"][k]["Id"] for k in p["Stats"] or [])
+    kinds = []
+    for stats in parts.values():
+        if TREE_STAT not in stats:
+            continue
+        own = {m[1] for m in (re.fullmatch(r"brequel_reward_\w+_(ring|amulet|belt)_chance_\+?%", k) for k in stats) if m}
+        if len(own) != 1:
+            sys.exit(f"PassiveSkills: a part of the Genesis Tree with minion modifiers names {len(own)} kinds of item")
+        kinds += own
+    tree_mods = {}
+    for m in t["Mods"]:
+        weights = [(tag(k), w) for k, w in zip(m["SpawnWeight_Tags"], m["SpawnWeight_Values"])]
+        if not any(k == TREE_TAG and w > 0 for k, w in weights):
+            continue
+        if any(w > 0 for k, w in weights if k != TREE_TAG):
+            sys.exit(f"Mods: {m['Id']} has a spawn weight on another tag than the Genesis Tree's")
+        # (The first of its tags that the item has decides: "ring" with 0 before the tree's tag rules rings out.)
+        on = [k for k in sorted(kinds) if next(w for x, w in weights if x in (k, TREE_TAG)) > 0]
+        if not on or m["GenerationType"] not in SIDES:
+            sys.exit(f"Mods: {m['Id']} is no prefix or suffix of an item that the Genesis Tree makes")
+        values = ", ".join(str(int(v[0])) if v[0] == v[-1] else f"{int(v[0])} to {int(v[-1])}" for v in (m[s + "Value"] for s in STATS if m[s] is not None))
+        tree_mods[m["Id"]] = f'{", ".join(on)}: {SIDES[m["GenerationType"]]} {int(m["Level"])} {" + ".join(t["ModFamily"][f]["Id"] for f in m["Families"])}: {values} [{", ".join(tag(k) for k in m["ImplicitTags"])}]'
+
     return {
         "patch": patch,
         "tables": TABLES,
@@ -250,6 +286,7 @@ def derive(export, patch):
         "essences": {k: essences[k] for k in sorted(essences)},
         "baseTypes": {k: base_types[k] for k in sorted(base_types)},
         "bloodvials": {k: vials[k] for k in sorted(vials)},
+        "treeMods": {k: tree_mods[k] for k in sorted(tree_mods)},
     }
 
 

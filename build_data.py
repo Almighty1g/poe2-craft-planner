@@ -559,6 +559,54 @@ def add_bloodforged(data):
     if unused: raise SystemExit(f"BLOOD_TEXT has texts that the client has no modifier for: {', '.join(unused)}")
     return data
 
+# ---- The minion modifiers of the Genesis Tree ----
+# Rings and belts that come from the Genesis Tree can have minion modifiers that nothing else puts on an item: in the client's tables
+# their only spawn weight is on a tag that the tree gives the item it makes (client-facts.js, treeMods: which, on rings or belts,
+# at which modifier level, with which numbers and tags). They are in the list so that such an item can be read and planned from. They
+# never roll: weight 0, and tree is true. The words are typed in here, from Path of Building's data (v0.28.0, Data/ModItem.lua), which
+# has them under the same ids and with the same numbers; an id's last digit is its tier.
+TREE_TEXT = {
+    "MinionAreaOfEffect": "Minions have #% increased Area of Effect",
+    "MinionAttackSpeedAndCastSpeed": "Minions have #% increased Attack and Cast Speed",
+    "MinionCommandSkillDamage": "Minions deal #% increased Damage with Command Skills",
+    "MinionCriticalStrikeChanceRing": "Minions have #% increased Critical Hit Chance",
+    "MinionCriticalStrikeMultiplierRing": "Minions have #% increased Critical Damage Bonus",
+    "MinionDamage": "Minions deal #% increased Damage",
+    "MinionElementalResistance": "Minions have +#% to all Elemental Resistances",
+    "MinionGemLevelBelt": "+# to Level of all Minion Skills",
+    "MinionImmobilisationBuildup": "Minions have #% increased Immobilisation buildup",
+    "MinionLifeRing": "Minions have #% increased maximum Life",
+    "MinionMovementSpeed": "Minions have #% increased Movement Speed",
+    "MinionReviveSpeed": "Minions Revive #% faster",
+    "OfferingDuration": "Offering Skills have #% increased Duration",
+}
+
+def add_tree(data):
+    """The minion modifiers that a ring or belt can only have from the Genesis Tree."""
+    facts, unused = client_facts().get("treeMods", {}), set(TREE_TEXT)
+    for b in data.values():
+        b["mods"] = [m for m in b["mods"] if not m.get("tree")]
+        made = {}
+        for mod_id, fact in sorted(facts.items()):
+            on, side, level, families, values, tags = re.fullmatch(r"(.+?): (\w+) (\d+) (.+?): (.+?) \[(.*)\]", fact).groups()
+            if b["name"].lower() not in on.split(", "): continue
+            key = mod_id.rstrip("0123456789")
+            if key not in TREE_TEXT: raise SystemExit(f"{mod_id}: the client has it and TREE_TEXT does not; add its text")
+            if TREE_TEXT[key].count("#") != 1 or "," in values: raise SystemExit(f"{mod_id}: its text has not one number for each value of the client ({values})")
+            unused.discard(key)
+            # (The file's own words for the tags: "minion damage", and none for resource.)
+            entry = {"id": "tree_" + key, "name": TREE_TEXT[key], "type": side, "groups": families.split(" + "),
+                     "tags": [x.replace("_", " ") for x in tags.split(", ") if x != "resource"], "tiers": [], "tree": True}
+            if {k: v for k, v in made.setdefault(key, entry).items() if k != "tiers"} != {k: v for k, v in entry.items() if k != "tiers"}: raise SystemExit(f"{mod_id}: not the same modifier as the other tiers of {key}")
+            made[key]["tiers"].append({"t": "", "ilvl": int(level), "weight": 0, "val": TREE_TEXT[key].replace("#", values.replace(" to ", "–"))})
+        for m in made.values():
+            m["tiers"].sort(key=lambda t: -t["ilvl"])
+            for i, t in enumerate(m["tiers"]): t["t"] = f"T{i + 1}"
+        b["mods"].extend(made[k] for k in sorted(made))
+        b["mods"].sort(key=lambda x: (x["type"] != "prefix", -x["tiers"][0]["weight"]))
+    if unused: raise SystemExit(f"TREE_TEXT has texts that the client has no modifier for: {', '.join(sorted(unused))}")
+    return data
+
 def fix_essences(data):
     """What only an essence or alloy gives, as the client's table has it: the side, the families and the values are taken from there,
     and an outcome it does not have is left out. Craft of Exile's file still has some from before patch 1.0: the modifier of Perfect
@@ -634,7 +682,7 @@ def join_doubles(data):
 
 def hold(data):
     """All that is taken from the client's facts, and what patch 1.0.1 changed. (The doubles last: they go by the values that come before.)"""
-    return join_doubles(add_bloodforged(add_essences(fix_essences(patch_1_0_1(part_doubles(add_emotions(data)))))))
+    return join_doubles(add_tree(add_bloodforged(add_essences(fix_essences(patch_1_0_1(part_doubles(add_emotions(data))))))))
 
 
 def bases_of(js):
