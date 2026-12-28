@@ -124,7 +124,11 @@ r.solver.builtinPrices           // tools of the plan priced from the dated buil
 r.solver.reliable                // false when the plan spends something whose price is only a guess (solver: {guessed: true})
 r.solver.searchFinished          // false when the search was cut short by solver.maxMs; the plan is still valid
 r.solver.provenCheapest          // true only when nothing cheaper is left: the search came to its end, nothing was left out for
-                                 // its size, and no use of Omen of Whittling could cost less (see whittling below)
+                                 // its size, no limit of the planner's own was in force (marksLimited), and no use of Omen of
+                                 // Whittling could cost less (see whittling below)
+r.solver.marksLimited            // 2 or 1 when the search had Forgemarks as steps and placed that many marks per item at most.
+                                 // The game sets no such limit, so a plan with more could cost less. cheapestWithinMarks: the
+                                 // plan is the cheapest among those with that many. Absent when no such limit was in force.
 r.solver.least                   // no plan costs less than this, by the planner's averages; null where nobody knows
 r.solver.memory                  // {most, used, short}: what the search could keep and did, in bytes; short: that was too little for something
 ```
@@ -249,6 +253,13 @@ only, does nothing but mark and reforge while a mark is on the item, and takes s
 another (prefixes first, plain before Greater before Perfect). A new modifier that has to go ends that item, since it is there for good; so
 marks are mostly of use where other modifiers may stay. Desecrating again after a mark is not part of the planner.
 
+**The marks per item.** The game sets no limit on Forgemarks ("There is no limit to the number of Forgemarks an item can have",
+glossary), and the rule functions take any number. The search places two marks per item at most, a Bloodmark among them
+(`SOLVER_MAX_MARKS`), or fewer where the craft is too large. That limit is the planner's own, for the size of the search and
+because the paste box works a Reforge out for two marks. It can keep a cheaper plan out: on four rings in the tests' notes the
+plan under it cost 3 to 49 per cent more than with every mark allowed, most where a Forgemark currency is cheap. So a plan whose
+search had Forgemarks as steps says so in its note, carries `marksLimited`, states no lower limit, and is never headed "Cheapest".
+
 **Bloodvials** are steps of the search for a craft that asks for a Bloodforged modifier. The vials' own texts: "Applies a
 Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "on an Armour Item" (Eldra), "on an
 Amulet or Ring" (Rithva), "on an Amulet or Belt" (Sevira). The glossary: "Bloodmarks behave identically to Forgemarks, but
@@ -279,7 +290,7 @@ transform into exclusive Bloodforged Modifiers when the item is Reforged. An ite
   `one_bloodforged_modifier_per_item`.
 - The tested strategies know no vials: for a wanted Bloodforged modifier `planItem` answers `reason: 'needs-a-bloodvial'`
   and the plan is in `solver`.
-- The search places two marks per item at most, the Bloodmark among them. Where the item has modifiers that the search only
+- The search places two marks per item at most, the Bloodmark among them: its own limit, see "The marks per item" above. Where the item has modifiers that the search only
   counts, its chance for the Reforge is the average over what they can be (on an amulet a suffix that adds to the level of a
   kind of skill keeps the vial's "Level of all Warcry Skill Gems" out).
 
@@ -470,7 +481,7 @@ pasted items, and goes on playing the plan. When that says that the plan costs s
 **Memory.** The page asks the app how much memory the computer has (`poeapi.memory`), and a search may keep half of what is free, at most half of all there is (`searchRoom`). `main.js`
 gives the heap its full 4 GB with `--max-old-space-size`; that reaches the worker, in the packaged app too. The large tables are not in that heap.
 
-The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed; else it is "Best plan found", and the answer says
+The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed (nor, with `marksLimited`, where the search had Forgemarks as steps: the planner places two per item and the game sets no limit); else it is "Best plan found", and the answer says
 why it is not proven and how much could still be saved at most (`planOpen`, from `least`). The tools that were skipped for want of a price stand right under the
 heading. All of it holds by the planner's averages, and the page says that too. A craft that is too much even for the smallest search ends without
 a plan (`search-limited`); `planNoneHTML` says so and what the player can do.

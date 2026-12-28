@@ -434,7 +434,10 @@ function planOpen(plan){
   if(ways.length) why.push(`${pvJoin(ways)} can roll or come from an essence. The search had no ${short} to look at both in full.`);
   if(!plan.converged && !plan.stopped) why.push(plan.memory && plan.memory.short?"The search ran out of memory before it was done.":"The search ran out of time.");
   if(plan.memory && plan.memory.short && !plan.stopped) why.push(`It could use ${pvBytes(plan.memory.most)} of memory on this PC. Close other programs and try again to let it look further.`);
-  if(!why.length) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
+  // (marksLimited: the search had Forgemarks as steps and placed two per item at most, or one. The game sets no limit, so a plan with more could cost less; cheapestWithinMarks: nothing else
+  // stands against this plan.)
+  if(!why.length && !(plan.marksLimited>1 && plan.cheapestWithinMarks)) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
+  if(plan.marksLimited>1) why.push(`The game sets no limit on the Forgemarks an item can carry. This plan puts two marks on an item at most${plan.tools.some(t=>Object.prototype.hasOwnProperty.call(CLIENT_FACTS.bloodvials||{},t))?", the Bloodmark among them":""}: that limit is the planner's own, and a craft with more marks on one item could cost less.`);
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
   const save=least>0?1-least/expected:null, most=save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
   return {why,most};
