@@ -90,7 +90,7 @@ function createWindow() {
     height: 880,
     minWidth: 720,
     minHeight: 600,
-    backgroundColor: "#1a1c1f",
+    backgroundColor: "#0b0908",
     title: "PoE2 Craft Planner " + APP_VERSION,
     autoHideMenuBar: true,            // hide the menu bar (toggle with Alt)
     webPreferences: { contextIsolation: true, preload: path.join(__dirname, "preload.js") }
