@@ -502,7 +502,7 @@ function planShoppingHTML(plan,basePrice,startPrice){
 const pvSkipped=names=>names.length?`<p class="legend planwarn"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. <button class="btn sm ghost typeprices" type="button">Type prices</button></p>`:"";
 // No reveal chance is typed, and a bone could give these wanted mods (plan.boneUntyped): the bone is a tool that was skipped, like one without a price.
 const PV_CHANCE_FIELD="🦴 Chance that one reveal offers a mod I want";
-const pvNoChance=plan=>(plan.boneUntyped||[]).length?`<p class="legend planwarn"><b>Skipped:</b> bones, because no reveal chance is typed. A bone could give ${escapeHTML(plan.boneUntyped.map(n=>`“${n}”`).join(" or "))}, and that could make this craft cheaper. To plan with bones, type your chance under the list of mods, at “${PV_CHANCE_FIELD}”. <button class="btn sm ghost typechance" type="button">Type the chance</button></p>`:"";
+const pvNoChance=plan=>(plan.boneUntyped||[]).length?`<p class="legend planwarn"><b>Skipped:</b> bones, because no reveal chance is typed${plan.boneUnpriced?" and no bone for this item has a price":""}. A bone could give ${escapeHTML(plan.boneUntyped.map(n=>`“${n}”`).join(" or "))}, and that could make this craft cheaper. To plan with bones, type your chance under the list of mods, at “${PV_CHANCE_FIELD}”${plan.boneUnpriced?", and what a bone costs under My prices":""}. <button class="btn sm ghost typechance" type="button">Type the chance</button>${plan.boneUnpriced?' <button class="btn sm ghost typeprices" type="button">Type prices</button>':""}</p>`:"";
 // A mod that only desecration gives is wanted and no reveal chance is typed (plan.conditional): the plan stops before the bone, and every cost says that the bone comes on top.
 const pvBoneFor=plan=>plan.desecration&&plan.desecration.target?`“${plan.desecration.target}”`:"your desecrated mod", pvPlus=plan=>plan&&plan.conditional?` + the bone for ${pvBoneFor(plan)}`:"";
 // Wanted mods that a bone might give and that this plan does not take from one (plan.boneOut): the ones still to get, by name. One that is on the item from the start and stays is not named.
@@ -585,8 +585,10 @@ function planViewHTML(view,options){
   // (Named: the ones still to get. One that is on the item from the start and stays could come back from a bone if it were lost, and is not named.)
   const boned=plan.steps.some(s=>s.kind==="desecrate"), pct=des&&des.inPlan?+(100*des.chance).toFixed(2):0, had=((plan.steps[0]||{}).position||{}).on||[], toGet=des&&des.any?des.any.filter(n=>!had.includes(n)):[], gives=toGet.length?toGet:des&&des.any||[], many=gives.length>1;
   if(des&&des.inPlan&&des.any) warn.push(`<b>🦴 Bones:</b> ${escapeHTML(!boned?`this plan uses no bone. At your chance of ${pct}% for a reveal, the other ways cost less by the planner's averages.`
-    :`a bone is in this plan, at the chance you typed: ${pct}% that one reveal offers one given mod you want. That number is yours, not the game's. The bone can give ${gives.map(n=>`“${n}”`).join(" or ")}.`
-    +(many?" With two or more of them missing the plan still counts on this chance once per reveal, for the mod the card names. If the reveal offers another mod you want, take it and paste the item.":"")
+    :`a bone is in this plan, at the chance you typed: ${pct}% that one reveal offers ${many?"the mod you want that rolls most often":"the mod you want"}. That number is yours, not the game's. The bone can give ${gives.map(n=>`“${n}”`).join(" or ")}.`
+    // (What the plan counts on for one that rolls less often than the easiest one: craft-solver.js, solverBoneCounts.)
+    +solverBoneCounts(des)
+    +(many?" With two or more of them missing the plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.":"")
     // (What a try costs is said where the bone is for one mod alone: with several the side differs, and the cards have each price.)
     +(des.any.length===1&&des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
   else if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note:`your desecrated mod is in this plan, at the chance you typed: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
@@ -702,7 +704,7 @@ function planText(plan,title){
   const bare=h=>h.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
   const cards=planCards(plan), notes=pvUnsureNotes(cards);
   const lines=[title,`Average cost: about ${costDisp(plan.expected)}${pvPlus(plan)}. After every step, find the line that matches your item.`,
-    ...(plan.conditional?["The bone is not in this cost: no reveal chance was typed, so the plan stops before it."]:[]),...((plan.boneUntyped||[]).length?[`Skipped: bones, because no reveal chance is typed. A bone could give ${plan.boneUntyped.map(n=>`“${n}”`).join(" or ")}.`]:[]),
+    ...(plan.conditional?["The bone is not in this cost: no reveal chance was typed, so the plan stops before it."]:[]),...((plan.boneUntyped||[]).length?[`Skipped: bones, because no reveal chance is typed${plan.boneUnpriced?" and no bone for this item has a price":""}. A bone could give ${plan.boneUntyped.map(n=>`“${n}”`).join(" or ")}.`]:[]),
     ...notes.texts.map((reason,k)=>`Not confirmed in game (note ${k+1}): ${reason}`),""];
   cards.forEach((c,i)=>{
     const why=pvWhy(c);

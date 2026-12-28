@@ -64,7 +64,9 @@ test('the rules: a bone, then the reveal gives it as a desecrated modifier with 
   assert.equal(X.craftOutcomes(C, ancient(C), reveal).length, 2); agrees(C, ancient(C), reveal); const second = amuletCraft(X, {tier: 1}); never(second.C, ancient(second.C), 'below the bone\'s minimum modifier level');
   assert.equal(X.craftOutcomes(second.C, one(X, second.C, X.craftStart(second.C), step(X, second.C, 'desecrate', a => a.bone === BONE && a.side === 'suffix' && !a.lord)), reveal).length, 2, 'a Preserved bone has no minimum');
   // 4. The item's level is below the modifier's.
-  const low = amuletCraft(X, {level: 35}); never(low.C, one(X, low.C, X.craftStart(low.C), step(X, low.C, 'desecrate', a => a.bone === BONE && a.side === 'suffix' && !a.lord)), 'the amulet is of level 35 and the tier needs 40');
+  // Then no reveal can ever offer it in this craft, so the bone is for nothing (boneCandidates) and the reveal is no step at all.
+  const low = amuletCraft(X, {level: 35}); assert.deepEqual(plain(X.boneCandidates(low.C)), []);
+  assert.equal(X.craftRefusal(low.C, one(X, low.C, X.craftStart(low.C), step(X, low.C, 'desecrate', a => a.bone === BONE && a.side === 'suffix' && !a.lord)), step(X, low.C, 'reveal', a => !a.echoes)), 'reveal_needs_a_chance', 'the amulet is of level 35 and the tier needs 40');
   // 5. No lich omen is a step for it: those guarantee a modifier of their lord.
   assert.ok(!X.craftMenu(C).some(a => a.kind === 'desecrate' && a.lord));
 });

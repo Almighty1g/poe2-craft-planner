@@ -29,7 +29,8 @@ function exactCraft(E, asked, {most = 20000, alike = id => id, unwanted = false,
   const orders = list => list.length < 2 ? [list] : list.flatMap((x, i) => orders(list.filter((_, j) => j !== i)).map(rest => [x, ...rest]));
   const apart = (st, i, own) => { for (const echoes of [false, true]) {
     const can = []; let miss = null, at = -1; menu.forEach((a, m) => { if (a.kind !== 'reveal' || a.want == null || !!a.echoes !== echoes || E.craftRefusal(C, st, a)) return; if (at < 0) at = m; for (const o of E.craftOutcomes(C, st, a)) if (o.added.id === a.want && o.p > 0) can.push(place(E.craftResultState(st, o))); else if (o.p > 0) miss = place(E.craftResultState(st, o)); });
-    if (can.length < 2) continue; const q = C.desChance, within = j => 1 - Math.max(0, 1 - j * q) ** (echoes ? 2 : 1);
+    if (!can.length) continue;      // (one alone as well: the rules count on less than the typed chance for a modifier that rolls less often than the easiest one, boneShare)
+    const q = C.desChance, within = j => 1 - Math.max(0, 1 - j * q) ** (echoes ? 2 : 1);
     for (const order of orders(can)) { const to = order.slice(), p = order.map((_, j) => within(j + 1) - within(j)); if (within(order.length) < 1 - 1e-12) { to.push(miss); p.push(1 - within(order.length)); } own.push({m: at, a: {...menu[at], order: true}, cost: price[at], to, p, stay: 0}); } } };
   const bones = []; if (bare) for (const a of menu.slice()) if (a.kind === 'desecrate' && a.side === 'prefix') { bones.push([menu.length, a]); menu.push({...a, side: 'any', bare: true, ledger: Object.fromEntries(Object.entries(a.ledger).filter(([k]) => !/^omen:(sin|dex)_necro$/.test(k)))}); }
   const boneAlone = (st, i, own) => { if (st.rarity !== 'rare' || st.pending || st.mods.some(m => m.des || m.unrevealed || m.mark)) return;

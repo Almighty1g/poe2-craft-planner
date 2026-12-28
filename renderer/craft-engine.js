@@ -978,6 +978,23 @@ function boneCandidates(C){
   // (A modifier that the bone was kept for and that no reveal can offer here, a tier above the item's level: the bone is then for nothing, not for the others behind the player's back.)
   const could=(C.targets||[]).filter(t=>boneCould(C,t)), asked=(C.targets||[]).some(t=>t.bone && !t.isKeeper && !t.des); return asked?could.filter(t=>t.bone && !t.isKeeper):could;
 }
+// What the typed chance means where a bone may give several wanted modifiers. It is the chance that one reveal offers the EASIEST of them on its side: the one with the highest roll weight
+// at the wanted tier or better, among all that a bone may give in this craft on that side (boneCandidates: whether on the item or not, whatever the bone). Another one is counted on with the
+// typed chance times its weight over the easiest one's, so never with more than was typed. One candidate on a side, the one that only desecration gives, or the one the bone is kept for: the
+// number is that modifier's own. That reveals follow the roll weights is an ASSUMPTION, not confirmed in game: it is the careful reading, for a search aims the bone at whatever is hardest
+// to roll. The easiest one is fixed for the craft, not found anew for each bone or each item on the way: an Ancient bone that cannot offer the easiest one would else make the others likelier
+// by the planner's choice alone. Sides are apart, for a reveal draws on one side and the weights of two sides share no total. Bases without real weights (weightsKnown): the flat number.
+// boneShare(C,t): {share (0..1], times (how many times less often than the easiest), easiest (its name), flat (no real weights)}. A lower limit does not use it (solverRevealReadings).
+const BONE_SHARES=new WeakMap();
+function boneShares(C){
+  const had=BONE_SHARES.get(C); if(had && had.chance===C.desChance && had.targets===C.targets) return had.of;
+  const of=new Map(), cands=boneCandidates(C), known=weightsKnown(C.base);
+  const weight=t=>{ const raw=t.des?null:C.base.mods.find(x=>x.id===t.id && !x.des && x.type===t.type); return !raw?0:raw.tiers.reduce((n,tier,i)=>n+(i<=simTier(t) && tier.weight>0 && tier.ilvl<=C.itemLvl?tier.weight:0),0); };
+  for(const side of ["prefix","suffix"]){ const on=cands.filter(t=>t.type===side), w=on.map(weight), top=Math.max(0,...w), easiest=on[w.indexOf(top)];
+    on.forEach((t,k)=>{ const share=known && on.length>1 && top>0 && w[k]>0?Math.min(1,w[k]/top):1; of.set(t.id+"|"+t.type,{share,times:1/share,easiest:share<1?easiest.name:t.name,flat:!known && on.length>1}); }); }
+  BONE_SHARES.set(C,{chance:C.desChance,targets:C.targets,of}); return of;
+}
+function boneShare(C,t){ return boneShares(C).get(t.id+"|"+t.type)||{share:1,times:1,easiest:t.name,flat:false}; }
 // Could a reveal offer this ordinary wanted modifier at its tier? Seen on real items: the first tier of a modifier that the base rolls. So: one that rolls here (not one
 // that only an essence, a vial or the Genesis Tree gives), that need not be crafted or fractured, at a tier of the item's level or below. Not one asked for by value:
 // which tier a reveal gives is not known, and the planner takes the wanted one.
@@ -991,11 +1008,14 @@ function boneLeftOut(C){
   if(C.desChance==null || craftDesWanted(C) || (C.desTargets||[]).length || (C.targets||[]).some(t=>t.des)) return [];
   const on=boneCandidates(C); return (C.targets||[]).filter(t=>!on.includes(t) && boneCould(C,t,true)).map(t=>({name:t.name,why:typeof t.minValue==="number"?"value":"kept"}));
 }
-// Without a typed chance no bone is planned. The wanted modifiers that a bone could give then (where a bone for this item has a price): the plan says that a typed chance could make it cheaper.
+// Without a typed chance no bone is planned. The wanted modifiers that a bone could give then, whether a bone has a price or not: the plan says that a typed chance could make it cheaper.
 function boneUntyped(C){
   if(C.desChance!=null || craftDesWanted(C)) return [];
-  const league=C.league||"challenge"; if(!craftMenu(C).some(a=>a.kind==="desecrate" && Object.keys(a.ledger).every(k=>/^omen:/.test(k) || toolAvailable(k,league) && priceSource(keyName(k).name)!=="guess"))) return [];
   return (C.targets||[]).filter(t=>!t.isKeeper && boneCould(C,t,true)).map(t=>t.name);
+}
+// Has a bone that this item takes a price in the craft's league? (Without one a typed chance alone brings no bone into a plan: the answer then asks for the price as well.)
+function bonePriced(C){
+  const league=C.league||"challenge"; return craftMenu(C).some(a=>a.kind==="desecrate" && Object.keys(a.ledger).every(k=>/^omen:/.test(k) || toolAvailable(k,league) && priceSource(keyName(k).name)!=="guess"));
 }
 // (A wanted modifier that the bone is kept for is no desecrated one where a goal is only tried for what fits on one item: it counts however it comes.)
 const boneFree=t=>t.bone && !t.isKeeper && !t.des?Object.assign({},t,{bone:false}):t;
@@ -1088,7 +1108,7 @@ function craftSpec(C,st,a,keep){
       // and gives the chance that one reveal offers it (C.desChance, the user's own estimate). The result is that
       // modifier, or "a desecrated modifier that was not asked for": one of the three has to be taken.
       // a.want: the id of the wanted modifier that this reveal goes for, where a bone may give more than one (boneCandidates). The typed chance is for that one
-      // alone: another wanted modifier among the three is not counted on.
+      // alone: another wanted modifier among the three is not counted on. Where it rolls less often than the easiest of them, the plan counts on less than was typed: boneShare.
       const hidden=st.mods.find(m=>m.unrevealed), cands=boneCandidates(C), wanted=a.want!=null?cands.find(t=>t.id===a.want):cands.length===1?cands[0]:null;
       if(!hidden) return {refusal:"nothing_to_reveal"};
       if(C.desChance==null) return {refusal:"reveal_needs_a_chance"};
@@ -1099,7 +1119,8 @@ function craftSpec(C,st,a,keep){
       const possible=asked.type===hidden.type && (!hidden.lord || asked.faction===hidden.lord) && desWantedLevel(C,wanted)>=hidden.minLvl
         && desWantedLevel(C,wanted)<=C.itemLvl && legalAdd({rarity:st.rarity,mods:others},asked,itemCap(C,st));
       // With the omen a second set of three is taken to be as likely to hold the modifier as the first.
-      const hit=!possible?0:a.echoes?1-(1-C.desChance)*(1-C.desChance):C.desChance;
+      // (q: the typed chance, or its share for a modifier that rolls less often than the easiest one, boneShare.)
+      const q=C.desChance*boneShare(C,wanted).share, hit=!possible?0:a.echoes?1-(1-q)*(1-q):q;
       return {rarity:st.rarity,remove:{fixed:hidden},add:{options:[[hit,asked],[1-hit,desOther(hidden.type)]].filter(o=>o[0]>0)}};
     }
     case "quality": {

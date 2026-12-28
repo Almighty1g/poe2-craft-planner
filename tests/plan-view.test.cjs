@@ -309,6 +309,9 @@ test('no reveal chance typed: the bone is a tool that was skipped, like one with
   // The copied steps say it too.
   assert.match(x.V.planText(plan, 'T'), /^Average cost: about [\d,.]+ ex\. After every step, find the line that matches your item\.\nSkipped: bones, because no reveal chance is typed\. A bone could give “W0 T1”\.\n/m);
   // With the chance typed nothing was skipped for want of it.
+  // No bone has a price either: the line still comes, and asks for the price as well.
+  { const bare = boneRing(['W0'], {}, {'Chaos Orb': 1, 'Preserved Collarbone': null}); assert.deepEqual(plain([bare.plan.boneUntyped, bare.plan.boneUnpriced]), [['W0 T1'], true]); assert.equal(x.plan.boneUnpriced, undefined);
+    assert.match(bare.top(), /Skipped: bones, because no reveal chance is typed and no bone for this item has a price\. A bone could give “W0 T1”, and that could make this craft cheaper\. To plan with bones, type your chance under the list of mods, at “[^”]*”, and what a bone costs under My prices\. Type the chance Type prices/); assert.match(bare.V.planText(bare.plan, 'T'), /no reveal chance is typed and no bone for this item has a price\./); }
   const typed = boneRing(['W0'], {desChance: 0.25}); assert.equal(typed.plan.boneUntyped, undefined); assert.doesNotMatch(typed.top() + typed.V.planText(typed.plan, 'T'), /no reveal chance is typed/);
 });
 
@@ -346,7 +349,7 @@ test('"Not taken from a bone" names only mods that are still to get, in the fold
 test('a plan with a bone for ordinary mods: the note at the top says what the chance means and names the mods still to get; a card says "(desecrated)" of a wanted mod that is on as that', () => {
   // Both suffixes are needed. The bone gives one of them; the other has to roll.
   const x = boneRing(['W0', 'W1'], {desChance: 0.25}), {plan, V} = x, cards = V.planCards(plan), shown = x.cards();
-  assert.match(x.top(), /🦴 Bones: a bone is in this plan, at the chance you typed: 25% that one reveal offers one given mod you want\. That number is yours, not the game's\. The bone can give “W0 T1” or “W1 T1”\. With two or more of them missing the plan still counts on this chance once per reveal, for the mod the card names\. If the reveal offers another mod you want, take it and paste the item\. Clearing a miss costs 5 ex \(Orb of Annulment with Omen of Light\)\./);
+  assert.match(x.top(), /🦴 Bones: a bone is in this plan, at the chance you typed: 25% that one reveal offers the mod you want that rolls most often\. That number is yours, not the game's\. The bone can give “W0 T1” or “W1 T1”\. With two or more of them missing the plan counts on one mod per reveal, the one the card names\. If the reveal offers another mod you want, take it and paste the item\. Clearing a miss costs 5 ex \(Orb of Annulment with Omen of Light\)\./);
   assert.doesNotMatch(x.top(), /The bone can give[^.]*p0 T1|your desecrated mod is in this plan/, 'the prefix that is on the item and stays is not named, and no mod is called "your desecrated mod"');
   // Items that have a wanted suffix as the desecrated one and are not finished: the bone kept for W0, and W1 has to roll afterwards. The engine's position says so,
   // its text says so, and the card says so. An item that has the suffix from an orb is another card.
@@ -356,10 +359,10 @@ test('a plan with a bone for ordinary mods: the note at the top says what the ch
   assert.ok(kc.some(c => c.position.desecrated)); assert.match(k.V.planText(k.plan, 'T'), /^\d+\. Rare item with W0 T1 \(desecrated\) and p0 T1 /m);
   { const step = plain(on[0]), twin = {...step, id: -1, position: {...step.position, desecrated: undefined}}; assert.equal(k.V.planCards({steps: [step, twin]}).length, 2, 'the same item with the suffix from an orb is a card of its own'); }
   // One mod for the bone: what a try costs is said, and nothing of "two or more". A mod that only desecration gives is called that, and has no such word on its card.
-  const one = boneRing(['W0'], {desChance: 0.25}); assert.match(one.top(), /🦴 Bones: a bone is in this plan, at the chance you typed: 25% that one reveal offers one given mod you want\. That number is yours, not the game's\. The bone can give “W0 T1”\. Clearing a miss costs 5 ex/); assert.doesNotMatch(one.top(), /two or more/);
+  const one = boneRing(['W0'], {desChance: 0.25}); assert.match(one.top(), /🦴 Bones: a bone is in this plan, at the chance you typed: 25% that one reveal offers the mod you want\. That number is yours, not the game's\. The bone can give “W0 T1”\. Each try costs 15 ex \(Preserved Collarbone with Omen of Dextral Necromancy\)\. Clearing a miss costs 5 ex/, 'the try is one on the side of the mod still to get, not on the side of the prefix that stays'); assert.doesNotMatch(one.top(), /two or more/);
   const only = boneRing(['W0', 'D'], {desChance: 0.25}); assert.match(only.top(), /🦴 Desecration: your desecrated mod is in this plan, at the chance you typed: 25% that one reveal offers it\./); assert.ok(!only.plan.steps.some(s => s.position.desecrated)); assert.doesNotMatch(only.cards().join(' '), /D T1 \(desecrated\)/);
   // The notes under the plan speak of the same chance in the same words.
-  assert.ok([...plan.caveats].some(c => /^What the Well of Souls offers is not published\. The plan uses the chance you typed: 25% that one reveal offers one given mod you want\. Every cost that follows a bone rests on that number\.$/.test(c)));
+  assert.ok([...plan.caveats].some(c => /^What the Well of Souls offers is not published\. The plan uses the chance you typed: 25% that one reveal offers the mod you want that rolls most often on its side\. Every cost that follows a bone rests on that number\.$/.test(c)));
   assert.ok([...only.plan.caveats].some(c => /The plan uses the chance you typed: 25% that one reveal offers the desecrated modifier you asked for\./.test(c)));
 });
 

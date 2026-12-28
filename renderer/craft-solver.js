@@ -49,9 +49,10 @@ function solverModel(C,opts){
   // which wanted modifier it is, its side, the level of the tier that the reveal gives and the lord whose omen the plan uses; at: its place in cands by wanted modifier
   // (-1: none); only: the wanted modifier that only desecration gives, or -1.
   // (The typed chance is taken to be for the reveal as the plan does it: with the lich omen when the modifier belongs
-  // to a lord and the item takes that omen. It is the chance that a reveal offers one given modifier; the plan counts on it for the one that the reveal goes for.)
+  // to a lord and the item takes that omen. It is the chance that a reveal offers the easiest of them on its side; the plan counts on each one's own share of it, chance in
+  // cands (craft-engine.js, boneShare), for the one that the reveal goes for. des.chance stays the typed number: a lower limit goes by that for every one.)
   // (Not one that rolls or comes from an essence as one entry, solverSmallest: such a search does not say how it came.)
-  const cands=boneCandidates(C).map(c=>({i:T.findIndex(t=>!!t.des===!!c.des && t.id===c.id && t.side===c.type),side:c.type,level:desWantedLevel(C,c),lord:c.des&&c.faction&&desOmenFor(base,c).omen?c.faction:null}))
+  const cands=boneCandidates(C).map(c=>({i:T.findIndex(t=>!!t.des===!!c.des && t.id===c.id && t.side===c.type),side:c.type,level:desWantedLevel(C,c),chance:C.desChance*boneShare(C,c).share,lord:c.des&&c.faction&&desOmenFor(base,c).omen?c.faction:null}))
     .filter(c=>c.i>=0 && !T[c.i].either && T[c.i].strict===T[c.i].tier).slice(0,30);
   const des=!cands.length?null:{chance:C.desChance,cands,at:T.map((t,i)=>cands.findIndex(c=>c.i===i)),only:cands.length===1 && T[cands[0].i].des?cands[0].i:-1,lord:cands[0].lord,...(cands.length===1?{i:cands[0].i,side:cands[0].side}:{})};      // (i, side: of the only one, where there is one)
   // "At least N of the wanted modifiers" (C.atLeast): the finished item needs every must and at least N wanted
@@ -921,11 +922,11 @@ function solverOutcomesOf(M,s,a){
   // An Unrevealed Desecrated modifier can be revealed at any time; until then it is a modifier like the others, on its side. (An
   // essence before the reveal can be worth it: what it takes may be the unrevealed one, and then the reveal is saved.)
   if(s!==SOLVER_DEAD && s.u && !solverMarked(s) && a.kind==="reveal"){
-    // (a.want: the wanted modifier that this reveal goes for, where a bone may give several. The typed chance is for that one alone.)
+    // (a.want: the wanted modifier that this reveal goes for, where a bone may give several. The chance is that one's alone: the typed number, or its share of it.)
     const D=M.des, k=a.want==null?(D.cands.length===1?0:-1):D.cands.findIndex(c=>M.T[c.i].id===a.want), x=solverUSide(M,s); if(k<0) return null; const i=D.cands[k].i;
     // (Where it cannot come the reveal for it is no step. Where none of them can, the first one's is, and gives one that was not asked for.)
     const can=k=>!!(s.u>>k&1) && !s.t[D.cands[k].i] && !solverBlocked(M,s,D.cands[k].i); if(a.want!=null && !can(k) && (k>0 || D.cands.some((c,j)=>can(j)))) return null;
-    const hit=!can(k)?0:a.echoes?1-(1-D.chance)*(1-D.chance):D.chance, out=[];
+    const q=D.cands[k].chance, hit=!can(k)?0:a.echoes?1-(1-q)*(1-q):q, out=[];
     if(hit>0) out.push([hit,solverRevealed(M,s,i),"reveals "+M.T[i].name]);
     if(hit<1){ const w=solverClone(s); w.u=0; w.jd[x]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
     return out;
@@ -1127,13 +1128,14 @@ function solverFluxStays(M,u,v){ return M.flux && M.leftovers?v.b.findIndex((n,k
 const solverFluxLoose=(M,b)=>!!b.flux && !b.flux.crafted && !b.mask.length && !b.go;
 // ---------- for a lower limit: what a bone could do besides ----------
 // The plan counts on the typed chance for the one modifier that a reveal goes for. A limit has to hold however the offers of several wanted modifiers hang together. Each of them
-// is offered with the typed chance q. The best that can be for a player: never two of them at once while the chances add up to no more than one, so that one of the first j in
+// is offered with the typed chance q, the rarer ones too: that they are offered less often is the plan's careful reading (craft-engine.js, boneShare), not a fact. The best that can be for a player: never two of them at once while the chances add up to no more than one, so that one of the first j in
 // the player's own order is among the three with chance min(1, j q); with Omen of Abyssal Echoes the player has the better of both sets, 1 - (1 - min(1, j q))^2. (Any way of hanging
 // together gives one of the first j with no more than that, for every j at once, and whatever the player then does can be done here as well.) Which order is the best hangs on
 // what the items cost, so the limit has a step for every order: a list of results as solverOutcomes has them, for each.
 function solverRevealReadings(M,s,echoes){
   const D=M.des; if(!D || D.cands.length<2 || s===SOLVER_DEAD || !s.u || s.pend || solverMarked(s)) return [];
-  const can=D.cands.filter((c,k)=>s.u>>k&1 && !s.t[c.i] && !solverBlocked(M,s,c.i)).map(c=>c.i); if(can.length<2) return [];
+  // (One alone that can come: the search's own step has it, but where the plan counts on less than the typed number for it. A limit keeps the typed number.)
+  const open=D.cands.filter((c,k)=>s.u>>k&1 && !s.t[c.i] && !solverBlocked(M,s,c.i)), can=open.map(c=>c.i); if(!can.length || can.length<2 && !(open[0].chance<D.chance)) return [];
   const q=D.chance, within=j=>1-Math.pow(Math.max(0,1-j*q),echoes?2:1), miss=solverClone(s), orders=l=>l.length<2?[l]:l.flatMap((i,k)=>orders(l.filter((_,j)=>j!==k)).map(r=>[i].concat(r))); miss.u=0; miss.jd[solverUSide(M,s)]++;
   return orders(can).map(order=>{ const out=order.map((i,j)=>[within(j+1)-within(j),solverRevealed(M,s,i),"",null]).filter(o=>o[0]>1e-15), all=within(order.length); if(all<1-1e-12) out.push([1-all,miss,"",null]); return out; });
 }
@@ -3031,12 +3033,21 @@ function solverStartOver(C,R){
   return {positions,basePrice:C.basePrice,boughtAgain:again,startPrice:C.startPrice,note:parts.length?parts.join(" "):"The plan never starts over."};
 }
 const pctText=x=>(Math.round(x*1000)/10)+"%";
+// What the plan counts on for a wanted modifier that rolls less often than the easiest one a bone may give on its side (craft-engine.js, boneShare), as sentences. des: solverDesecration's. The page uses the same words.
+const boneTimes=x=>x>=9.95?String(Math.round(x)):String(Math.round(x*10)/10), bonePct=x=>(x>=0.0995?Math.round(x*1000)/10:+(100*x).toPrecision(3))+"%";
+function solverBoneCounts(des){
+  const less=(des.counts||[]).filter(c=>c.times>1.0000001), typed=pctText(des.chance); if(des.flat) return " No roll weights are known for this base, so the plan counts on that chance for every one of them alike.";
+  return less.map(c=>` The plan counts on the bone offering “${c.name}” ${bonePct(c.chance)} of the time: you typed ${typed} for your most common ${des.sides?c.side:"mod"} (“${c.easiest}”), and “${c.name}” rolls ${boneTimes(c.times)} times less often.`).join("")
+    +(less.length?" That a reveal follows the roll weights is the planner's assumption, not confirmed in game; it is the careful one.":"");
+}
 // What a plan says about the desecrated modifier of its craft: whether the bone is part of the plan (it is when the
 // user gave a chance for the reveal), what one try costs and what clearing a miss costs, at the craft's prices.
 // null when the craft wants no desecrated modifier that is still to be added or could have to be added again.
 function solverDesecration(C){
   // (only: the one that desecration alone gives. any: the ordinary wanted modifiers that a bone may give here, with a typed chance: boneCandidates.)
-  const only=craftDesWanted(C), toAdd=craftDesToAdd(C), any=only?[]:boneCandidates(C), list=only?[only]:any, wanted=list[0];
+  const only=craftDesWanted(C), toAdd=craftDesToAdd(C), every=only?[]:boneCandidates(C), get=every.filter(t=>!t.isKeeper), any=get.length?get:every, list=only?[only]:any, wanted=list[0];
+  // (any: the ones still to get. One that is on the item from the start and stays is a candidate too, for it could come back from a bone if it were lost, but it is not what the bone is for:
+  // it is not named, and the try that is priced is one on the side of a modifier still to get. Only where nothing is to get are the kept ones named.)
   if(!wanted || only && !(toAdd || C.desChance!=null)) return null;
   const cost=a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*C.p(k),0), lord=only&&only.faction&&desOmenFor(C.base,only).omen?only.faction:null;
   // The steps the craft's league has and that have a price (a plan with a chance may leave unpriced ones out too).
@@ -3046,12 +3057,16 @@ function solverDesecration(C){
     && list.some(w=>{ const level=desWantedLevel(C,w); return a.side===w.type && b.minModLevel<=level && level<=C.itemLvl; }); }).sort((x,y)=>cost(x)-cost(y));
   const light=usable.find(a=>a.kind==="annul"&&a.side==="des"), echoes=usable.find(a=>a.kind==="reveal"&&a.echoes);
   const tryStep=bones[0]||null, perTry=tryStep?cost(tryStep):null, undo=light?cost(light):null;
+  // (counts: what the plan counts on for each of them, where a bone may give several: the typed chance, or its share for one that rolls less often than the easiest on its side,
+  // craft-engine.js boneShare. flat: the base has no real weights, so every one has the typed number. sides: they are on both sides, and each side has an easiest one.)
+  const shares=any.map(w=>Object.assign({name:w.name,side:w.type},boneShare(C,w))), counts=C.desChance!=null && any.length?shares.map(x=>({name:x.name,side:x.side,chance:C.desChance*x.share,times:x.times,easiest:x.easiest})):null;
   const out={target:list.map(w=>w.name).join(" or "),side:wanted.type,chance:C.desChance,inPlan:C.desChance!=null,...(any.length?{any:any.map(w=>w.name)}:{}),
+    ...(counts?{counts,...(shares.some(x=>x.flat)?{flat:true}:{}),...(new Set(any.map(w=>w.type)).size>1?{sides:true}:{})}:{}),
     perTry,tryWith:tryStep?solverStepText(tryStep):null,undo,undoWith:light?solverStepText(light):null,echoes:echoes?cost(echoes):null};
   const each=perTry==null?"No bone for this item has a price, so a try cannot be priced."
     :`Each try costs ${costDisp(perTry)} (${out.tryWith})`+(undo==null?"; clearing a reveal that does not offer it cannot be priced (Omen of Light or the Orb of Annulment has no price).":`; a reveal that does not offer it costs ${costDisp(undo)} more to clear (${out.undoWith}).`);
   out.note=out.inPlan
-    ?any.length?`A bone is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers one given mod you want. That number is yours, not the game's. ${each}`
+    ?any.length?`A bone is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers ${any.length>1?"the mod you want that rolls most often":"the mod you want"}. That number is yours, not the game's.${solverBoneCounts(out)} ${each}`
     :`The desecrated modifier is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers it. That number is yours, not the game's. ${each}`
     :`The desecrated modifier (${wanted.name}) is not part of the cost above: what the Well of Souls offers is not published, so the planner has no chance for it. The plan ends with a ${wanted.type} slot left open for it. ${each}`
       +(perTry!=null&&undo!=null?` If one try in N succeeds, that is about N × ${costDisp(perTry)} + (N − 1) × ${costDisp(undo)}.`:"")+" Type the chance you expect and the planner works the bone into the order of steps.";
@@ -3145,7 +3160,9 @@ function solverCaveats(C,R,G=R){
   if(G.abyss===false) out.push("Essence of the Abyss was not considered for this craft: with it it has more items to work out than the search allows. The plan is the best one without it.");
   if(G.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
   if(kinds.has("desecrate")){
-    out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers ${R.M.des&&(R.M.des.cands||[]).some(c=>!R.M.T[c.i].des)?"one given mod you want":"the desecrated modifier you asked for"}`
+    // (Named: the ones still to get, as in solverDesecration. One that is on the item from the start and stays is not what the bone is for.)
+    const D=R.M.des, ord=D?D.cands.filter(c=>!R.M.T[c.i].des):[], toGet=ord.filter(c=>!R.M.T[c.i].flat.isKeeper), any=(toGet.length?toGet:ord).map(c=>R.M.T[c.i].name), kept=(C.targets||[]).some(t=>t.bone && !t.isKeeper), desOf=any.length?solverDesecration(C):null;
+    out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers ${R.M.des&&(R.M.des.cands||[]).some(c=>!R.M.T[c.i].des)?(any.length>1?"the mod you want that rolls most often on its side":"the mod you want"):"the desecrated modifier you asked for"}`
       +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");
     const onMark=menu.filter(a=>a.kind==="desecrate" && a.side==="mark");
     if(menu.some(a=>a.kind==="desecrate" && a.side!=="mark")) out.push((onMark.length?"On an item without the Mark of the Abyssal Lord the plan":"The plan")+" names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented.");
@@ -3153,13 +3170,12 @@ function solverCaveats(C,R,G=R){
     out.push("A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
     // (An ordinary modifier that is asked for through a bone: craft-engine.js, flattenBone.)
     // (A bone for any wanted modifier: craft-engine.js, boneCandidates.)
-    const D=R.M.des, any=D?D.cands.filter(c=>!R.M.T[c.i].des).map(c=>R.M.T[c.i].name):[], kept=(C.targets||[]).some(t=>t.bone && !t.isKeeper);
-    if(any.length) out.push(`A bone for any wanted mod: a reveal can give ${any.map(n=>`“${n}”`).join(" or ")} here, as a desecrated mod. Reveals have offered ordinary mods like ${any.length>1?"these":"this one"} on real items; how often is not published, so the chance is yours${any.length>1?", one number for each of them":""}. `
-      +(any.length>1?"The plan counts on it once per reveal, for the one mod that the step names. If the reveal offers another mod you want, take it and paste your item: the plan goes on from there. ":"")+(kept?"You kept the bone for "+(any.length>1?"these":"this one")+". ":"")+"A mod counts however it comes: from the bone, from an orb or from an essence.");
+    if(any.length) out.push(`A bone for any wanted mod: a reveal can give ${any.map(n=>`“${n}”`).join(" or ")} here, as a desecrated mod. Reveals have offered ordinary mods like ${any.length>1?"these":"this one"} on real items; how often is not published, so the chance is yours${any.length>1?": the number you typed is for the one of them that rolls most often on its side":""}.${desOf?solverBoneCounts(desOf):""} `
+      +(any.length>1?"The plan counts on one mod per reveal, the one that the step names. If the reveal offers another mod you want, take it and paste your item: the plan goes on from there. ":"")+(kept?"You kept the bone for "+(any.length>1?"these":"this one")+". ":"")+"A mod counts however it comes: from the bone, from an orb or from an essence.");
     // (Only the ones still to get are named: one that is on the item and stays is not.)
     const out_=boneLeftOut(C).filter(x=>!(C.targets||[]).some(t=>t.isKeeper && t.name===x.name)); if(out_.length) out.push(`Not taken from a bone in this plan: ${out_.map(x=>`“${x.name}” (${x.why==="value"?"asked for by value: which tier a reveal gives is not known":"you kept the bone for another mod"})`).join("; ")}. A craft that takes ${out_.length>1?"one of them":"it"} from a bone could cost less, so this plan is not called the cheapest.`);
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
-    if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
+    if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance the plan counts on for a mod is the same for it as for any other bone.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
     const belt=menu.some(a=>a.kind==="desecrate"&&a.lord)?desOmenFor(C.base,craftDesWanted(C)).omenNote:null;
     if(belt) out.push(belt);
@@ -3556,8 +3572,8 @@ function* solverPlanWork(asked,opts){
     // codes of FLUX_OPEN (absent: nothing); the plan counts on none of it, and a lower limit allows for all of it. otherwiseCheapest: nothing else stands against it.
     fluxes:G.fluxed,...(fluxOpen.length?{fluxOpen,otherwiseCheapest:other && !marksLimited && !untried.length}:{}),
     // (boneOpen: the plan counts on one modifier per reveal and on no bone without a Necromancy omen, and that alone stands between it and "cheapest". boneOut: wanted modifiers that a bone might
-    // give and that this craft does not take from one, boneLeftOut. boneUntyped: no chance was typed, and a bone could give these.)
-    ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(boneUntyped(C).length?{boneUntyped:boneUntyped(C)}:{}),
+    // give and that this craft does not take from one, boneLeftOut. boneUntyped: no chance was typed, and a bone could give these. boneUnpriced: and no bone for the item has a price either.)
+    ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(boneUntyped(C).length?{boneUntyped:boneUntyped(C),...(bonePriced(C)?{}:{boneUnpriced:true})}:{}),
     // catalysing: Omen of Catalysing Exaltation has a price and could serve this craft. It is no step of the search: how much it does is not known (CATALYSING_NOTE).
     ...(solverCatalysing(C)?{catalysing:true}:{}),
     // memory: how many bytes the search could keep, how many it did at most, and short: whether that was too little for something it would have looked at.

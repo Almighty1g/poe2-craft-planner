@@ -3,7 +3,8 @@
 // whichever wanted modifier a reveal could offer; the search decides which one a reveal goes for, and when. An item holds one desecrated modifier, and a position says
 // which wanted modifier that is (dz): Omen of Light takes exactly it, the Fracturing Orb passes over it, no second bone goes on.
 //
-// What the typed chance means with several of them missing is not known. The plan counts on it for the one modifier that the reveal goes for. The lower limit has
+// What the typed chance means with several of them missing is not known. The plan takes it for the chance of the one that rolls most often on its side, counts on each one's
+// share of it by the roll weights (boneShare), and only for the one modifier that the reveal goes for. The lower limit has
 // each of them offered with that chance in the way that is best for the player, and a bone without a Necromancy omen at the bone's own price on the side of the
 // player's choice. Both are held here against the cheapest craft there is, on small made-up rings where the search's averages are exact.
 const test = require('node:test'), assert = require('node:assert/strict');
@@ -15,11 +16,30 @@ const SORTS = [{bone: 1, tiny: 1}, {bone: 1, tiny: 1, start: 1}, {bone: 1, small
 
 // A ring with two prefixes and eight suffixes like each other, two wanted suffixes that hardly ever roll (an Exalted Orb is the unit of the prices, so it cannot be dear), and a modifier that only desecration gives (so that the ring takes bones).
 // (Only the wanted ones are on the base, so that all other modifiers of a side are alike and the search's averages are exact.)
-function ring(wants, opts, prices = {}) {
+function ring(wants, opts, prices = {}, {weights = {}, have = []} = {}) {
   const E = createEngine(), has = id => wants.some(w => (typeof w === 'string' ? w : w[0]) === id); setPrices(E, {'Exalted Orb': 1000, 'Chaos Orb': 1000, 'Orb of Annulment': 2, 'Preserved Collarbone': 10, 'Omen of Dextral Necromancy': 5, 'Omen of Sinistral Necromancy': 5, 'Omen of Light': 3, ...prices}, {});
-  const base = madeUpBase('Ring', [['p0', 'prefix', [[10, 100]]], ['p1', 'prefix', [[10, 100]]], ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => ['s' + i, 'suffix', [[10, 1000]]]), ['W0', 'suffix', [[40, 1]]], ...(has('W1') ? [['W1', 'suffix', [[45, 1]]]] : []), ['D', 'prefix', [[60, 1]], {des: true, faction: null}]]), flat = (id, more) => Object.assign(E.flatten(base.mods.find(m => m.id === id), 0), more || {});
-  return {E, base, flat, C: Object.assign(E.planContext(base, [flat('p0')], [], wants.map(w => typeof w === 'string' ? flat(w) : flat(...w)), 82, 'rare', 'finish', {leftovers: false, ...opts}), {league: 'challenge'})};
+  const base = madeUpBase('Ring', [['p0', 'prefix', [[10, 100]]], ['p1', 'prefix', [[10, 100]]], ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => ['s' + i, 'suffix', [[10, 1000]]]), ['W0', 'suffix', [[40, weights.W0 || 1]]], ...(has('W1') ? [['W1', 'suffix', [[45, weights.W1 || 1]]]] : []), ['D', 'prefix', [[60, 1]], {des: true, faction: null}]]), flat = (id, more) => Object.assign(E.flatten(base.mods.find(m => m.id === id), 0), more || {});
+  return {E, base, flat, C: Object.assign(E.planContext(base, [flat('p0'), ...have.map(id => flat(id))], [], wants.map(w => typeof w === 'string' ? flat(w) : flat(...w)), 82, 'rare', 'finish', {leftovers: false, ...opts}), {league: 'challenge'})};
 }
+
+test('by hand: the typed chance is for the wanted modifier that rolls most often on its side; a rarer one has its share of it in the plan, and the typed chance in the limit', () => {
+  // W0 rolls four times as often as W1 and is on the ring; W1 is to get. Typed: 25%. The plan counts on 25% / 4 for W1: V = 15 + (1 - q)(5 + V) with q = 1/16, so V = 315.
+  const {E, C} = ring(['W1'], {desChance: 0.25}, {}, {weights: {W0: 4}, have: ['W0']}), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason); near(plan.expected, 315);
+  assert.deepEqual(plain(C.targets.filter(t => /^W/.test(t.id)).map(t => [t.id, E.context.boneShare(C, t).share, E.context.boneShare(C, t).easiest])), [['W1', 0.25, 'W0 T1'], ['W0', 1, 'W0 T1']]);
+  assert.deepEqual(plain(E.solverModel(C).des.cands.map(c => c.chance)).sort(), [0.0625, 0.25, 0.25]);      // (the prefix that stays is alone on its side)
+  // The rules have the same number, and so the cheapest craft there is has: the search is exact here.
+  const cost = more => { const T = exactCraft(E, C, {most: 4000, alike: id => /^s\d/.test(id) ? 's' : id, ...more}); assert.ok(!T.tooLarge); return solveExact(E, T).cost; }; near(cost({}), 315);
+  // A lower limit keeps the typed chance for W1 as well, though it is the only one that can come: with the Necromancy omen 75, with the bone alone on the side of the player's choice 55.
+  near(cost({offers: 'apart'}), 75); assert.ok(cost({offers: 'apart', bare: 'even'}) >= 55 * (1 - 1e-9)); near(plan.least, 55 * (1 - 1e-9), 'the limit'); assert.equal(plan.provenCheapest, false);
+  // What the plan says: the name, the chance it counts on, whose chance was typed, and that it is an assumption. The one that is on the ring and stays is not named as what the bone can give.
+  const said = / The plan counts on the bone offering “W1 T1” 6\.25% of the time: you typed 25% for your most common mod \(“W0 T1”\), and “W1 T1” rolls 4 times less often\. That a reveal follows the roll weights is the planner's assumption, not confirmed in game; it is the careful one\./;
+  assert.match(plan.desecration.note, said); assert.deepEqual(plain(plan.desecration.any), ['W1 T1']); assert.deepEqual(plain(plan.desecration.counts), [{name: 'W1 T1', side: 'suffix', chance: 0.0625, times: 4, easiest: 'W0 T1'}]);
+  const note = [...plan.caveats].find(c => /^A bone for any wanted mod:/.test(c)); assert.match(note, said); assert.match(note, /a reveal can give “W1 T1” here/); assert.doesNotMatch(note, /“W0 T1” or|“p0 T1”/);
+  assert.match(plan.desecration.tryWith, /Sinistral Necromancy|Dextral Necromancy/); near(plan.desecration.perTry, 15);
+  // The same ring with equal weights: nothing is scaled and nothing is said of it. With the bone kept for W1 the number is W1's own.
+  const even = ring(['W1'], {desChance: 0.25}, {}, {have: ['W0']}), p2 = even.E.solvePlan(even.C); near(p2.expected, 75); assert.doesNotMatch(p2.desecration.note, /counts on the bone offering/);
+  const kept = ring([['W1', {bone: true}]], {desChance: 0.25}, {}, {weights: {W0: 4}, have: ['W0']}), p3 = kept.E.solvePlan(kept.C); near(p3.expected, 75); assert.doesNotMatch(p3.desecration.note, /counts on the bone offering/);
+});
 
 test('by hand: one wanted suffix from the bone; what the plan costs, and the limit with the bone alone', () => {
   // The bone with the Necromancy omen 15 ex, the reveal offers the suffix one time in four, and a miss costs an Annulment with Omen of Light, 5 ex: V = 15 + 0.75 (5 + V) = 75.
@@ -41,7 +61,7 @@ test('by hand: two wanted suffixes missing, one of them is enough. The plan coun
   const cost = more => { const T = exactCraft(E, C, {most: 4000, alike: id => /^s\d/.test(id) ? 's' : id, ...more}); assert.ok(!T.tooLarge); return solveExact(E, T).cost; };
   near(cost({}), 75); near(cost({offers: 'apart'}), 35); near(cost({offers: 'apart', bare: 'even'}), 35);
   // What the plan says of it.
-  const note = [...plan.caveats].find(c => /^A bone for any wanted mod:/.test(c)); assert.match(note, /a reveal can give “.*” or “.*” here, as a desecrated mod\. .* one number for each of them\. The plan counts on it once per reveal, for the one mod that the step names\. If the reveal offers another mod you want, take it and paste your item: the plan goes on from there\./);
+  const note = [...plan.caveats].find(c => /^A bone for any wanted mod:/.test(c)); assert.match(note, /a reveal can give “.*” or “.*” here, as a desecrated mod\. .* the number you typed is for the one of them that rolls most often on its side\. The plan counts on one mod per reveal, the one that the step names\. If the reveal offers another mod you want, take it and paste your item: the plan goes on from there\./);
   // The bone kept for one of them: only that one is a step of the reveal, the other counts when it comes by itself, and the plan is not called the cheapest for that reason too.
   const kept = ring([['W0', {bone: true}], 'W1'], {desChance: 0.25, atLeast: 2}), p2 = kept.E.solvePlan(kept.C); near(p2.expected, 75); assert.deepEqual(plain(kept.E.boneCandidates(kept.C).map(t => t.id)), ['W0']);
   // The bone kept for one that no reveal can offer on this item (its tier is above the item's level): then the bone is for nothing. It is not quietly used for the other one.
