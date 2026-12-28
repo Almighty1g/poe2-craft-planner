@@ -130,6 +130,9 @@ r.solver.marksLimited            // 2 or 1 when the search had Forgemarks as ste
                                  // had no room for more (or was asked to: solver.maxMarks, marksAsked). Absent with no limit in force.
                                  // The game sets no such limit, so a plan with more could cost less. cheapestWithinMarks: the
                                  // plan is the cheapest among those with that many. Absent when no such limit was in force.
+r.solver.marksUntried            // the marks ("Forgemark", "Bloodmark") that can be used in this craft. The rules also allow them on a wanted
+                                 // modifier, and the search does not try that yet: such a plan is never provenCheapest, and least is null.
+                                 // cheapestButForMarks: it is the cheapest of all that the search knows. Absent when no mark has a price.
 r.solver.least                   // no plan costs less than this, by the planner's averages; null where nobody knows
 r.solver.memory                  // {most, used, short}: what the search could keep and did, in bytes; short: that was too little for something
 ```
@@ -264,6 +267,10 @@ caller can ask for fewer (`solvePlan(C, {maxMarks})`). Such a limit can keep a c
 two marks per item cost 3 to 49 per cent more than with every mark, most where a Forgemark currency is cheap. So a plan from a
 search that placed fewer says which limit was in force (in its note and on the page), carries `marksLimited`, states no lower
 limit, and is never headed "Cheapest".
+
+**A mark on a wanted modifier** is allowed by the rule functions and not tried by the search yet. It can be cheaper: on small made-up rings of
+which every item was listed, by up to a half. So as long as a Forgemark currency (or, for a Bloodforged modifier, a vial) has a price and fits
+the item, no plan is headed "Cheapest" and none states a lower limit (`marksUntried`); the page says why.
 
 **Bloodvials** are steps of the search for a craft that asks for a Bloodforged modifier. The vials' own texts: "Applies a
 Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "on an Armour Item" (Eldra), "on an
@@ -532,7 +539,7 @@ and says from what to what (`planCheckWork`, `showChecked`). That never changes 
 **Memory.** The page asks the app how much memory the computer has (`poeapi.memory`), and a search may keep half of what is free, at most half of all there is (`searchRoom`). `main.js`
 gives the heap its full 4 GB with `--max-old-space-size`; that reaches the worker, in the packaged app too. The large tables are not in that heap.
 
-The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed (nor, with `marksLimited`, where the search had no room for every Forgemark and placed two or one per item: the game sets no limit); else it is "Best plan found", and the answer says
+The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed (nor where a mark can be used, `marksUntried`; nor, with `marksLimited`, where the search had no room for every Forgemark and placed two or one per item: the game sets no limit); else it is "Best plan found", and the answer says
 why it is not proven and how much could still be saved at most (`planOpen`, from `least`). The tools that were skipped for want of a price stand right under the
 heading. All of it holds by the planner's averages, and the page says that too. A craft that is too much even for the smallest search ends without
 a plan (`search-limited`); `planNoneHTML` says so and what the player can do.

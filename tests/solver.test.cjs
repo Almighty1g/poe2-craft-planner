@@ -253,8 +253,8 @@ test('a tool with no price is left out of the plan and named; asked to guess, th
   assert.equal(full.reliable, true); assert.deepEqual([full.guessedPrices, full.leftOut, full.builtinPrices].map(list => [...list]), [[], [], []]);
   assert.doesNotMatch(priced.solverPlanHTML(full), /Not reliable|Not considered, for lack of a price|Dated prices/);
   // Omen of Whittling was considered: at this price it can save nothing. With the Forgemark currencies priced the search has marks as steps,
-  // as many per item as the ring holds modifiers: no limit of the planner's is in force, so the lower limit is stated and the plan is the cheapest.
-  assert.deepEqual({...full.whittling}, {searched: false, atBest: full.expected}); assert.deepEqual([full.marksPerItem, full.marksLimited, full.cheapestWithinMarks, full.provenCheapest], [6, undefined, undefined, true]);
+  // as many per item as the ring holds modifiers: no limit of the planner's is in force, but none goes on a wanted modifier, so no lower limit is stated.
+  assert.deepEqual({...full.whittling}, {searched: false, atBest: null}); assert.deepEqual([full.marksPerItem, full.marksLimited, full.cheapestButForMarks, full.provenCheapest], [6, undefined, true, false]);
   // Without a price for those currencies no mark is a step, and the plan is the same.
   const unmarked = engineFor('BUILTIN_LIKE'); Object.assign(unmarked.PRICES.byName, {'Omen of Whittling': 5000}); const bare = unmarked.solvePlan(ringCraft(unmarked));
   assert.deepEqual({...bare.whittling}, {searched: false, atBest: bare.expected}); assert.deepEqual([bare.marksPerItem, bare.marksLimited, bare.provenCheapest], [null, undefined, true]); assert.ok(Math.abs(bare.expected - full.expected) < 1e-9);

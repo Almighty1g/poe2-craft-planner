@@ -366,7 +366,7 @@ test('a ring that wants one Bloodforged modifier: the cost by hand, with 1 in 5 
     [[storms], 0.25, 0.25, /The plan uses the chance you typed: 25% that it is the one you asked for\./], [[storms, wind], null, 0.4, /The planner takes the 5 as equally likely: 2 in 5 that it is one of the 2 you asked for\./],
     [[storms, wind], 0.5, 0.5, /The plan uses the chance you typed: 50% that it is one of the 2 you asked for\./]]) {
     const C = context(X, ring, 82, {basePrice: 5, leftovers: true, ...(chance ? {bloodChance: chance} : {})}, targets.map(m => X.flatten(m, 0))), plan = X.solvePlan(C, {}), what = `${targets.length} asked for, chance ${chance}`;
-    assert.equal(plan.ok, true, what); assert.ok(Math.abs(plan.expected - byHand(p)) < 1e-6, `${what}: ${plan.expected}, by hand ${byHand(p)}`); assert.equal(plan.provenCheapest, true);
+    assert.equal(plan.ok, true, what); assert.ok(Math.abs(plan.expected - byHand(p)) < 1e-6, `${what}: ${plan.expected}, by hand ${byHand(p)}`); assert.deepEqual([plan.provenCheapest, plan.cheapestButForMarks, plan.least, [...plan.marksUntried]], [false, true, null, ['Bloodmark']]);      // (the vial could go on a wanted suffix: not tried)
     // One vial per try, so 1 / p of them per finished ring; and as many rings.
     assert.ok(Math.abs(plan.expectedCounts[RITHVA] - 1 / p) < 1e-6 && Math.abs(plan.expectedCounts['Orb of Alchemy'] - 1 / p) < 1e-6 && Math.abs(plan.expectedCounts['a fresh base'] - (1 / p - 1)) < 1e-6, JSON.stringify(plan.expectedCounts));
     assert.ok(plan.tools.includes(RITHVA)); assert.deepEqual(plan.priceSources[RITHVA] || 'manual', 'manual');
@@ -462,7 +462,7 @@ test('a plan with a Forgemark and the Bloodmark in one Reforge: both marks on, t
   const forged = x => x.position.marks ? x.position.marks.prefix.greater + x.position.marks.suffix.greater : 0;
   assert.ok(plan.steps.some(x => forged(x) >= 2 && x.position.marks.blood === RITHVA), 'two Forgemarks beside the Bloodmark'); assert.ok(Math.abs(plan.expected - 1305) < 1, `${plan.expected}`);
   assert.ok(plan.caveats.some(n => /The game sets no limit on Forgemarks, and neither does the planner: a plan puts as many on one item as is cheapest\./.test(n)));
-  assert.deepEqual([plan.provenCheapest, plan.marksLimited, plan.cheapestWithinMarks, plan.marksPerItem], [true, undefined, undefined, 6]);
+  assert.deepEqual([plan.cheapestButForMarks, [...plan.marksUntried], plan.marksLimited, plan.cheapestWithinMarks, plan.marksPerItem], [true, ['Forgemark', 'Bloodmark'], undefined, undefined, 6]);
   // (Fewer on request: the limit counts Forgemarks only. With none allowed the Bloodmark still goes on, alone.)
   { const one = X.solvePlan(C, {maxMarks: 1}); assert.ok(one.ok && one.expected > plan.expected + 1); assert.deepEqual([one.provenCheapest, one.marksLimited, one.marksAsked], [false, 1, true]);
     assert.ok(one.steps.some(x => forged(x) === 1 && x.position.marks.blood === RITHVA) && one.steps.every(x => forged(x) <= 1)); assert.ok(one.caveats.some(n => /This search placed one Forgemark per item at most \(the Bloodmark is not counted\)\./.test(n)));
@@ -507,9 +507,9 @@ test('planItem: Bloodforged targets are one target, the chance and the vial\'s p
   assert.equal(two.solver.ok, true); assert.ok(Math.abs(two.solver.expectedExalted - (51 / 0.4 + 5 * 1.5)) < 1e-6); assert.equal(two.solver.simulated.agrees, true); assert.equal(two.goal.wanted, 1);
   assert.ok(two.solver.caveats.some(n => /2 in 5 that it is one of the 2 you asked for/.test(n)));
   // (No limit of marks per item is in force, with a Forgemark currency priced or without.)
-  assert.deepEqual([two.solver.provenCheapest, two.solver.marksLimited, two.solver.marksPerItem], [true, undefined, null]);
+  assert.deepEqual([two.solver.provenCheapest, two.solver.cheapestButForMarks, two.solver.marksLimited, two.solver.marksPerItem], [false, true, undefined, null]);
   const marked = ask({targets: [{id: storms.id}, {id: life.id, tier: 2}], prices: {...PRICES, 'Auric Gold': 0.1, 'Greater Exalted Orb': 5}, solver: {trials: 0, maxMs: 0}});
-  assert.deepEqual([marked.solver.provenCheapest, marked.solver.marksLimited, marked.solver.cheapestWithinMarks, marked.solver.marksPerItem], [true, undefined, undefined, 6]);
+  assert.deepEqual([marked.solver.cheapestButForMarks, marked.solver.marksLimited, marked.solver.cheapestWithinMarks, marked.solver.marksPerItem], [true, undefined, undefined, 6]);
   // The caller's own chance, for the two together.
   const typed = ask({bloodChance: 0.5}); assert.ok(Math.abs(typed.solver.expectedExalted - (51 / 0.5 + 5)) < 1e-6); assert.ok(typed.solver.caveats.some(n => /The plan uses the chance you typed: 50% that it is one of the 2 you asked for/.test(n)));
   for (const bad of [0, 1.2, '0.5', -1]) assert.throws(() => ask({bloodChance: bad}), /bloodChance must be a number above 0 and up to 1/);

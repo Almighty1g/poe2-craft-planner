@@ -26,8 +26,8 @@ const NO_MARKS = {'Scarlet Hide': undefined, 'Incurable Hide': undefined, 'Undyi
 test('a lower limit is stated only where the search had every tool and no limit of its own: none where something was left out for size, and none where the search placed fewer Forgemarks than an item can carry', () => {
   const {E, C, size} = armour(), full = E.solvePlan(C), none = size({maxMarks: 0}), one = size({maxMarks: 1}); assert.ok(full.ok && full.converged && full.marksPerItem === 7 && none < one && one < size({maxMarks: 2}) && size({maxMarks: 2}) < size({}));
   // With Forgemarks as steps the search places as many per item as is cheapest (seven: what this armour holds with a rune's suffix). No
-  // limit of its own is in force, so the lower limit is stated.
-  assert.deepEqual([full.marksLimited, full.whittling.atBest != null && full.whittling.atBest <= full.expected * (1 + 1e-9), full.least === full.whittling.atBest], [undefined, true, true]); assert.equal([...full.caveats].filter(c => LIMIT.test(c)).length, 2, 'the sentence on the omen, and the one that says what the claim rests on');
+  // limit of its own is in force. But it puts none on a wanted modifier, which the rules allow (marksUntried), so no lower limit is stated.
+  assert.deepEqual([full.marksLimited, full.whittling.atBest, full.least, full.provenCheapest, [...full.marksUntried]], [undefined, null, null, false, ['Forgemark']]); assert.equal([...full.caveats].filter(c => LIMIT.test(c)).length, 1, 'only the one that says what the claim rests on');
   assert.ok([...full.caveats].some(c => /The game sets no limit on Forgemarks, and neither does the planner: a plan puts as many on one item as is cheapest\./.test(c)));
   // Where the search placed two per item at most (here on request; else for want of room), a plan with more could cost less than any limit
   // that search can give: none is stated, and the plan is not called the cheapest.

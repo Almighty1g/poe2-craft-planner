@@ -580,9 +580,9 @@ test('"proven the cheapest" is said only where nothing was left out and no use o
   // Cut short; Forgemarks left out for size, or on request; the omen left out on request.
   assert.deepEqual(said(ringCraft({[OMEN]: undefined}).plan({maxRounds: 1})), [false, false]);
   const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Vermilion Gold': 5, 'Auric Gold': 20, 'Eternal Gold': 60}); const ring = baseNamed(E, 'Ring'), flat = (name, tier) => E.flatten(ordinary(ring, name), tier), C = Object.assign(E.planContext(ring, [flat(FIRE, 0)], [flat(MANA, 8)], [flat(COLD, 2)], 82, 'rare', 'finish', {leftovers: true, startPrice: 500}), {league: 'challenge'}), sizes = [0, 1, 2].map(maxMarks => E.solverGraph(C, {maxMarks}).positions); assert.ok(sizes[0] < sizes[1] && sizes[1] < sizes[2]);
-  // (With Forgemarks as steps and every mark allowed the plan can be proven. Where the search had room for fewer per item only, or was
-  // asked for fewer, it is not: the game sets no limit. It is then the cheapest among the plans with that many marks, and says that.)
-  const both = E.solvePlan(C), one = E.solvePlan(C, {maxStates: sizes[2] - 1}); assert.deepEqual([both.marksPerItem, ...said(both), both.marksLimited, both.cheapestWithinMarks], [6, true, true, undefined, undefined]);
+  // (With Forgemarks as steps no plan is proven, because the search puts none on a wanted modifier: solverMarksUntried. Where the search had room for fewer per item only, or was
+  // asked for fewer, that stands against it as well: the game sets no limit.)
+  const both = E.solvePlan(C), one = E.solvePlan(C, {maxStates: sizes[2] - 1}); assert.deepEqual([both.marksPerItem, ...said(both), both.marksLimited, both.cheapestButForMarks], [6, true, false, undefined, true]);
   { const two = E.solvePlan(C, {maxMarks: 2}); assert.deepEqual([two.marksPerItem, ...said(two), two.marksLimited, two.cheapestWithinMarks], [2, true, false, 2, false]); } assert.deepEqual([one.marksPerItem, ...said(one), one.marksLimited], [1, true, false, 1]);
   assert.deepEqual(said(E.solvePlan(C, {maxMarks: 1})), [true, false]); assert.deepEqual(said(ringCraft({[OMEN]: 200000}).plan({levels: false})), [true, false]); assert.deepEqual(said(ringCraft({[OMEN]: undefined}).plan({levels: false})), [true, true]);
 });
