@@ -1359,7 +1359,7 @@ A plan from a search with every mark says "The game sets no limit on Forgemarks,
 - an Upgrading Forgemark on a wanted modifier that is good enough and not of the highest tier: it comes back better and fractured. The search does that only where the highest tier cannot roll. 38 of 315 small rings of item level 35, 10.70 ex against 24.51 at worst;
 - on 129 of the measured crafts with real bases (without Omen of Whittling, Forgemarks but no Upgrading ones): 14 cheaper, by 5.9% at most and mostly by less than 1%.
 
-Whether a Reforge can bring back the very modifier that was marked is what the rule functions assume, not something the game's text has been checked for here. So since then a craft in which a mark can be used (`solverMarksUntried`: its currency has a price and fits the item) has `marksUntried`, is never `provenCheapest`, and states no lower limit, stopped or not. Crafts without a price for a mark are as they were.
+Whether a Reforge can bring back the very modifier that was marked is what the rule functions assume, not something the game's text has been checked for here. So since then a craft in which a mark can be used (`solverMarksUntried`: its currency has a price and fits the item) has `marksUntried`, is never `provenCheapest`, and states no lower limit, stopped or not. Crafts without a price for a mark are as they were. (Since section 21 the limit that is worked out after the plan counts such marks in, in every reading of the Reforge, and some of these plans are the cheapest after all.)
 
 **What it costs in size.** On the body armour of `tests/search-limits.test.cjs`: 13,947 items with every mark and its runes, 8,549 with two marks per item, 4,573 with one, 1,657 with none.
 
@@ -1642,6 +1642,7 @@ Its places are the items of the search, each with a note (section 6). A full ite
 
 - **Two rulers.** A plan with levels has its number from other averages: its notes say more of what a roll can give. Held against each other the limit lay above the price on 61 of 110 proven crafts. So for the share that can be saved the plan is followed on full items with just the averages of 21.1 (`solverSameWork`), and the higher of that cost and the one on the page counts. That cost is measured, not proven: it is taken three standard errors above what came out, with an error of at least one part in a thousand. L itself does not rest on it.
 - **The arithmetic.** The solving comes to an end within about one part in a billion. L does not rest on that either: with the final numbers W every step of the graph is looked at once more, and W(place) <= price + average has to hold everywhere. Any W with that property is a limit. What is left of a misfit is taken off L (`solverLimitWork`). A misfit over a millionth, or one at a step without a price: no limit.
+- **Items that cannot be finished for certain.** The old limit left them out by what is possible without the omen, and was wrong where only the omen can save a modifier (6, put right after beta 6). Here which items count is worked out on the limit's own graph, with all its steps and choices, so it is never fewer than for a real player.
 - **An item or an add that the search never listed.** Then a choice would lack a way. No limit is given.
 - **An essence that removes one modifier and adds a wanted one** changes the note twice in one step. The trial version took averages there. Found by reading, not by a test.
 - **A mark on the highest of several.** The trial version only had that one, because plans do it so. The player may pick any.
@@ -1664,6 +1665,56 @@ So the graph of the limit has two things more (`solverMarkable`, `solverReforges
 
 **"Cheapest" for a craft with marks.** Where the plan uses no mark, its cost is the same in every reading. If it is no more than L, no craft is cheaper whatever the Reforge does, and the plan may be called the cheapest. A plan with a mark in it is not: in another reading it costs something else.
 
-No limit: Upgrading Forgemarks (item level 35 and below), a craft after a Bloodforged modifier with a price for its vial.
+No limit: Upgrading Forgemarks (item level 35 and below), a craft after a Bloodforged modifier with a price for its vial, and an item with a modifier that the planner does not know.
 
 **The tolerance** is one part in a million (`SOLVER_PROVEN`): a plan is the cheapest where it costs no more than L (1 + 0.000001). It covers what the solving leaves, nothing else.
+
+### 21.6 How it was held against exact solutions
+
+Small made-up rings on which the two averages are exact: all other modifiers of a side have the same tiers and weights and groups of their own (`tests/support/exact-rings.cjs`). Every item with all its levels is listed by the rule functions, with every step and result, and the least cost from each comes from the equations (`tests/support/exact-craft.cjs`; the costs are checked against the equations once more). Nothing of the search is used but what says that an item is finished.
+
+| Check | Rings | Result |
+|---|---|---|
+| The search without the omen against the exact costs, ten sorts of rings | 189 | the same to 13 digits. So the averages are exact there, and the search misses no step that pays, but for marks on wanted modifiers. An essence for a modifier that nobody wants was allowed on 20 of them and made none cheaper |
+| Limit against the exact costs: several allowed tiers, starting items, essences, fractures, blockers, a desecrated modifier, "at least N", all of it together; the omen wherever the rules allow it | 1,124 | never above. 95 to 99.9% of the exact cost on average by sort of ring, against 79 to 97% for the limit without levels, and never below that one |
+| The same without a price to start again and with a kept modifier that cannot be put back | 616 | never above; 97% on average, against 78% |
+| Any costs at all on the items: no step in the graph may be dearer than by the rules on the real item. That is (H) itself | 977, 42.7 million steps, 5.5 million with the omen | none is |
+| Marks anywhere, in the four readings | 963, 3,612 checks | never above. The cheapest craft puts a mark on a wanted modifier in 119 of them, two or more marks on an item in 385, and uses the omen in 473 |
+| The cost of a plan by the averages of the limit against the equations | 74 | within the error stated each time |
+| Wanted modifiers held to a wrong level on purpose | | found at once |
+
+A small part of each is in `tests/lower-limit.test.cjs`; `POE2_CHECK_SEED` makes other rings.
+
+**On the measured crafts.** Without prices for marks, 98 crafts of up to 8,000 items: 60 are proven, and there the limit is the price; it is above none, and never below the old one. (6 more had over 1.5 million places and were left out of this.) All 210 general crafts as the page searches them, at their own prices:
+
+| | Crafts | Beta 6 | Now, when the check has finished |
+|---|---|---|---|
+| No mark can be used, proven | 52 | "Cheapest" | as it was |
+| No mark can be used, not proven | 24 | at most 30% could be saved, on average | 22% |
+| Marks can be used | 134 | "Best plan found", no limit | 34 "Cheapest"; 87 with a limit; 13 of level 35 without one |
+
+Of the 87, the limit is less than 5% below the cost shown for 22, less than 20% for 52, and more than 50% for 8.
+
+| Craft (no marks) | Cost | Limit before | Limit now | At most to save |
+|---|---|---|---|---|
+| `general-1028` | 8,491.73 | 1,020.30 | 4,013.58 | 88, now 53% |
+| `general-1171` | 32,777.08 | 7,668.89 | 11,570.85 | 77, now 65% |
+| `general-1190` | 16,676.64 | 7,558.54 | 9,400.22 | 55, now 44% |
+| `general-1048` | 999.66 | 561.95 | 759.11 | 44, now 24% |
+| `general-1117` | 732.44 | 445.82 | 630.26 | 39, now 14% |
+| `general-1023` | 1,629.25 | 1,085.27 | 1,388.29 | 34, now 15% |
+| `general-1020` | 6,170.18 | 4,189.76 | 5,476.80 | 32, now 12% |
+| `general-1015` | 759.19 | 291.33 | 297.46 | 62, now 61% |
+
+The limit takes 2.8 seconds in the middle, 42 or more for one in ten, 101 at most. No plan's cost or steps change.
+
+The three largest, whose plans have marks in them: `mace` 2,968.48 ex, none below 2,569.48; `bow-omen-8` 6,754.72 and 2,531.25; `crossbow-huge-6` 30,303.76 and 10,848.45. 98 to 125 seconds. The process needed 5.0, 4.3 and 5.4 GB at most, plan and limit together: the limit has the room that the search had, and begins when the plan's own graph has gone.
+
+### 21.7 Weak points
+
+- **It is still weak** where a wanted modifier may have several tiers, as the notes do not say which one is on the item (`general-1015`), and where many choices follow each other.
+- With a mark that can go anywhere and either reading at each draw, the limit is lower than any one reading needs.
+- Over 4 million places, or no room: fewer lines, then no limit. The page then stays as it was.
+- What a plan with levels costs by the averages of the limit is measured, not proven (21.4). An item that hardly any craft comes to can be missing from the tries.
+- The averages are not the game. On full items a plan can cost a few per cent more or less than by them, and so can the cheapest craft.
+
