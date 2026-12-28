@@ -14,7 +14,15 @@ const planAllNamed=plan=>{ if(plan.ok && plan.solution) for(const s of plan.step
 // (planForPageWork): it says how far it is (planWord), and whoever drives it can end it (planDrive). Then the best plan that it had in hand is the answer, and says so (plan.stopped).
 // The answer does not go by the time that anything took, so it is the same on every computer, and on one that is busy.
 function planForPage(C,options){ return solverRun(planForPageWork(C,options)); }
-function* planForPageWork(C,options){ const view=yield* solverForPageWork(C,Object.assign({proof:true},options)); planAllNamed(view.plan); return view; }
+function* planForPageWork(C,options){ const view=yield* solverForPageWork(C,Object.assign({proof:true},options)); planAllNamed(view.plan); if(view.plan.ok && grantsSkill(C.base)) view.plan.grantsSkill=true; return view; }
+// Does every base of this kind grant a skill? (The client's table of them, CLIENT_FACTS.skillBases. Three amulets do as well: only the text of a pasted item tells.)
+const grantsSkill=base=>CLIENT_FACTS.skillBases[/\bWand$/.test(base.name)?"Wands":/\bStaff$/.test(base.name)?"Staves":base.name+"s"]==="all";
+// Perfect Flux: "Upgrades the Skills on an item to Level 20". It changes no modifier, so it is no part of the craft: a remark after the finished item. level: that of the pasted item's skill, where
+// its text has one; at 20 or more there is nothing to say. The game's text names no other limit.
+function perfectFluxNote(plan,level){
+  if(!plan.grantsSkill && !(level>0) || level>=20) return ""; const price=priceSource("Perfect Flux")==="guess"?null:PRICES.byName["Perfect Flux"];
+  return `Optional: Perfect Flux raises the skill on this item to level 20. ${price==null?"It has no price here. What it costs":`It costs ${costDisp(price)}. That`} comes on top of the cost above.`;
+}
 // Drives such work to its end in slices, with a turn for everything else in between, so a page or a worker goes on answering. told: gets a word on how far it is, a few times a second.
 // Returns {done, stop}: done is a promise of what comes of the work. stop() ends it: done is then what it had in hand.
 function planDrive(work,told,slice=40){
@@ -536,7 +544,7 @@ function planViewHTML(view,options){
     <div class="simgrid"><div class="simstat hl"><b id="plancost">${costDisp(plan.expected)}</b><span>average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span></div></div>
     ${pvSkipped(left)}<p class="legend"><span id="plancheck">${check}</span> Any one craft can cost much less or much more.</p>
     ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
-    <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>
+    <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>${perfectFluxNote(plan,o.skillLevel)&&`<p class="legend planwarn">${escapeHTML(perfectFluxNote(plan,o.skillLevel))}</p>`}
     ${o.ask?askBoxHTML():""}<p style="margin:14px 0 0"><b>${o.ask?"Or go by the cards: after":"After"} every step, look at your item, find the card that matches, and do what it says.</b></p>
     ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
     <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>

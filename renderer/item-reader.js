@@ -60,11 +60,12 @@ function readItem(text){
   for(const m of mods){ if(!m.lines.length && m.desecrated) m.unrevealed=true; m.text=m.lines.join(" / "); }
   const defence=[["STR",/^Armour:/i],["DEX",/^Evasion Rating:/i],["INT",/^Energy Shield:/i]].filter(([,re])=>has(re)).map(([a])=>a).join("/");
   const q=/^Quality \(([a-z]+) Modifiers\):\s*\+?(\d{1,3})%/i.exec(raw.find(l=>/^Quality \(/i.test(l))||""), kind=q&&READ_QUALITY[q[1].toLowerCase()];
+  const skills=raw.map(l=>/^Grants Skill:\s*Level (\d+)\b/i.exec(l)).filter(Boolean).map(x=>+x[1]);      // (skillLevel: the lowest level of the skills that the item grants, where its text has one)
   return {itemClass:head(/^Item Class:\s*/i),rarity:first<0?null:raw[first].replace(/^Rarity:\s*/i,"").toLowerCase(),names:first<0?[]:raw.slice(first+1,top<first?first+3:top),itemLevel:level==null?null:parseInt(level,10),defence,told,mods,runes,allowed:Object.keys(allowed).length?allowed:null,
     quality:kind&&+q[2]>0?{tag:kind,pct:+q[2],name:q[1][0].toUpperCase()+q[1].slice(1).toLowerCase()}:null,      // (null: none, or of a kind that is not known)
     corrupted:has(/^(?:Twice )?Corrupted$/i),sanctified:has(/^Sanctified$/i),mirrored:has(/^Mirrored$/i),unidentified:has(/^Unidentified$/i),
     // ("Unmodifiable": the game's own word on an item that no currency can change; its error for one is "Target is unmodifiable.")
-    ...(has(/^Unmodifiable$/i)?{unmodifiable:true}:{}),...(tooLong?{tooLong:true}:{})};
+    ...(has(/^Unmodifiable$/i)?{unmodifiable:true}:{}),...(tooLong?{tooLong:true}:{}),...(skills.length?{skillLevel:Math.min(...skills)}:{})};
 }
 
 // A single line (two parts, " / ", for a modifier with two lines) as an entry of its own, where nothing else is known of it.
