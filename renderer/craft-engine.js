@@ -975,7 +975,8 @@ function craftDesWanted(C){
 function boneCandidates(C){
   if(C.desChance==null) return [];
   const kept=(C.des||[]).filter(d=>d.keeper).map(d=>d.state||d), only=kept.concat(C.desTargets||[],(C.targets||[]).filter(t=>t.des)); if(only.length){ const one=craftDesWanted(C); return one?[one]:[]; }
-  const could=(C.targets||[]).filter(t=>boneCould(C,t)), picked=could.filter(t=>t.bone && !t.isKeeper); return picked.length?picked:could;
+  // (A modifier that the bone was kept for and that no reveal can offer here, a tier above the item's level: the bone is then for nothing, not for the others behind the player's back.)
+  const could=(C.targets||[]).filter(t=>boneCould(C,t)), asked=(C.targets||[]).some(t=>t.bone && !t.isKeeper && !t.des); return asked?could.filter(t=>t.bone && !t.isKeeper):could;
 }
 // Could a reveal offer this ordinary wanted modifier at its tier? Seen on real items: the first tier of a modifier that the base rolls. So: one that rolls here (not one
 // that only an essence, a vial or the Genesis Tree gives), that need not be crafted or fractured, at a tier of the item's level or below. Not one asked for by value:
