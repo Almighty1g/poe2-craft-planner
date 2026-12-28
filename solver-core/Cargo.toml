@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 license = "MIT"
 description = "The numerical part of the planner's search (renderer/craft-solver.js), for WebAssembly"
+# (renderer/solver-core-wasm.js is built by tools/build-solver-core.cjs with rustc. This file is for editors and clippy.)
 
 [lib]
 crate-type = ["cdylib", "rlib"]

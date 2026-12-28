@@ -1,6 +1,0 @@
-[build]
-target = "wasm32-unknown-unknown"
-
-# The page makes the memory (so it can say how large it may get) and gives it to the module.
-[target.wasm32-unknown-unknown]
-rustflags = ["-C", "link-arg=--import-memory", "-C", "target-feature=+simd128"]
