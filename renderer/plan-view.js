@@ -36,7 +36,7 @@ function planWord(word){
   const of=word.of>word.done?` of about ${pvCount(word.of)}`:"", first=word.first?"First a small search, without the extras. ":"";
   if(word.what==="list") return `${first}Listing every item this craft can come to: ${pvCount(word.done)}${of} so far.`;
   if(word.what==="levels") return `Following the mod levels, for ${OMENS.whittle.n}: ${pvCount(word.done)}${of} items so far.`;
-  return word.what==="check"?"Playing the plan to check what it costs.":`${first}Finding the cheapest step for every one of those items.`;
+  return word.what==="check"?"Playing the plan to check what it costs.":`${first}Finding the cheapest step for every one of those items${word.round>1?`, round ${word.round}`:""}.`;      // (rounds: 5 to 12 on most crafts)
 }
 // What it takes to say what a solved plan does with single items (planStepFor): the plan without the steps that it does not take (solverSlim). steps.get: by the solver's
 // key of an item the plan's step for it, what is to go from there, and what can come of it (comes: [what, chance], "" where nothing has changed). It is worked out when it is asked for.
@@ -464,7 +464,7 @@ function planViewHTML(view,options){
   // with those that have one, and says so. Else the reason why there may be a cheaper one comes first of all, with what it could save at most. All of it holds by the planner's averages.
   const left=[...new Set([...plan.leftOut,...(o.runes||[]).filter(n=>priceSource(n)==="guess")])].sort(), open=planOpen(plan), cheapest=!open && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length;
   const title=!cheapest?"Best plan found for this craft":left.length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft";
-  if(open) warn.unshift(`<b>⚠ Not proven to be the cheapest.</b> ${open.why.join(" ")} <b>${open.most}</b>`);
+  if(open) warn.unshift(`<b>⚠ Not proven to be the cheapest.</b> ${open.why.join(" ")} <b id="planmost">${open.most}</b>`);
   else if(cheapest) warn.unshift("<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.");
   if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
   // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)

@@ -1142,7 +1142,7 @@ async function planWithSim(ctx){
   const controller=new AbortController(), request=++planRun, began=Date.now(), gone=()=>request!==planRun||controller.signal.aborted;
   activeSimulation=controller; STRAT=null; SIMRES=null; AUTOSIM=null; dropPlan(); resetLedger();
   out.style.display="block";
-  out.innerHTML=`<div class="simbox"><h4>Working out the cheapest plan…</h4><p id="simprogress">Checking what this craft can use.</p><p class="legend"><b id="simtime">0:00</b> so far. A big craft can take minutes. You get one plan, when it's done.</p><button class="btn sm ghost" id="stopsim" title="Ends the search and shows the best plan it has found so far. The plan says that the search wasn't finished.">⏹ Stop</button></div>`;
+  out.innerHTML=`<div class="simbox"><h4>Working out the cheapest plan…</h4><p id="simprogress">Checking what this craft can use.</p><p class="legend"><b id="simtime">0:00</b> so far. A big craft can take minutes. You get one plan, when it's done. Stop shows the best one found so far.</p><button class="btn sm ghost" id="stopsim" title="Ends the search and shows the best plan it has found so far. The plan says that the search wasn't finished.">⏹ Stop</button></div>`;
   const say=(id,text)=>{ const node=$(id); if(node && !gone()) node.textContent=text; }, ticking=setInterval(()=>say("#simtime",clockText(Date.now()-began)),1000);
   // (The older fixed recipes are tested beside the search. Stopping ends that too: what is there of them by then is left out.)
   const strategies=new AbortController(); controller.signal.addEventListener("abort",()=>{ strategies.abort(); clearInterval(ticking); },{once:true});
@@ -1180,12 +1180,13 @@ async function planWithSim(ctx){
     console.error("auto-simulation failed",e);
   }finally{clearInterval(ticking); if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}
 }
-// The plan is played on in the background. When that says that it costs something else, the page shows what it really costs.
+// The plan is played on in the background. When that says that it costs something else, the page shows what it really costs, and says that it has corrected it.
 async function showChecked(solved){
   let got=null; try{ got=await solved.checked; }catch(e){ return; } if(!got || solved!==SOLVED) return;
-  const cost=$("#plancost"), check=$("#plancheck"), was=solved.plan.expected; if(got.cost!=null){ solved.plan.expected=got.cost; if(cost) cost.textContent=costDisp(got.cost); }
-  if(check) check.textContent=got.cost!=null?`Corrected from ${costDisp(was)}: played ${got.tries.toLocaleString("en-US")} times on full items, the plan costs ${costDisp(got.cost)} on average, give or take ${costDisp(2*got.margin*solved.plan.calculated)}.`
-    :`Checked by playing it ${got.tries.toLocaleString("en-US")} times on full items: the cost holds, give or take ${costDisp(2*got.margin*solved.plan.calculated)}.`;
+  const cost=$("#plancost"), check=$("#plancheck"), most=$("#planmost"), was=solved.plan.expected, played=got.tries.toLocaleString("en-US");
+  if(got.cost!=null){ solved.plan.expected=got.cost; if(cost) cost.textContent=costDisp(got.cost); const open=most&&planOpen(solved.plan); if(open) most.textContent=open.most;
+    if(check) check.innerHTML=`<b>⚠ Corrected from ${costDisp(was)}.</b> Played ${played} times on full items, this plan costs ${costDisp(got.cost)} on average, give or take ${costDisp(2*got.margin*solved.plan.calculated)}. The steps stay the same; the costs on the cards are still the planner's own.`; }
+  else if(check) check.textContent=`Checked by playing it ${played} times on full items: the cost holds, give or take ${costDisp(2*got.margin*solved.plan.calculated)}.`;
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
   if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;

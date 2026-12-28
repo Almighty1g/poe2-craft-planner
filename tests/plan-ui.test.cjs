@@ -36,7 +36,7 @@ function fixture() {
     set(value) {
       markup = value;
       controls = {};
-      for (const id of ['stopsim', 'simprogress', 'simtime', 'plancost', 'plancheck']) if (value.includes(`id="${id}"`)) controls['#' + id] = node(id);
+      for (const id of ['stopsim', 'simprogress', 'simtime', 'plancost', 'plancheck', 'planmost']) if (value.includes(`id="${id}"`)) controls['#' + id] = node(id);
     }
   });
   let context;
@@ -131,7 +131,7 @@ function searching(more = {}, ctx = {}) {
 
 test('while the search runs the page says what it works on and for how long, and shows no plan; then it shows one', async () => {
   let now = 0; const {h, searches, solved, pending, later} = searching({Date: {now: () => now}}), said = () => h.control('#simprogress').textContent;
-  assert.match(h.out.innerHTML, /Working out the cheapest plan….*<b id="simtime">0:00<\/b> so far\. A big craft can take minutes\. You get one plan, when it's done\..*id="stopsim"/s); assert.doesNotMatch(h.out.innerHTML, /longer/i);
+  assert.match(h.out.innerHTML, /Working out the cheapest plan….*<b id="simtime">0:00<\/b> so far\. A big craft can take minutes\. You get one plan, when it's done\. Stop shows the best one found so far\..*id="stopsim"/s); assert.doesNotMatch(h.out.innerHTML, /longer/i);
   searches[0].told({what: 'list', done: 1200}); assert.equal(said(), 'list 1200'); now = 83400; h.tick(); assert.equal(h.control('#simtime').textContent, '1:23'); now = 3605000; h.tick(); assert.equal(h.control('#simtime').textContent, '60:05');
   // The older recipes are ready long before. They are no answer either.
   h.requests[0].resolve(result()); await later(); assert.equal(h.renders.length, 0); assert.match(h.out.innerHTML, /id="stopsim"/); searches[0].told({what: 'solve', done: 7}); assert.equal(said(), 'solve 7');
@@ -154,9 +154,11 @@ test('Stop ends the search and shows what it had in hand, once, whether or not t
 });
 
 test('the plan is played on behind the answer, and the page shows what it really costs when that is something else', async () => {
-  const run = async got => { const {h, searches, solved, pending, later} = searching({renderPlan: () => { h.out.innerHTML = '<b id="plancost">100 ex</b><span id="plancheck">Checked by playing it 300 times</span>'; }}), answer = solved(); let give; answer.checked = new Promise(done => { give = done; }); h.requests[0].resolve(result()); searches[0].resolve(answer); await pending; assert.equal(h.control('#plancost').textContent, ''); if (got === 'gone') h.UI.planWithSim({name: 'next', runes: null, recipe: {}}); give(got === 'gone' ? {tries: 9, margin: 0.1, cost: 5} : got); await later(); return {h, answer}; };
+  const run = async got => { const {h, searches, solved, pending, later} = searching({renderPlan: () => { h.out.innerHTML = '<b id="plancost">100 ex</b><span id="plancheck">Checked by playing it 300 times</span><b id="planmost">At most 20% could be saved</b>'; }, planOpen: p => ({most: `At most ${Math.ceil(100 * (1 - 80 / p.expected))}%`})}), answer = solved(); let give; answer.checked = new Promise(done => { give = done; }); h.requests[0].resolve(result()); searches[0].resolve(answer); await pending; assert.equal(h.control('#plancost').textContent, ''); if (got === 'gone') h.UI.planWithSim({name: 'next', runes: null, recipe: {}}); give(got === 'gone' ? {tries: 9, margin: 0.1, cost: 5} : got); await later(); return {h, answer}; };
   const right = await run({tries: 12000, margin: 0.002, cost: null}); assert.equal(right.h.control('#plancost').textContent, ''); assert.equal(right.h.control('#plancheck').textContent, 'Checked by playing it 12,000 times on full items: the cost holds, give or take 0.4 ex.'); assert.equal(right.answer.plan.expected, 100);
-  const off = await run({tries: 8000, margin: 0.002, cost: 104}); assert.equal(off.h.control('#plancost').textContent, '104 ex'); assert.equal(off.h.control('#plancheck').textContent, 'Corrected from 100 ex: played 8,000 times on full items, the plan costs 104 ex on average, give or take 0.4 ex.'); assert.equal(off.answer.plan.expected, 104);
+  const off = await run({tries: 8000, margin: 0.002, cost: 104}); assert.equal(off.h.control('#plancost').textContent, '104 ex'); assert.equal(off.h.control('#plancheck').innerHTML, "<b>⚠ Corrected from 100 ex.</b> Played 8,000 times on full items, this plan costs 104 ex on average, give or take 0.4 ex. The steps stay the same; the costs on the cards are still the planner's own."); assert.equal(off.answer.plan.expected, 104);
+  // What a better plan could save goes by the new cost. Where the cost holds, that stays as it was.
+  assert.equal(off.h.control('#planmost').textContent, 'At most 24%'); assert.equal(right.h.control('#planmost').textContent, '');
   // Nothing to tell, or a plan that is no longer shown.
   assert.equal((await run(null)).h.control('#plancheck').textContent, ''); const gone = await run('gone'); assert.equal(gone.answer.plan.expected, 100); assert.equal(gone.answer.open, false);
 });
