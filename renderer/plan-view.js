@@ -325,7 +325,7 @@ function planCards(plan){
       cards.set("dead",{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:s.chance||0,toGo:s.toGo,results:[],merged:1,items:[s],lost:[...ways]}); continue; }
     // One Reforge turns every Forgemark. The engine takes them one by one; the items in between are never in a player's hand.
     if(s.kind==="reforge" && (p.fractured.length || p.others.prefix.fractured || p.others.suffix.fractured)) continue;
-    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.unrevealedWanted===false,p.abyssalMark||"",p.runes||[],p.marks||null,p.tiers||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
+    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.desecrated||[],p.pending>0,!!p.unrevealed,p.unrevealedWanted===false,p.abyssalMark||"",p.runes||[],p.marks||null,p.tiers||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
     const c=cards.get(key), w=s.chance||0;
     if(!c) cards.set(key,{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:w,toGo:s.toGo,results:s.results||[],merged:1,items:[s]});
     else {
@@ -342,7 +342,7 @@ function pvItem(c){
   if(p.rarity==="normal") return "A fresh Normal base"+runes;
   if(p.pending>0) return `${rarity} item, partway through an Orb of Alchemy`+runes;
   // (needsQuality: at a tier that has the value asked for only with the quality that the plan's catalysts add at the end.)
-  const mark=n=>escapeHTML(n)+(p.tiers&&p.tiers[n]?` (${p.tiers[n]})`:"")+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"")+((p.needsQuality||[]).includes(n)?p.quality?" (with the quality)":" (only with the quality still to add)":"");
+  const mark=n=>escapeHTML(n)+(p.tiers&&p.tiers[n]?` (${p.tiers[n]})`:"")+(p.fractured.includes(n)?" (fractured)":(p.desecrated||[]).includes(n)?" (desecrated)":p.crafted.includes(n)?" (crafted)":"")+((p.needsQuality||[]).includes(n)?p.quality?" (with the quality)":" (only with the quality still to add)":"");
   return `${rarity} item with ${p.on.length?pvJoin(p.on.map(mark)):"none of your mods"}${runes}`;
 }
 // The two ways to give an item up: a step of the player's, not a currency.
@@ -417,6 +417,13 @@ const PV_UNSURE={
   catalyst_quality:c=>`how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. The plan counts one for each 1%; guides say a catalyst adds 1 to 2%, so you may need fewer.`,
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
+// The same over a whole plan: every reason once, in the order of the cards. texts: the reasons; at: for every card the numbers of its reasons (from 1); cards: for every reason
+// the numbers of its cards (from 1). The plan says each reason once at its top, and a card only carries a mark with the numbers.
+function pvUnsureNotes(cards){
+  const texts=[], at=cards.map(c=>[...new Set(pvUnsure(c).map(text=>{ let k=texts.indexOf(text); if(k<0) k=texts.push(text)-1; return k+1; }))]);
+  return {texts,at,cards:texts.map((_,k)=>at.map((list,i)=>list.includes(k+1)?i+1:0).filter(Boolean))};
+}
+const pvNoteWords=list=>`note${list.length>1?"s":""} ${pvJoin(list.map(String))}`;
 // What can come out of the step on a card of one item, likeliest first. Results that read the same are told once, with their
 // chances together; one that leads back to the same item (a mod goes and its like comes) says so. (With Omen of Whittling the
 // reason has said what goes, so only what comes is left to tell.)
@@ -434,18 +441,39 @@ const pvOneResult=c=>c.merged===1 && !PV_AGAIN[c.kind] && c.results.length>0 && 
 // What tells the item on a card, next to its heading. (There is nothing to say of a fresh base.)
 const pvTell=c=>c.position.dead?(c.lost.length?`You get here when ${c.lost.length>4?"a mod you need is gone for good, or one you can't keep is fractured":c.lost.join(", or when ")}`:"")
   :c.position.pending>0||c.position.rarity==="normal"&&pvAlsoText(c)==="nothing else"?"":`Also on it: ${pvAlsoText(c)}`;
-function planCardHTML(c,n){
-  const line=(text,cls)=>text?`<p class="${cls||"why"}">${text}</p>`:"";
-  return `<div class="step"><div class="num">${n}</div><div><h4>${pvItem(c)}</h4>${line(pvTell(c)&&escapeHTML(pvTell(c))+".")}
-    <p><b>${escapeHTML(pvStep(c))}</b> <span class="price">${costDisp(c.price)}</span></p>${line(escapeHTML(pvWhy(c)))}${line(pvOneResult(c)?`Then: ${pvResults(c).map(escapeHTML).join(" · ")}`:"")}${
-    pvUnsure(c).map(text=>line(`<b>⚠ Not confirmed in game:</b> ${escapeHTML(text)}`,"unsure")).join("")}</div></div>`;
+// goal: the wanted mods by name (planGoal). A row of marks shows which of them are on the item, and the card carries that for the look-up.
+// notes: the numbers of the notes at the top of the plan that say what this step rests on (pvUnsureNotes). The card has a short mark for them, not the reasons again.
+function planCardHTML(c,n,goal=[],notes=pvUnsure(c).map((_,k)=>k+1)){
+  const line=(text,cls)=>text?`<p class="${cls||"why"}">${text}</p>`:"", dead=!!c.position.dead, on=goal.map((name,k)=>!dead&&c.position.on.includes(name)?k:-1).filter(k=>k>=0), rarity=dead?"dead":c.position.rarity;
+  return `<div class="step"><div class="num">${n}</div><div class="card is-${rarity}${PV_AGAIN[c.kind]?" over":""}" data-rarity="${rarity}" data-on="${on.join(" ")}"><div>${goal.length&&!dead?`<div class="pips" aria-hidden="true">${goal.map((_,k)=>`<i${on.includes(k)?' class="on"':""}></i>`).join("")}</div>`:""}<h4>${pvItem(c)}</h4>${line(pvTell(c)&&escapeHTML(pvTell(c))+".")}</div>
+    <div><p class="act"><b>${escapeHTML(pvStep(c))}</b> <span class="price">${costDisp(c.price)}</span></p>${line(escapeHTML(pvWhy(c)))}${line(pvOneResult(c)?`Then: ${pvResults(c).map(escapeHTML).join(" · ")}`:"")}${
+    notes.length?line(`<b>⚠ Not confirmed:</b> <button type="button" class="tonote linkish" data-n="${notes[0]}">${pvNoteWords(notes)} at the top</button>`,"unsure"):""}</div></div></div>`;
+}
+// The wanted mods, by the names that the plan's positions use.
+const planGoal=cards=>[...new Set(cards.filter(c=>!c.position.dead).flatMap(c=>[...c.position.on,...(c.position.missing||[]),...(c.position.blocked||[])]))].sort();
+// The look-up over the cards: what the item is and which of the wanted mods are on it. (The page shows and hides the cards by it.)
+function planLookupHTML(cards,goal){
+  const kinds=["normal","magic","rare"].filter(r=>cards.some(c=>!c.position.dead&&c.position.rarity===r)); if(cards.length<5||!goal.length) return "";
+  const pick=(name,value,label,type,more="")=>`<label><input type="${type}" name="${name}" value="${value}"${more}>${label}</label>`;
+  return `<fieldset class="lookup"><legend class="legend">Find your item</legend>${pick("lookrarity","","Any rarity","radio"," checked")}${kinds.map(r=>pick("lookrarity",r,pvBig(r),"radio")).join("")}<span class="gap"></span><span>It has:</span>${goal.map((name,k)=>pick("lookon",k,escapeHTML(name),"checkbox")).join("")}
+    <output id="lookupsays"></output><button type="button" class="btn sm ghost" id="lookupall" hidden>Show all cards</button></fieldset>`;
+}
+// What the plan does first. Its list begins with the item that the craft begins with (craft-solver.js, solverBranches), and it has one step for that.
+function planFirst(plan,cards){
+  const s=plan.steps[0], n=s&&s.step&&!s.done?cards.findIndex(c=>c.items.includes(s)):-1; if(n<0) return null;
+  return {card:cards[n],n:n+1};
+}
+// When to start over: the cards that say so. There is no rule behind it but the plan's own choice for each item, so only the cards are named.
+function planAgainHTML(cards){
+  const at=cards.map((c,k)=>PV_AGAIN[c.kind]?k+1:0).filter(Boolean), link=n=>`<button type="button" class="tocard linkish" data-n="${n}">${n}</button>`;
+  return !at.length?"None of the cards below says to start over.":at.length===1?`Start over when your item is the one on card ${link(at[0])}.`:at.length<=5?`Start over when your item is one of those on cards ${at.slice(0,-1).map(link).join(", ")} and ${link(at[at.length-1])}.`
+    :`Start over on ${at.length} of the ${cards.length} cards below. There's no simple rule for it: paste your item, or find its card.`;
 }
 // What an average craft uses up. The numbers are the plan's own (how many of each tool a finished craft uses on average,
 // starting over included), so the list always adds up to the plan's cost. The first base or item is not part of either.
 const PV_RARE=0.05;   // a tool that fewer than one craft in twenty needs is only named
 const PV_SOURCE={manual:["","your price"," ✏️"],live:["","live price",""],unit:["","the unit prices are measured in",""],
   builtin:[" na",`built-in estimate from ${FALLBACK_DATE}`," est."],guess:[" na","no price available: rough guess"," ?"],unknown:[" na","unknown source"," est."]};
-const PV_ICON={omen:"🃏",ess:"🟢",bone:"🦴",rune:"🔷",mark:"🔨",flux:"💧"};
 function planShoppingHTML(plan,basePrice,startPrice){
   const counts=Object.assign({},plan&&plan.expectedCounts), fresh=solverToolName(NEW_BASE), same=solverToolName(SAME_ITEM), bases=counts[fresh]||0, again=counts[same]||0;
   delete counts[fresh]; delete counts[same];
@@ -457,27 +485,38 @@ function planShoppingHTML(plan,basePrice,startPrice){
       const key=name===ORBS.exalt.n?"orb:exalt":tools.get(name)||"orb:", kind=key.split(":")[0], unit=unitPrice(name,kind), qty=Math.ceil(n-1e-9), [cls,why,mark]=PV_SOURCE[priceSource(name)]||PV_SOURCE.unknown;
       if(n<PV_RARE){ rare.push(name); continue; }
       stock+=unit*qty;
-      rows.push(`<label class="shopitem"><input type="checkbox"><span class="qty">×${qty.toLocaleString()}</span><span>${PV_ICON[kind]||(ORBS[key.slice(4)]||{}).e||"•"} ${escapeHTML(name)}</span><span class="price${cls}" title="${why}">≈ ${costDisp(unit*qty)}${mark}</span></label>`);
+      rows.push(`<label class="shopitem"><input type="checkbox"><span class="qty">×${qty.toLocaleString()}</span><span>${escapeHTML(name)}</span><span class="price${cls}" title="${why}">≈ ${costDisp(unit*qty)}${mark}</span></label>`);
     }
     const found=(plan.steps[0].position||{}).rarity!=="normal", lots=[];      // the craft starts from an item, not from a fresh base
     const lot=(n,what,price,first)=>lots.push(`About <b>${(Math.ceil(n-1e-9)+(first?1:0)).toLocaleString()}</b> ${what}${first?", counting the first. After the first":""}: ≈ ${costDisp(price*n)} at your price of ${costDisp(price)} each.`);
     if(again>0) lot(again,"items like the one you start with",startPrice,true);
     if(bases>0) lot(bases,found?"fresh bases":"bases in all",basePrice,!found);
-    const box=lots.length?`<div class="shoplist"><h4>🧱 Bases</h4>${lots.map(x=>`<p style="margin:0">${x}</p>`).join("")}</div>`:"";
-    return box+`<div class="shoplist"><h4>🛒 Shopping list <span style="color:var(--muted);font-weight:400">— rough amounts to stock before you start</span></h4>${rows.join("")}
+    const box=lots.length?`<div class="shoplist"><h4>Bases</h4>${lots.map(x=>`<p style="margin:0">${x}</p>`).join("")}</div>`:"";
+    return box+`<div class="shoplist"><h4>Shopping list <span class="legend">rough amounts, to have before you start</span></h4>${rows.join("")}
     ${rare.length?`<p class="legend" style="margin:8px 0 0"><b>Rarely needed</b> (fewer than 1 craft in 20): ${escapeHTML(pvJoin(rare))}.</p>`:""}
-    <div class="shoptotal">${lots.length?"Together with the bases":"In all"}: ≈ <b>${costDisp(plan.expected)}</b> <span style="color:var(--muted);font-size:12.5px">on average, the same as the plan's cost · buying the rounded-up amounts in this list ≈ ${costDisp(stock)}</span></div>
+    <div class="shoptotal">${lots.length?"Together with the bases":"In all"}: ≈ <b>${costDisp(plan.expected)}${escapeHTML(pvPlus(plan))}</b> <span class="legend"><span id="listsays">on average, the same as the plan's cost</span> · buying the rounded-up amounts in this list ≈ ${costDisp(stock)}</span></div>
     <p class="legend" style="margin-top:8px">Amounts are the average for one finished item, starting over included, rounded up. One craft can need far fewer or far more. ${priceSourceNote(used.map(([name])=>name))}</p></div>`;
   });
 }
 // The tools a plan had to do without, and the way to type a price for them.
-const pvSkipped=names=>names.length?`<p class="legend"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. Add one under My prices to include it. <button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p>`:"";
+const pvSkipped=names=>names.length?`<p class="legend planwarn"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. <button class="btn sm ghost typeprices" type="button">Type prices</button></p>`:"";
+// No reveal chance is typed, and a bone could give these wanted mods (plan.boneUntyped): the bone is a tool that was skipped, like one without a price.
+const PV_CHANCE_FIELD="🦴 Chance that one reveal offers a mod I want";
+const pvNoChance=plan=>(plan.boneUntyped||[]).length?`<p class="legend planwarn"><b>Skipped:</b> bones, because no reveal chance is typed${plan.boneUnpriced?" and no bone for this item has a price":""}. A bone could give ${escapeHTML(plan.boneUntyped.map(n=>`“${n}”`).join(" or "))}, and that could make this craft cheaper. To plan with bones, type your chance under the list of mods, at “${PV_CHANCE_FIELD}”${plan.boneUnpriced?", and what a bone costs under My prices":""}. <button class="btn sm ghost typechance" type="button">Type the chance</button>${plan.boneUnpriced?' <button class="btn sm ghost typeprices" type="button">Type prices</button>':""}</p>`:"";
+// A mod that only desecration gives is wanted and no reveal chance is typed (plan.conditional): the plan stops before the bone, and every cost says that the bone comes on top.
+const pvBoneFor=plan=>plan.desecration&&plan.desecration.target?`“${plan.desecration.target}”`:"your desecrated mod", pvPlus=plan=>plan&&plan.conditional?` + the bone for ${pvBoneFor(plan)}`:"";
+// Wanted mods that a bone might give and that this plan does not take from one (plan.boneOut): the ones still to get, by name. One that is on the item from the start and stays is not named.
+function pvBoneOut(plan){
+  const all=plan.boneOut||[]; if(!all.length) return "";
+  const had=((plan.steps&&plan.steps[0]||{}).position||{}).on||[], get=all.filter(x=>!had.includes(x.name));
+  return get.length?`Not taken from a bone in this plan: ${pvJoin(get.map(x=>`“${escapeHTML(x.name)}” (${x.why==="value"?"you asked for it by value, and which tier a reveal gives is not known":"you kept the bone for another mod"})`))}. A craft that takes ${get.length>1?"one of them":"it"} from a bone could cost less.`
+    :"You kept the bone for one mod, so this plan never uses it to bring back a mod that is on your item. A craft that does could cost less.";
+}
 const pvBytes=n=>n>=2**30?`${(n/2**30).toFixed(1).replace(/\.0$/,"")} GB`:`${Math.round(n/2**20)} MB`;
-// Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one}, or null where the plan is proven the cheapest.
+// Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one, stopped: one or none}, or null where the plan is proven the cheapest.
 function planOpen(plan){
   if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
   const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":"",plan.fluxes===false?"Fluxes":plan.fluxes==="few"?"every use of the Fluxes":""].filter(Boolean);
-  if(plan.stopped) why.push("You stopped the search before it was done. This is the best plan it had found.");
   if(large.length) why.push(`The search had no ${short} for ${pvJoin(large)}.`);
   if(w.tooLarge) why.push(`${omen} wasn't tried: the search had no ${short} for it.`);
   if(w.linesOf) why.push(`For ${omen} the plan only tells ${w.lines} of the ${w.linesOf} levels of your mods apart, so it uses the omen less than it could.`);
@@ -489,7 +528,11 @@ function planOpen(plan){
   // so a plan with more could cost less; cheapestWithinMarks: nothing else stands against this plan.)
   // (marksUntried: marks that the rules also allow on a wanted mod, which the search does not try; cheapestButForMarks: nothing else stands against this plan.)
   const marks=plan.marksLimited || plan.marksUntried;
-  if(!why.length && !plan.otherwiseCheapest && !(marks && (plan.cheapestWithinMarks || plan.cheapestButForMarks || !(w.refused || w.searched)))) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
+  // (boneOpen: a bone is in the craft and the plan is not proven: the search takes one mod per reveal and no bone without a Necromancy omen, and the lower limit counts on both.
+  // boneOut: pvBoneOut.)
+  if(plan.boneOpen) why.push("The plan counts on one mod per reveal and never uses a bone without a Necromancy omen; a craft that gains from either could cost less.");
+  if(pvBoneOut(plan)) why.push(pvBoneOut(plan));
+  if(!why.length && !plan.stopped && !plan.otherwiseCheapest && !(marks && (plan.cheapestWithinMarks || plan.cheapestButForMarks || !(w.refused || w.searched)))) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
   if(plan.marksLimited){ const n=plan.marksLimited===1?"one Forgemark":`${["","one","two","three","four","five"][plan.marksLimited]||plan.marksLimited} Forgemarks`;
     why.push(`The game sets no limit on the Forgemarks an item can carry. ${plan.marksAsked?`This search was asked to put ${n} on an item at most`:`The search had no ${short} for more than ${n} on one item`}, and a craft with more of them on one item could cost less.`); }
   if(plan.marksUntried) why.push(`The planner doesn't yet try putting a ${plan.marksUntried.join(" or a ")} on a mod you want to keep. The rules allow it, and it could make the craft cheaper.`);
@@ -498,15 +541,16 @@ function planOpen(plan){
   // (Of the cost shown, or of what the plan costs by the averages of the limit, whichever is more: that is its own number, calculated, or sameCost where that one goes by other averages. A plan with a mark
   // in it costs something else where the Reforge does: no share then.)
   const save=least>0?1-least/Math.max(expected,plan.proved?plan.sameCost||plan.calculated||0:0):null, most=least>0 && plan.marksUsed?`No plan costs less than ${costDisp(least)}, by the planner's averages.`:save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
-  return {why,most};
+  return {why,most,stopped:plan.stopped?"You stopped the search before it was done. This is the best plan it had found.":""};
 }
 // The heading, and the line that says what it rests on (proved: the better limit is there, planProveWork. Then the line says that the check has finished, for it can change both).
 // (Omen of Catalysing Exaltation is no step of the search, whatever the search has proven of the others.)
 function planClaim(plan,left){ const said=planClaimed(plan,left); if(plan.catalysing) said.claim=[said.claim,CATALYSING_NOTE].filter(Boolean).join(" "); return said; }
 function planClaimed(plan,left){
   const open=planOpen(plan), cheapest=!open && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length, done=plan.proved?"The check in the background has finished":"";
-  return {title:!cheapest?"Best plan found for this craft":left.length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft",
-    claim:open?`<b>⚠ Not proven to be the cheapest.</b> ${open.why.join(" ")} <b id="planmost">${open.most}</b>${done&&` ${done}.`}`
+  // (A bone that was skipped because no reveal chance is typed is a tool that was skipped, like one without a price: plan.boneUntyped.)
+  return {title:!cheapest?"Best plan found for this craft":left.length||(plan.boneUntyped||[]).length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft",
+    claim:open?`<b class="care">⚠ Not proven to be the cheapest.</b> ${open.stopped&&open.stopped+" "}<b id="planmost">${open.most}</b>${done&&` ${done}.`}${open.why.length?`<details><summary>Why it isn't proven</summary> ${open.why.join(" ")}</details>`:""}`
       :cheapest?`${done&&`<b>${done}: no plan is cheaper${plan.marksUntried?", with a Forgemark on a mod you want or without":""}.</b> `}<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.`:""};
 }
 const planLeft=(plan,runes)=>[...new Set([...plan.leftOut,...(runes||[]).filter(n=>priceSource(n)==="guess")])].sort();
@@ -518,37 +562,53 @@ function planViewHTML(view,options){
   const bought=Number.isFinite(o.startPrice);
   const cards=planCards(plan), done=planStop(plan), spread=sim&&sim.completed&&sim.allFinished&&sim.standardError>0?2*sim.standardError:null, verdict=(view.check||{}).verdict;
   const check=!sim||!sim.completed?"Not played out.":sim.allFinished
-    ?`Checked by playing it ${sim.completed} times: ${costDisp(sim.mean)} on average${spread?`, give or take ${costDisp(spread)}`:""}.${verdict==="within-chance"?" That is a bit off the plan's number, but no more than luck explains.":""}`
+    ?`Checked by playing it ${sim.completed===1?"once":sim.completed+" times"}: ${costDisp(sim.mean)} on average${spread?`, give or take ${costDisp(spread)}`:""}.${verdict==="within-chance"?" That is a bit off the plan's number, but no more than luck explains.":""}`
     :`Playing it out ran out of time (${sim.completed} of ${sim.trials} finished), so that check is incomplete.`;
-  const warn=[], unsure=cards.filter(c=>c.unsure.length).length;
-  if(verdict==="differs"||verdict==="unsound") warn.push(`<b>⚠ The check doesn't fit:</b> ${escapeHTML(view.check.note)}`);
-  if(plan.oddsBasis==="placeholder") warn.push("<b>⚠ The odds for this base aren't known.</b> Use the steps, not the costs.");
-  if(unsure) warn.push(`<b>⚠ Not confirmed in game:</b> ${unsure} of the ${cards.length} cards below ${unsure>1?"rest":"rests"} on something nobody has confirmed. ${unsure>1?"Each of them says":"It says"} what.`);
-  if(plan.guessedPrices.length) warn.push(`<b>⚠ Rests on a guess:</b> no price for ${escapeHTML(pvJoin(plan.guessedPrices))}.`);
-  if(plan.builtinPrices.length) warn.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
+  const warn=[], money=[], tips=[], unsure=cards.filter(c=>c.unsure.length).length, goal=planGoal(cards), first=planFirst(plan,cards);
+  // money: what changes how the cost is to be read. It stands right under the cost. warn: the rest that has to be known before the first step.
+  if(verdict==="differs"||verdict==="unsound") money.push(`<b>⚠ The check doesn't fit:</b> ${escapeHTML(view.check.note)}`);
+  if(plan.oddsBasis==="placeholder") money.push("<b>⚠ The odds for this base aren't known.</b> Use the steps, not the costs.");
+  if(plan.guessedPrices.length) money.push(`<b>⚠ Rests on a guess:</b> no price for ${escapeHTML(pvJoin(plan.guessedPrices))}.`);
+  if(plan.builtinPrices.length) money.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
   const thin=sim&&sim.completed?thinPrices(sim.counts):[];
-  if(thin.length) warn.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
+  if(thin.length) money.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
+  if(plan.conditional) money.push(`<b>⚠ The bone for ${escapeHTML(pvBoneFor(plan))} isn't in this cost.</b> The planner has no chance for the reveal. Type yours under the list of mods, at “${PV_CHANCE_FIELD}”, and the plan includes the bone. <button class="btn sm ghost typechance" type="button">Type the chance</button>`);
   // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Where tools were skipped for want of a price, it is the cheapest
-  // with those that have one, and says so. Else the reason why there may be a cheaper one comes first of all, with what it could save at most. All of it holds by the planner's averages.
+  // with those that have one, and says so. Else the page says that it isn't proven, with what a better plan could save at most; the reasons are folded. All of it holds by the planner's averages.
   const left=planLeft(plan,o.runes), {title,claim}=planClaim(plan,left);
-  if(claim) warn.unshift(`<span id="planclaim">${claim}</span>`);
-  if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
+  // What nobody has confirmed in the game: every reason once, here, with its number and its cards. A card has only a mark with the number.
+  const notes=pvUnsureNotes(cards), tocard=n=>`<button type="button" class="tocard linkish" data-n="${n}">${n}</button>`;
+  notes.texts.forEach((reason,k)=>{ const on=notes.cards[k]; warn.push(`<span class="unsurenote" id="unsure${k+1}" tabindex="-1"><b>⚠ Not confirmed in game:</b> ${escapeHTML(reason)} <span class="where">This is note ${k+1}, for ${on.length>6?`${on.length} of the ${cards.length} cards below`:`card${on.length>1?"s":""} ${pvJoin(on.map(tocard))}`}.</span></span>`); });
   // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)
   const des=plan.desecration, has=name=>plan.tools.includes(name);
-  if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note:`your desecrated mod is in this plan, at the chance you typed: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
+  // (des.any: the bone may give any of these ordinary wanted mods, craft-engine.js, boneCandidates. The plan uses it where that is cheaper, so it can do without.)
+  // (Named: the ones still to get. One that is on the item from the start and stays could come back from a bone if it were lost, and is not named.)
+  const boned=plan.steps.some(s=>s.kind==="desecrate"), pct=des&&des.inPlan?+(100*des.chance).toFixed(2):0, had=((plan.steps[0]||{}).position||{}).on||[], toGet=des&&des.any?des.any.filter(n=>!had.includes(n)):[], gives=toGet.length?toGet:des&&des.any||[], many=gives.length>1;
+  if(des&&des.inPlan&&des.any) warn.push(`<b>🦴 Bones:</b> ${escapeHTML(!boned?`this plan uses no bone. At your chance of ${pct}% for a reveal, the other ways cost less by the planner's averages.`
+    :`a bone is in this plan, at the chance you typed: ${pct}% that one reveal offers ${many?"the mod you want that rolls most often":"the mod you want"}. That number is yours, not the game's. The bone can give ${gives.map(n=>`“${n}”`).join(" or ")}.`
+    // (What the plan counts on for one that rolls less often than the easiest one: craft-solver.js, solverBoneCounts.)
+    +solverBoneCounts(des)
+    +(many?" With two or more of them missing the plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.":"")
+    // (What a try costs is said where the bone is for one mod alone: with several the side differs, and the cards have each price.)
+    +(des.any.length===1&&des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
+  else if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note:`your desecrated mod is in this plan, at the chance you typed: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
     +(des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
-  if(cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))) warn.push("<b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.");
-  if(o.finish){ if(!bought) warn.push("<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item."); }
-  else if(!hasBase) warn.push("<b>Tip:</b> type what a new base costs, next to the prices above. Starting over is often much cheaper than fixing a bad item.");
+  const levels=cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))?'<p class="legend planwarn"><b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.</p>':"";
+  if(o.finish){ if(!bought) tips.push('<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typestart">Type that price</button>'); }
+  else if(!hasBase) tips.push('<b>Tip:</b> type what a new base costs. Starting over is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typebase">Type that price</button>');
+  const small=list=>list.map(w=>`<p class="legend planwarn">${w}</p>`).join("");
   return `<div class="simbox planview"><h4><span id="plantitle">${title}</span></h4>
-    <div class="simgrid"><div class="simstat hl"><b id="plancost">${costDisp(plan.expected)}</b><span>average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span></div></div>
-    ${pvSkipped(left)}<p class="legend"><span id="plancheck">${check}</span> Any one craft can cost much less or much more.</p>
-    ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
-    <p class="legend planwarn"><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))}</p>${perfectFluxNote(plan,o.skillLevel)&&`<p class="legend planwarn">${escapeHTML(perfectFluxNote(plan,o.skillLevel))}</p>`}
-    ${o.ask?askBoxHTML():""}<p style="margin:14px 0 0"><b>${o.ask?"Or go by the cards: after":"After"} every step, look at your item, find the card that matches, and do what it says.</b></p>
-    ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
+    <div class="planhead"><div class="lead"><b id="plancost">${costDisp(plan.expected)}</b>${pvPlus(plan)&&`<b id="planplus">${escapeHTML(pvPlus(plan))}</b>`}<span class="leadname">average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span>
+      ${pvSkipped(left)}${pvNoChance(plan)}${small(money).replace(/planwarn"/g,'planwarn money"')}${claim?`<div class="legend planwarn" id="planclaim">${claim}</div>`:""}<p class="legend"><span id="plancheck">${check}</span> Any one craft can cost much less or much more.</p><div class="legend" id="plannews" role="status">${view.checked?"Still checking this plan in the background.":""}</div></div>
+    <div class="leads"><div class="lead now"><span class="leadname">Do this first</span>${first?`<p class="step-do">${escapeHTML(pvStep(first.card))} <span class="price">${costDisp(first.card.price)}</span></p><p>${pvItem(first.card)}.${first.card.unsure.length?` This step is not confirmed in game: <button type="button" class="tonote linkish" data-n="${notes.at[first.n-1][0]}">${pvNoteWords(notes.at[first.n-1])} below</button> ${notes.at[first.n-1].length>1?"say":"says"} why.`:""}</p>`:"<p>Find your item among the cards below.</p>"}</div>
+    <div class="lead"><p><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))} Then stop.</p>${perfectFluxNote(plan,o.skillLevel)&&`<p>${escapeHTML(perfectFluxNote(plan,o.skillLevel))}</p>`}<p>${planAgainHTML(cards)}</p>${small(tips)}</div></div></div>
+    ${warn.length?`<div class="careful">${small(warn)}</div>`:""}
+    ${o.ask?askBoxHTML():""}<p style="margin:18px 0 0"><b>${o.ask?"Or go by the cards: after":"After"} every step, look at your item, find the card that matches, and do what it says.</b></p>${levels}
+    ${planLookupHTML(cards,goal)}
+    ${cards.map((c,i)=>planCardHTML(c,i+1,goal,notes.at[i])).join("")}
     <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
-    <ul class="legend notes">${plan.caveats.map(x=>`<li>${x===plan.marksNote?`<span id="planmarks">${escapeHTML(x)}</span>`:escapeHTML(x)}</li>`).join("")}</ul></div>`;
+    ${o.ask?'<div class="askjump"><button type="button" class="btn sm">Paste your item</button><span class="legend">Copy it in the game (Ctrl+C), then press Ctrl+V here. You get the next step.</span></div>':""}
+    <details class="rests"><summary>What this plan counts on: odds, averages and sources (${plan.caveats.length})</summary><ul class="legend notes">${plan.caveats.map(x=>`<li>${x===plan.marksNote?`<span id="planmarks">${escapeHTML(x)}</span>`:escapeHTML(x)}</li>`).join("")}</ul></details></div>`;
 }
 // ---------- a value asked for on the page ("96 or more", craft-engine.js: wantValue) ----------
 // The wanted modifiers as the checks before a search see them: one that is asked for by value at the worst tier that has the value
@@ -605,24 +665,24 @@ function valueProblem(C,fits){
 // No plan. Where a price is all that is missing the page says which one. A craft that was too much for the search is said to be that, with
 // what the player can do about it (recipe: a tested one follows below), and so is a search that was stopped before it had a plan. For the rest it has the engine's words.
 function planNoneHTML(view,recipe){
-  const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview"><h4>${title}</h4><p>${text}</p>`, below=recipe?"<p>Or use the recipe below. It was tested for this craft, but it can cost more than a plan would.</p>":"";
+  const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview planoutcome"><h4>${title}</h4><p>${text}</p>`, below=recipe?"<p>Or use the recipe below. It was tested for this craft, but it can cost more than a plan would.</p>":"";
   if(plan.detail==="needs_a_rune_without_a_price") return box("Your picks need a rune",`They only fit on one item with a rune in it, and there's no price for ${escapeHTML(pvJoin(left))}. Type what ${left.length>1?"they cost":"it costs"} under My prices and the plan will include ${left.length>1?"them":"it"}.`)
-    +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+    +'<p><button class="btn sm ghost typeprices" type="button">Type prices</button></p></div>';
   // A mod that was asked for by value (craft-engine.js, wantValue): only quality makes it that large here and the catalysts have no price; or
   // nothing makes it that large.
   if(plan.detail==="needs_quality_without_a_price") return box("Your value needs catalysts",`Only quality makes that mod as large as you asked for on this item, and there's no price for ${escapeHTML(pvJoin(left))}. Type what it costs under My prices and the plan will include it.`)
-    +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+    +'<p><button class="btn sm ghost typeprices" type="button">Type prices</button></p></div>';
   // A Bloodforged mod comes from its vial alone (craft-engine.js, Bloodvials), and nobody publishes a price for the vials.
   if(plan.detail==="needs_a_bloodvial_without_a_price") return box("Your pick needs a Bloodvial",`Only ${escapeHTML(pvJoin(left).replace(/ and (?=[^,]*$)/," or "))} gives that Bloodforged mod, and there's no price for ${left.length>1?"either":"it"}: no price list has the Bloodvials. Type what ${left.length>1?"one of them":"it"} costs under My prices and the plan will include it.`)
-    +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+    +'<p><button class="btn sm ghost typeprices" type="button">Type prices</button></p></div>';
   if(plan.detail==="bloodvial_needs_item_level") return box("A Bloodvial needs item level 65","A Bloodforged mod has modifier level 65, so the planner uses a Bloodvial only on an item of level 65 or higher.")+"</div>";
   // (With a price for a fresh base the search has tried one: it never makes a mod again that has to be fractured, so a fractured mod that
   // is kept leaves it without a plan. As picks for a new item the same mods are a craft it can plan.)
   if(plan.detail==="bloodvial_not_on_a_fractured_item"){ const tried=plan.reason==="no-certain-plan";
     return box("This item can't take a Bloodvial","It has a fractured mod, and an item with a fractured mod takes no mark (the game's glossary says so of Forgemarks, and that Bloodmarks behave the same). "
       +(tried?"A fresh base doesn't help either: the planner can't make the fractured mod you keep a second time. To plan a new item with both, pick the mods under Custom Craft, where none of them has to be fractured."
-        :"Type what a fresh base costs, under “A new base costs” in the price bar, and the planner starts on a new one."))
-      +(tried?"":'<p><button class="btn sm ghost typebase" type="button">✏️ Type that price</button></p>')+"</div>"; }
+        :"Type what a fresh base costs, under “A new base costs” in Prices, and the planner starts on a new one."))
+      +(tried?"":'<p><button class="btn sm ghost typebase" type="button">Type that price</button></p>')+"</div>"; }
   if(plan.detail==="one_bloodforged_modifier_per_item") return box("One Bloodforged mod per item","Your item has a Bloodforged mod already. An item takes one Bloodmark, and none once it has a fractured mod, so it can't get a second one. Drop the one you picked.")+"</div>";
   if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring, 60% and 65% on those rings with that mod as well).")+"</div>";
   if(plan.reason==="stopped") return box("Stopped before there was a plan","The search hadn't found one yet. Press Generate to start it again.")+below+"</div>";
@@ -630,8 +690,8 @@ function planNoneHTML(view,recipe){
   // mod, to roll it again, there is one at times. So it says what it found, not that there is none.)
   if(plan.reason==="no-certain-plan" && (plan.detail==="needs_a_start_price" || plan.detail==="needs_a_base_price")){ const item=plan.detail==="needs_a_start_price";
     return box("The planner found no plan that is sure to finish",`Every way it tried can ${item?"take a mod off your item that can't be put back":"end on an item that can't be finished"}, and then the craft is stuck. There may be a way it doesn't try, for example ${OMENS.whittle.n} on a mod you want, to roll it again. `
-      +`It can make a plan when it knows what it costs to start again: type what ${item?"another item like yours":"a fresh base"} costs${item?", under “Another one like it costs” above your mods":", under “A new base costs” in the price bar"}. It will then plan with buying ${item?"another one":"a new base"} when a step goes wrong.${left.length?" Or a tool that was left out for want of a price would do it without: see below.":""}`)
-      +`<p><button class="btn sm ghost ${item?"typestart":"typebase"}" type="button">✏️ Type that price</button></p>${pvSkipped(left)}</div>`; }
+      +`It can make a plan when it knows what it costs to start again: type what ${item?"another item like yours":"a fresh base"} costs${item?", under “Another one like it costs” above your mods":", under “A new base costs” in Prices"}. It will then plan with buying ${item?"another one":"a new base"} when a step goes wrong.${left.length?" Or a tool that was left out for want of a price would do it without: see below.":""}`)
+      +`<p><button class="btn sm ghost ${item?"typestart":"typebase"}" type="button">Type that price</button></p>${pvSkipped(left)}</div>`; }
   if(plan.reason==="search-limited"){
     const ways=[...(plan.detail==="memory"?["Close other programs and try again."]:[]),"Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks."];
     return box("No plan: this craft is too big",`It can lead to more different items than ${plan.detail==="memory"?"this PC has free memory for":"the planner can keep track of"}. That doesn't mean your item can't be made. You can:`)
@@ -642,10 +702,13 @@ function planNoneHTML(view,recipe){
 // The same cards as plain text, for the Copy steps button.
 function planText(plan,title){
   const bare=h=>h.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
-  const lines=[title,`Average cost: about ${costDisp(plan.expected)}. After every step, find the line that matches your item.`,""];
-  planCards(plan).forEach((c,i)=>{
+  const cards=planCards(plan), notes=pvUnsureNotes(cards);
+  const lines=[title,`Average cost: about ${costDisp(plan.expected)}${pvPlus(plan)}. After every step, find the line that matches your item.`,
+    ...(plan.conditional?["The bone is not in this cost: no reveal chance was typed, so the plan stops before it."]:[]),...((plan.boneUntyped||[]).length?[`Skipped: bones, because no reveal chance is typed${plan.boneUnpriced?" and no bone for this item has a price":""}. A bone could give ${plan.boneUntyped.map(n=>`“${n}”`).join(" or ")}.`]:[]),
+    ...notes.texts.map((reason,k)=>`Not confirmed in game (note ${k+1}): ${reason}`),""];
+  cards.forEach((c,i)=>{
     const why=pvWhy(c);
-    lines.push(`${i+1}. ${bare(pvItem(c))}${pvTell(c)&&` (${pvTell(c).replace(/^./,x=>x.toLowerCase())})`}: ${pvStep(c).replace(/^./,x=>x.toLowerCase())} (${costDisp(c.price)})`,...(why?["   "+why]:[]),...pvUnsure(c).map(text=>"   Not confirmed in game: "+text));
+    lines.push(`${i+1}. ${bare(pvItem(c))}${pvTell(c)&&` (${pvTell(c).replace(/^./,x=>x.toLowerCase())})`}: ${pvStep(c).replace(/^./,x=>x.toLowerCase())} (${costDisp(c.price)})`,...(why?["   "+why]:[]),...(notes.at[i].length?[`   Not confirmed: ${pvNoteWords(notes.at[i])} above`]:[]));
   });
   lines.push("",planStop(plan));
   return lines.join("\n");

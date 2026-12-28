@@ -437,13 +437,13 @@ test('the page works the order out after the tested strategies and shows its blo
   const html = fs.readFileSync(path.resolve(__dirname, '../renderer/index.html'), 'utf8');
   const a = html.indexOf("// The auto-simulator's verdict"), b = html.indexOf('/* ===================== LIVE PRICES', a);
   assert.ok(a >= 0 && b > a);
-  assert.match(html, /itemPreviewHTML\(lastBase,lastItemMods,[^\n]*\)\+planAnswerHTML\(html,/, 'the page draws its answer in one place (tests/plan-view.test.cjs)');
+  assert.match(html, /planAnswerHTML\(html,[^\n]*\n\s*itemPreviewHTML\(lastBase,lastItemMods,/, 'the page draws its answer in one place (tests/plan-view.test.cjs)');
   assert.ok(html.indexOf('<script src="craft-engine.js"></script>') < html.indexOf('<script src="craft-solver.js"></script>'), 'the solver is loaded after the engine');
   const view = fs.readFileSync(path.resolve(__dirname, '../renderer/plan-view.js'), 'utf8');
   const E = createEngine({extra: view + html.slice(a, b) + '\nglobalThis.PAGE={planWithSim,state:()=>({AUTOSIM,SOLVED})};'});
   market(E, 'BUILTIN_LIKE');
-  const shown = [], out = {style: {}, innerHTML: ''};
-  Object.assign(E.context, {out, $: () => null, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
+  const shown = [], out = {style: {}, innerHTML: '', scrollIntoView() {}};      // (the page goes to its answer: seeAnswer)
+  Object.assign(E.context, {out, $: sel => sel === '#pricebook' ? {contains: () => false} : null, document: {activeElement: null, addEventListener() {}}, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
     renderPlan: steps => { const s = E.context.PAGE.state(); shown.push({strategy: !!s.AUTOSIM, solved: s.SOLVED, steps}); }});
   await E.context.PAGE.planWithSim(ringCraft(E, {basePrice: 5}));
   assert.equal(shown.length, 1); assert.equal(shown[0].strategy, true);

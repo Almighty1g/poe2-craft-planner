@@ -40,7 +40,8 @@ function toolsOf(E, ledger, kind) {
 // For a Forgemark also the modifier that was chosen (item: the checker's item; modId: the engine's id of the choice).
 const chosenOn = (item, modId) => modId == null ? null : item.mods.find(m => m.mark ? String(modId).startsWith('forgemark:' + m.mark + ':') : m.stranger ? m.n === modId : m.id === modId) || null;
 // For catalysts also the quality that the step is to bring the item to (quality).
-const optionsOf = (E, C, item, modId, quality) => { const wanted = E.craftDesWanted(C), tier = wanted && (Number.isInteger(wanted.tierIdx) ? wanted.tierIdx : wanted.ti || 0);
+// (want: the id of the wanted modifier that a reveal goes for, where a bone may give several: the engine's boneCandidates. With one, that one.)
+const optionsOf = (E, C, item, modId, quality, want) => { const cands = E.boneCandidates(C), wanted = (want != null ? cands.find(t => t.id === want) : cands.length === 1 ? cands[0] : null) || (C.desChance == null ? E.craftDesWanted(C) : null), tier = wanted && (Number.isInteger(wanted.tierIdx) ? wanted.tierIdx : wanted.ti || 0);
   // (ordinary: the wanted desecrated modifier is an ordinary modifier of the base, asked for through a bone.)
   return {league: C.league || 'challenge', start: itemOf(E, C, E.craftStart(C)), wanted: wanted ? {id: wanted.id, tier, ...(C.base.mods.some(x => x.id === wanted.id && x.des) ? {} : {ordinary: true})} : null, chosen: item ? chosenOn(item, modId) : null, ...(quality != null ? {quality} : {})}; };
 // A modifier as one word, the same for the engine's and the checker's: its id and tier, or which stand-in it is.
@@ -63,7 +64,7 @@ function replayTrial(E, C, trial) {
   start.forEach(p => found.push({step: -1, rule: 'start:' + p.rule, text: p.text}));
   trial.trace.forEach((step, i) => {
     // (For a mark the checker is told which modifier was chosen: the one the engine's step replaced.)
-    const tools = toolsOf(E, step.ledger, step.kind), verdict = checker.use(item, tools, optionsOf(E, C, item, step.kind === 'mark' && step.removed ? step.removed.id : null, step.kind === 'quality' ? step.state.quality.pct : null));
+    const tools = toolsOf(E, step.ledger, step.kind), verdict = checker.use(item, tools, optionsOf(E, C, item, step.kind === 'mark' && step.removed ? step.removed.id : null, step.kind === 'quality' ? step.state.quality.pct : null, step.want));
     const where = {step: i, kind: step.kind, tools};
     if (verdict.refused) found.push({...where, rule: verdict.rule, text: verdict.refused});
     else if (verdict.unsettled) found.push({...where, rule: 'unsettled:' + verdict.rule, text: verdict.unsettled});
@@ -87,7 +88,7 @@ function replayTrial(E, C, trial) {
 //   chances-differ            both allow it and disagree on the results or their chances
 function compareAction(E, C, st, action) {
   const item = itemOf(E, C, st), tools = toolsOf(E, action.ledger, action.kind);
-  const verdict = checker.use(item, tools, optionsOf(E, C, item, action.kind === 'mark' ? action.modId : null, action.kind === 'quality' ? action.to : null));
+  const verdict = checker.use(item, tools, optionsOf(E, C, item, action.kind === 'mark' ? action.modId : null, action.kind === 'quality' ? action.to : null, action.want));
   const league = C.league || 'challenge';
   const engineReason = Object.keys(action.ledger || {}).some(k => !E.toolAvailable(k, league)) ? 'tool_unavailable_in_league' : E.craftRefusal(C, st, action);
   const base = {tools, engineReason, rule: verdict.rule || null, text: verdict.refused || verdict.unsettled || null};

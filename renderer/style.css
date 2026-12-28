@@ -1,0 +1,276 @@
+/* The look of the planner. Everything ships with the app: no font, picture or script from outside.
+   One light burns: a rim of ember along the top edge of the thing you work on (the head of the page, and the cost with the first step of a
+   plan). Everything else is dark stone and stays quiet. Colour says one thing each, everywhere, and never alone:
+     white, blue and yellow (--normal, --magic, --rare)  how rare an item is, as in the game
+     ember (--ember)                                     the main action, and what the plan costs; nothing else
+     sand (--go)                                         what to do and what you chose: with a solid bar or a full frame
+     rose (--care)                                       read this before you trust it: with a broken bar, or the ⚠ of its text
+     red (--red)                                         this stops you: bold, in words
+     green (--good)                                      it is done, or it worked: with a tick
+     violet (--bone)                                     desecrated mods
+   (--gold, --gold2, --muted, --line, --txt, --green, --red: names that craft-engine.js uses in its own markup.) */
+:root{
+  color-scheme:dark;
+  --ground:#0b0908; --panel:#14110f; --raised:#1e1a17; --field:#0c0a09; --line:#3a322c; --edge:#857a6f;
+  --txt:#eee7dc; --muted:#b5aa9d; --ember:#ff9b45; --go:#e2cfae; --go-deep:#30281f; --care:#ff9fae; --care-deep:#2e191c; --good:#a3cc95; --bone:#c9b0f5; --red:#ff8a80;
+  --normal:#f3f1ea; --magic:#a3acff; --rare:#f1e06a;
+  --gold:var(--edge); --gold2:var(--txt); --green:var(--good); --blue:var(--magic); --purple:var(--bone);
+  --plate:"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;      /* (the same letters on Windows and on a Mac) */
+  --body:"Segoe UI",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;background:var(--ground);color:var(--txt);font:15px/1.5 var(--body);padding:18px 24px 40px}
+.wrap{max-width:1340px;margin:0 auto}
+h1,h3,h4,#plancost,.ip-name,.ip-base,.sidehead{font-family:var(--plate)}
+.num,.price,.qty,#plancost,.shoptotal{font-variant-numeric:lining-nums tabular-nums}
+h1{font-size:27px;line-height:1.15;margin:0;font-weight:400}
+h1 span{font:400 14px var(--body);color:var(--muted);margin-left:10px}
+h1 span span{margin:0}
+h3,h4{line-height:1.25;font-weight:700}
+a{color:var(--go)}
+code{background:var(--field);padding:1px 5px;border-radius:3px;font-size:13px}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+input,select,textarea,button{font:inherit}
+input[type=checkbox],input[type=radio]{accent-color:var(--go);width:17px;height:17px;margin:0;flex:none}
+select,.search,input[type=number],input[type=text]{background:var(--field);color:var(--txt);border:1px solid var(--edge);border-radius:4px;padding:7px 10px;max-width:100%}
+.search{width:100%}
+::placeholder{color:var(--muted);opacity:1}
+summary{cursor:pointer;color:var(--muted);width:fit-content}
+summary:hover{color:var(--txt)}
+.legend{font-size:14px;color:var(--muted)} .legend b{color:var(--txt)}
+
+.btn{background:var(--go);color:#1a130b;border:1px solid var(--go);border-radius:4px;padding:10px 20px;font-size:16px;font-weight:600;cursor:pointer}
+.btn:hover{background:#f3e4c9}
+#go{background:var(--ember);border-color:var(--ember)} #go:hover{background:#ffb26c}
+.btn.sm{padding:6px 12px;font-size:14.5px}
+.btn.ghost{background:var(--raised);color:var(--txt);border-color:var(--edge)}
+.btn.ghost:hover{background:#2f2823}
+.btn:disabled{opacity:.45;cursor:default}
+.linkish{background:none;border:0;padding:0;color:var(--go);text-decoration:underline;cursor:pointer}
+
+/* ---- head and tabs ---- */
+/* The rim: a circle of radius --bow whose top is --rise under the top of its box. Inside it is dark, on it white-hot, outside it cools.
+   It stands still: nothing here is drawn twice beside a running game. */
+.top,.planhead{--rim:radial-gradient(circle at 50% calc(var(--bow) + var(--rise)),transparent calc(var(--bow) - 16px),rgba(214,74,14,.34) calc(var(--bow) - 2px),#ffb457 calc(var(--bow) - 1px),#fff0cf var(--bow),#ffc061 calc(var(--bow) + 1.5px),rgba(255,122,28,.82) calc(var(--bow) + 4px),rgba(222,74,12,.42) calc(var(--bow) + 13px),rgba(150,38,6,.17) calc(var(--bow) + 32px),transparent calc(var(--bow) + 66px));}
+/* Glass: a thin light edge, a sheen from above, and what is behind it shows through. Only "Do this first" has real
+   blur, because the rim runs behind it; the answer and the cards of a plan (there can be sixty) are painted: no blur, no
+   shadow, and one colour of border all around, which is drawn much faster than two. */
+.planhead .lead.now,.asked.step{border:1px solid rgba(255,226,186,.34);border-top-color:rgba(255,240,216,.62);border-radius:14px;
+  background:linear-gradient(168deg,rgba(255,232,200,.13),rgba(255,232,200,.03) 46%),rgba(26,19,14,.58);
+  box-shadow:inset 0 1px 0 rgba(255,244,226,.16),0 10px 28px rgba(0,0,0,.42)}
+.planhead .lead.now{-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.step:has(>.card){margin-top:8px;border:1px solid #453b33;border-radius:12px;padding:10px 14px 5px 10px;gap:10px;
+  background:linear-gradient(174deg,rgba(255,234,206,.115),rgba(255,234,206,.03) 62%)}
+.step:has(>.card)>.num{flex-basis:22px}
+
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:10px 28px;position:relative;isolation:isolate;padding-bottom:44px;--bow:6100px;--rise:78px}
+.top::before,.top::after{content:"";position:absolute;pointer-events:none;bottom:0}
+.top::after{z-index:-2;left:0;right:0;height:38px;background:radial-gradient(circle at 50% calc(var(--bow) + 1px),var(--panel) var(--bow),transparent calc(var(--bow) + 1px))}
+.top::before{z-index:-1;left:-24px;right:-24px;height:115px;background:var(--rim);-webkit-mask:radial-gradient(ellipse 46% 150% at 47% 76%,#000 12%,rgba(0,0,0,.5) 48%,transparent);mask:radial-gradient(ellipse 46% 150% at 47% 76%,#000 12%,rgba(0,0,0,.5) 48%,transparent)}
+.tabs{display:flex;flex-wrap:wrap;gap:2px}
+.tab{background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:7px 13px 6px;font-size:15.5px;font-weight:600;cursor:pointer}
+.tab:hover{color:var(--txt)}
+.tab.active{color:var(--txt);border-bottom-color:var(--go)}
+.panel{background:var(--panel);border-radius:0 0 6px 6px;padding:18px 20px;margin-bottom:22px}
+#out{border-radius:6px;scroll-margin-top:8px;overflow-anchor:none}
+#updbar{background:var(--raised);border-left:4px solid var(--go);padding:9px 14px;margin:0 0 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#updbar .x{margin-left:auto;text-decoration:none;color:var(--txt);padding:2px 8px}
+/* What a paste did, and the way back. */
+#note{position:fixed;z-index:70;left:50%;bottom:104px;transform:translateX(-50%);width:max-content;max-width:min(620px,calc(100vw - 24px));background:var(--txt);color:#1a130b;border-radius:4px;padding:10px 14px;
+  display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#note .linkish{color:#6b3410;font-weight:600} #note :focus-visible{outline-color:#6b3410}
+
+/* ---- the way in ---- */
+.lbl{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
+.startrow{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:end}
+.basepick{flex:1 1 230px;max-width:340px} .basepick select{width:100%;font-size:17px}
+.ilvlrow{display:inline-flex;align-items:center;gap:8px;font-size:14.5px;color:var(--txt);min-width:0}
+.ilvlrow select{min-width:0}
+.ilvlrow input[type=number]{width:74px}
+#kindrow select{max-width:330px}
+#startrow{flex-wrap:wrap} #startrow #startprice{width:96px}
+#pasterow{margin-left:auto}
+.goalrow{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;margin-top:14px}
+#leftrow{cursor:pointer}
+.more{margin-top:12px} .more>div{display:flex;flex-direction:column;align-items:start;gap:10px;padding:10px 0 2px}
+/* The chance for a reveal shows on every base that takes bones: a bone may give any mod that is wanted (the page sets it, showDesRow).
+   The chance for a Bloodvial matters only for a mod from one: it shows when one is picked, or when something is typed. */
+.setup:not(:has([data-blood]>input:checked,[data-blood] select.rolesel option[value=add]:checked,#bloodchance:not(:placeholder-shown))) #bloodrow{display:none !important}
+#desrow,#bloodrow{background:repeating-linear-gradient(var(--care) 0 7px,transparent 7px 11px) 0 0/4px 100% no-repeat,var(--care-deep);padding:8px 12px 8px 16px;margin-top:12px;display:flex;flex-wrap:wrap;width:fit-content;max-width:100%}
+#desrow .deshelp{flex-basis:100%;margin-top:4px;max-width:70ch}
+#pastebox{margin-top:14px;background:var(--raised);padding:14px;border-radius:4px}
+#pasteitem{min-height:96px;font:13px/1.4 Consolas,ui-monospace,monospace}
+#pastemsg{color:var(--txt);margin:10px 0 0} #pastemsg:empty{display:none}
+#importreview{background:var(--raised);border-radius:4px;padding:12px 16px;margin-top:12px} #importreview p{margin:6px 0} #importreview ul{margin:6px 0 10px;padding:0;list-style:none} #importreview li{margin:3px 0;color:var(--txt);break-inside:avoid}
+#importreview select{max-width:100%}
+.setupgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:22px 30px;margin-top:18px}
+.finder{position:sticky;top:0;z-index:6;background:var(--panel);padding:8px 0}
+#modsearch{font-size:16px;padding:9px 12px}
+#nomods{margin:14px 0}
+#valuehelp{margin:4px 0 0}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:4px 26px;margin-top:8px;align-items:start}
+.modcol{display:flex;flex-direction:column;min-width:0;reading-flow:flex-visual}
+.modcol h3{margin:8px 0 6px;font-size:18px;order:-2} .modcol h3 span{font:400 14px var(--body)}
+.mod{display:flex;align-items:flex-start;gap:10px;padding:7px 10px;border-top:1px solid #29231f}
+.mod:hover{background:var(--raised)}
+.mod>input{margin-top:3px;cursor:pointer}
+.mod .mt{cursor:pointer;overflow-wrap:anywhere}
+.mod:has(>input:checked),.mod:has(select.rolesel):not(:has(select.rolesel option[value=none]:checked)){background:var(--go-deep);box-shadow:inset 3px 0 var(--go)}
+.mod:has(select.rolesel option[value=junk]:checked){background:repeating-linear-gradient(var(--care) 0 7px,transparent 7px 11px) 0 0/4px 100% no-repeat,var(--care-deep) !important;box-shadow:none !important}
+.mod:has(>input:checked) .mt,.mod.onitem .mt{font-weight:600}
+.mod.onitem{order:-1}
+.mod input,.mod select{scroll-margin:74px 0 150px}      /* (the keyboard never stops behind the search field or the bar) */
+.modbody{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;min-width:0;flex:1}
+.modbody>.mt{flex:1 1 200px}
+.best{color:var(--muted);font-size:14px;white-space:nowrap;margin-left:auto}
+.modbody>label:not(.mt),.finishrow label{font-size:14px}
+.modbody label:has(input[type=checkbox]),.finishrow label:has(input[type=checkbox]){align-items:center;gap:6px}
+.finishrow{display:flex;gap:7px 12px;flex-wrap:wrap;align-items:center}
+.finishrow label{display:inline-flex;align-items:center;gap:6px}
+select.tiersel,select.uptier,select.rolesel,input.minval{padding:4px 7px;font-size:14px;max-width:100%}
+.modbody>select.tiersel{flex:1 1 100%}
+input.minval{width:5.5em} .valhint{color:var(--muted)}
+/* A row says one thing until its mod is picked: tier, value and the rest come with the pick. */
+.mod:has(>input:not(:checked)) select.tiersel,.finishrow:has(select.rolesel option[value=none]:checked)>:not(select.rolesel),
+.mod:has(>input:checked) .best,.mod:has(select.rolesel):not(:has(select.rolesel option[value=none]:checked)) .best{display:none}
+.finishrow .uplab,.vallab,.mustlab,.bonelab,.finishrow .vallab,.finishrow .mustlab,.finishrow .bonelab{display:none}
+.finishrow:has(option[value=up]:checked) .uplab,.mod:has(>input:checked) .vallab,.finishrow:has(select.rolesel option[value=add]:checked) .vallab,.finishrow:has(select.rolesel option[value=up]:checked) .vallab,
+.partial .mod:has(>input:checked) .mustlab,.partial .finishrow:not(:has(select.rolesel option[value=none]:checked)) .mustlab,.mod:has(>input:checked) .bonelab,
+.finishrow:has(select.rolesel option[value=add]:checked) .bonelab,.finishrow:has(select.rolesel option[value=up]:checked) .bonelab{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 7px}
+/* "Desecrated" is a fact about a mod that is on the item: a mod to add has the choice in its place. */
+.finishrow:has(select.rolesel option[value=add]:checked) .factlab{display:none}
+.finishrow select.tiersel:has(option[value="-1"]:checked){border:2px solid var(--care)}
+.mod.byvalue:not(:has(.finishrow)) select.tiersel,.mod.byvalue .finishrow:has(select.rolesel option[value=add]:checked) select.tiersel,.mod.byvalue select.uptier{opacity:.6}
+.mod.conflict{background:none} .mod.conflict .mt,.mod.conflict .best{color:#978d82} .mod.conflict .mt::after{content:" (can't be with a mod you picked)";color:var(--care);font-size:14px}
+.pill,.despill{display:inline-block;font-size:13px;line-height:1.35;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:0 6px;margin-left:7px}
+.despill{color:var(--bone);border-color:#6b5a90}
+.t1tag{font-size:14px;color:var(--muted);flex:1 1 100%}
+
+/* What is picked, what is wrong, and the button: always in sight while the list is. */
+.pickbar{position:sticky;bottom:0;z-index:8;background:var(--raised);border-top:1px solid var(--edge);margin:18px -20px -18px;padding:12px 20px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+#picks{flex:1 1 380px;min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-height:104px;overflow:auto;padding:3px}
+#picks>span{color:var(--muted);margin-right:6px}
+.pick{background:var(--field);color:var(--txt);border:1px solid var(--edge);border-radius:3px;padding:3px 9px;font-size:14px;cursor:pointer;text-align:left}
+.pick:hover{border-color:var(--go)} .pick b{color:var(--go);font-weight:600} .pick.junk b{color:var(--care)}
+.warn{flex:1 1 100%;order:-1;color:var(--red);font-size:15px;font-weight:600} .warn:empty{display:none}
+
+/* ---- prices, saved crafts ---- */
+.side{min-width:0;display:flex;flex-direction:column;gap:16px}
+.sidehead{font-size:18px;margin:0 0 8px}
+.savebar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.savebar .search{flex:1 1 140px;width:auto;min-width:0} .savebar select{flex:1 1 90px;min-width:0}
+.pricebar label{flex:1 1 100%;font-size:14.5px}
+#baseprice{flex:1 1 90px;width:90px;min-width:0}
+#pricestatus,#basewarn{flex:1 1 100%;font-size:14px;color:var(--muted)}
+/* My prices lies over the page, so the plan it belongs to stays where it was. */
+#pricebook{position:fixed;z-index:50;top:0;right:0;bottom:0;width:min(470px,100vw);overflow:auto;background:var(--panel);border-left:2px solid var(--edge);box-shadow:-12px 0 36px rgba(0,0,0,.45);padding:16px 18px 30px}
+.bookhead{display:flex;justify-content:space-between;align-items:center;gap:12px} .bookhead h3{margin:0;font-size:20px}
+.pricegroup{margin:20px 0 4px;font-size:16px} .pricegroup.missing{color:var(--care)}
+.pricerow{display:grid;grid-template-columns:minmax(0,1fr) 92px 104px auto;gap:2px 8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.pricerow .pn{grid-column:1} .pricerow .pl{grid-column:1;grid-row:2;color:var(--muted);font-size:14px}
+.pricerow input,.pricerow select,.pricerow button{grid-row:1/3;width:100%;min-width:0}
+.pricerow .btn{padding:6px 9px}
+
+/* ---- the answer ---- */
+.sharebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.copymsg{color:var(--good)}
+.plangrid{display:grid;grid-template-columns:minmax(0,1fr);gap:22px 28px}
+.planmain,.planside{min-width:0}
+.simbox h4{margin:0 0 8px;font-size:18px}
+.planview>h4{font-size:26px;font-weight:400;margin:0 0 34px;position:relative;z-index:1}
+.planhead{display:grid;grid-template-columns:minmax(0,1fr);position:relative;isolation:isolate;--bow:5000px;--rise:68px}
+.planhead::before,.planhead::after{content:"";position:absolute;left:0;right:0;pointer-events:none}
+.planhead::after{z-index:-2;top:-22px;bottom:0;border-radius:0 0 6px 6px;background:radial-gradient(ellipse 38% 200px at 62% 0,rgba(214,78,18,.52),transparent),var(--raised);
+  -webkit-mask:radial-gradient(circle at 50% calc(var(--bow) + 1px),#000 var(--bow),transparent calc(var(--bow) + 1px));mask:radial-gradient(circle at 50% calc(var(--bow) + 1px),#000 var(--bow),transparent calc(var(--bow) + 1px))}
+.planhead::before{z-index:-1;top:-89px;height:89px;background:var(--rim);-webkit-mask:radial-gradient(ellipse 41% 150% at 59% 78%,#000 16%,rgba(0,0,0,.5) 50%,transparent);mask:radial-gradient(ellipse 41% 150% at 59% 78%,#000 16%,rgba(0,0,0,.5) 50%,transparent)}
+.planhead .lead{background:none}
+.lead{background:var(--raised);border-radius:4px;padding:14px 16px;min-width:0} .lead p{margin:4px 0 0} .lead>p:first-child{margin-top:0}
+.lead .step-do{font:700 21px/1.25 var(--plate);margin:2px 0 4px}
+.planhead .lead.now{margin:0 12px;padding:16px 18px} .planhead .lead.now .step-do{font-size:24px}
+.leadname{color:var(--muted);font-size:14px} .lead.now .leadname{color:var(--go)}
+#plancost{display:block;font-size:42px;font-weight:400;line-height:1.1;color:var(--ember)}
+#planplus{display:block;font-family:var(--plate);font-size:22px;font-weight:400;line-height:1.25;color:var(--ember);margin-top:2px}
+#plancost.changed{background:var(--txt);color:#1a130b;width:fit-content;padding:2px 10px;border-radius:3px}
+#plannews{min-height:22px} #plannews.changed{color:var(--txt);font-weight:600}
+.planwarn{margin:6px 0} .careful{background:repeating-linear-gradient(var(--care) 0 7px,transparent 7px 11px) 0 0/4px 100% no-repeat;padding-left:16px;margin:14px 0} .careful:empty{display:none}
+.careful .planwarn b:first-child,.money>b:first-child,b.care{color:var(--care) !important}
+.leads{display:grid;align-content:start} .leads .lead:last-child{height:100%}
+#planclaim details{margin-top:4px}
+.tocard,.tonote{font:inherit}
+.unsurenote:focus-visible{outline:2px solid var(--go);outline-offset:3px} .unsurenote .where{color:var(--muted)}
+.price{color:var(--go);white-space:nowrap;font-weight:400}
+/* Follow the plan with the item in hand. */
+.askbox{margin:16px 0;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:14px 16px;scroll-margin:12px}
+.askbox label{display:block;font-size:16px;margin-bottom:8px}
+#askitem{font:14px/1.4 Consolas,ui-monospace,monospace;resize:none}
+.askbox:has(.asked){background:radial-gradient(ellipse 40% 120px at 60% 100%,rgba(214,78,18,.5),transparent),var(--raised)} .asked.step{margin-top:12px;padding:14px 18px 10px} .asked.step h4{font-size:24px;margin:0 0 6px} .asked.step p{font-size:15px} .asked p{margin:0 0 6px} .asked-done h4{color:var(--good)} .asked-done h4::before{content:"✓ " / ""}
+.askoptions{display:flex;flex-wrap:wrap;gap:8px} .askoptions .btn{text-align:left}
+.askjump{position:sticky;bottom:0;z-index:5;background:var(--raised);border-top:1px solid var(--edge);padding:9px 14px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:10px}
+.askjump.near{visibility:hidden}
+/* Look your item up: the item on the left, what to do with it on the right. */
+.lookup{background:var(--raised);border-radius:4px;padding:10px 14px;margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border:0;min-width:0}
+.lookup label{display:inline-flex;gap:7px;align-items:center;border:1px solid var(--edge);border-radius:3px;padding:4px 10px;cursor:pointer;background:var(--field)}
+.lookup label:has(:checked){border-color:var(--go);background:var(--go-deep)}
+.lookup legend{float:left;width:100%;padding:0}
+.lookup .gap{flex-basis:100%;height:0}
+.lookup output{color:var(--muted)}
+.step{display:flex;gap:14px;padding:16px 0;border-top:1px solid var(--line)}
+.step .num{flex:0 0 26px;font-size:17px;color:var(--muted);text-align:right}
+.step h4{margin:0 0 4px;font-size:17px} .step p,.step-body{margin:0 0 6px} .step .why{color:var(--muted);font-size:14.5px}
+.step>div:not(.num){flex:1;min-width:0}
+.card{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:4px 26px}
+.card .act{font-size:16.5px}
+.card.is-normal h4{color:var(--normal)} .card.is-magic h4{color:var(--magic)} .card.is-rare h4{color:var(--rare)} .card.is-dead h4{color:var(--red)}
+.card.over .act b{color:var(--care)}
+.pips{display:flex;gap:4px;margin-bottom:6px} .pips i{width:22px;height:7px;border:1px solid var(--edge);border-radius:1px} .pips i.on{background:var(--magic);border-color:var(--magic)}
+.step.away{display:none} .step.found{outline:2px solid var(--go);outline-offset:4px}
+.unsure{font-size:14.5px;background:repeating-linear-gradient(var(--care) 0 7px,transparent 7px 11px) 0 0/4px 100% no-repeat,var(--care-deep);padding:5px 10px 5px 14px} .unsure b{color:var(--care)}
+.notes{margin:10px 0 0;padding-left:20px} .notes li{margin:5px 0}
+details.rests,details.oldplan{margin-top:16px}
+/* (Steps of the older fixed recipe are a sequence, and can be ticked off.) */
+.oldplan .step .num[role=button],#out>.step .num[role=button]{cursor:pointer;width:30px;height:30px;flex:0 0 30px;text-align:center;border:1px solid var(--edge);border-radius:3px;color:var(--txt)}
+.step.done{opacity:.65} .step.done h4{text-decoration:line-through} .step.done .num::after{content:" ✓"}
+
+.itempreview{background:var(--field);border:1px solid var(--edge);margin:0 0 16px;text-align:center}
+.ip-head{padding:9px 10px;border-bottom:1px solid var(--line)} .ip-name,.ip-base{color:var(--rare);font-size:18px;line-height:1.25} .ip-base{font-size:16px}
+.ip-body{padding:10px 12px} .ip-mod{color:var(--magic);display:flex;gap:8px;justify-content:space-between;text-align:left;padding:2px 0} .ip-val{color:#c6cbff;font-weight:600} .ip-tier{color:var(--muted)}
+.ip-des,.ip-des .ip-val{color:var(--bone)} .ip-tag{font-size:13px;border:1px solid #6b5a90;border-radius:3px;padding:0 5px} .ip-corrupt{color:var(--care);font-size:14px;text-align:left;margin:4px 0}
+.shoplist{background:var(--raised);border-radius:4px;padding:14px 16px;margin-bottom:16px} .shoplist h4{margin:0 0 8px;font-size:18px} .shoplist h4 span{font:400 14px var(--body)}
+.shopitem{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:6px 0;cursor:pointer;border-top:1px solid var(--line)}
+.shopitem input{align-self:center} .shopitem .qty{min-width:34px} .shopitem input:checked ~ span{text-decoration:line-through;color:var(--muted)} .shopitem .price.na{color:var(--care)}
+.shoptotal{border-top:1px solid var(--edge);padding-top:10px} .shoptotal b{font-size:19px;color:var(--txt)}
+.simgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px} .simstat{background:var(--raised);padding:10px 12px} .simstat b{display:block;font-size:19px} .simstat span{font-size:14px;color:var(--muted)}
+.planoutcome{max-width:760px}
+#simprogress{font-size:17px;margin:4px 0} #simtime{font:700 24px var(--plate);color:var(--txt)}
+.desblock{background:var(--raised);border-left:4px solid var(--bone);padding:14px 16px;margin-top:18px;overflow-x:auto} .desblock h3{margin:0 0 8px;color:var(--bone)}
+.desref table,.refwrap table{width:100%;border-collapse:collapse;font-size:14.5px} .desref td,.refwrap td{padding:7px 8px;border-top:1px solid var(--line);color:var(--muted);vertical-align:top} .desref td:first-child,.refwrap td.rn{color:var(--txt)} .refwrap td.rn{width:38%} .desref tr.hl td{color:var(--txt);background:var(--panel)}
+.refwrap{grid-column:1/-1} .refsec{margin-bottom:20px} .refsec h3{margin:0 0 6px;font-size:18px} .refsec h3 span{font-family:var(--body)}
+.tagline{display:flex;flex-wrap:wrap;gap:6px} .chip{font-size:14px;border:1px solid var(--line);border-radius:3px;padding:1px 7px;position:relative}
+.chip[data-tip]{cursor:help;border-bottom:1px dotted var(--edge)}
+.chip[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;bottom:calc(100% + 6px);background:var(--txt);color:#1a130b;padding:8px 11px;border-radius:3px;line-height:1.4;width:max-content;max-width:min(260px,70vw);white-space:normal;z-index:60;pointer-events:none}
+.banner{background:repeating-linear-gradient(var(--care) 0 7px,transparent 7px 11px) 0 0/4px 100% no-repeat,var(--care-deep);padding:12px 14px 12px 18px;margin-bottom:14px}
+.summary{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px} .stat{background:var(--raised);padding:12px 14px} .stat b{display:block;font-size:20px} .stat span{color:var(--muted);font-size:14px}
+.note{color:var(--muted);font-size:14px;max-width:90ch} .note p{margin:8px 0}
+[data-mode=ref] .notref{display:none !important}
+
+@media(min-width:1080px){
+  .setupgrid{grid-template-columns:minmax(0,1fr) 292px} .setupgrid.wide{grid-template-columns:minmax(0,1fr)}
+  .side{border-left:1px solid var(--line);padding-left:26px}
+  .plangrid{grid-template-columns:minmax(0,1fr) 310px}
+}
+@media(min-width:760px){ .planhead{grid-template-columns:1fr 1fr} .leads{grid-template-rows:auto 1fr} .planhead .lead.now{margin:-26px 14px 0 0;padding-top:28px} }
+@media(min-width:900px){ #importreview ul{columns:2;column-gap:30px} }
+@media(max-width:759px){
+  body{padding:12px 0 24px} .top{padding:0 14px 32px;--bow:1000px;--rise:88px} .top::before{left:0;right:0} .top::after{height:27px} .planhead{--bow:900px} .leads{background:radial-gradient(ellipse 46% 86px at 54% 118px,rgba(214,78,18,.55),transparent)} .panel{padding:14px;border-radius:0} .note{padding:0 14px}
+  .tab{padding:8px 10px 7px;font-size:16px} .tabs{margin-left:-10px}
+  .cols{grid-template-columns:minmax(0,1fr)} .simgrid,.summary{grid-template-columns:1fr 1fr}
+  .basepick{max-width:none;flex-basis:100%} #pasterow{margin:0;order:-1;flex-basis:100%} #pasteitembtn{width:100%}
+  #kindrow{flex:1 1 100%;flex-wrap:wrap}
+  .pickbar{margin:14px -14px -14px;padding:10px 14px} #picks{flex-basis:100%;flex-wrap:nowrap;overflow:auto hidden} .pick,#picks>span{white-space:nowrap} #go{width:100%}
+  .askjump .legend{display:none}
+  .card{grid-template-columns:minmax(0,1fr);gap:8px} .step{gap:8px} .step .num{flex-basis:18px}
+  .step:has(>.card){gap:7px;margin-top:6px;padding:8px 9px 2px 6px} .step:has(>.card)>.num{flex-basis:19px} .step:has(>.card)>.card{gap:4px}
+  .pricerow{grid-template-columns:minmax(0,1fr) auto auto} .pricerow .pn{grid-column:1/3} .pricerow .pl{grid-column:3;grid-row:1;text-align:right} .pricerow input,.pricerow select,.pricerow button{grid-row:2}
+}
+@media(prefers-reduced-motion:no-preference){ .btn,.tab,.pick{transition:background-color .12s,border-color .12s} }

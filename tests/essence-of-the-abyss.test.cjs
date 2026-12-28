@@ -206,7 +206,8 @@ test('a search that grows too large with the essence is made again without it, a
   const {E, C} = ringCraft(), size = o => E.solverGraph(C, o).positions, more = size({}), less = size({abyss: false}); assert.ok(more > less, `${more} items with the essence, ${less} without`);
   const tight = E.solvePlan(C, {maxStates: more - 1}), without = E.solvePlan(C, {abyss: false}); assert.equal(tight.ok, true, tight.reason); near(tight.expected, without.expected); assert.deepEqual([tight.abyss, tight.tools.includes(ABYSS)], [false, false]);
   // Such a plan is not said to be the cheapest there is, although its search came to its end; nor is one that leaves the essence out on request.
-  assert.deepEqual([E.solvePlan(C), tight, without].map(p => [p.converged, p.provenCheapest]), [[true, true], [true, false], [true, false]]);
+  // (Nor is the plan with everything: a bone without a Necromancy omen costs less than with one, and the plan never counts on what that does. It says so.)
+  const whole = E.solvePlan(C); assert.deepEqual([whole, tight, without].map(p => [p.converged, p.provenCheapest]), [[true, false], [true, false], [true, false]]); assert.equal(whole.boneOpen, true); assert.ok(whole.least > 0 && whole.least < whole.expected);
   assert.ok(tight.caveats.some(c => /^Essence of the Abyss was not considered for this craft: with it it has more items to work out/.test(c))); assert.ok(!tight.leftOut.includes(ABYSS), 'it has a price');
   assert.deepEqual([E.solvePlan(C, {maxStates: less - 1}).reason, E.solvePlan(C, {maxStates: more - 1, abyss: true}).reason], ['search-limited', 'search-limited']);
 });

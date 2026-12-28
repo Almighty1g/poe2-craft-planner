@@ -12,7 +12,7 @@ const plain = x => JSON.parse(JSON.stringify(x));
 
 // An engine with price-book.js, plan-view.js and the part of the page that puts an answer together. V: their functions.
 const NAMES = ['mergePrices', 'pricedNames', 'pricedTools', 'planForPage', 'planForPageWork', 'planDrive', 'planWord', 'planOpen', 'planCheckWork', 'planNamed', 'planCards', 'planText', 'planStop', 'planViewHTML', 'planNoneHTML', 'planShoppingHTML', 'planAnswerHTML', 'cleanBases', 'basePriceExalted', 'baseProblem',
-  'planKeep', 'planStepFor', 'readItem', 'readLine', 'readShown', 'readMatches', 'readBases', 'readBaseType', 'askRead', 'askPlan', 'askPick', 'askQuestion', 'askHTML', 'askAbout', 'askSameLevel', 'pvExtras', 'pvLevels', 'pvShort', 'pvItem', 'pvStep', 'pvWhy', 'pvUnsure', 'pvAlsoText', 'PV_UNSURE'];
+  'planKeep', 'planStepFor', 'readItem', 'readLine', 'readShown', 'readMatches', 'readBases', 'readBaseType', 'askRead', 'askPlan', 'askPick', 'askQuestion', 'askHTML', 'askAbout', 'askSameLevel', 'pvExtras', 'pvLevels', 'pvShort', 'pvItem', 'pvStep', 'pvWhy', 'pvUnsure', 'pvAlsoText', 'PV_UNSURE', 'pvUnsureNotes', 'planCardHTML'];
 const page = () => createEngine({extra: read('price-book.js') + read('item-reader.js') + read('plan-view.js') + read('plan-ask.js') + cut("// The auto-simulator's verdict", '// One search, shown when it is done.') +
   `\nglobalThis.V={${NAMES.join(',')},set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};`});
 // Functions of the page itself, run where the engine's are: inPage(E, 'function a', 'function c', 'a', {$: ...}).

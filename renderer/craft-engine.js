@@ -250,13 +250,15 @@ function currentCraft(c,base){
 // A reveal at the Well of Souls can offer a modifier of the item's ordinary list, and the item then has it as a desecrated one. Three
 // of the owner's items have one: "{ Desecrated Suffix Modifier "of Archaeology" (Tier: 1) } 17(15-18)% increased Rarity of Items
 // found" on an amulet, the plain rarity suffix of amulets; flat fire damage on a ring; critical damage on another amulet.
-// So an ordinary modifier can be asked for through a bone. It is then the craft's one desecrated modifier: the id of the ordinary one
-// with des: true. As a desecrated modifier it is not crafted, cannot be fractured, no essence gives it, and no lich omen names it
-// (those guarantee a lord's modifier). How often a reveal offers it is not published: the chance is the player's own, as for every
-// desecrated modifier (C.desChance).
-// Not modelled: the same modifier that an orb rolls is another one to the planner. It is of the wanted one's group, so the plan takes
-// it off again before the bone. (To count both the search's state would have to say of a wanted modifier which of the two it is.)
-function flattenBone(mod,ti){ return Object.assign(flatten(mod,ti),{des:true,bone:true,faction:null,essence:null,essTi:null,essTier:null,replEssence:null,replEssTi:null,replEssTier:null}); }
+// So a bone can give any wanted modifier that the base rolls, and the goal is the set of modifiers on the finished item, not how each came:
+// an ordinary wanted modifier is satisfied by itself and by its desecrated self (simSatisfies). Which wanted modifiers a bone may give is
+// worked out per craft (boneCandidates), and the search decides for which one a reveal goes, and when (craft-solver.js).
+// On an item the desecrated one is the id of the ordinary one with des: true. As a desecrated modifier it is not crafted, cannot be
+// fractured, no essence gives it, and no lich omen names it (those guarantee a lord's modifier). How often a reveal offers it is not
+// published: the chance is the player's own, as for every desecrated modifier (C.desChance).
+// bone: true on a wanted modifier is the player's choice "keep the bone for this one": no other wanted modifier is then taken from a
+// bone. It still counts however it comes. On a modifier of the starting item it says that the item has it as a desecrated one (sMod).
+function flattenBone(mod,ti){ return Object.assign(flatten(mod,ti),{bone:true}); }
 // Is this desecrated modifier (a wanted one, or one on an item) an ordinary modifier of the base that came through a bone?
 function boneOrdinary(base,m){ return !!m && !!m.des && !m.unrevealed && !m.unknown && !base.mods.some(x=>x.id===m.id && x.des) && base.mods.some(x=>x.id===m.id && !x.des && x.type===m.type); }
 
@@ -629,14 +631,14 @@ function runeContext(C,usable){
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
   return Object.assign({id:mod.id,type:mod.type,ti,tierIdx:ti,groups:[...(mod.groups||[])],tags:[...(mod.tags||[])],
-    des:!!mod.des,crafted:!!mod.crafted,fractured:!!mod.fractured,faction:mod.faction||null,
+    des:!!mod.des||!!mod.bone,crafted:!!mod.crafted,fractured:!!mod.fractured,faction:mod.faction||null,
     name:mod.tiers&&mod.tiers[ti]?mod.tiers[ti].val:mod.name,
     source:mod.source||null},mod.unknown?{unknown:true}:{},extra||{});      // (unknown: one that the planner does not know stays that, unknownMod)
 }
 function simTier(t){ return Number.isInteger(t.tierIdx)?t.tierIdx:Number.isInteger(t.ti)?t.ti:0; }
 // (t.anyOf: a wanted Bloodforged modifier where any of several would do, bloodTarget.)
 function simSatisfies(x,t){
-  return (x.id===t.id || !!t.anyOf && t.anyOf.includes(x.id)) && x.type===t.type && !!x.des===!!t.des && x.ti<=simTier(t)
+  return (x.id===t.id || !!t.anyOf && t.anyOf.includes(x.id)) && x.type===t.type && (!t.des || !!x.des) && x.ti<=simTier(t)
     && (!t.crafted || !!x.crafted) && (!t.fractured || !!x.fractured)
     && (!t.source || x.source===t.source);
 }
@@ -967,6 +969,56 @@ function craftDesWanted(C){
   const list=kept.concat(C.desTargets||[],(C.targets||[]).filter(t=>t.des)).filter((t,i,arr)=>arr.findIndex(x=>x.id===t.id)===i);
   return C.desWanted=list.length===1?list[0]:null;
 }
+// The wanted modifiers that a bone may give in this craft: none without a typed chance; the one that only desecration gives, where one is
+// wanted or kept (an item holds one desecrated modifier, so the bone is that one's); else every ordinary wanted modifier that a bone could
+// offer (boneCould), or only those that the player kept the bone for (bone: true on a modifier to add).
+function boneCandidates(C){
+  if(C.desChance==null) return [];
+  const kept=(C.des||[]).filter(d=>d.keeper).map(d=>d.state||d), only=kept.concat(C.desTargets||[],(C.targets||[]).filter(t=>t.des)); if(only.length){ const one=craftDesWanted(C); return one?[one]:[]; }
+  // (A modifier that the bone was kept for and that no reveal can offer here, a tier above the item's level: the bone is then for nothing, not for the others behind the player's back.)
+  const could=(C.targets||[]).filter(t=>boneCould(C,t)), asked=(C.targets||[]).some(t=>t.bone && !t.isKeeper && !t.des); return asked?could.filter(t=>t.bone && !t.isKeeper):could;
+}
+// What the typed chance means where a bone may give several wanted modifiers. It is the chance that one reveal offers the EASIEST of them on its side: the one with the highest roll weight
+// at the wanted tier or better, among all that a bone may give in this craft on that side (boneCandidates: whether on the item or not, whatever the bone). Another one is counted on with the
+// typed chance times its weight over the easiest one's, so never with more than was typed. One candidate on a side, the one that only desecration gives, or the one the bone is kept for: the
+// number is that modifier's own. That reveals follow the roll weights is an ASSUMPTION, not confirmed in game: it is the careful reading, for a search aims the bone at whatever is hardest
+// to roll. The easiest one is fixed for the craft, not found anew for each bone or each item on the way: an Ancient bone that cannot offer the easiest one would else make the others likelier
+// by the planner's choice alone. Sides are apart, for a reveal draws on one side and the weights of two sides share no total. Bases without real weights (weightsKnown): the flat number.
+// boneShare(C,t): {share (0..1], times (how many times less often than the easiest), easiest (its name), flat (no real weights)}. A lower limit does not use it (solverRevealReadings).
+const BONE_SHARES=new WeakMap();
+function boneShares(C){
+  const had=BONE_SHARES.get(C); if(had && had.chance===C.desChance && had.targets===C.targets) return had.of;
+  const of=new Map(), cands=boneCandidates(C), known=weightsKnown(C.base);
+  const weight=t=>{ const raw=t.des?null:C.base.mods.find(x=>x.id===t.id && !x.des && x.type===t.type); return !raw?0:raw.tiers.reduce((n,tier,i)=>n+(i<=simTier(t) && tier.weight>0 && tier.ilvl<=C.itemLvl?tier.weight:0),0); };
+  for(const side of ["prefix","suffix"]){ const on=cands.filter(t=>t.type===side), w=on.map(weight), top=Math.max(0,...w), easiest=on[w.indexOf(top)];
+    on.forEach((t,k)=>{ const share=known && on.length>1 && top>0 && w[k]>0?Math.min(1,w[k]/top):1; of.set(t.id+"|"+t.type,{share,times:1/share,easiest:share<1?easiest.name:t.name,flat:!known && on.length>1}); }); }
+  BONE_SHARES.set(C,{chance:C.desChance,targets:C.targets,of}); return of;
+}
+function boneShare(C,t){ return boneShares(C).get(t.id+"|"+t.type)||{share:1,times:1,easiest:t.name,flat:false}; }
+// Could a reveal offer this ordinary wanted modifier at its tier? Seen on real items: the first tier of a modifier that the base rolls. So: one that rolls here (not one
+// that only an essence, a vial or the Genesis Tree gives), that need not be crafted or fractured, at a tier of the item's level or below. Not one asked for by value:
+// which tier a reveal gives is not known, and the planner takes the wanted one.
+function boneCould(C,t,byValue){
+  const raw=C.base.mods.find(x=>x.id===t.id && !x.des && x.type===t.type), tier=raw&&raw.tiers[simTier(t)];
+  return !!tier && !t.des && !t.blood && !raw.blood && !raw.essOnly && !t.crafted && !t.fractured && !t.source && !treeOnly(C.base,t) && (byValue || typeof t.minValue!=="number") && tier.weight>0 && tier.ilvl<=C.itemLvl && C.base.mods.some(m=>m.des);
+}
+// The wanted modifiers that a bone might give as well, and that this craft does not take from one: [{name, why}]. why: "value", it is asked for by value; "kept", the player kept the bone
+// for another one. A plan says so, and is not called the cheapest: a craft that takes one of them from a bone could cost less.
+function boneLeftOut(C){
+  if(C.desChance==null || craftDesWanted(C) || (C.desTargets||[]).length || (C.targets||[]).some(t=>t.des)) return [];
+  const on=boneCandidates(C); return (C.targets||[]).filter(t=>!on.includes(t) && boneCould(C,t,true)).map(t=>({name:t.name,why:typeof t.minValue==="number"?"value":"kept"}));
+}
+// Without a typed chance no bone is planned. The wanted modifiers that a bone could give then, whether a bone has a price or not: the plan says that a typed chance could make it cheaper.
+function boneUntyped(C){
+  if(C.desChance!=null || craftDesWanted(C)) return [];
+  return (C.targets||[]).filter(t=>!t.isKeeper && boneCould(C,t,true)).map(t=>t.name);
+}
+// Has a bone that this item takes a price in the craft's league? (Without one a typed chance alone brings no bone into a plan: the answer then asks for the price as well.)
+function bonePriced(C){
+  const league=C.league||"challenge"; return craftMenu(C).some(a=>a.kind==="desecrate" && Object.keys(a.ledger).every(k=>/^omen:/.test(k) || toolAvailable(k,league) && priceSource(keyName(k).name)!=="guess"));
+}
+// (A wanted modifier that the bone is kept for is no desecrated one where a goal is only tried for what fits on one item: it counts however it comes.)
+const boneFree=t=>t.bone && !t.isKeeper && !t.des?Object.assign({},t,{bone:false}):t;
 // The same, when it is still to be added (not on the starting item as a keeper); else null.
 function craftDesToAdd(C){ const w=craftDesWanted(C); return w && !(C.des||[]).some(d=>d.keeper && (d.state||d).id===w.id)?w:null; }
 // The level of the wanted desecrated modifier at its tier (Infinity when the data has none).
@@ -1055,16 +1107,20 @@ function craftSpec(C,st,a,keep){
       // offered is not published. The planner reveals only for a craft that names the desecrated modifier it wants
       // and gives the chance that one reveal offers it (C.desChance, the user's own estimate). The result is that
       // modifier, or "a desecrated modifier that was not asked for": one of the three has to be taken.
-      const hidden=st.mods.find(m=>m.unrevealed), wanted=craftDesWanted(C);
+      // a.want: the id of the wanted modifier that this reveal goes for, where a bone may give more than one (boneCandidates). The typed chance is for that one
+      // alone: another wanted modifier among the three is not counted on. Where it rolls less often than the easiest of them, the plan counts on less than was typed: boneShare.
+      const hidden=st.mods.find(m=>m.unrevealed), cands=boneCandidates(C), wanted=a.want!=null?cands.find(t=>t.id===a.want):cands.length===1?cands[0]:null;
       if(!hidden) return {refusal:"nothing_to_reveal"};
-      if(!wanted || C.desChance==null) return {refusal:"reveal_needs_a_chance"};
+      if(C.desChance==null) return {refusal:"reveal_needs_a_chance"};
+      if(!wanted) return {refusal:a.want!=null?"reveal_for_another_modifier":"reveal_needs_a_chance"};
       const asked=sMod(wanted,simTier(wanted),{des:true}), others=st.mods.filter(m=>m!==hidden);
       // Can the wanted modifier be among the options at all? Its side, the lord named by a lich omen, the minimum
       // modifier level of an Ancient bone, the item's level, and no modifier of its group on the item.
       const possible=asked.type===hidden.type && (!hidden.lord || asked.faction===hidden.lord) && desWantedLevel(C,wanted)>=hidden.minLvl
         && desWantedLevel(C,wanted)<=C.itemLvl && legalAdd({rarity:st.rarity,mods:others},asked,itemCap(C,st));
       // With the omen a second set of three is taken to be as likely to hold the modifier as the first.
-      const hit=!possible?0:a.echoes?1-(1-C.desChance)*(1-C.desChance):C.desChance;
+      // (q: the typed chance, or its share for a modifier that rolls less often than the easiest one, boneShare.)
+      const q=C.desChance*boneShare(C,wanted).share, hit=!possible?0:a.echoes?1-(1-q)*(1-q):q;
       return {rarity:st.rarity,remove:{fixed:hidden},add:{options:[[hit,asked],[1-hit,desOther(hidden.type)]].filter(o=>o[0]>0)}};
     }
     case "quality": {
@@ -1457,7 +1513,8 @@ function craftMenu(C){
         if(lich && grade!=="Gnawed") menu.push({kind:"desecrate",bone,grade,side:"mark",lord:wanted.faction,ledger:{["bone:"+bone]:1,["omen:"+lich]:1}});
       }
     });
-    menu.push({kind:"reveal",echoes:false,ledger:{}},{kind:"reveal",echoes:true,ledger:{"omen:ab_echoes":1}});
+    // (The reveal: one step for each wanted modifier that a bone may give here, where there are several.)
+    const cands=boneCandidates(C); for(const want of cands.length>1?cands.map(t=>t.id):[null]) menu.push(Object.assign({kind:"reveal",echoes:false,ledger:{}},want==null?{}:{want,wantName:cands.find(t=>t.id===want).name}),Object.assign({kind:"reveal",echoes:true,ledger:{"omen:ab_echoes":1}},want==null?{}:{want,wantName:cands.find(t=>t.id===want).name}));
     menu.push({kind:"annul",side:"des",ledger:{"orb:annul":1,"omen:ab_light":1}});
   }
   // Quality: the catalysts of the kind this craft uses (craftQuality), as many as bring the item to the quality it
@@ -1551,7 +1608,7 @@ function craftGoalError(C){
   const wanted=policy.all.concat(policy.desTargets), must=m=>m.des?m.must!==false:(m.must!=null?!!m.must:!!m.isKeeper);
   // (A Bloodforged modifier never rolls either, but its vial brings it and it is no crafted one: it is fractured.)
   const byEssence=t=>(C.made||[]).includes(t.id) || (C.base.mods.find(x=>x.id===t.id && !x.des)||{}).essOnly || (!t.isKeeper && !t.blood && !targetRollable(C,t) && !targetUpgradable(C,t) && targetReachable(C,t));
-  const onItem=t=>sMod(t,simTier(t),!t.des && !t.crafted && byEssence(t)?{crafted:true}:undefined);
+  const onItem=t=>sMod(boneFree(t),simTier(t),!t.des && !t.crafted && byEssence(t)?{crafted:true}:undefined);
   const together=!simStateError({rarity:"rare",mods:wanted.map(onItem)},C.cap);
   // The bone that brings the desecrated modifier always takes the Mark of the Abyssal Lord away.
   if(craftDesToAdd(C) && wanted.some(isAbyssMark)) return "abyssal_mark_next_to_a_desecrated_modifier";
@@ -1690,7 +1747,7 @@ function compileCraftPolicy(C,S){
     unknownOdds:true,condition:"After ordinary targets and keepers are satisfied, stop the known-odds simulation. Obtain the new desecrated modifier separately; reveal odds and full-craft cost are unresolved."});
   stages.push({id:"complete",kind:"complete",condition:"Complete only when every required known modifier is satisfied, no unwanted modifier remains, and the complete item state is legal."});
   const canonicalS=Object.assign({},S,{orbFor,order:targetOrder,regalSide});
-  const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap)
+  const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(boneFree(t),simTier(t)))},C.cap)
     || (targets.some(t=>!t.isKeeper && !targetReachable(C,t))?"target_cannot_roll":null);
   // unrollable: the targets that no orb can give on this item (only an essence does); once one is lost there is no
   // way back for this policy, which uses its essence once.
@@ -1860,7 +1917,7 @@ function* simTrialSteps(C,S,R,opts){
     const {removed,added,fractured}=result;
     if(opts.trace) trace.push({stageId:a.stageId,kind:a.kind,targetId:a.targetId||null,side:a.side||null,ledger:Object.assign({},a.ledger),
       removed:removed?sMod(removed,removed.ti):null,added:added?sMod(added,added.ti):null,
-      fractured:fractured?fractured.id:null,...(result.socketed?{socketed:result.socketed}:{}),...(result.cleared?{cleared:true}:{}),...(result.reset?{reset:true}:{}),...(result.again?{again:true}:{}),state:simSnapshot(st)});
+      fractured:fractured?fractured.id:null,...(a.want!=null?{want:a.want}:{}),...(result.socketed?{socketed:result.socketed}:{}),...(result.cleared?{cleared:true}:{}),...(result.reset?{reset:true}:{}),...(result.again?{again:true}:{}),state:simSnapshot(st)});
     if(operations%24===0) yield {type:"actions",actions,operations,cost};
   }
 }

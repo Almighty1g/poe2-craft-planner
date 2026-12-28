@@ -39,14 +39,26 @@ test('with less room the plan has less in it, says what, and is never cheaper fo
   let plans = 0; for (let b = 1e4; b < 1.5e7; b *= 1.35) { const {E, C} = bench('general-1067'), plan = E.solvePlan(C, {maxBytes: Math.round(b)}); if (plan.ok) { plans++; assert.ok(plan.solution.certain && plan.memory.used <= b); } else assert.deepEqual([plan.reason, plan.detail], ['search-limited', 'memory']); } assert.ok(plans > 2 && plans < 20, `${plans} plans`);
 });
 
+// (Without the craft's chance for the reveal: with it a bone gives any of the three, for a thirtieth of the price, and the omen is no longer what this is about.)
 // A crossbow after three modifiers that takes runes and Forgemarks: 12,400 items, and a plan with the omen for a sixth of the price. All of it takes 42 MB, without the runes 12 (and costs the same).
 test("where there is no room for all of the omen's search the smaller searches have their turn with it, and nothing stays in the room for those before", () => {
-  const huge = crafts.find(c => c.name === 'crossbow-huge-6'), one = () => load(ROOT).one({...huge, want: huge.want.filter(([id]) => ['5115', '5121', '5354'].includes(id))}), full = (() => { const {E, C} = one(); return E.solvePlan(C); })();
+  const huge = crafts.find(c => c.name === 'crossbow-huge-6'), one = () => load(ROOT).one({...huge, desChance: null, want: huge.want.filter(([id]) => ['5115', '5121', '5354'].includes(id))}), full = (() => { const {E, C} = one(); return E.solvePlan(C); })();
   assert.ok(!full.memory.short && full.whittling.searched && !full.whittling.linesOf && full.runes.length > 0); const plain = full.solution.plain.expected; assert.ok(plain > 5 * full.expected, `${plain} without the omen`);
   for (const part of [0.8, 0.45, 0.3]) { const {E, C} = one(), most = Math.round(part * full.memory.used), plan = E.solvePlan(C, {maxBytes: most}); assert.ok(plan.memory.short && plan.memory.used <= most, `${part}`); assert.ok(plan.expected <= 1.001 * full.expected && plan.expected >= full.expected * (1 - 1e-6), `${part} of the room: ${plan.expected} against ${full.expected}`);
     assert.ok(!plan.whittling.linesOf && !plan.provenCheapest); assert.ok(plan.runesDropped || plan.whittling.without.includes('runes'), 'and it says what it did without'); }
 });
 
+// The items of a search are also kept by name, in the memory that the program has for its own objects. That is measured where it can be (solverHeapUse), and a search that would fill it is
+// given up like one without room, in place of an end of the whole page.
+test("the program's own memory: with it nearly full a large search is given up and the answer says so; with enough of it the plan is the same as without the measuring", () => {
+  const huge = crafts.find(c => c.name === 'crossbow-huge-6'), one = () => load(ROOT).one({...huge, desChance: null, want: huge.want.filter(([id]) => ['5115', '5121', '5354'].includes(id))}), full = (() => { const {E, C} = one(); return E.solvePlan(C, {levels: false}); })();
+  { const {E, C} = one(); let asked = 0; E.context.solverHeapUse = () => { asked++; return 0.95; }; const none = E.solvePlan(C, {levels: false}); assert.ok(asked > 0, 'it is looked at while the items are listed');
+    // (Only a search of some thousand items is ever given up for it: what is left here is the smallest one, without runes and marks, or none.)
+    if (none.ok) { assert.equal(none.memory.short, true); assert.ok(!none.provenCheapest && none.least == null && none.positions < full.positions && none.expected >= full.expected * (1 - 1e-9), `${none.expected} against ${full.expected}`); } else assert.deepEqual([none.reason, none.detail], ['search-limited', 'memory']); }
+  { const {E, C} = one(); E.context.solverHeapUse = () => 0.5; const same = E.solvePlan(C, {levels: false}); assert.equal(same.expected, full.expected); assert.equal(same.memory.short, false); }
+  // Full for a while, then not: the first search is given up, a smaller one is made, and the plan says that it had too little room and is not called the cheapest.
+  { const {E, C} = one(); let asked = 0; E.context.solverHeapUse = () => ++asked <= 1 ? 0.95 : 0.5; const part = E.solvePlan(C, {levels: false}); if (part.ok) { assert.equal(part.memory.short, true); assert.ok(part.expected >= full.expected * (1 - 1e-9)); } else assert.deepEqual([part.reason, part.detail], ['search-limited', 'memory']); }
+});
 test('a plan whose search was let go for want of room can still be asked what other prices would do: the craft is listed again; and where there is no room for that, it is said which tools were not looked at', () => {
   const asked = {maxMs: 0, levels: false}, rows = l => [...l].map(x => [x.tool, x.factor, Math.round(x.expectedBestThen * 1e6), plain(x.toolsThen).join()]), kit = bench('general-1215'), tight = (() => { const {E, C} = bench('general-1215'); return E.solvePlan(C, {maxBytes: 13 * MB}); })(), few = tight.marksLimited ? {maxMarks: tight.marksPerItem} : {},
     // (With so little room the search places fewer Forgemarks per item: the search to hold it against is the one with as many.)

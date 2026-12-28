@@ -249,9 +249,9 @@ test('current search failure renders an escaped error and no recommendation or s
 
 test('the page goes to its answer, also when that is no plan or an error, but stays with someone who is typing prices', async () => {
   const none = {plan: {ok: false, reason: 'search-limited', detail: 'positions'}, html: ''}, run = async (solved, fail, typing) => { const h = fixture(); Object.assign(h.context, {planForPageWork: () => {}, planNoneHTML: () => 'NO PLAN'}); h.context.solveCraft = () => ({answer: Promise.resolve(solved), stop() {}}); h.typing(!!typing); const pending = h.UI.planWithSim({name: 'craft', runes: null}); if (fail) h.requests[0].reject(new Error('x')); else h.requests[0].resolve(result(null)); await pending; return h; };
-  const h = await run(none); assert.equal(h.out.seen.length, 1); assert.match(h.out.seen[0], /^NO PLAN/); assert.equal((await run(none, false, true)).out.seen.length, 0);
-  const failed = await run(none, true); assert.equal(failed.out.seen.length, 1); assert.match(failed.out.seen[0], /Could not complete the simulation/);
-  // Under a craft that was too big the table of the tested strategies is folded. (A plan is drawn by renderPlan, which goes there too.)
+  const h = await run(none); assert.equal(h.out.seen.length, 2); assert.match(h.out.seen[0], /id="stopsim"/, 'the search shows, with its Stop button'); assert.match(h.out.seen[1], /^NO PLAN/); assert.equal((await run(none, false, true)).out.seen.length, 0);
+  const failed = await run(none, true); assert.equal(failed.out.seen.length, 2); assert.match(failed.out.seen[1], /Could not complete the simulation/);
+  // Under the reason why there is no plan the table of the tested strategies is folded. (A plan is drawn by renderPlan, which goes there too.)
   assert.match(h.out.innerHTML, /^NO PLAN<details class="oldplan"><summary>[^<]+<\/summary><div class="simbox"><h4>No reliable strategy found/); assert.match(html, /function renderPlan\(html\)\{[^]*?seeAnswer\(\);[^]*?\n\}/);
 });
 

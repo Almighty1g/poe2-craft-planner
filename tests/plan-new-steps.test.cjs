@@ -12,7 +12,11 @@ const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 
 const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${what}: ${a} against ${b}`);
 // The cards of a plan as a player reads them, one text each.
-const read = (V, view, options) => V.planViewHTML(view, options).split('<div class="step">').slice(1).map(h => text(h.split('<p class="legend" style="margin-top:10px">')[0]));
+// (What a step rests on that nobody has confirmed is said once, in a note at the top of the plan, and the card has a mark with the note's number.
+// Here each mark is read as a player reads it: with the words of its notes.)
+const noteOf = (all, n) => text((all.split(`id="unsure${n}"`)[1] || '').split('<span class="where">')[0].replace(/^[^>]*>/, ''));
+const read = (V, view, options) => { const all = V.planViewHTML(view, options);
+  return all.split('<div class="step">').slice(1).map(h => text(h.split('<p class="legend" style="margin-top:10px">')[0]).replace(/⚠ Not confirmed: notes? ([\d, and]+) at the top/, (mark, list) => list.match(/\d+/g).map(n => noteOf(all, n)).join(' '))); };
 // What holds for every plan, whatever is in it. Returns its cards.
 function checkAnswer({E, C, basePrice, startPrice, finish}, view, what) {
   const V = E.context.V, {plan} = view, options = {basePrice, startPrice, finish}, cards = V.planCards(plan), shown = read(V, view, options), list = V.planShoppingHTML(plan, basePrice, startPrice);
@@ -20,23 +24,28 @@ function checkAnswer({E, C, basePrice, startPrice, finish}, view, what) {
   // The list adds up to the plan's cost: the plan's own count of every tool at the prices of this test, and as printed.
   const cost = name => name === 'a fresh base' ? basePrice : name === 'another item like the starting one' ? startPrice : name === 'Exalted Orb' ? 1 : E.ledgerPrice({[V.pricedTools().get(name)]: 1});
   near(Object.entries(plan.expectedCounts).reduce((sum, [name, n]) => sum + n * cost(name), 0), plan.expected, `${what}: the list and the plan`);
-  const total = text(list).match(/(?:Together with the bases|In all): ≈ ([\d,.]+ ex) on average, the same as the plan's cost/), top = text(V.planViewHTML(view, options)), head = top.match(/^(Cheapest plan for this craft|Cheapest plan with the tools that have a price|Best plan found for this craft) ([\d,.]+ ex) average cost/);
+  const total = text(list).match(/(?:Together with the bases|In all): ≈ ([\d,.]+ ex(?: \+ the bone for “[^”]*”)?) on average, the same as the plan's cost/), top = text(V.planViewHTML(view, options)), head = top.match(/^(Cheapest plan for this craft|Cheapest plan with the tools that have a price|Best plan found for this craft) ([\d,.]+ ex(?: \+ the bone for “[^”]*”)?) average cost/);
+  // (A plan that stops before the bone says so wherever its cost stands.)
+  assert.equal(/ \+ the bone for /.test(head ? head[2] : ''), !!plan.conditional, what);
   assert.ok(total && head, `${what}: ${text(list).slice(-400)}`); assert.equal(total[1], head[2], what);
   // Only a plan that is proven to be the cheapest is called that, and any other says why there may be a cheaper one. (Proven with odds
   // or a price that are only guessed is not proven.)
   const guessed = plan.oddsBasis === 'placeholder' || !plan.reliable, lines = top.split('After every step')[0]; assert.equal(guessed, /⚠ The odds for this base aren't known|⚠ Rests on a guess/.test(lines), what);
-  assert.equal(/^Cheapest/.test(head[1]), plan.provenCheapest && !guessed, what); assert.equal(/⚠ Not proven to be the cheapest\. .* (At most \d+% could be saved: |It can't save much: |How much a better plan could save isn't known)/.test(lines), !plan.provenCheapest, what);
+  assert.equal(/^Cheapest/.test(head[1]), plan.provenCheapest && !guessed, what); assert.equal(/⚠ Not proven to be the cheapest\. (.* )?(At most \d+% could be saved: |It can't save much: |How much a better plan could save isn't known)/.test(lines), !plan.provenCheapest, what);
   // Tools without a price are named right under the cost, and then it is the cheapest plan with the others only.
-  if (/^Cheapest/.test(head[1])) assert.equal(/with the tools/.test(head[1]), plan.leftOut.length > 0, what); assert.equal(/average cost, [^.]*? Skipped because there's no price: /.test(lines), plan.leftOut.length > 0, what);
+  if (/^Cheapest/.test(head[1])) assert.equal(/with the tools/.test(head[1]), plan.leftOut.length > 0 || (plan.boneUntyped || []).length > 0, what); assert.equal(/ Skipped: bones, because no reveal chance is typed( and no bone for this item has a price)?\. /.test(lines), (plan.boneUntyped || []).length > 0, what); assert.equal(/no reveal chance is typed and no bone for this item has a price\. /.test(lines), !!plan.boneUnpriced, what); assert.equal(/average cost, [^.]*? Skipped because there's no price: /.test(lines), plan.leftOut.length > 0, what);
   for (const [name, n] of Object.entries(plan.expectedCounts)) if (!/^a(nother)? /.test(name)) assert.ok(text(list).includes(name), `${what}: ${name} (${n}) is in the list`);
-  // Every step that rests on something says so on its card and in the copied text; no other card does.
+  // Every step that rests on something has a mark that leads to its reasons, on its card and in the copied text; no other card does.
   cards.forEach((c, i) => {
     const codes = [...new Set(c.items.flatMap(s => s.unconfirmed || []))];
     assert.equal((shown[i].match(/⚠ Not confirmed in game: /g) || []).length, codes.length, `${what}: card ${i + 1} (${codes})`);
   });
-  const notes = cards.reduce((n, c) => n + c.unsure.length, 0);
-  assert.equal((V.planText(plan, 'x').match(/^ {3}Not confirmed in game: /gm) || []).length, notes, `${what}: the copied steps say it too`);
-  assert.equal(notes > 0, /⚠ Not confirmed in game: \d+ of the \d+ cards below/.test(text(V.planViewHTML(view, options))), what);
+  // Each reason is said once, at the top of the plan and at the top of the copied steps; a card has one short mark and never the reason itself.
+  const reasons = [...new Set(cards.flatMap(c => plain(V.pvUnsure(c))))], marked = cards.filter(c => c.unsure.length).length, all = V.planViewHTML(view, options), copied = V.planText(plan, 'x');
+  assert.equal((all.match(/<b>⚠ Not confirmed in game:<\/b>/g) || []).length, reasons.length, what); assert.equal((all.match(/<b>⚠ Not confirmed:<\/b> <button type="button" class="tonote linkish"/g) || []).length, marked, what);
+  reasons.forEach((reason, k) => { assert.equal(noteOf(all, k + 1), `⚠ Not confirmed in game: ${reason}`, what); assert.equal(copied.split(`Not confirmed in game (note ${k + 1}): ${reason}`).length, 2, `${what}: the copied steps say it once`); });
+  assert.equal((copied.match(/^Not confirmed in game \(note \d+\): /gm) || []).length, reasons.length, what); assert.equal((copied.match(/^ {3}Not confirmed: notes? [\d, and]+ above$/gm) || []).length, marked, `${what}: the copied steps mark the same cards`);
+  assert.equal(all.split('<div class="step">').slice(1).map(h => h.split('<p class="legend" style="margin-top:10px">')[0]).join('').includes('Not confirmed in game'), false, `${what}: no card repeats a reason`);
   // Every note of the plan stands under the cards, each on a line of its own.
   assert.equal((V.planViewHTML(view, options).split('<ul class="legend notes">')[1].match(/<li>/g) || []).length, plan.caveats.length, what);
   // Two cards with different steps never read the same.
@@ -87,7 +96,7 @@ test('a rune is a card of its own: the orb, the rune, what it is for; it is on t
   assert.equal(socket.length, 2, 'with either of the two suffixes that can come first');
   for (const c of socket) { assert.match(c, /The item can then hold one more suffix\. The rune is permanent: you can't take it out or replace it, and nothing else fits in that socket\. Players report that you can wear only one item with Serle's Triumph\. If your item has a free socket, leave out the Artificer's Orb\./); assert.doesNotMatch(c, /socketed/); }
   assert.ok(cards.some(c => /; Serle's Triumph socketed Also on it: nothing else\. Use Exalted Orb with Omen of Dextral Exaltation/.test(c)), 'the same item with the rune in it reads differently');
-  assert.match(list, /×8 🔩 Artificer's Orb ≈ 7\.1 ex/); assert.match(list, /×8 🔷 Serle's Triumph ≈ 1,392 ex/);
+  assert.match(list, /×8 Artificer's Orb ≈ 7\.1 ex/); assert.match(list, /×8 Serle's Triumph ≈ 1,392 ex/);
   near(view.plan.expectedCounts["Serle's Triumph"], 7.5625, 'runes per finished pair of gloves');
 });
 
@@ -150,14 +159,18 @@ test('levels are told where another one needs another step, also when the plan d
 });
 
 test('the heading claims the cheapest plan only where that is proven; else the answer says why not, and how much could still be saved', () => {
-  const {V, view} = solved('Omen of Whittling'), say = plan => text(V.planViewHTML({...view, plan: {...view.plan, leftOut: [], ...plan}}, {startPrice: 5000, finish: true})), omen = more => ({searched: true, atBest: 86889, lines: 4, ...more}), OPEN = '⚠ Not proven to be the cheapest\\.', ex = view.plan.expected, starts = (said, words) => assert.match(said, new RegExp(`^Best plan found for this craft .*${OPEN} ${words}`));
+  const {V, view} = solved('Omen of Whittling'), say = plan => text(V.planViewHTML({...view, plan: {...view.plan, leftOut: [], ...plan}}, {startPrice: 5000, finish: true})), omen = more => ({searched: true, atBest: 86889, lines: 4, ...more}), OPEN = '⚠ Not proven to be the cheapest\\.', ex = view.plan.expected, starts = (said, words) => {
+    // (The stopped search and what could be saved come first; the reasons are folded behind them.)
+    const [, stop, why, limit] = /^(You stopped the search .*? it had found\\\. ?)?(.*?)((?:At most|How much|It can't save|No plan).*)?$/.exec(words); assert.match(said, new RegExp(`^Best plan found for this craft .*${OPEN} ${stop || ''}${limit || '.*?'}${why.trim() ? `.* Why it isn't proven .*${why.trim()}` : ''}`)); };
   const share = Math.ceil(100 * (1 - view.plan.least / ex)), most = `At most ${share}% could be saved: no plan costs less than 86,889 ex, by the planner's averages\\.`;
   // The search was done, and a player still sees more than the planner notes.
   starts(say({}), `You can see more of the mod levels on your item than this plan goes by\\. ${most}`);
-  assert.match(say({provenCheapest: true}), /^Cheapest plan for this craft .* Cheapest goes by the planner's averages\. You see the very mods on your item, so at times you can do a little better\./); assert.doesNotMatch(say({provenCheapest: true}).split('After every step')[0], /Not proven|could be saved/);
+  // (This craft types no reveal chance and has no price for a bone, and a bone could give its resistance: that is said, and the heading is the one for skipped tools.)
+  assert.deepEqual([view.plan.boneUntyped.length, view.plan.boneUnpriced], [1, true]); assert.match(say({provenCheapest: true}), /^Cheapest plan with the tools that have a price .* Skipped: bones, because no reveal chance is typed and no bone for this item has a price\. /);
+  assert.match(say({provenCheapest: true, boneUntyped: undefined, boneUnpriced: undefined}), /^Cheapest plan for this craft .* Cheapest goes by the planner's averages\. You see the very mods on your item, so at times you can do a little better\./); assert.doesNotMatch(say({provenCheapest: true}).split('After every step')[0], /Not proven|could be saved/);
   for (const more of [{oddsBasis: 'placeholder'}, {guessedPrices: ['Chaos Orb'], reliable: false}]) assert.match(say({provenCheapest: true, ...more}), /^Best plan found for this craft /, 'proven with odds or prices that nobody knows');
   // Tools without a price: it is the cheapest with the others, and the line that names them stands right under the cost.
-  assert.match(say({provenCheapest: true, leftOut: ['Omen of Light', 'Fracturing Orb']}), /^Cheapest plan with the tools that have a price [\d,]+ ex average cost, from the item you have Skipped because there's no price: Fracturing Orb and Omen of Light\. Add one under My prices to include it\./);
+  assert.match(say({provenCheapest: true, leftOut: ['Omen of Light', 'Fracturing Orb']}), /^Cheapest plan with the tools that have a price [\d,]+ ex average cost, from the item you have Skipped because there's no price: Fracturing Orb and Omen of Light\. Type prices/);
   // Ended by the player: the best that was in hand, and it says so first of all.
   starts(say({stopped: true, converged: false, whittling: {searched: false, atBest: 86889, tooLarge: true}}), `You stopped the search before it was done\\. This is the best plan it had found\\. Omen of Whittling wasn't tried: the search had no time for it\\. ${most}`);
   starts(say({stopped: true, converged: false, marksPerItem: 0, runesDropped: true, least: null, whittling: null}), "You stopped the search before it was done\\. This is the best plan it had found\\. The search had no time for Forgemarks and runes\\. How much a better plan could save isn't known\\.");
@@ -230,7 +243,7 @@ test('an Upgrading Forgemark: the mark, the Reforge, the locked mod; both steps 
   assert.match(cards[0], /a mod one tier short of \+60–79 to maximum Life\. Use Sanguar Oil on the tier just below \+60–79 to maximum Life 5 ex At the Reforge this mod comes back one tier better and fractured/);
   assert.match(cards[1], /Also on it: an Upgrading Forgemark on \+60–79 to maximum Life and .* Reforge at the Reforging Bench 0 ex \+60–79 to maximum Life comes back fractured, so nothing can remove it any more\./);
   for (const c of cards.slice(0, 2)) assert.match(c, /⚠ Not confirmed in game: that the better tier can be one your item's level is too low for\. Players say it can\./);
-  assert.match(cards[2], /^3 Rare item with \+60–79 to maximum Life \(fractured\) .*Use Chaos Orb/); assert.match(list, /×1 🔨 Sanguar Oil ≈ 5 ex ✏️/);
+  assert.match(cards[2], /^3 Rare item with \+60–79 to maximum Life \(fractured\) .*Use Chaos Orb/); assert.match(list, /×1 Sanguar Oil ≈ 5 ex ✏️/);
 });
 
 test('one Reforge turns every Forgemark: an item halfway through it is no card, and one result of several is not told as all', () => {
@@ -252,11 +265,11 @@ test('a plain, Greater or Perfect Forgemark is named by its grade, and its Refor
   // The game sets no limit on Forgemarks and neither does the search. What stands against the plan is that it puts none on a wanted mod, and the page says that alone.
   const top = text(E.context.V.planViewHTML(view, {basePrice: 5})).split('After every step')[0];
   assert.deepEqual([view.plan.converged, view.plan.marksPerItem, view.plan.marksLimited, view.plan.cheapestWithinMarks], [true, 6, undefined, undefined]);
-  assert.doesNotMatch(top, /The game sets no limit on the Forgemarks|marks? on an item at most|You can see more of the mod levels|Cheapest/); assert.match(top, /^Best plan found for this craft .*⚠ Not proven to be the cheapest\. The planner doesn't yet try putting a Forgemark on a mod you want to keep\. The rules allow it, and it could make the craft cheaper\. How much a better plan could save isn't known\./);
+  assert.doesNotMatch(top, /The game sets no limit on the Forgemarks|marks? on an item at most|You can see more of the mod levels|Cheapest/); assert.match(top, /^Best plan found for this craft .*⚠ Not proven to be the cheapest\. How much a better plan could save isn't known\. Why it isn't proven The planner doesn't yet try putting a Forgemark on a mod you want to keep\. The rules allow it, and it could make the craft cheaper\./);
   // A plan from a search that had to place fewer is not headed "Cheapest", and a line says why. No other reason is given for it where
   // the search came to its end and nothing was left out. The check in the background changes the cost and nothing else.
   const under = {...view.plan, marksUntried: undefined, cheapestButForMarks: undefined, provenCheapest: false, least: null, marksPerItem: 2, marksLimited: 2, cheapestWithinMarks: true}, low = text(E.context.V.planViewHTML({...view, plan: under}, {basePrice: 5})).split('After every step')[0];
-  assert.match(low, /^Best plan found for this craft /); assert.match(low, /⚠ Not proven to be the cheapest\. The game sets no limit on the Forgemarks an item can carry\. The search had no room for more than two Forgemarks on one item, and a craft with more of them on one item could cost less\. How much a better plan could save isn't known\./);
+  assert.match(low, /^Best plan found for this craft /); assert.match(low, /⚠ Not proven to be the cheapest\. How much a better plan could save isn't known\. Why it isn't proven The game sets no limit on the Forgemarks an item can carry\. The search had no room for more than two Forgemarks on one item, and a craft with more of them on one item could cost less\./);
   assert.doesNotMatch(low, /could save a little more|Cheapest goes by|Left out|You can see more of the mod levels|Some tools were left out/);
   for (const cost of [0.9, 1, 1.1]) { const plan = {...under, expected: cost * under.expected}, open = E.context.V.planOpen(plan); assert.match(open.why.join(' '), /^The game sets no limit on the Forgemarks/); assert.equal(open.most, "How much a better plan could save isn't known."); assert.match(E.context.V.planViewHTML({...view, plan}, {basePrice: 5}), /Best plan found for this craft/); }
   // With another reason beside it both are given.
@@ -284,7 +297,7 @@ test('a Bloodvial: the card for the vial, the Reforge with a Forgemark beside th
   // A miss ends the item, and its card says how it came to that.
   assert.ok(cards.some(c => /An item that can't be finished any more You get here when the Bloodmark turns into a Bloodforged mod you didn't ask for, which stays for good/.test(c)));
   // The vial is in the list with the price that was typed, and the note is under the cards.
-  assert.match(list, /🔨 Bloodvial of Rithva ≈ [\d,.]+ ex ✏️/); assert.ok(view.plan.caveats.some(n => /^Bloodvial: Bloodvial of Rithva puts a Bloodmark in place of a suffix/.test(n)));
+  assert.match(list, /Bloodvial of Rithva ≈ [\d,.]+ ex ✏️/); assert.ok(view.plan.caveats.some(n => /^Bloodvial: Bloodvial of Rithva puts a Bloodmark in place of a suffix/.test(n)));
   // What else is on an item: the Bloodmark beside the Forgemarks.
   const V = page().context.V, none = {plain: 0, crafted: 0, desecrated: 0, fractured: 0}, at = marks => V.pvExtras({rarity: 'rare', on: [], fractured: [], crafted: [], toRemove: [], blockers: [], others: {prefix: none, suffix: none}, marks}, true);
   assert.equal(at({prefix: {plain: 0, greater: 0, perfect: 0}, suffix: {plain: 0, greater: 0, perfect: 0}, blood: 'Bloodvial of Rithva'}), 'a Bloodmark in place of a suffix');
@@ -397,7 +410,7 @@ test('results that read the same are told once, and one that changes nothing lea
 
 test('the shopping list: rare tools are only named but paid for, and the first base is not', () => {
   const {V, view} = solved('an essence above the item\'s level'), list = (expectedCounts, expected) => text(V.planShoppingHTML({...view.plan, expectedCounts, expected}, 5));
-  assert.match(list({'Orb of Transmutation': 10, 'Essence of the Body': 0.01, 'a fresh base': 2}, 12.391), /About 3 bases in all, counting the first\. After the first: ≈ 10 ex at your price of 5 ex each\..*×10 🔵 Orb of Transmutation.*Rarely needed \(fewer than 1 craft in 20\): Essence of the Body\. Together with the bases: ≈ 12 ex on average, the same as the plan's cost/);
+  assert.match(list({'Orb of Transmutation': 10, 'Essence of the Body': 0.01, 'a fresh base': 2}, 12.391), /About 3 bases in all, counting the first\. After the first: ≈ 10 ex at your price of 5 ex each\..*×10 Orb of Transmutation.*Rarely needed \(fewer than 1 craft in 20\): Essence of the Body\. Together with the bases: ≈ 12 ex on average, the same as the plan's cost/);
 });
 
 test('no plan for want of a price: the answer names it and offers the price boxes', () => {

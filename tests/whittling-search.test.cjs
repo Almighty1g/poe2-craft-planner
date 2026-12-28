@@ -443,6 +443,16 @@ test('no plan costs less than it can: an item keeps its last step, and a plan be
   const ring = ringCraft({[OMEN]: 60}), g = ring.E.solverGraph(ring.C), R = ring.E.solverSolve(g, null, {}), level = ring.E.context.solverLevelGraph(g, {lines: 7}); level.wanted = level.M.wanted; const honest = ring.E.context.solverWithOmen(g, R, {graphs: [level]}); assert.ok(honest.R !== R && honest.whittling.searched && !honest.whittling.refused);
   level.done = level.done.map((x, i) => x || (i !== level.start && !level.through[i])); level.safe = level.safe.map(() => 1); const cheap = ring.E.context.solverWithOmen(g, R, {graphs: [level]}); assert.equal(cheap.R, R); assert.equal(cheap.whittling.refused, true);
 });
+// A search without a limit of time still has to end: the solving of the search with levels gets so long (patience) and no longer. Listing is not cut short.
+test('patience: when it is used up the plan without the omen is the answer and says that the omen was not worked out; with enough of it nothing changes', () => {
+  const ring = ringCraft({[OMEN]: 60}), X = ring.E.context, g = ring.E.solverGraph(ring.C), R = ring.E.solverSolve(g, null, {}), whole = X.solverWithOmen(g, R, {});
+  assert.ok(whole.R !== R && whole.R.converged && whole.R.expected < R.expected && whole.whittling.searched);
+  let t = 0; const hasty = X.solverWithOmen(g, R, {patience: 1, now: () => t += 5});
+  assert.equal(hasty.R, R); assert.deepEqual([hasty.whittling.searched, hasty.whittling.tooLarge, hasty.whittling.atBest], [false, true, whole.whittling.atBest]);
+  const calm = X.solverWithOmen(g, R, {patience: 1e9}); assert.equal(calm.R.expected, whole.R.expected); assert.equal(calm.R.converged, true); assert.equal(JSON.stringify(calm.whittling), JSON.stringify(whole.whittling));
+  // The plan of the page: no limit of time, and the same answer with patience and without (a small craft never comes near it).
+  const a = ring.E.solvePlan(ring.C, {}), b = ring.E.solvePlan(ring.C, {patience: false}); assert.equal(a.expected, b.expected); assert.equal(a.converged, true);
+});
 test('small made-up rings from a fresh base: every plan costs at least what its own lower limit says, has a first step, and every try ends', t => {
   const R = prng(7368 + SHIFT), tally = {crafts: 0, used: 0, limit: 0, refused: 0}, lvl = () => 1 + Math.floor(R() * 58), some = (p, v) => R() < p ? v : undefined;
   while (tally.crafts < 250) {
