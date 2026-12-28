@@ -4,8 +4,8 @@
 // "of Archaeology" (Tier: 1) } 17(15-18)% increased Rarity of Items found"), flat fire damage on a ring ("Cremating") and critical
 // damage on another amulet ("of Destruction"). The planner had no way to ask for that.
 //
-// The small version: the modifier asked for through a bone is the craft's one desecrated modifier, with the chance that the player
-// types for the reveal. The same modifier rolled by an orb is not counted; the plan says so.
+// Since "the bone for any wanted modifier": the goal is the set of modifiers on the finished item, not how each came. The modifier is an ordinary wish, satisfied by itself and
+// by its desecrated self; a bone may give any wanted modifier that a reveal could offer, and bone: true only keeps the bone for one (tests/bone-any.test.cjs has the search).
 const test = require('node:test'), assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
 const {MARKETS} = require('./support/markets.cjs'), {setPrices} = require('./support/fixed-prices.cjs'), {prng} = require('./support/random-crafts.cjs');
@@ -28,16 +28,19 @@ function amuletCraft(X, {chance = 0.25, tier = 0, level = 82, more = {}, keep = 
 const step = (X, C, kind, test) => X.craftMenu(C).find(a => a.kind === kind && (!test || test(a)));
 const one = (X, C, st, a, pick) => { const outs = X.craftOutcomes(C, st, a), o = pick ? outs.find(pick) : outs[0]; assert.ok(o, 'no such result'); return X.craftResultState(st, o); };
 
-test('an ordinary modifier asked for through a bone is the craft\'s one desecrated modifier: the id of the ordinary one, desecrated', () => {
+test('a wanted modifier that the bone is kept for is an ordinary wish: either form of it on the item satisfies it, and the reveal gives the desecrated one', () => {
   const X = priced({}), {C, amulet, rarity} = amuletCraft(X), flat = X.flattenBone(rarity, 0);
-  assert.deepEqual(plain([flat.id, flat.type, flat.des, flat.bone, flat.tierIdx, flat.name, flat.ilvl, flat.faction, flat.essence, flat.replEssence]), [rarity.id, 'suffix', true, true, 0, '15–18% increased Rarity of Items found', 40, null, null, null]);
-  assert.equal(X.boneOrdinary(amulet, flat), true); assert.equal(X.boneOrdinary(amulet, X.flatten(rarity, 0)), false, 'the ordinary one is not'); const lich = amulet.mods.find(m => m.des && m.faction); assert.equal(X.boneOrdinary(amulet, X.flatten(lich, 0)), false, 'nor is a modifier that only desecration gives');
-  const wanted = X.craftDesWanted(C); assert.deepEqual(plain([wanted.id, wanted.des, wanted.type]), [rarity.id, true, 'suffix']); assert.equal(X.context.craftDesToAdd(C), wanted); assert.equal(X.context.desWantedLevel(C, wanted), 40);
-  // The goal: all six, the desecrated one among them. And only one desecrated modifier fits on an item.
-  assert.equal(X.craftGoal(C).wanted, 6); assert.equal(X.craftGoalError(C), null);
-  const two = X.finishInputError([], [], [X.flattenBone(rarity, 0), X.flatten(lich, 0)], 'rare', 82, {}); assert.match(two, /only 1 desecrated modifier/);
-  // Its own ordinary self beside it is two modifiers of one group.
-  assert.ok(X.findConflict([X.flattenBone(rarity, 0), X.flatten(rarity, 1)]));
+  assert.deepEqual(plain([flat.id, flat.type, flat.des, flat.bone, flat.tierIdx, flat.name, flat.ilvl]), [rarity.id, 'suffix', false, true, 0, '15–18% increased Rarity of Items found', 40]);
+  // On an item it is the id of the ordinary one, desecrated: boneOrdinary tells such a modifier. The wish is satisfied by both.
+  const on = X.sMod(rarity, 0, {des: true}), plainOne = X.sMod(rarity, 0); assert.equal(X.boneOrdinary(amulet, on), true); assert.equal(X.boneOrdinary(amulet, plainOne), false, 'the ordinary one is not'); const lich = amulet.mods.find(m => m.des && m.faction); assert.equal(X.boneOrdinary(amulet, X.sMod(lich, 0)), false, 'nor is a modifier that only desecration gives');
+  assert.deepEqual([X.simSatisfies(on, flat), X.simSatisfies(plainOne, flat), X.simSatisfies(on, X.flatten(rarity, 0)), X.simSatisfies(X.sMod(rarity, 1, {des: true}), flat)], [true, true, true, false]);
+  // A modifier that only desecration gives is still satisfied by nothing else.
+  assert.equal(X.simSatisfies(Object.assign(X.sMod(lich, 0), {des: false}), X.flatten(lich, 0)), false);
+  // No modifier of the craft is tied to the bone: the bone may give it, and it is the only one that could here.
+  assert.equal(X.craftDesWanted(C), null); assert.deepEqual(plain(X.boneCandidates(C).map(t => t.id)), [rarity.id]); assert.equal(X.context.desWantedLevel(C, X.boneCandidates(C)[0]), 40);
+  assert.deepEqual(plain(X.boneCandidates(amuletCraft(X, {chance: null}).C)), [], 'without a typed chance a bone gives nothing');
+  // The goal: all six. Its own ordinary self beside it is two modifiers of one group.
+  assert.equal(X.craftGoal(C).wanted, 6); assert.equal(X.craftGoalError(C), null); assert.ok(X.findConflict([X.flattenBone(rarity, 0), X.flatten(rarity, 1)]));
 });
 
 test('the rules: a bone, then the reveal gives it as a desecrated modifier with the typed chance; and where it cannot be offered', () => {
@@ -95,19 +98,27 @@ test('a plan worked out by hand: the bone, the reveal, and Omen of Light after a
   const walk = foreseen(assert, X, C, plan, {steps: 40, seed: 3 + SHIFT, what: 'the amulet'}); assert.ok(walk.items >= 3, JSON.stringify(walk));
   // What the plan says of it: the chance is the player's own, and the same modifier by an orb is not counted.
   const notes = [...plan.caveats]; assert.ok(notes.some(c => /^What the Well of Souls offers is not published\. The plan uses the chance you typed: 25%/.test(c)));
-  const note = notes.find(c => /^Through a bone:/.test(c)); assert.equal(note, 'Through a bone: you asked for “15–18% increased Rarity of Items found” as a desecrated mod, from a bone. Reveals have offered ordinary mods like this one on real items; how often is not published, so the chance is yours. The plan counts on the bone alone for it: the same mod rolled by an orb is another mod to the planner, in this one\'s way, and the plan takes it off again. If it comes by itself and you are content with that, plan again without the bone.');
-  // Twice the chance: half the tries. Without a chance the plan stops before the bone, as for every desecrated modifier.
+  const note = notes.find(c => /^A bone for any wanted mod:/.test(c)); assert.equal(note, 'A bone for any wanted mod: a reveal can give “15–18% increased Rarity of Items found” here, as a desecrated mod. Reveals have offered ordinary mods like this one on real items; how often is not published, so the chance is yours. You kept the bone for this one. A mod counts however it comes: from the bone, from an orb or from an essence.');
+  // It is not called the cheapest: a bone without the Necromancy omen costs 5 ex less, and the plan never counts on what that does. (The limit itself: tests/bone-any.test.cjs.)
+  assert.deepEqual([plan.provenCheapest, plan.boneOpen], [false, true]);
+  // Twice the chance: half the tries. Without a chance there is no bone in the plan, and the whole amulet is planned and paid for all the same: the suffix comes from orbs (dear ones, here).
   const twice = X.solvePlan(amuletCraft(X, {chance: 0.5}).C, {maxMs: 0}); assert.ok(Math.abs(twice.expected - (15 + 0.5 * 5) / 0.5) < 1e-9, String(twice.expected));
-  const none = X.solvePlan(amuletCraft(X, {chance: null}).C, {maxMs: 0}); assert.equal(none.ok, true, none.reason); assert.equal(none.conditional, true); assert.ok(!none.tools.includes(BONE));
+  const none = X.solvePlan(amuletCraft(X, {chance: null}).C, {maxMs: 0}); assert.equal(none.ok, true, none.reason); assert.ok(!none.conditional); assert.ok(!none.tools.includes(BONE)); assert.ok(none.expected > 5000); assert.deepEqual(plain(none.boneUntyped), ['15–18% increased Rarity of Items found']); assert.equal(none.desecration, null);
 });
 
-test('its ordinary self on the item is in the way: the plan takes it off before the bone, and never counts it', () => {
-  // The amulet has the rarity suffix as an ordinary modifier, marked to remove, and room for nothing else on that side.
-  const X = priced({[BONE]: 10, [NECRO]: 5, 'Orb of Annulment': 2, [LIGHT]: 3, 'Omen of Dextral Annulment': 1}), {C, amulet, rarity} = amuletCraft(X, {keep: [[LIFE, 'prefix'], [MANA, 'prefix'], [RARITY, 'prefix'], [FIRE, 'suffix'], [COLD, 'suffix']], remove: [[RARITY, 'suffix']], more: {startPrice: 40}});
-  const M = X.solverModel(C), i = M.T.findIndex(t => t.des && t.id === rarity.id), s = X.solverPosition(M, X.craftStart(C)); assert.ok(i >= 0); assert.equal(s.t[i], 0, 'not on, though its ordinary self is'); assert.equal(M.btypes.some((b, k) => s.b[k] > 0 && b.mask.includes(i)), true, 'and its ordinary self is in its way'); assert.equal(X.solverDone(M, s), false);
-  const plan = X.solvePlan(C, {maxMs: 0}); assert.equal(plan.ok, true, plan.reason); assert.equal(plan.steps[0].kind, 'annul'); assert.ok(plan.tools.includes(BONE));
-  const sim = X.solverSimulate(C, plan.solution, 3000, 7, {maxMs: 60000}); assert.equal(sim.completed, sim.trials); assert.ok(Math.abs(sim.mean - plan.expected) < 4 * sim.standardError + 1e-9, `${plan.expected} against ${sim.mean} ± ${sim.standardError}`);
-  foreseen(assert, X, C, plan, {steps: 60, seed: 5 + SHIFT, what: 'the amulet with its ordinary rarity'});
+test('its ordinary self counts: an amulet that has the modifier from an orb is finished, and one that has a worse tier of it keeps that out of the reveal', () => {
+  const X = priced({[BONE]: 10, [NECRO]: 5, 'Orb of Annulment': 2, [LIGHT]: 3, 'Omen of Dextral Annulment': 1}), {C, amulet, rarity} = amuletCraft(X), M = X.solverModel(C), i = M.T.findIndex(t => t.id === rarity.id && t.side === 'suffix');
+  assert.ok(i >= 0 && !M.T[i].des); assert.deepEqual(plain(M.des.cands.map(c => [c.i, c.side, c.level, c.lord])), [[i, 'suffix', 40, null]]);
+  const five = X.craftStart(C).mods, as = last => ({rarity: 'rare', mods: five.concat(last), corrupted: false, sanctified: false, mirrored: false});
+  // By an orb: on, not the desecrated one, finished. From the bone: on, the desecrated one, finished.
+  const rolled = X.solverPosition(M, as([X.sMod(rarity, 0)])), revealed = X.solverPosition(M, as([X.sMod(rarity, 0, {des: true})]));
+  assert.deepEqual([rolled.t[i], rolled.dz, X.solverDone(M, rolled), revealed.t[i], revealed.dz, X.solverDone(M, revealed)], [1, 0, true, 1, i + 1, true]);
+  // The two are different items to the search: a bone goes on the first and not on the second, and Omen of Light takes the modifier off the second only.
+  assert.notEqual(X.context.solverKey(rolled), X.context.solverKey(revealed));
+  // A worse tier of it on the amulet, marked to remove: the plan takes it off first (the reveal could not offer the modifier beside it), and plays out as it says.
+  const low = amuletCraft(X, {remove: [[RARITY, 'suffix']], more: {startPrice: 40}}), plan = X.solvePlan(low.C, {maxMs: 0}); assert.equal(plan.ok, true, plan.reason); assert.equal(plan.steps[0].kind, 'annul'); assert.ok(plan.tools.includes(BONE));
+  const sim = X.solverSimulate(low.C, plan.solution, 3000, 7, {maxMs: 60000}); assert.equal(sim.completed, sim.trials); assert.ok(Math.abs(sim.mean - plan.expected) < 4 * sim.standardError + 1e-9, `${plan.expected} against ${sim.mean} ± ${sim.standardError}`);
+  foreseen(assert, X, low.C, plan, {steps: 60, seed: 5 + SHIFT, what: 'the amulet with a low rarity suffix'});
 });
 
 test('planItem: {id, tier, bone: true} asks for a modifier through a bone; the answer names it so', () => {
@@ -126,7 +137,7 @@ test('planItem: {id, tier, bone: true} asks for a modifier through a bone; the a
 const {page} = require('./support/page-kit.cjs'), {REAL, itemText} = require('./support/item-text.cjs'), {asker, pasteAlong} = require('./support/paste-along.cjs');
 const pricedPage = cheap => { const P = page(); setPrices(P, {...Object.fromEntries(Object.keys(MARKETS.LIVE_LIKE).map(n => [n, 5000])), ...cheap}, {orb: 5000, omen: 5000, ess: 5000, bone: 5000, rune: 5000, mark: 5000}); return P; };
 
-test('the paste box reads the modifier as the desecrated one it is: finished with it, not finished with its ordinary self', async () => {
+test('the paste box reads the modifier as the desecrated one it is: finished with it, and finished with its ordinary self', async () => {
   const P = pricedPage({[BONE]: 10, [NECRO]: 5, 'Orb of Annulment': 2, [LIGHT]: 3}), V = P.context.V, {C, amulet, rarity} = amuletCraft(P), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason);
   const p = asker(P, C, plan), words = r => V.askHTML(r, p.about, true).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim(), R = prng(9);
   const kept = [[LIFE, 'prefix'], [MANA, 'prefix'], [RARITY, 'prefix'], [FIRE, 'suffix'], [COLD, 'suffix']].map(([n, side]) => { const m = mod(amulet, n, side); return P.sMod(m, m.tiers.length - 1); }), text = last => itemText(amulet, {rarity: 'rare', mods: [...kept, ...last]}, 82, R);
@@ -134,8 +145,8 @@ test('the paste box reads the modifier as the desecrated one it is: finished wit
   const done = await p.paste(text([P.sMod(rarity, 0, {des: true})])); assert.ok(done.answer && done.answer.done, words(done)); assert.match(words(done), /increased Rarity of Items found \(T1, desecrated, level 40\)/);
   // The amulet as it started: the bone. With an unrevealed suffix from that bone: the reveal.
   const first = await p.paste(text([])); assert.match(words(first), /Preserved Collarbone/);
-  // With the rarity suffix as an ordinary mod: not finished. It is in the wanted one's way, and the plan takes it off.
-  const ordinary = await p.paste(text([P.sMod(rarity, 0)])); assert.ok(!(ordinary.answer && ordinary.answer.done), words(ordinary)); assert.match(words(ordinary), /increased Rarity of Items found \(T1, level 40\)/); assert.doesNotMatch(words(ordinary), /T1, desecrated/);
+  // With the rarity suffix as an ordinary mod: finished as well. The goal is the mods on the item, not how each came.
+  const ordinary = await p.paste(text([P.sMod(rarity, 0)])); assert.ok(ordinary.answer && ordinary.answer.done, words(ordinary)); assert.match(words(ordinary), /increased Rarity of Items found \(T1, level 40\)/); assert.doesNotMatch(words(ordinary), /T1, desecrated/);
   // The owner's amulet has exactly such a modifier, and the box reads it so.
   const read = V.askRead(REAL.amulet, {...p.about, itemLvl: 81, targets: []}), line = read.parts.find(x => x.entry && /Rarity/.test(x.entry.text) && x.entry.side === 'suffix');
   assert.deepEqual(plain(line.options.map(o => [o.id, o.side, o.ti, o.des])), [[rarity.id, 'suffix', 0, true]]); assert.equal(read.parts.find(x => x.entry && /Rarity/.test(x.entry.text) && x.entry.side === 'prefix').options[0].des, undefined, 'the rarity prefix beside it is an ordinary mod');

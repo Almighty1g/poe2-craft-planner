@@ -45,11 +45,15 @@ function solverModel(C,opts){
       t.flat=Object.assign({},t.flat,{ti:t.tier,tierIdx:t.tier},at?{ilvl:at.ilvl,weight:at.weight,tierLabel:at.t}:{}); } });
   // (w101: a wanted modifier whose weight the planner changed by what the notes of patch 1.0.1 say, the factor; see build_data.py.)
   T.forEach(t=>{ const raw=t.des?null:base.mods.find(m=>!m.des && m.id===t.id && m.type===t.side); t.w101=raw&&raw.w101||null; });
-  const desWanted=C.desChance!=null?craftDesWanted(C):null, desAt=desWanted?T.findIndex(t=>t.des && t.id===desWanted.id):-1;
+  // The wanted modifiers that a bone may give (boneCandidates): the one that only desecration gives, or every ordinary one that a reveal could offer. cands: of each
+  // which wanted modifier it is, its side, the level of the tier that the reveal gives and the lord whose omen the plan uses; at: its place in cands by wanted modifier
+  // (-1: none); only: the wanted modifier that only desecration gives, or -1.
   // (The typed chance is taken to be for the reveal as the plan does it: with the lich omen when the modifier belongs
-  // to a lord and the item takes that omen.)
-  const des=desAt<0?null:{i:desAt,side:T[desAt].side,chance:C.desChance,level:desWantedLevel(C,desWanted),
-    lord:desWanted.faction&&desOmenFor(base,desWanted).omen?desWanted.faction:null};
+  // to a lord and the item takes that omen. It is the chance that a reveal offers one given modifier; the plan counts on it for the one that the reveal goes for.)
+  // (Not one that rolls or comes from an essence as one entry, solverSmallest: such a search does not say how it came.)
+  const cands=boneCandidates(C).map(c=>({i:T.findIndex(t=>!!t.des===!!c.des && t.id===c.id && t.side===c.type),side:c.type,level:desWantedLevel(C,c),lord:c.des&&c.faction&&desOmenFor(base,c).omen?c.faction:null}))
+    .filter(c=>c.i>=0 && !T[c.i].either && T[c.i].strict===T[c.i].tier).slice(0,30);
+  const des=!cands.length?null:{chance:C.desChance,cands,at:T.map((t,i)=>cands.findIndex(c=>c.i===i)),only:cands.length===1 && T[cands[0].i].des?cands[0].i:-1,lord:cands[0].lord,...(cands.length===1?{i:cands[0].i,side:cands[0].side}:{})};      // (i, side: of the only one, where there is one)
   // "At least N of the wanted modifiers" (C.atLeast): the finished item needs every must and at least N wanted
   // modifiers in all. Without the setting it needs all of them.
   const need=craftGoal(C).atLeast;
@@ -58,7 +62,7 @@ function solverModel(C,opts){
   T.forEach(t=>{ t.essU=t.des?[]:essenceRecipes(C,t.flat,"u"); t.essR=t.des?[]:essenceRecipes(C,t.flat,"r"); });
   // A must that cannot be put back once it is gone: a desecrated modifier when the search cannot desecrate, one that
   // had to be crafted and has no essence, one that has to be fractured, one that only the Genesis Tree gives. An item without it cannot be finished.
-  T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.i===i)) || ((t.needsCrafted||t.source) && !t.essU.length && !t.essR.length) || t.needsFractured || treeOnly(base,t.flat))); });
+  T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.at[i]>=0)) || ((t.needsCrafted||t.source) && !t.essU.length && !t.essR.length) || t.needsFractured || treeOnly(base,t.flat))); });
   // Every ordinary modifier of the base is a target, a blocker of one or more targets (same group), or "other".
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
   const hit=T.map(()=>({})), hitQ=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];      // (hitQ: the tiers that need the quality)
@@ -249,7 +253,7 @@ function solverFluxFamilies(C,T,els,blockerType,btypes,groupKey,gives){
     }
   });
   // What is open of the Fluxes in this craft (docs/review/remaining-mechanics.md, section 23): the plan takes none of it for granted, and a lower limit has to allow for all of it.
-  if(crafted) F.open.push("crafted"); if(lines.length>1) F.open.push("type"); if(C.desChance!=null && T.some(t=>t.des) || C.start.mods.some(m=>!m.fractured && (m.unknown || els.some(e=>fluxDesecrated(C.base,m,e))))) F.open.push("beside");
+  if(crafted) F.open.push("crafted"); if(lines.length>1) F.open.push("type"); if(C.desChance!=null && (T.some(t=>t.des) || boneCandidates(C).length) || C.start.mods.some(m=>!m.fractured && (m.unknown || els.some(e=>fluxDesecrated(C.base,m,e))))) F.open.push("beside");
   F.open=[...new Set(F.open)]; F.crafted=crafted; return F;
 }
 // The class of wanted modifier i on an item, and an item with another one there.
@@ -269,9 +273,9 @@ function solverFluxFinds(M,s,to){
   const F=M.flux, got={from:[],held:false,high:false,beside:false}, has=f=>f.i>=0 && s.t[f.i] || s.lk>>f.at&1 || f.k.some(k=>k!=null && s.b[k]) || f.ck.some(k=>k!=null && s.b[k]);
   for(const line of F.lines){ const there=has(line.fams[to]); for(const e of ["fire","cold","lightning"]){ const f=line.fams[e], from=[]; if(e===to) continue;
     // (One that has to be crafted counts by no roll, so its tier is not noted: then nothing is settled.)
-    if(f.i>=0 && s.t[f.i] && !s.f[f.i]){ if(f.good.length) from.push({f,c:solverFluxClass(M,s,f.i),i:f.i,crafted:!!s.c[f.i]}); else { got.beside=true; f.cls.forEach((c,n)=>{ if(c.tiers[0]<=M.T[f.i].tier) from.push({f,c:n,i:f.i,crafted:!!s.c[f.i]}); }); } } f.cls.forEach((_,c)=>{ if(f.k[c]!=null && s.b[f.k[c]]) from.push({f,c,k:f.k[c],crafted:false}); if(f.ck[c]!=null && s.b[f.ck[c]]) from.push({f,c,k:f.ck[c],crafted:true}); });
+    if(f.i>=0 && s.t[f.i] && !s.f[f.i] && s.dz!==f.i+1){ if(f.good.length) from.push({f,c:solverFluxClass(M,s,f.i),i:f.i,crafted:!!s.c[f.i]}); else { got.beside=true; f.cls.forEach((c,n)=>{ if(c.tiers[0]<=M.T[f.i].tier) from.push({f,c:n,i:f.i,crafted:!!s.c[f.i]}); }); } } f.cls.forEach((_,c)=>{ if(f.k[c]!=null && s.b[f.k[c]]) from.push({f,c,k:f.k[c],crafted:false}); if(f.ck[c]!=null && s.b[f.ck[c]]) from.push({f,c,k:f.ck[c],crafted:true}); });
     for(const x of from){ x.held=there; x.high=line.above[x.c].includes(to); if(x.held) got.held=true; if(x.high) got.high=true; got.from.push(x); } } }
-  got.beside=M.T.some((t,i)=>t.des && s.t[i] && fluxDesecrated(M.C.base,t.flat,to)) || !s.hd && s.jd.prefix+s.jd.suffix>0 && (!!M.des || M.C.start.mods.some(m=>fluxDesecrated(M.C.base,m,to))) || M.btypes.some((b,k)=>s.b[k] && (b.flag==="x" || b.flag==="d" && M.C.start.mods.some(m=>m.des && fluxDesecrated(M.C.base,m,to))));
+  got.beside=s.dz>0 && fluxDesecrated(M.C.base,solverAsDesecrated(M.T[s.dz-1]),to) || !s.hd && s.jd.prefix+s.jd.suffix>0 && (!!M.des || M.C.start.mods.some(m=>fluxDesecrated(M.C.base,m,to))) || M.btypes.some((b,k)=>s.b[k] && (b.flag==="x" || b.flag==="d" && M.C.start.mods.some(m=>m.des && fluxDesecrated(M.C.base,m,to))));
   return got;
 }
 // The item once one of them has been turned (as: how the result counts, true for a crafted one), in the form of a result: [1, item, words, change]. The change says from what to what
@@ -304,8 +308,8 @@ function solverFluxReadings(M,s,to){
   // (A must-be-crafted modifier that would come out right.)
   for(const x of free) if(x.crafted && solverFluxNeeds(M,x,to)){ const g=F.lines[x.f.line].fams[to], u=solverClone(s), t=M.T[g.i], ti=to==="chaos"?fluxLines(M.C.base)[x.f.line].chaosTier[x.f.cls[x.c].tiers[0]]:x.f.cls[x.c].tiers[0]; if(ti>t.tier) continue; if(x.i!=null){ if(M.T[x.i].lost) continue; u.t[x.i]=0; u.c[x.i]=0; u.nq&=~(1<<x.i); solverFluxSet(M,u,x.i,0); } else u.b[x.k]--; u.t[g.i]=1; u.c[g.i]=1; one([1,u,"",null]); }
   if(got.beside) for(const line of F.lines){ const g=line.fams[to]; if(g.i<0 || s.t[g.i] || solverBlocked(M,s,g.i) || !g.good.length) continue; const put=u=>{ u.t[g.i]=1; solverFluxSet(M,u,g.i,g.good[0]); one([1,u,"",null]); };
-    if(known(to)) for(const x of M.sides) if(!s.hd && s.jd[x]){ const u=solverClone(s); u.jd[x]--; put(u); } M.btypes.forEach((b,k)=>{ if(b.flag==="d" && s.b[k] && known(to)){ const u=solverClone(s); u.b[k]--; if(!solverBlocked(M,u,g.i)) put(u); } }); M.T.forEach((t,i)=>{ if(t.des && s.t[i] && !t.lost && fluxDesecrated(M.C.base,t.flat,to)){ const u=solverClone(s); u.t[i]=0; put(u); } }); }
-  if(got.beside && M.des && !s.hd && known(to) && !s.t[M.des.i]) for(const x of M.sides) if(s.jd[x]){ const u=solverClone(s); u.jd[x]--; u.t[M.des.i]=1; one([1,u,"",null]); }
+    if(known(to)) for(const x of M.sides) if(!s.hd && s.jd[x]){ const u=solverClone(s); u.jd[x]--; put(u); } M.btypes.forEach((b,k)=>{ if(b.flag==="d" && s.b[k] && known(to)){ const u=solverClone(s); u.b[k]--; if(!solverBlocked(M,u,g.i)) put(u); } }); M.T.forEach((t,i)=>{ if(s.dz===i+1 && !t.lost && fluxDesecrated(M.C.base,solverAsDesecrated(t),to)){ const u=solverClone(s); solverTakeOff(M,u,i); put(u); { const v=solverClone(u); v.t[g.i]=1; solverFluxSet(M,v,g.i,g.good[0]); v.dz=g.i+1; one([1,v,"",null]); } } }); }
+  if(got.beside && M.des && M.des.only>=0 && !s.hd && known(to) && !s.t[M.des.only]) for(const x of M.sides) if(s.jd[x]){ const u=solverClone(s); u.jd[x]--; u.t[M.des.only]=1; u.dz=M.des.only+1; one([1,u,"",null]); }
   return out;
 }
 // ---------- what an item says of the levels, in a search with Omen of Whittling ----------
@@ -664,7 +668,8 @@ const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>
 //  jc: {prefix, suffix} other modifiers that are crafted, jd: {prefix, suffix} other modifiers that are desecrated,
 //  jf: {prefix, suffix} other modifiers that are fractured and stay for good (only where other modifiers may stay),
 //  (a modifier that the planner does not know is one of these by what the item's text says of it, or, plain, a kind of b with flag "x"),
-//  u: 1 while an Unrevealed Desecrated modifier is on the item that can still become the wanted one (on its side),
+//  u: while an Unrevealed Desecrated modifier is on the item that can still become a wanted one: which of them, one bit for each of M.des.cands (they are all of its side),
+//  dz: which wanted modifier is on the item as a desecrated one, its number plus one (0: none). An item holds one desecrated modifier,
 //  hd: 1 while there is one that cannot (on the other side, or of another lord): it is the one that jd counts,
 //  am: the side of the Mark of the Abyssal Lord on the item ("" when there is none); it is a crafted modifier,
 //  note: what is known of the levels of its unwanted modifiers (only in a search with levels, see solverNotes),
@@ -679,9 +684,9 @@ const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>
 //  families of unwanted resistances have a fractured modifier on the item that stays for good, one bit each (it counts in jf as well)}
 const SOLVER_DEAD="dead";
 function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,hd:0,am:"",rn:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
-  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0,bm:0,nq:0,q:0,w:0,lk:0}; }
+  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0,bm:0,nq:0,q:0,w:0,lk:0,dz:0}; }
 function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,hd:s.hd,am:s.am,rn:s.rn,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
-  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,bm:s.bm||0,nq:s.nq,q:s.q,w:s.w||0,lk:s.lk||0}; }
+  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,bm:s.bm||0,nq:s.nq,q:s.q,w:s.w||0,lk:s.lk||0,dz:s.dz||0}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
 // How many Forgemarks a plan places on one item: as many as is cheapest. The game sets no limit on Forgemarks (glossary: "There is
 // no limit to the number of Forgemarks an item can have"), and neither do the rule functions, the checker or the search. An item
@@ -708,7 +713,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":s.hd?"h":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:"")+(s.bm?"B"+s.bm:""):"")+(s.nq?"n"+s.nq:"")+(s.w?"w"+s.w:"")+(s.lk?"l"+s.lk:"")+(s.q?"Q":"")+(s.note?"~"+s.note:"");
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u"+(s.u>1?s.u:""):s.hd?"h":"")+(s.dz?"z"+s.dz:"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:"")+(s.bm?"B"+s.bm:""):"")+(s.nq?"n"+s.nq:"")+(s.w?"w"+s.w:"")+(s.lk?"l"+s.lk:"")+(s.q?"Q":"")+(s.note?"~"+s.note:"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -727,9 +732,9 @@ function solverPosition(M,st,odd){
     if(m.mark===BLOOD){ const v=M.blood?M.blood.vials.findIndex(x=>x.tool===m.vial):-1; if(v>=0 && !s.bm && m.type==="suffix") s.bm=v+1; else if(odd) odd.push(m); else return SOLVER_DEAD; continue; }
     if(m.mark){ s.mk[m.type][SOLVER_GRADES.indexOf(m.mark)]++; continue; }
     if(isAbyssMark(m) && !M.T.some(t=>t.id===m.id && t.side===m.type)){ if(m.fractured) return SOLVER_DEAD; s.am=m.type; continue; }
-    if(m.unrevealed){ const D=M.des; if(D && m.type===D.side && (!m.lord || m.lord===T_LORD(M,D)) && D.level>=(m.minLvl||0)) s.u=1; else { s.jd[m.type]++; s.hd=1; } continue; }
+    if(m.unrevealed){ const can=solverHiddenCan(M,m.type,m.lord||null,m.minLvl||0,true); if(can) s.u=can; else { s.jd[m.type]++; s.hd=1; } continue; }
     const i=M.T.findIndex((t,k)=>!s.t[k] && simSatisfies(m,t.flat));
-    if(i>=0){ s.t[i]=1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted||M.T[i].either?1:0; if(m.ti>M.T[i].strict) s.nq|=1<<i; if(M.flux && M.flux.of[i] && !m.fractured) solverFluxSet(M,s,i,M.flux.of[i].of[m.ti]); continue; }
+    if(i>=0){ s.t[i]=1; if(m.des) s.dz=i+1; s.f[i]=m.fractured?1:0; s.c[i]=m.crafted||M.T[i].either?1:0; if(m.ti>M.T[i].strict) s.nq|=1<<i; if(M.flux && M.flux.of[i] && !m.fractured) solverFluxSet(M,s,i,M.flux.of[i].of[m.ti]); continue; }
     // One of those that Fluxes turn into each other.
     { const k=solverFluxKind(M,m); if(k!==undefined){ const f=M.flux.byId.get(m.id);
       if(m.fractured){ if(M.leftovers && f.i<0 && !f.mask.length && !f.go && !m.crafted){ s.jf[m.type]++; s.lk|=1<<f.at; continue; } return SOLVER_DEAD; }
@@ -762,10 +767,21 @@ function solverPosition(M,st,odd){
 // A craft that cannot do without its Bloodforged modifier (M.blood.needed): an item with a fractured modifier takes no mark, so one
 // that has neither that modifier nor its Bloodmark cannot be finished.
 function solverBloodless(M,s){ return !!M.blood && M.blood.needed && !s.t[M.blood.i] && !s.bm && (s.jf.prefix+s.jf.suffix>0 || s.f.some(x=>x)); }
-// The lord of the wanted desecrated modifier, whether or not the item takes that lord's omen.
-const T_LORD=(M,D)=>M.T[D.i].flat.faction||null;
+// Which of the wanted modifiers that a bone may give an Unrevealed Desecrated modifier can become: on its side, of the lord that a lich omen named, of the minimum
+// level of an Ancient bone, of the item's level or below. One bit each (0: none). real: of an item, where the lord counts whether or not the item takes that lord's omen.
+function solverHiddenCan(M,side,lord,minLvl,real){
+  const D=M.des; let bits=0; if(D) D.cands.forEach((c,k)=>{ const of=real?M.T[c.i].flat.faction||null:c.lord; if(c.side===side && (real?!lord || lord===of:lord===of) && c.level>=minLvl && c.level<=M.C.itemLvl) bits|=1<<k; }); return bits;
+}
+// The side of the hidden modifier that can still become a wanted one.
+const solverUSide=(M,s)=>s.u?M.des.cands[31-Math.clz32(s.u&-s.u)].side:null;
+// A wanted modifier as the desecrated one it is on the item.
+const solverAsDesecrated=t=>t.des?t.flat:Object.assign({},t.flat,{des:true});
+// The item once the reveal has given the wanted modifier i, as the desecrated one.
+function solverRevealed(M,s,i){ const v=solverClone(s); v.u=0; v.t[i]=1; v.dz=i+1; if(M.flux && M.flux.of[i]) solverFluxSet(M,v,i,M.flux.of[i].of[M.T[i].tier]); return v; }
+// A wanted modifier leaves the item.
+function solverTakeOff(M,u,i){ u.t[i]=0; u.c[i]=0; u.nq&=~(1<<i); if(u.dz===i+1) u.dz=0; return solverFluxSet(M,u,i,0); }
 function solverCount(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && M.des && M.des.side===side?1:0)+(s.am===side?1:0)+solverMarks(s,side)+(s.bm && side==="suffix"?1:0);
+  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && solverUSide(M,s)===side?1:0)+(s.am===side?1:0)+solverMarks(s,side)+(s.bm && side==="suffix"?1:0);
   M.T.forEach((t,i)=>{ if((s.t[i] || s.up>>i&1) && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
@@ -775,7 +791,7 @@ const solverCrafted=(M,s)=>s.c.reduce((a,x)=>a+x,0)+s.jc.prefix+s.jc.suffix+(s.a
 // The sides on which an item has some of the others that a roll gives, which keep others of their group out: 1 prefix, 2 suffix. And the
 // sides on which all the crafted modifiers of the starting item that are only counted are still there (see M.crafts).
 const solverOthers=s=>(s.j.prefix+s.jf.prefix?1:0)|(s.j.suffix+s.jf.suffix?2:0), solverHeld=(M,s)=>M.sides.filter(x=>s.jc[x]>0 && s.jc[x]>=M.crafts[x].n);
-const solverDesecrated=(M,s)=>!!s.u || M.T.some((t,i)=>t.des && s.t[i]) || s.jd.prefix+s.jd.suffix>0 || M.btypes.some((b,k)=>b.flag==="d" && s.b[k]>0);
+const solverDesecrated=(M,s)=>!!s.u || s.dz>0 || s.jd.prefix+s.jd.suffix>0 || M.btypes.some((b,k)=>b.flag==="d" && s.b[k]>0);
 const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i));
 // Finished: every must is on the item and at least M.need wanted modifiers in all; nothing that has to go is left
 // (a modifier marked for removal, a crafted or desecrated modifier that was not asked for); and no other modifier
@@ -838,11 +854,11 @@ function solverRemove(M,s,sideList){
     if(!s.t[i] || s.f[i] || !sideList.includes(t.side)) return;
     // A desecrated keeper, or one that had to be crafted and has no essence, cannot be put back once it is gone.
     // If it is a must that ends the craft (t.lost); if not, the item simply goes on without it.
-    const gone=t.lost?SOLVER_DEAD:(()=>{ const u=solverClone(s); u.t[i]=0; u.c[i]=0; u.nq&=~(1<<i); return solverFluxSet(M,u,i,0); })();
+    const gone=t.lost?SOLVER_DEAD:solverTakeOff(M,solverClone(s),i);
     out.push([1,gone,"loses "+t.name]); count++;
   });
   M.btypes.forEach((b,k)=>{ if(s.b[k] && sideList.includes(b.side)){ const u=solverClone(s); u.b[k]--; out.push([s.b[k],u,b.name?"removes "+b.name:b.flag==="x"?"removes the "+b.side+" that the planner does not know":b.flux?"removes "+b.flux.label:"removes a blocker",M.track && !SOLVER_NO_LEVEL.includes(b.flag)?{o:k+2}:null]); count+=s.b[k]; } });
-  if(s.u && sideList.includes(M.des.side)){ const u=solverClone(s); u.u=0; out.push([1,u,"removes the Unrevealed Desecrated modifier"]); count++; }
+  if(s.u && sideList.includes(solverUSide(M,s))){ const u=solverClone(s); u.u=0; out.push([1,u,"removes the Unrevealed Desecrated modifier"]); count++; }
   if(s.am && sideList.includes(s.am)){ const u=solverClone(s); u.am=""; out.push([1,u,"removes the Mark of the Abyssal Lord"]); count++; }
   for(const x of sideList) for(const [bag,what] of [["j","another "+x],["jc","a crafted "+x],["jd",s.hd?"the Unrevealed Desecrated modifier":"a desecrated "+x]]){
     if(s[bag][x]){ const u=solverClone(s); u[bag][x]--; if(bag==="jd") u.hd=0; out.push([s[bag][x],u,"removes "+what,M.track && bag==="j"?{o:x==="prefix"?0:1}:null]); count+=s[bag][x]; }
@@ -852,7 +868,7 @@ function solverRemove(M,s,sideList){
 }
 // How many modifiers on one side a removal could take (everything there that is not fractured).
 function solverRemovable(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side]+(s.am===side?1:0)+(s.u && M.des.side===side?1:0);
+  let c=s.j[side]+s.jc[side]+s.jd[side]+(s.am===side?1:0)+(s.u && solverUSide(M,s)===side?1:0);
   M.T.forEach((t,i)=>{ if(s.t[i] && !s.f[i] && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
@@ -905,9 +921,13 @@ function solverOutcomesOf(M,s,a){
   // An Unrevealed Desecrated modifier can be revealed at any time; until then it is a modifier like the others, on its side. (An
   // essence before the reveal can be worth it: what it takes may be the unrevealed one, and then the reveal is saved.)
   if(s!==SOLVER_DEAD && s.u && !solverMarked(s) && a.kind==="reveal"){
-    const D=M.des, hit=solverBlocked(M,s,D.i)?0:a.echoes?1-(1-D.chance)*(1-D.chance):D.chance, out=[];
-    if(hit>0){ const v=solverClone(s); v.u=0; v.t[D.i]=1; out.push([hit,v,"reveals "+M.T[D.i].name]); }
-    if(hit<1){ const w=solverClone(s); w.u=0; w.jd[D.side]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
+    // (a.want: the wanted modifier that this reveal goes for, where a bone may give several. The typed chance is for that one alone.)
+    const D=M.des, k=a.want==null?(D.cands.length===1?0:-1):D.cands.findIndex(c=>M.T[c.i].id===a.want), x=solverUSide(M,s); if(k<0) return null; const i=D.cands[k].i;
+    // (Where it cannot come the reveal for it is no step. Where none of them can, the first one's is, and gives one that was not asked for.)
+    const can=k=>!!(s.u>>k&1) && !s.t[D.cands[k].i] && !solverBlocked(M,s,D.cands[k].i); if(a.want!=null && !can(k) && (k>0 || D.cands.some((c,j)=>can(j)))) return null;
+    const hit=!can(k)?0:a.echoes?1-(1-D.chance)*(1-D.chance):D.chance, out=[];
+    if(hit>0) out.push([hit,solverRevealed(M,s,i),"reveals "+M.T[i].name]);
+    if(hit<1){ const w=solverClone(s); w.u=0; w.jd[x]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
     return out;
   }
   if(a.kind==="reveal") return null;
@@ -934,7 +954,7 @@ function solverOutcomesOf(M,s,a){
     const g=SOLVER_GRADES.indexOf(a.grade), grade=MARK_GRADES[a.grade], u=solverClone(s);
     if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>grade.maxItemLvl || M.ilvl<grade.minLvl) return null;
     // An Upgrading Forgemark goes on a wanted modifier, one tier too low or good enough, and keeps it there.
-    if(a.cls.lock!=null){ const i=a.cls.lock, t=M.T[i]; if(!t.lockable || !s.t[i] || s.c[i]) return null; u.t[i]=0; u.nq&=~(1<<i); solverFluxSet(M,u,i,0); u.up|=1<<i; return [[1,u,"an Upgrading Forgemark on "+t.name]]; }
+    if(a.cls.lock!=null){ const i=a.cls.lock, t=M.T[i]; if(!t.lockable || !s.t[i] || s.c[i] || s.dz===i+1) return null; u.t[i]=0; u.nq&=~(1<<i); solverFluxSet(M,u,i,0); u.up|=1<<i; return [[1,u,"an Upgrading Forgemark on "+t.name]]; }
     if(a.cls.up!=null){ const t=M.T[a.cls.up]; if(t.nextType==null || !s.b[t.nextType]) return null; u.b[t.nextType]--; u.up|=1<<a.cls.up; return [[1,u,"an Upgrading Forgemark on the tier just below "+t.name,M.track?{o:t.nextType+2,best:true}:null]]; }
     if(a.cls.j){ if(!s.j[a.cls.j]) return null; u.j[a.cls.j]--; u.mk[a.cls.j][g]++; return [[1,u,"a "+(g?a.grade[0].toUpperCase()+a.grade.slice(1)+" ":"")+"Forgemark in place of another "+a.cls.j,M.track?{o:a.cls.j==="prefix"?0:1,best:true}:null]]; }
     const k=a.cls.b, b=M.btypes[k]; if(!b || !s.b[k] || SOLVER_NO_LEVEL.includes(b.flag)) return null;
@@ -1013,23 +1033,22 @@ function solverOutcomesOf(M,s,a){
       if(a.side!=="des") return s.r==="normal"?null:solverRemove(M,s,sidesOf(a.side));
       // Omen of Light: the Annulment takes the desecrated modifier and nothing else, whichever it is.
       if(s.u){ const u=solverClone(s); u.u=0; return [[1,u,"removes the Unrevealed Desecrated modifier"]]; }
-      const mine=M.T.findIndex((t,i)=>t.des && s.t[i]); if(mine>=0){ if(M.T[mine].lost) return [[1,SOLVER_DEAD,"loses "+M.T[mine].name]]; const u=solverClone(s); u.t[mine]=0; return [[1,u,"removes "+M.T[mine].name]]; }
+      const mine=s.dz-1; if(mine>=0){ if(M.T[mine].lost) return [[1,SOLVER_DEAD,"loses "+M.T[mine].name]]; return [[1,solverTakeOff(M,solverClone(s),mine),"removes "+M.T[mine].name]]; }
       for(const x of M.sides) if(s.jd[x]){ const u=solverClone(s); u.jd[x]--; u.hd=0; return [[1,u,s.hd?"removes the Unrevealed Desecrated modifier":"removes the desecrated modifier"]]; }
       const k=M.btypes.findIndex((b,q)=>b.flag==="d" && s.b[q]>0);
       if(k>=0){ const u=solverClone(s); u.b[k]--; return [[1,u,"removes the desecrated modifier"]]; }
       return null;
     }
     case "desecrate": {
-      const D=M.des;
       if(!solverBoneFits(M,a) || s.r!=="rare" || solverDesecrated(M,s)) return null;       // (an item takes one desecrated modifier)
       // On an item with the Mark of the Abyssal Lord the bone takes the Mark's place, on the Mark's side: that is of use
-      // on the wanted modifier's side; on the other the new modifier is one that was not asked for, whatever it is.
+      // where a wanted modifier that the bone may give is of that side; else the new modifier is one that was not asked for, whatever it is.
       if((a.side==="mark")!==!!s.am) return null;
-      if(s.am){ const u=solverClone(s), x=s.am; u.am=""; if(x===D.side){ u.u=1; return [[1,u,"an Unrevealed Desecrated modifier in place of the Mark"]]; }
+      if(s.am){ const u=solverClone(s), x=s.am, can=solverBoneCan(M,a,x); u.am=""; if(can){ u.u=can; return [[1,u,"an Unrevealed Desecrated modifier in place of the Mark"]]; }
         u.jd[x]++; u.hd=1; return [[1,u,"an Unrevealed Desecrated "+x+" that was not asked for in place of the Mark"]]; }
       // Without the Mark: a slot open on that side.
-      if(solverCount(M,s,D.side)>=craftLimits(solverCap(M,s),"rare")[D.side]) return null;
-      const u=solverClone(s); u.u=1; return [[1,u,"an Unrevealed Desecrated modifier"]];
+      if(solverCount(M,s,a.side)>=craftLimits(solverCap(M,s),"rare")[a.side]) return null;
+      const u=solverClone(s); u.u=solverBoneCan(M,a,a.side); return [[1,u,"an Unrevealed Desecrated modifier"]];
     }
     case "chaos": {
       if(s.r!=="rare") return null;
@@ -1080,7 +1099,7 @@ function solverOutcomesOf(M,s,a){
     case "fracture": {
       if(s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
       const out=[]; let pool=0;
-      M.T.forEach((t,i)=>{ if(s.t[i] && !t.des){ const u=solverClone(s); u.f[i]=1; solverFluxSet(M,u,i,0); out.push([1,u,"locks "+t.name]); pool++; } });
+      M.T.forEach((t,i)=>{ if(s.t[i] && s.dz!==i+1){ const u=solverClone(s); u.f[i]=1; solverFluxSet(M,u,i,0); out.push([1,u,"locks "+t.name]); pool++; } });
       // A locked modifier can never be removed. On one that has to go (a blocker, a modifier marked for removal, or
       // any other modifier when none may stay) that ends the craft. Where other modifiers may stay, a locked one
       // stays for good and keeps its slot. A crafted modifier is in the draw like any other; a crafted one that was
@@ -1106,12 +1125,40 @@ function solverOutcomesOf(M,s,a){
 // The kind of the unwanted resistance that item v has more than item u, where it may stay for good; else -1.
 function solverFluxStays(M,u,v){ return M.flux && M.leftovers?v.b.findIndex((n,k)=>n>u.b[k] && solverFluxLoose(M,M.btypes[k])):-1; }
 const solverFluxLoose=(M,b)=>!!b.flux && !b.flux.crafted && !b.mask.length && !b.go;
+// ---------- for a lower limit: what a bone could do besides ----------
+// The plan counts on the typed chance for the one modifier that a reveal goes for. A limit has to hold however the offers of several wanted modifiers hang together. Each of them
+// is offered with the typed chance q. The best that can be for a player: never two of them at once while the chances add up to no more than one, so that one of the first j in
+// the player's own order is among the three with chance min(1, j q); with Omen of Abyssal Echoes the player has the better of both sets, 1 - (1 - min(1, j q))^2. (Any way of hanging
+// together gives one of the first j with no more than that, for every j at once, and whatever the player then does can be done here as well.) Which order is the best hangs on
+// what the items cost, so the limit has a step for every order: a list of results as solverOutcomes has them, for each.
+function solverRevealReadings(M,s,echoes){
+  const D=M.des; if(!D || D.cands.length<2 || s===SOLVER_DEAD || !s.u || s.pend || solverMarked(s)) return [];
+  const can=D.cands.filter((c,k)=>s.u>>k&1 && !s.t[c.i] && !solverBlocked(M,s,c.i)).map(c=>c.i); if(can.length<2) return [];
+  const q=D.chance, within=j=>1-Math.pow(Math.max(0,1-j*q),echoes?2:1), miss=solverClone(s), orders=l=>l.length<2?[l]:l.flatMap((i,k)=>orders(l.filter((_,j)=>j!==k)).map(r=>[i].concat(r))); miss.u=0; miss.jd[solverUSide(M,s)]++;
+  return orders(can).map(order=>{ const out=order.map((i,j)=>[within(j+1)-within(j),solverRevealed(M,s,i),"",null]).filter(o=>o[0]>1e-15), all=within(order.length); if(all<1-1e-12) out.push([1-all,miss,"",null]); return out; });
+}
+// A bone without a Necromancy omen goes to a side that the game picks, and on a full item it takes a modifier off first (glossary: "If modifiers are full then a random modifier is
+// also removed"). Which side, and which modifier, no text says, so the plan names the side with the omen every time. A player has the bone alone all the same. For a limit: the bone
+// at its own price (with the lich omen where the step has one), on the side of the player's choice, and where that side is full in place of any one modifier there that can go.
+// bare: such steps, one for each bone of the menu. solverBareBone: what one does on an item, a list of results; the player may take any.
+function solverBareBones(menu){
+  const seen=new Map(); for(const a of menu) if(a.kind==="desecrate" && a.side!=="mark"){ const k=a.bone+"|"+(a.lord||""); if(seen.has(k)) continue; const ledger={}; for(const key in a.ledger) if(!/^omen:(sin|dex)_necro$/.test(key)) ledger[key]=a.ledger[key]; seen.set(k,{kind:"desecrate",bone:a.bone,grade:a.grade,side:"any",lord:a.lord||null,bare:true,ledger}); }
+  return [...seen.values()];
+}
+function solverBareBone(M,s,a){
+  if(s===SOLVER_DEAD || s.r!=="rare" || s.pend || s.q || s.am || solverMarked(s) || solverDesecrated(M,s)) return []; const out=[];
+  for(const x of M.sides){ const can=solverBoneCan(M,a,x); if(!can) continue;
+    if(solverCount(M,s,x)<craftLimits(solverCap(M,s),"rare")[x]){ const u=solverClone(s); u.u=can; out.push([1,u,"",null]); continue; }
+    for(const [,v,,chg] of solverRemove(M,s,[x])||[]){ if(v===SOLVER_DEAD) continue; const u=solverClone(v); u.u=can; out.push([1,u,"",chg||null]); } }
+  return out;
+}
 // A bone that can give the wanted desecrated modifier: on its side, with the lich omen exactly when the modifier has
 // a lord whose omen the item takes, of a grade the item's level and the modifier's level allow.
-function solverBoneFits(M,a){
-  const D=M.des, bone=CLIENT_FACTS.bones[a.bone], lvl=M.C.itemLvl;
-  return !!D && !!bone && (a.side===D.side || a.side==="mark") && (a.lord||null)===D.lord
-    && !(bone.maxItemLevel!=null && lvl>bone.maxItemLevel) && bone.minModLevel<=lvl && bone.minModLevel<=D.level && D.level<=lvl;
+function solverBoneFits(M,a){ return M.sides.some(x=>(a.side===x || a.side==="mark") && solverBoneCan(M,a,x)>0); }
+// Which of them (one bit each, as the position field u) the bone of this step can give on that side.
+function solverBoneCan(M,a,side){
+  const bone=CLIENT_FACTS.bones[a.bone], lvl=M.C.itemLvl; if(!M.des || !bone || bone.maxItemLevel!=null && lvl>bone.maxItemLevel || bone.minModLevel>lvl) return 0;
+  return solverHiddenCan(M,side,a.lord||null,bone.minModLevel,false);
 }
 // The engine notes every tool it had to price by a guess, for the staged plan's own warning. The solver prices tools
 // the staged plan may never touch, so whatever it does is kept out of that note.
@@ -1260,11 +1307,11 @@ class SolverGraph{
   words(i,m,to){ const by=new Map(); for(const [,u,why] of solverMerge(solverOutcomes(this.M,this.stateAt(i),this.menu[m])||[])){ const j=this.index.get(solverKey(u)); by.set(j,by.has(j)?by.get(j)+" / "+why:why); } return to.map(j=>by.get(j)); }
 }
 // The item that a key stands for (solverKey).
-const SOLVER_KEY=/^(.)(\d)(?:(.)(\d+))?\|(\d*)\|(\d*)\|(\d{8})(u|h)?(?:a(.))?(?:r(\d+))?(?:m(\d{6})(?:\^(\d+))?(?:B(\d+))?)?(?:n(\d+))?(?:w(\d+))?(?:l(\d+))?(Q)?$/;
+const SOLVER_KEY=/^(.)(\d)(?:(.)(\d+))?\|(\d*)\|(\d*)\|(\d{8})(u\d*|h)?(?:z(\d+))?(?:a(.))?(?:r(\d+))?(?:m(\d{6})(?:\^(\d+))?(?:B(\d+))?)?(?:n(\d+))?(?:w(\d+))?(?:l(\d+))?(Q)?$/;
 function solverOfKey(M,key){
-  if(key===SOLVER_DEAD) return SOLVER_DEAD; const [,r,pend,os,ol,t,b,n,u,am,rn,mk,up,bm,nq,w,lk,q]=SOLVER_KEY.exec(key), side=x=>x==="p"?"prefix":x==="s"?"suffix":"", s=solverFresh(M);
+  if(key===SOLVER_DEAD) return SOLVER_DEAD; const [,r,pend,os,ol,t,b,n,u,dz,am,rn,mk,up,bm,nq,w,lk,q]=SOLVER_KEY.exec(key), side=x=>x==="p"?"prefix":x==="s"?"suffix":"", s=solverFresh(M);
   s.r=r==="n"?"normal":r==="m"?"magic":"rare"; s.pend=+pend; if(s.pend){ s.os=os==="a"?"any":side(os); s.ol=+ol; } for(let i=0;i<t.length;i++){ const x=+t[i]; s.t[i]=x&1; s.f[i]=x>>1&1; s.c[i]=x>>2&1; } for(let k=0;k<b.length;k++) s.b[k]=+b[k];
-  s.j.prefix=+n[0]; s.j.suffix=+n[1]; s.jc.prefix=+n[2]; s.jc.suffix=+n[3]; s.jd.prefix=+n[4]; s.jd.suffix=+n[5]; s.jf.prefix=+n[6]; s.jf.suffix=+n[7]; s.u=u==="u"?1:0; s.hd=u==="h"?1:0; s.am=am?side(am):""; s.rn=rn?+rn:0;
+  s.j.prefix=+n[0]; s.j.suffix=+n[1]; s.jc.prefix=+n[2]; s.jc.suffix=+n[3]; s.jd.prefix=+n[4]; s.jd.suffix=+n[5]; s.jf.prefix=+n[6]; s.jf.suffix=+n[7]; s.u=!u || u==="h"?0:u==="u"?1:+u.slice(1); s.hd=u==="h"?1:0; s.dz=dz?+dz:0; s.am=am?side(am):""; s.rn=rn?+rn:0;
   if(mk) for(let k=0;k<3;k++){ s.mk.prefix[k]=+mk[k]; s.mk.suffix[k]=+mk[k+3]; } s.up=up?+up:0; s.bm=bm?+bm:0; s.nq=nq?+nq:0; s.w=w?+w:0; s.lk=lk?+lk:0; s.q=q?1:0; s.k=key; return s;
 }
 // A list of numbers that grows. (Twice as long each time: only for lists that stay small against the steps.)
@@ -1480,7 +1527,7 @@ function solverSize(M,menu){
   // other one is ever fractured, and no Forgemark goes on such an item. bound: a must that is on every item for the same reason.)
   const fresh=menu.some(a=>a.kind==="restart"), bound=i=>T[i].lost && !fresh, kept=T.some((t,i)=>bound(i) && start.f[i]), orb=!kept && menu.some(a=>a.kind==="fracture"), abyss=menu.some(a=>a.abyss), grades=new Set(menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD).map(a=>a.grade)).size, marks=grades && !kept?M.maxMarks:0,
     vials=kept?0:new Set(menu.filter(a=>a.kind==="mark" && a.grade===BLOOD).map(a=>a.tool)).size;
-  const hidden=!!M.des && menu.some(a=>a.kind==="desecrate"), des=hidden || sides.some(x=>start.jd[x]) || T.some((t,i)=>t.des && start.t[i]), locked=start.f.reduce((n,x)=>n+x,start.jf.prefix+start.jf.suffix);
+  const hidden=!!M.des && menu.some(a=>a.kind==="desecrate"), des=hidden || sides.some(x=>start.jd[x]) || start.dz>0, locked=start.f.reduce((n,x)=>n+x,start.jf.prefix+start.jf.suffix);
   // The ways to fill a side: a list of [slots taken, fractured, crafted, desecrated, how many ways]. Everything that can be on it is a choice of its own.
   const fill=(x,slots,most,crafted)=>{ let ways=[[0,0,0,0,1]];
     const choose=options=>{ const sum=new Map(); for(const w of ways) for(const o of options){ const n=w[0]+o[0], f=w[1]+o[1], c=w[2]+o[2], d=w[3]+o[3]; if(n>slots || f>most || c>crafted || d>1) continue; const k=n+16*f+256*c+4096*d; sum.set(k,(sum.get(k)||0)+w[4]*o[4]); } ways=[...sum].map(([k,q])=>[k&15,k>>4&15,k>>8&15,k>>12,q]); };
@@ -1491,6 +1538,7 @@ function solverSize(M,menu){
       else { const has=M.hit[i][0]>0 || start.t[i] && !start.c[i], from=gives.has(t.id) || start.c[i], rolls=has || t.either && from, made=from && !t.either;
         // (loose: it can also be there at a tier that has the value asked for only with the quality of the catalysts.)
         const loose=M.flux && M.flux.of[i]?Math.max(1,M.flux.of[i].good.length):M.hitQ[i][0]>0 || start.nq>>i&1?2:1; for(const f of bound(i) && start.f[i]?[1]:most>0?[0,1]:[0]){ if(rolls) options.push([1,f,0,0,loose]); if(made && !(f && !orb && !start.f[i])) options.push([1,f,1,0,t.essU.concat(t.essR).some(r=>r.ti<=t.strict) && t.essU.concat(t.essR).some(r=>r.ti>t.strict)?2:1]); }
+        if(des && (M.des && M.des.at[i]>=0 || start.dz===i+1)) options.push([1,0,0,1,1]);      // (as the desecrated one)
         if(!bound(i)) btypes.forEach((b,k)=>{ if(b.side===x && b.mask[0]===i && (can(k) || k===t.lowType && M.low[i][0]>0)) options.push(as(b)); }); }
       choose(options); });
     // (Of a family that Fluxes follow one at most is there: of any class, crafted where an essence gives one, or fractured for good.)
@@ -1499,7 +1547,7 @@ function solverSize(M,menu){
     if(M.junk[0][x]>0 || start.j[x]) choose(upTo(slots,[1,0,0,0])); if(start.jc[x]) choose(upTo(start.jc[x],[1,0,1,0])); if(M.leftovers && most>0) choose(upTo(most,[1,1,0,0]));
     // (A desecrated modifier that nobody asked for, and on the side of the wanted one a hidden one that can be it. The Mark of the Abyssal Lord counts as
     // one of them: a bone takes its place, and it never stands next to one.)
-    if(des) choose([none,[1,0,0,1,hidden && x===M.des.side?2:1]]); if(abyss) choose([none,[1,0,1,1,1]]); return ways; };
+    if(des) choose([none,[1,0,0,1,1+(hidden?new Set(menu.filter(a=>a.kind==="desecrate").map(a=>solverBoneCan(M,a,x)).filter(Boolean)).size:0)]]); if(abyss) choose([none,[1,0,1,1,1]]); return ways; };
   let plain=0, marked=0; for(const cap of M.capOf) if(cap){ const slots=craftLimits(cap,"rare"), crafted=craftedCap(cap);
     const items=(most,put)=>{ const [a,b]=sides.map(x=>fill(x,slots[x],most,crafted)); let n=0; for(const u of a) for(const v of b) if(u[1]+v[1]<=most && u[2]+v[2]<=crafted && u[3]+v[3]<=1) n+=u[4]*v[4]*put(slots.prefix-u[0],slots.suffix-v[0]); return n; };
     plain+=items(Math.max(orb?1:0,locked,marks,vials?1:0),()=>1);
@@ -2119,7 +2167,7 @@ const solverMarkEntries=menu=>SOLVER_GRADES.map((g,k)=>[k,menu.findIndex(a=>a.ki
 // The items that a mark on a wanted modifier of item s makes: [the wanted one, its side, the item without it]. (One that the craft cannot get back: no better than starting again at once.)
 function solverMarkable(M,s){
   if(s===SOLVER_DEAD || s.r!=="rare" || s.pend || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0 || solverMarkCount(s)>=M.maxMarks) return [];
-  return M.T.flatMap((t,i)=>{ if(!s.t[i] || t.des || t.blood || s.c[i] || t.lost) return []; const u=solverClone(s); u.t[i]=0; u.nq&=~(1<<i); return [[i,t.side,solverFluxSet(M,u,i,0)]]; });
+  return M.T.flatMap((t,i)=>{ if(!s.t[i] || s.dz===i+1 || t.blood || s.c[i] || t.lost) return []; const u=solverClone(s); u.t[i]=0; u.nq&=~(1<<i); return [[i,t.side,solverFluxSet(M,u,i,0)]]; });
 }
 // What the next mark of item s can turn into without the modifier that it has replaced: a list of [[chance, item], ...], one for each part of the draw that may be missing. (Of the wanted modifiers
 // and those of their groups: any of what the draw tells apart in one group. A part of one of them, some of its tiers, is never better than all or nothing of it. Of the counted ones: nothing, or as much as their largest cluster has.
@@ -2145,17 +2193,23 @@ function solverWhittleBound(G,R,opts){ return solverRun(solverBoundWork(G,R,opts
 const solverMenuPrice=(G,m,priceOf)=>solverApart(()=>Object.entries(G.menu[m].ledger).reduce((n,[k,q])=>n+q*priceOf(k),0));
 function* solverBoundWork(G,R,opts){
   if(!R.converged) return null; const marks=opts&&opts.marks?solverMarkEntries(G.menu):[], reforge=marks.length?G.menu.findIndex(a=>a.kind==="reforge"):-1, fluxAt=opts&&opts.flux && G.M.flux?solverFluxEntries(G.menu):[];
+  // (bone: with what a bone could do besides, solverRevealReadings and solverBareBone. The bare bones are steps behind the omen's.)
+  const boned=!(opts&&opts.bone===false) && !!G.M.des, bare=boned?solverBareBones(G.menu):[], reveals=boned?[false,true].map(e=>[G.menu.findIndex(a=>a.kind==="reveal" && !!a.echoes===e),e]).filter(x=>x[0]>=0):[];
   const M=G.M, C=G.C, {parts,flat}=G, B=G.keys.length, priceOf=opts&&opts.priceOf||C.p, price=solverApart(()=>G.whittles.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0))); let better=false, lost=false;
   // (The omen's steps come behind those of the graph, in the same arrays, and are taken away again: more, their places.)
   const {steps,results,held}=flat, blocks=flat.blocks.length, lists=flat.to.length, from=new Uint32Array(B), count=new Uint16Array(B), own=[], mark=flat.room.used;
+  const barePrice=solverApart(()=>bare.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0)));
   const undo=()=>{ flat.steps=steps; flat.results=results; flat.held=held; flat.blocks.length=blocks; flat.to.length=lists; flat.close(); flat.room.back(mark); };
   try{
     for(let i=0;i<B;i++){
       if((i&16383)===16383) yield {what:"solve"}; if(G.done[i] || G.through[i] || G.seen && !G.seen[i]) continue; if(!G.safe[i]) lost=true; const s=solverOfKey(M,G.keys[i]);
       if(s===SOLVER_DEAD) continue;
       // (marks: with what Forgemarks could do besides, see above. flux: with what Fluxes could, solverFluxReadings.)
-      const add=(m,to,p)=>{ const c=solverMenuPrice(G,m,priceOf); let sum=c; to.forEach((j,k)=>{ sum+=p[k]*R.V[j]; }); if(sum<R.V[i]*(1-1e-9)) better=true; own.push([m,to,p,1]); };
+      const add=(m,to,p,c=solverMenuPrice(G,m,priceOf))=>{ let sum=c; to.forEach((j,k)=>{ sum+=p[k]*R.V[j]; }); if(sum<R.V[i]*(1-1e-9)) better=true; own.push([m,to,p,1]); };
       for(const [m,a] of fluxAt) for(const outs of solverFluxReadings(M,s,a.to)){ const to=new Map(); for(const [p,v] of outs){ const j=G.index.get(solverKey(v)); if(j==null) return null; to.set(j,(to.get(j)||0)+p); } if(!to.has(i)) add(m,[...to.keys()],[...to.values()]); }
+      if(boned){ const mixed=(m,outs,c)=>{ const to=new Map(); for(const [p,v] of outs){ const j=G.index.get(solverKey(v)); if(j==null) return false; to.set(j,(to.get(j)||0)+p); } if(!to.has(i)) add(m,[...to.keys()],[...to.values()],c); return true; };
+        for(const [m,e] of reveals) for(const outs of solverRevealReadings(M,s,e)) if(!mixed(m,outs)) return null;
+        for(let e=0;e<bare.length;e++) for(const o of solverBareBone(M,s,bare[e])) if(!mixed(G.menu.length+G.whittles.length+e,[o],barePrice[e])) return null; }
       if(marks.length){
         for(const [,side,u] of solverMarkable(M,s)) for(const [g,m] of marks){ const v=solverClone(u); v.mk[side][g]++; const j=G.index.get(solverKey(v)); if(j==null) return null; add(m,[j],[1]); }
         for(const mix of solverReforges(M,s)){ const to=new Map(); for(const [p,v] of mix){ const j=G.index.get(solverKey(v)); if(j==null) return null; to.set(j,(to.get(j)||0)+p); } add(reforge,[...to.keys()],[...to.values()]); }
@@ -2170,7 +2224,7 @@ function* solverBoundWork(G,R,opts){
       });
       if(own.length){ const places=flat.places, was=[flat.from[i],flat.count[i]]; flat.open(i,own.length); from[i]=flat.from[i]; count[i]=own.length; flat.from[i]=was[0]; flat.count[i]=was[1]; flat.places=places; for(const [m,to,p,again] of own) flat.add(m,to,p,0,to.length,again); own.length=0; }
     }
-    const wide=Object.assign(Object.create(SolverGraph.prototype),G,{menu:G.menu.concat(G.whittles),gone:G.gone?Uint8Array.from([...G.gone,...G.whittles.map(()=>0)]):null,more:{from,count}});
+    const wide=Object.assign(Object.create(SolverGraph.prototype),G,{menu:G.menu.concat(G.whittles,bare),gone:G.gone?Uint8Array.from([...G.gone,...G.whittles.map(()=>0),...bare.map(()=>0)]):null,more:{from,count}});
     // (An item from which the craft may never be finished without the omen can be one from which it is with it: the omen spares a modifier that could not be put back. So which items count is
     // worked out again with the omen's steps.)
     if(lost){ const {safe,first}=yield* solverSafeWork(flat,G.done,G.seen?G.seen.slice():null,wide.gone,false,wide.more); if(safe.some((x,i)=>x && !G.safe[i])){ Object.assign(wide,{safe,first}); better=true; } }
@@ -2199,8 +2253,8 @@ function solverLimitLevels(M,i,crafted){
 // (SOLVER_NO_LIMIT: something is missing or has no room in the lists, so that a choice would not have all that can happen. Then there is no limit.)
 const SOLVER_NO_LIMIT=Symbol("no limit");
 function* solverLimitGraphWork(G,opts){
-  opts=opts||{}; const M=solverLines(G.M,opts.lines,null,true), {notes}=(M.even=true,M), {menu:plain,whittles,parts,keys}=G, menu=plain.concat(whittles,[{kind:"roll",ledger:{}}]), marks=opts.marks?solverMarkEntries(plain):[], reforge=plain.findIndex(a=>a.kind==="reforge"), freeAt=menu.length-1, fluxAt=solverFluxEntries(plain), B=keys.length, D=parts.drawSpot.length, room=opts.room||G.room||new SolverRoom(), maxStates=opts.maxStates||Infinity;
-  const none=why=>({limited:why}); if(!room.holds(SOLVER_BEGIN)) return none("memory");
+  opts=opts||{}; const M=solverLines(G.M,opts.lines,null,true), {notes}=(M.even=true,M), {menu:plain,whittles,parts,keys}=G, menu=plain.concat(whittles,[{kind:"roll",ledger:{}}]), marks=opts.marks?solverMarkEntries(plain):[], reforge=plain.findIndex(a=>a.kind==="reforge"), freeAt=menu.length-1, fluxAt=solverFluxEntries(plain), boned=opts.bone!==false && !!G.M.des, bareAt=menu.length, bare=boned?solverBareBones(plain):[], reveals=boned?[false,true].map(e=>[plain.findIndex(a=>a.kind==="reveal" && !!a.echoes===e),e]).filter(x=>x[0]>=0):[], B=keys.length, D=parts.drawSpot.length, room=opts.room||G.room||new SolverRoom(), maxStates=opts.maxStates||Infinity;
+  const none=why=>({limited:why}); if(!room.holds(SOLVER_BEGIN)) return none("memory"); menu.push(...bare);
   const mark=room.used, back=why=>{ room.back(mark); return none(why); };
   try{
     const base=new SolverList(Int32Array,room), note=new SolverList(Int32Array,room), at=new SolverPairs(room), flat=new SolverFlat(room), empty=notes.listOf([]), levels=new Map(), levelsOf=(i,c)=>{ const k=2*i+(c?1:0); if(!levels.has(k)) levels.set(k,solverLimitLevels(M,i,c)); return levels.get(k); };
@@ -2265,6 +2319,9 @@ function* solverLimitGraphWork(G,opts){
       if(!G.done[b]){ for(let u=G0.from[b],end=u+G0.count[b];u<end;u++) step(G0.entry(u),results(b,n,u)); if(again>=0 && b===G.start && n!==startNote) step(again,[[start,1]]); whittles.forEach((a,q)=>{ if(M.C.itemLvl>=a.minLvl) step(plain.length+q,omen(b,n,a)); });
         // (What Forgemarks could do besides: solverMarkable, solverReforges.)
         if(opts.flux && M.flux) for(const [m,a] of fluxAt) for(const outs of solverFluxReadings(M,stateOf(b),a.to)) step(m,blend(outs.map(([p,v,,c])=>{ const j=v===SOLVER_DEAD?null:G.index.get(solverKey(v)); if(j==null) throw SOLVER_NO_LIMIT; return [G.done[j]?[[item(j,0),1]]:after(lists[b],cuts[b],n,c,lists[j],cuts[j],n2=>item(j,n2)),p]; })));
+        // (What a bone could do besides: solverRevealReadings, solverBareBone.)
+        if(boned){ const s=stateOf(b), mixed=outs=>blend(outs.map(([p,v,,c])=>{ const j=G.index.get(solverKey(v)); if(j==null) throw SOLVER_NO_LIMIT; return [G.done[j]?[[item(j,0),1]]:after(lists[b],cuts[b],n,c,lists[j],cuts[j],n2=>item(j,n2)),p]; }));
+          for(const [m,e] of reveals) for(const outs of solverRevealReadings(M,s,e)) step(m,mixed(outs)); bare.forEach((a,e)=>{ for(const o of solverBareBone(M,s,a)) step(bareAt+e,mixed([o])); }); }
         if(marks.length){ const s=stateOf(b), to=u=>{ const j=G.index.get(solverKey(u)); if(j==null) throw SOLVER_NO_LIMIT; return after(lists[b],cuts[b],n,null,lists[j],cuts[j],n2=>item(j,n2)); };
           for(const [,side,u] of solverMarkable(M,s)) for(const [g,m] of marks){ const v=solverClone(u); v.mk[side][g]++; step(m,to(v)); }
           for(const mix of solverReforges(M,s)) step(reforge,blend(mix.map(([p,v])=>{ if(v!==SOLVER_DEAD) return [to(v),p]; if(dead<0) throw SOLVER_NO_LIMIT; return [[[item(dead,0),1]],p]; }))); } }
@@ -2307,7 +2364,7 @@ function* solverSameWork(S,opts){
   const placeOf=x=>{ if(x.s===SOLVER_DEAD) return S.index.get(SOLVER_DEAD); const note=x.lv.length && !solverDone(M,x.s)?M.notes.read(x.lv,solverCut(M,x.s)).note:0; return S.index.get(solverKey(x.s)+(note?"~"+note:"")); };
   const toGo=x=>{ if(x.s!==SOLVER_DEAD && solverDone(M,x.s)) return 0; const i=placeOf(x); return i==null?NaN:S.V[i]; };
   // The level of a wanted modifier that step a has brought.
-  const levelOf=(u,s,a,i)=>{ const t=M.T[i]; if(u.f[i]) return 0; if(t.des) return desWantedLevel(C,t.flat); if(a.output && u.c[i] && !t.either) return modLevel(C,Object.assign({},a.output,{crafted:true})); const raw=M.base.mods.find(m=>m.id===t.id && m.type===t.side && !m.des), L=a.kind==="roll"?s.ol:a.kind==="alch"?0:a.minLvl||0, low=u.nq>>i&1; return pickOf(eligibleTiers(raw,L,C.itemLvl).filter(x=>x.t.weight>0 && (low?x.i>t.strict && x.i<=t.tier:x.i<=t.strict)).map(x=>[x.t.ilvl,x.t.weight])); };
+  const levelOf=(u,s,a,i)=>{ const t=M.T[i]; if(u.f[i]) return 0; if(u.dz===i+1) return desWantedLevel(C,t.flat); if(a.output && u.c[i] && !t.either) return modLevel(C,Object.assign({},a.output,{crafted:true})); const raw=M.base.mods.find(m=>m.id===t.id && m.type===t.side && !m.des), L=a.kind==="roll"?s.ol:a.kind==="alch"?0:a.minLvl||0, low=u.nq>>i&1; return pickOf(eligibleTiers(raw,L,C.itemLvl).filter(x=>x.t.weight>0 && (low?x.i>t.strict && x.i<=t.tier:x.i<=t.strict)).map(x=>[x.t.ilvl,x.t.weight])); };
   // Every result of a step, [chance, item, class of the new modifier (0: none), its draw]: the item with the lowest level of the class for the new one.
   const results=(x,a)=>{
     const {s,lv}=x, out=[], put=(p,u,left,c)=>{ if(u===SOLVER_DEAD) return out.push([p,{s:u,lv:[],w:x.w},0,null]); if(!c || c.i==null) return out.push([p,{s:u,lv:left,w:x.w},0,null]); const d=M.lv.draw(c.key); for(let k=1;k<=M.lv.top;k++) if(d.cls[k]>0) out.push([p*d.cls[k],{s:u,lv:left.concat([[c.i,d.at[k][0][0]]]),w:x.w},k,d]); };
@@ -2350,7 +2407,7 @@ const SOLVER_LIMIT_PLACES=4e6, SOLVER_LIMIT_LINES=[7,2,1], SOLVER_LIMIT_FLUX={pl
 function solverProve(plan,proof){ return solverRun(solverProveWork(plan,proof)); }
 function* solverProveWork(plan,proof){
   if(!plan.ok || !proof) return null; const {G,R,marks,flux,own}=proof, S=plan.solution, {room}=G; let least=plan.least, same=null; room.back(own); if(S.slim) { try{ room.take(solverSlimSize(S)); }catch(e){ if(e!==SOLVER_FULL) throw e; return null; } }
-  if(marks || flux){ const bound=yield* solverBoundWork(G,R,{marks,flux}); if(!bound) return null; least=bound.least; }
+  if(marks || flux || G.M.des){ const bound=yield* solverBoundWork(G,R,{marks,flux}); if(!bound) return null; least=bound.least; }
   if(!(least>0)) return null;
   if(G.whittles.length && G.parts && least<R.expected*(1-SOLVER_PROVEN)) for(const lines of G.M.flux?SOLVER_LIMIT_FLUX.lines:SOLVER_LIMIT_LINES){ const L=yield* solverLimitWork(G,R,{lines,marks,flux,maxStates:G.M.flux?SOLVER_LIMIT_FLUX.places:SOLVER_LIMIT_PLACES}); if(L.least!=null){ least=Math.max(least,L.least); break; } if(L.why!=="memory" && L.why!=="positions") break; }
   if(plan.least!=null && !(least>plan.least*(1+SOLVER_PROVEN))) return null;
@@ -2509,7 +2566,7 @@ function solverPolicy(C,R,label){
 
 // ---------- a plan, as plain data ----------
 // The side of the Unrevealed Desecrated modifier on an item (null: there is none).
-const solverHidden=(M,s)=>s.u?M.des.side:s.hd?(s.jd.prefix?"prefix":"suffix"):null;
+const solverHidden=(M,s)=>s.u?solverUSide(M,s):s.hd?(s.jd.prefix?"prefix":"suffix"):null;
 // A position in words: "Rare: +80–99 to maximum Life on; +31–35% to Fire Resistance missing; 2 other suffixes".
 function solverDescribe(M,s){
   if(s===SOLVER_DEAD) return "an item that cannot be finished";
@@ -2618,7 +2675,7 @@ function solverTools(a){ return Object.keys(a.ledger).map(solverToolName); }
 // The step in words: "Greater Chaos Orb with Omen of Dextral Erasure".
 function solverStepText(a){
   if(a.kind==="roll") return "the next modifier the orb still owes";
-  if(a.kind==="reveal") return "reveal at the Well of Souls"+(a.echoes?" with Omen of Abyssal Echoes":"");
+  if(a.kind==="reveal") return "reveal at the Well of Souls"+(a.echoes?" with Omen of Abyssal Echoes":"")+(a.wantName?", for "+a.wantName:"");
   if(a.kind==="restart") return "start over on a fresh base";
   if(a.kind==="rebuy") return "start over on another item like the starting one";
   if(a.kind==="reforge") return "reforge at the Reforging Bench";
@@ -2924,7 +2981,7 @@ const solverWaits=(s,a)=>!!(s.u||s.hd) && !["reveal","restart","rebuy","reforge"
 // modifier is the game's own word: it marks them "if they can be rerolled" (patch notes 0.3.1).
 function solverWhittleRests(M,s){
   const c=M.notes.least(M.notes.listOf(solverKinds(M,s)),s.note||0), end=c<=M.lines.length?M.lines[c-1]:Infinity;
-  return {crafted:s.c.some((x,i)=>x && !s.f[i]),desecrated:M.T.some((t,i)=>t.des && s.t[i]),locked:M.T.some((t,i)=>s.f[i] && (s.c[i]?t.madeLevel:t.level)<end) || s.jf.prefix+s.jf.suffix>0};
+  return {crafted:s.c.some((x,i)=>x && !s.f[i]),desecrated:s.dz>0,locked:M.T.some((t,i)=>s.f[i] && (s.c[i]?t.madeLevel:t.level)<end) || s.jf.prefix+s.jf.suffix>0};
 }
 // The steps (entries of the menu) the plan can take from the positions it can reach.
 function solverPlanMenu(R){
@@ -2965,22 +3022,24 @@ const pctText=x=>(Math.round(x*1000)/10)+"%";
 // user gave a chance for the reveal), what one try costs and what clearing a miss costs, at the craft's prices.
 // null when the craft wants no desecrated modifier that is still to be added or could have to be added again.
 function solverDesecration(C){
-  const wanted=craftDesWanted(C), toAdd=craftDesToAdd(C);
-  if(!wanted || !(toAdd || C.desChance!=null)) return null;
-  const cost=a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*C.p(k),0), lord=wanted.faction&&desOmenFor(C.base,wanted).omen?wanted.faction:null, level=desWantedLevel(C,wanted);
+  // (only: the one that desecration alone gives. any: the ordinary wanted modifiers that a bone may give here, with a typed chance: boneCandidates.)
+  const only=craftDesWanted(C), toAdd=craftDesToAdd(C), any=only?[]:boneCandidates(C), list=only?[only]:any, wanted=list[0];
+  if(!wanted || only && !(toAdd || C.desChance!=null)) return null;
+  const cost=a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*C.p(k),0), lord=only&&only.faction&&desOmenFor(C.base,only).omen?only.faction:null;
   // The steps the craft's league has and that have a price (a plan with a chance may leave unpriced ones out too).
   const league=C.league||"challenge", usable=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league) && priceSource(keyName(k).name)!=="guess"));
   // The bones that can give it, as the search uses them; the cheapest is the try.
-  const bones=usable.filter(a=>{ const b=CLIENT_FACTS.bones[a.bone]; return a.kind==="desecrate" && a.side===wanted.type && (a.lord||null)===lord && b
-    && !(b.maxItemLevel!=null && C.itemLvl>b.maxItemLevel) && b.minModLevel<=C.itemLvl && b.minModLevel<=level && level<=C.itemLvl; }).sort((x,y)=>cost(x)-cost(y));
+  const bones=usable.filter(a=>{ const b=CLIENT_FACTS.bones[a.bone]; return a.kind==="desecrate" && (a.lord||null)===lord && b && !(b.maxItemLevel!=null && C.itemLvl>b.maxItemLevel) && b.minModLevel<=C.itemLvl
+    && list.some(w=>{ const level=desWantedLevel(C,w); return a.side===w.type && b.minModLevel<=level && level<=C.itemLvl; }); }).sort((x,y)=>cost(x)-cost(y));
   const light=usable.find(a=>a.kind==="annul"&&a.side==="des"), echoes=usable.find(a=>a.kind==="reveal"&&a.echoes);
   const tryStep=bones[0]||null, perTry=tryStep?cost(tryStep):null, undo=light?cost(light):null;
-  const out={target:wanted.name,side:wanted.type,chance:C.desChance,inPlan:C.desChance!=null,
+  const out={target:list.map(w=>w.name).join(" or "),side:wanted.type,chance:C.desChance,inPlan:C.desChance!=null,...(any.length?{any:any.map(w=>w.name)}:{}),
     perTry,tryWith:tryStep?solverStepText(tryStep):null,undo,undoWith:light?solverStepText(light):null,echoes:echoes?cost(echoes):null};
   const each=perTry==null?"No bone for this item has a price, so a try cannot be priced."
     :`Each try costs ${costDisp(perTry)} (${out.tryWith})`+(undo==null?"; clearing a reveal that does not offer it cannot be priced (Omen of Light or the Orb of Annulment has no price).":`; a reveal that does not offer it costs ${costDisp(undo)} more to clear (${out.undoWith}).`);
   out.note=out.inPlan
-    ?`The desecrated modifier is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers it. That number is yours, not the game's. ${each}`
+    ?any.length?`A bone is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers one given mod you want. That number is yours, not the game's. ${each}`
+    :`The desecrated modifier is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers it. That number is yours, not the game's. ${each}`
     :`The desecrated modifier (${wanted.name}) is not part of the cost above: what the Well of Souls offers is not published, so the planner has no chance for it. The plan ends with a ${wanted.type} slot left open for it. ${each}`
       +(perTry!=null&&undo!=null?` If one try in N succeeds, that is about N × ${costDisp(perTry)} + (N − 1) × ${costDisp(undo)}.`:"")+" Type the chance you expect and the planner works the bone into the order of steps.";
   return out;
@@ -3080,8 +3139,11 @@ function solverCaveats(C,R,G=R){
     if(onMark.length || menu.some(a=>a.abyss)) out.push(abyssNote(onMark.some(a=>a.lord)));
     out.push("A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
     // (An ordinary modifier that is asked for through a bone: craft-engine.js, flattenBone.)
-    const viaBone=craftDesWanted(C); if(boneOrdinary(C.base,viaBone)) out.push(`Through a bone: you asked for “${viaBone.name}” as a desecrated mod, from a bone. Reveals have offered ordinary mods like this one on real items; how often is not published, so the chance is yours. `
-      +"The plan counts on the bone alone for it: the same mod rolled by an orb is another mod to the planner, in this one's way, and the plan takes it off again. If it comes by itself and you are content with that, plan again without the bone.");
+    // (A bone for any wanted modifier: craft-engine.js, boneCandidates.)
+    const D=R.M.des, any=D?D.cands.filter(c=>!R.M.T[c.i].des).map(c=>R.M.T[c.i].name):[], kept=(C.targets||[]).some(t=>t.bone && !t.isKeeper);
+    if(any.length) out.push(`A bone for any wanted mod: a reveal can give ${any.map(n=>`“${n}”`).join(" or ")} here, as a desecrated mod. Reveals have offered ordinary mods like ${any.length>1?"these":"this one"} on real items; how often is not published, so the chance is yours${any.length>1?", one number for each of them":""}. `
+      +(any.length>1?"The plan counts on it once per reveal, for the one mod that the step names. If the reveal offers another mod you want, take it and paste your item: the plan goes on from there. ":"")+(kept?"You kept the bone for "+(any.length>1?"these":"this one")+". ":"")+"A mod counts however it comes: from the bone, from an orb or from an essence.");
+    const out_=boneLeftOut(C); if(out_.length) out.push(`Not taken from a bone in this plan: ${out_.map(x=>`“${x.name}” (${x.why==="value"?"asked for by value: which tier a reveal gives is not known":"you kept the bone for another mod"})`).join("; ")}. A craft that takes one of them from a bone could cost less, so this plan is not called the cheapest.`);
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
     if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
@@ -3427,7 +3489,11 @@ function* solverPlanWork(asked,opts){
   // (openFlux: what nobody knows of the Fluxes in this craft. That limit then has to allow for all of it: solverFluxReadings. Where it cannot, there is none. fluxOpen: the readings that alone stand between
   // this plan and "cheapest", or between it and a limit.)
   const openFlux=solverFluxOpen(C,G,opts), other=holds(bound); if(openFlux.length && bound!=null){ let b=null; if(!openFlux.includes("level") && every.G.M.flux && !every.G.slim && !stopped) try{ b=yield* solverBoundWork(every.G,every.plain,Object.assign({flux:true},left())); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; } bound=b?Math.min(bound,b.least):null; }
-  const fluxOpen=openFlux.length && (bound==null || other && !holds(bound))?openFlux:[], within=holds(bound);
+  const fluxOpen=openFlux.length && (bound==null || other && !holds(bound))?openFlux:[];
+  // (What a bone could do besides, solverRevealReadings and solverBareBone: the omen's limit has it. Without the omen the plan's own cost is the limit of its graph, and that of the
+  // graph with those steps is worked out here. boneOpen: the plan is not proven the cheapest, and they may be why.)
+  if(bound!=null && every.G.M.des && !every.G.whittles.length){ let b=null; if(!every.G.slim && !stopped) try{ b=yield* solverBoundWork(every.G,every.plain,Object.assign({flux:openFlux.length>0 && !openFlux.includes("level") && !!every.G.M.flux},left())); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; } bound=b?Math.min(bound,b.least):null; }
+  const within=holds(bound), boneOpen=!!(every && every.G.M.des) && !within;
   // (untried: marks that the rules allow in more places than the search puts them, see solverMarksUntried. Then nothing is proven, and no lower limit is stated.)
   // Where the marks per item were limited by the search (no room for all of them, or on request: opts.maxMarks), a plan with more of
   // them on an item can cost less. marksLimited: how many this search allowed, where that can keep a cheaper plan out: a Forgemark that takes a modifier's
@@ -3438,7 +3504,7 @@ function* solverPlanWork(asked,opts){
   const marked=G.menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD), lifted=new Set(marked.filter(a=>a.grade==="upgrading").map(a=>a.cls.up!=null?a.cls.up:a.cls.lock));
   const slots=solverSlots(C);
   const marksLimited=G.marksPerItem>0 && G.marksPerItem<slots && (marked.some(a=>a.grade!=="upgrading") || lifted.size>G.marksPerItem)?G.marksPerItem:null;
-  const untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length, least=marksLimited || untried.length?null:bound;
+  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length && !boneOut.length, least=marksLimited || untried.length || boneOut.length?null:bound;
   // (Of a plan from a smaller search: what the omen's search did without, against the largest one that was made.)
   const {way}=largest, runesDropped=stepsOf(way.craft)<stepsOf(full), lacks=best===largest?[]:[best.way.most<way.most?"Forgemarks":"",stepsOf(C)<stepsOf(way.craft)?"runes":"",way.has && !best.way.has?ABYSS_ESSENCE:"",uses(way.flux)>uses(best.way.flux)?"Fluxes":""].filter(Boolean);
   let whittling=best.whittling||largest.whittling; if(whittling){ const without=best.whittling && best.whittling.searched?[...new Set((best.whittling.without||[]).concat(lacks))]:[]; whittling=Object.assign({},whittling,{atBest:least}); delete whittling.without; if(without.length) whittling.without=without; }
@@ -3471,6 +3537,9 @@ function* solverPlanWork(asked,opts){
     // fluxes: whether Fluxes were steps of the search ("few": only those that make a wanted resistance, false: left out for size, null: no use, or no price). fluxOpen: what nobody knows of them that could make this craft cheaper, by the
     // codes of FLUX_OPEN (absent: nothing); the plan counts on none of it, and a lower limit allows for all of it. otherwiseCheapest: nothing else stands against it.
     fluxes:G.fluxed,...(fluxOpen.length?{fluxOpen,otherwiseCheapest:other && !marksLimited && !untried.length}:{}),
+    // (boneOpen: the plan counts on one modifier per reveal and on no bone without a Necromancy omen, and that alone stands between it and "cheapest". boneOut: wanted modifiers that a bone might
+    // give and that this craft does not take from one, boneLeftOut. boneUntyped: no chance was typed, and a bone could give these.)
+    ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(boneUntyped(C).length?{boneUntyped:boneUntyped(C)}:{}),
     // catalysing: Omen of Catalysing Exaltation has a price and could serve this craft. It is no step of the search: how much it does is not known (CATALYSING_NOTE).
     ...(solverCatalysing(C)?{catalysing:true}:{}),
     // memory: how many bytes the search could keep, how many it did at most, and short: whether that was too little for something it would have looked at.

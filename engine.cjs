@@ -11,7 +11,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
   'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor','formerMod','currentCraft',
   // item state and rules
-  'CRAFT_KINDS','flattenBone','boneOrdinary','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
+  'CRAFT_KINDS','flattenBone','boneOrdinary','boneCandidates','boneCould','boneLeftOut','boneUntyped','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','FLUXES','fluxLines','fluxOf','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
   'targetReachable','targetRollable','treeOnly','aboveItemLevel','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
   // the solver (renderer/craft-solver.js)

@@ -39,9 +39,10 @@ test('with less room the plan has less in it, says what, and is never cheaper fo
   let plans = 0; for (let b = 1e4; b < 1.5e7; b *= 1.35) { const {E, C} = bench('general-1067'), plan = E.solvePlan(C, {maxBytes: Math.round(b)}); if (plan.ok) { plans++; assert.ok(plan.solution.certain && plan.memory.used <= b); } else assert.deepEqual([plan.reason, plan.detail], ['search-limited', 'memory']); } assert.ok(plans > 2 && plans < 20, `${plans} plans`);
 });
 
+// (Without the craft's chance for the reveal: with it a bone gives any of the three, for a thirtieth of the price, and the omen is no longer what this is about.)
 // A crossbow after three modifiers that takes runes and Forgemarks: 12,400 items, and a plan with the omen for a sixth of the price. All of it takes 42 MB, without the runes 12 (and costs the same).
 test("where there is no room for all of the omen's search the smaller searches have their turn with it, and nothing stays in the room for those before", () => {
-  const huge = crafts.find(c => c.name === 'crossbow-huge-6'), one = () => load(ROOT).one({...huge, want: huge.want.filter(([id]) => ['5115', '5121', '5354'].includes(id))}), full = (() => { const {E, C} = one(); return E.solvePlan(C); })();
+  const huge = crafts.find(c => c.name === 'crossbow-huge-6'), one = () => load(ROOT).one({...huge, desChance: null, want: huge.want.filter(([id]) => ['5115', '5121', '5354'].includes(id))}), full = (() => { const {E, C} = one(); return E.solvePlan(C); })();
   assert.ok(!full.memory.short && full.whittling.searched && !full.whittling.linesOf && full.runes.length > 0); const plain = full.solution.plain.expected; assert.ok(plain > 5 * full.expected, `${plain} without the omen`);
   for (const part of [0.8, 0.45, 0.3]) { const {E, C} = one(), most = Math.round(part * full.memory.used), plan = E.solvePlan(C, {maxBytes: most}); assert.ok(plan.memory.short && plan.memory.used <= most, `${part}`); assert.ok(plan.expected <= 1.001 * full.expected && plan.expected >= full.expected * (1 - 1e-6), `${part} of the room: ${plan.expected} against ${full.expected}`);
     assert.ok(!plan.whittling.linesOf && !plan.provenCheapest); assert.ok(plan.runesDropped || plan.whittling.without.includes('runes'), 'and it says what it did without'); }
