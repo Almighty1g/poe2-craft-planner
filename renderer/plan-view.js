@@ -104,7 +104,9 @@ function planStepFor(kept,item){
   let x=look(real); const exact=!odd.length||!!x.own||x.done; if(!exact) x=look(stand);
   // The solver also calls an item dead when it has a modifier in a wanted one's place that the plan never meets. Lost is only one that is
   // dead with everything unwanted taken off that an orb can still take off.
-  if(x.dead && solverPosition(M,at(stand.filter(m=>m.fractured||wanted(m))))===SOLVER_DEAD) x.own=kept.steps.get(solverKey(x.s));
+  // (A mark is shown as a fractured modifier, but it is not one that stays: a Reforge turns it. An item with a mark that this plan has no
+  // use for is one that the plan has no step for, not one that is lost.)
+  if(x.dead && solverPosition(M,at(stand.filter(m=>m.fractured&&!m.mark||wanted(m))))===SOLVER_DEAD) x.own=kept.steps.get(solverKey(x.s));
   // The item's own quality (a ring or amulet that has had catalysts; craft-engine.js, CATALYSTS). A wanted modifier that is asked for by
   // value counts with it at a tier that then has the value: an item that is finished with its quality is finished. Any other item the
   // plan takes without its quality and says so (counted: false): what a step leaves of quality is not documented, which is why the plan's
