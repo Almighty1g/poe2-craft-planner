@@ -196,7 +196,8 @@ says nothing against the plan), `differs` when the two numbers are further apart
 when a try ended without the wanted item for any other reason. `note` says it in a sentence.
 
 What the plan promises and what it does not: it finishes for certain (a craft that could only succeed by luck is
-answered with `no-certain-plan`), its cost is exact for the positions it works with, and those positions count the
+answered with `no-certain-plan`: the search found no plan that is sure to finish. One may exist all the same, for it does not try every
+step, such as Omen of Whittling on a wanted modifier to roll it again), its cost is exact for the positions it works with, and those positions count the
 modifiers that are neither wanted nor in a wanted modifier's way without naming them. For the pool such a modifier
 takes out of a roll the solver uses the average; that is why the plan is also played out on full items and both
 numbers are given. The modifiers to remove on the starting item are the exception: they are followed by name.

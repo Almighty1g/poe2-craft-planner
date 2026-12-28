@@ -2843,7 +2843,8 @@ function solverCheck(expected,sim,spreadOf){
 //   impossible-goal   the wanted item cannot exist, or a target can never come onto this item
 //   invalid-item      the starting item is not a legal item
 //   search-limited    more positions than the caller allows, or no time or no memory to list them (detail: "positions", "time" or "memory"); nothing is claimed
-//   no-certain-plan   every plan can end on an item that cannot be finished (and no price was given to start again with:
+//   no-certain-plan   the search found no plan that is sure to finish: each of those it knows can end on an item that cannot be finished. One that it does not know may exist
+//                     (Omen of Whittling on a wanted modifier, to roll it again, is no step of it). (And no price was given to start again with:
 //                     detail needs_a_start_price for a craft from an item, needs_a_base_price for one from a fresh base)
 // The craft for the smallest search there is, where a wanted modifier rolls and an essence gives it as well. (It was two modifiers in the list
 // once, and what could be worked out for one of them still has to be.) To tell the two ways apart takes a tenth to a half more items. So here one such
@@ -3229,7 +3230,7 @@ function* solverForPageWork(C,opts){
 function solverPlanHTML(plan,simulated){
   if(!plan || !plan.ok){
     const why={"impossible-goal":"the wanted item cannot be made as entered","invalid-item":"the starting item is not a legal item",
-      "search-limited":"the craft is too large to work out in the time and size allowed","no-certain-plan":"every plan can end on an item that cannot be finished; with a base price the planner can start over instead"}[plan&&plan.reason]||"no plan";
+      "search-limited":"the craft is too large to work out in the time and size allowed","no-certain-plan":"the planner found no plan that is sure to finish, though one that it does not try may exist; with a base price it can start over instead"}[plan&&plan.reason]||"no plan";
     return `<div class="simbox"><h4>Order worked out for this craft</h4><p class="legend">No plan: ${escapeHTML(why)}.</p>${plan&&plan.goalNotes?`<p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>`:""}</div>`;
   }
   const pct=x=>x>=0.995?"100%":x<0.005?"<1%":Math.round(x*100)+"%";
