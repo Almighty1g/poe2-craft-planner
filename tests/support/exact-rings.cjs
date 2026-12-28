@@ -40,4 +40,15 @@ function lastRing(R) {
   const leftovers = R() < 0.4, C = Object.assign(E.planContext(base, keep, junk, adds, 82, 'rare', 'finish', {leftovers}), {league: 'challenge'}); if (E.craftGoalError(C)) return null; const named = new Set(C.start.mods.map(m => m.id));
   return {E, C, alike: id => /^[ps]\d/.test(id) && !named.has(id) ? id[0] : id, what: `${mods.map(([id, x, t]) => `${id}${x[0]}:${t.map(v => v.join('x')).join('/')}`).join(' ')} | K ${des ? 'desecrated' : 'crafted'} | leftovers ${leftovers} | starts ${C.start.mods.map(m => m.id).join(' ')} | ${Object.entries(price).map(x => x.join(' ')).join(', ')}`};
 }
-module.exports = {exactRing, lastRing};
+// A ring to finish on which marks can be used and no two unwanted modifiers are alike: each has levels and weights of its own. The averages are exact all the same, for only one of a side is counted;
+// the others are on the ring at the start and have to go, so the search follows them by name, and one is in a wanted modifier's way.
+function mixedRing(R) {
+  const E = createEngine(), some = (p, v) => R() < p ? v : undefined, level = pick(R, [60, 80]), own = n => Array.from({length: n}, () => [1 + Math.floor(R() * (level - 1)), pick(R, [40, 100, 250])]).sort((a, b) => b[0] - a[0]).filter((t, i, all) => !i || t[0] < all[i - 1][0]), mods = [], on = [];
+  for (const [x, side] of [['p', 'prefix'], ['s', 'suffix']]) { mods.push([x + 0, side, own(pick(R, [1, 2, 3]))]); for (let i = 1, n = pick(R, [1, 2]); i < n; i++) { mods.push([x + i, side, own(pick(R, [1, 2, 3]))]); on.push(x + i); } }
+  const wants = pick(R, [1, 1, 2]), tier = []; for (let i = 0; i < wants; i++) { const tiers = own(pick(R, [1, 2, 3])); tier.push(Math.floor(R() * tiers.length)); mods.push(['W' + i, pick(R, ['prefix', 'suffix']), tiers]); } if (R() < 0.5) mods.push(['B', mods.find(m => m[0] === 'W0')[1], own(pick(R, [1, 2])), {groups: ['gW0']}]);
+  const price = {'Exalted Orb': 1, 'Omen of Whittling': pick(R, [0.2, 1, 3]), 'Orb of Annulment': pick(R, [1, 4]), 'Chaos Orb': pick(R, [0.5, 1, 4]), 'Greater Chaos Orb': some(0.3, 2), 'Orb of Transmutation': 0.1, 'Orb of Augmentation': 0.1, 'Regal Orb': 0.4, 'Vermilion Gold': pick(R, [0.2, 0.5, 2]), 'Auric Gold': some(0.7, pick(R, [0.5, 1, 4]))}; for (const k in price) if (price[k] === undefined) delete price[k];
+  setPrices(E, price, {}); const base = madeUpBase('Ring', mods), flat = (id, t) => E.flatten(base.mods.find(m => m.id === id), t), junk = on.map(id => flat(id, Math.floor(R() * base.mods.find(m => m.id === id).tiers.length))), keep = [], add = []; for (let i = 0; i < wants; i++) (R() < 0.5 && i ? keep : add).push(flat('W' + i, tier[i])); if (R() < 0.5) { const p0 = pick(R, ['p0', 's0']); junk.push(flat(p0, 0)); }
+  if (!junk.length) return null; const C = Object.assign(E.planContext(base, keep, junk, add, level, 'rare', 'finish', {leftovers: R() < 0.7, startPrice: pick(R, [3, 10, 50])}), {league: 'challenge'}); if (E.craftGoalError(C)) return null;
+  return {E, C, alike: id => id, what: `${mods.map(([id, x, t]) => `${id}${x[0]}:${t.map(v => v.join('x')).join('/')}`).join(' ')} level ${level} | wants ${tier} | starts ${C.start.mods.map(m => m.id + '.' + m.ti).join(' ')} | ${JSON.stringify([C.leftovers, C.startPrice])} | ${Object.entries(price).map(x => x.join(' ')).join(', ')}`};
+}
+module.exports = {exactRing, lastRing, mixedRing};

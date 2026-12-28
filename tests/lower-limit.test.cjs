@@ -8,7 +8,7 @@ const {prng} = require('./support/random-crafts.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {madeUpBase} = require('./support/solver-kit.cjs');
 const {exactCraft, solveExact, costOfPlan} = require('./support/exact-craft.cjs');
-const {exactRing, lastRing} = require('./support/exact-rings.cjs');
+const {exactRing, lastRing, mixedRing} = require('./support/exact-rings.cjs');
 
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 const SORTS = [{}, {tiers: 1}, {start: 1, tiers: 1}, {essences: 1, tiers: 1}, {fracture: 1, small: 1}, {fracture: 1, start: 1, tiers: 1}, {block: 1, tiers: 1}, {desecrate: 1, small: 1}, {essences: 1, tiers: 1, start: 1, block: 1, fracture: 1}];
@@ -69,6 +69,16 @@ test('with marks as steps the limit holds in every reading of the Reforge: the m
   const today = E.context.solverWhittleBound(G, P, {}).least; assert.ok(costs[0] < 0.99 * today, `${costs[0]}: below the limit without such marks, ${today}`); for (const cost of costs) assert.ok(bound <= cost * (1 + 1e-8) && limit <= cost * (1 + 1e-8), `${bound} and ${limit} against ${costs}`);
   // The rules refuse a mark beside a fractured modifier, and the limit's graph has none there.
   const M = G.M, s = E.context.solverFresh(M); s.r = 'rare'; s.t[0] = 1; assert.equal(E.context.solverMarkable(M, s).length, 1); s.f[0] = 1; assert.equal(E.context.solverMarkable(M, s).length, 0); s.f[0] = 0; s.jf.prefix = 1; assert.equal(E.context.solverMarkable(M, s).length, 0);
+});
+
+test('the same where no two unwanted modifiers are alike; and without the choices for the readings the limit would be wrong on such rings', t => {
+  const R = prng(7919 + SHIFT), tally = {rings: 0, checks: 0, differ: 0, wrong: 0}; while (tally.rings < 14) {
+    const x = mixedRing(R); if (!x) continue; const {E, C, what} = x, S = searched(E, C), X = E.context; if (!S || !S.G.menu.some(a => a.kind === 'mark')) continue; const bounds = () => [X.solverWhittleBound(S.G, S.R, {marks: true}), X.solverLimit(S.G, S.R, {marks: true})].map(b => b && b.least), [bound, limit] = bounds(); if (bound == null || limit == null) continue;
+    const costs = [null, 'mod', 'tier', 'group'].map(gone => { const T = exactCraft(E, C, {most: 1500, markAny: true, gone}); return T.tooLarge ? null : solveExact(E, T).cost; }).filter(c => c != null); if (costs.length < 4) continue; tally.rings++;
+    for (const cost of costs) { tally.checks++; assert.ok(bound <= cost * (1 + 1e-8) && limit <= cost * (1 + 1e-8), `${what}: ${bound} and ${limit}, the cheapest crafts ${costs}`); } if (Math.max(...costs) > Math.min(...costs) * (1 + 1e-6)) tally.differ++;
+    X.solverReforges = () => []; if (Math.max(...bounds()) > Math.min(...costs) * (1 + 1e-6)) tally.wrong++;
+  }
+  t.diagnostic(JSON.stringify(tally)); assert.ok(tally.differ >= 3 && tally.wrong >= 3, JSON.stringify(tally));
 });
 
 test('what a plan costs by the averages of the limit: as by the equations on every item', t => {

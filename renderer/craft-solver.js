@@ -1965,7 +1965,8 @@ function solverMarkable(M,s){
   return M.T.flatMap((t,i)=>{ if(!s.t[i] || t.des || t.blood || s.c[i] || t.lost) return []; const u=solverClone(s); u.t[i]=0; u.nq&=~(1<<i); return [[i,t.side,u]]; });
 }
 // What the next mark of item s can turn into without the modifier that it has replaced: a list of [[chance, item], ...], one for each part of the draw that may be missing. (Of the wanted modifiers
-// and those of their groups: any of what the draw tells apart in one group. A part of one of them, some of its tiers, is never better than all or nothing of it. Of the counted ones: nothing, or as much as their largest cluster has.)
+// and those of their groups: any of what the draw tells apart in one group. A part of one of them, some of its tiers, is never better than all or nothing of it. Of the counted ones: nothing, or as much as their largest cluster has.
+// Only weights matter, not levels: what a Reforge brings is fractured, so neither the omen nor a note ever asks for its level.)
 function solverReforges(M,s){
   if(s===SOLVER_DEAD || s.up || s.bm || !solverMarked(s)) return []; const x=solverMarks(s,"prefix")?"prefix":"suffix", g=s.mk[x].findIndex(n=>n>0), L=MARK_GRADES[SOLVER_GRADES[g]].minLvl, u=solverClone(s); u.mk[x][g]--;
   const raw=solverAdd(M,u,[x],L,"rare"); if(!raw) return []; const list=raw.map(([p,v])=>{ const i=M.T.findIndex((t,k)=>v.t[k] && !u.t[k]); if(i>=0){ v.f[i]=1; return [p,v,M.T[i].groups]; } if(v.j[x]>u.j[x]){ if(!M.leftovers) return [p,SOLVER_DEAD,null]; v.j[x]--; v.jf[x]++; return [p,v,null]; } return [p,SOLVER_DEAD,M.btypes[v.b.findIndex((n,k)=>n>u.b[k])].groups]; });
