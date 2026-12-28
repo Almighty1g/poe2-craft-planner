@@ -4,23 +4,26 @@
 // It is what a lower limit has to stay below (tests/exact-craft.test.cjs).
 const vm = require('node:vm');
 
-// Which tools the search may use: those with a price. (Another essence than one for a wanted modifier is no step of the search; unwanted: true keeps them in. Nor is a Forgemark on a modifier that is wanted, but for an Upgrading one; markAny: true keeps that in.)
+// Which tools the search may use: those with a price. (Another essence than one for a wanted modifier is no step of the search, nor a bone for another one than the wanted desecrated modifier; unwanted: true keeps them in. Nor is a Forgemark on a modifier that is wanted, but for an Upgrading one; markAny: true keeps that in.)
+// gone: what a Reforge cannot give in place of a mark: 'mod' the very modifier that was marked, 'tier' that tier of it, 'group' any of its group (null: all can come, as the rules have it).
 function exactMenu(E, C, {unwanted = false} = {}) {
   const X = E.context, league = C.league || 'challenge', priced = k => /^(a fresh|another)/.test(X.solverToolName(k)) || E.priceSource(X.keyName(k).name) !== 'guess', targets = new Set((C.targets || []).map(t => t.id));
-  return E.craftMenu(C).filter(a => Object.keys(a.ledger).every(k => E.toolAvailable(k, league) && priced(k)) && (unwanted || a.abyss || !/^essence/.test(a.kind) || targets.has(a.targetId)));
+  return E.craftMenu(C).filter(a => Object.keys(a.ledger).every(k => E.toolAvailable(k, league) && priced(k)) && (unwanted || a.kind !== 'desecrate' || X.solverBoneFits(X.solverModel(C, {}), a)) && (unwanted || a.abyss || !/^essence/.test(a.kind) || targets.has(a.targetId)));
 }
 // C: the craft as the search takes it. alike(id): a name that modifiers have in common which differ in nothing (the same tiers and weights, none in another's way):
 // items that differ only in which of them they have are one item. Returns {items, V, from (the item's number by its key), steps, start, cost} or {tooLarge}.
-function exactCraft(E, asked, {most = 20000, alike = id => id, unwanted = false, markAny = false} = {}) {
+function exactCraft(E, asked, {most = 20000, alike = id => id, unwanted = false, markAny = false, gone = null} = {}) {
   const X = E.context, C = X.solverContext(asked, {}), M = X.solverModel(C, {}), menu = exactMenu(E, C, {unwanted}), at = new Map(), items = [], steps = [], done = [];
-  const key = st => JSON.stringify([st.rarity, st.pending || 0, st.owed || 0, st.runes || 0, st.quality || 0, st.mods.map(m => [m.crafted || m.des || m.mark || m.unrevealed ? m.id : alike(m.id), m.type, m.ti, m.fractured ? 1 : 0, m.crafted ? 1 : 0, m.des ? 1 : 0, m.unrevealed ? 1 : 0, m.mark || 0, m.keeps ? m.keeps.ti : 0, m.minLvl || 0]).map(x => x.join()).sort()]);
+  const key = st => JSON.stringify([st.rarity, st.pending || 0, st.owed || 0, st.runes || 0, st.quality || 0, st.mods.map(m => [m.crafted || m.des || m.mark || m.unrevealed ? m.id : alike(m.id), m.type, m.ti, m.fractured ? 1 : 0, m.crafted ? 1 : 0, m.des ? 1 : 0, m.unrevealed ? 1 : 0, m.mark || 0, m.keeps ? m.keeps.ti : 0, m.minLvl || 0, m.was ? m.was.id + '.' + m.was.ti : 0]).map(x => x.join()).sort()]);
+  const results = (st, a) => { const all = E.craftOutcomes(C, st, a).filter(o => o.p > 0), was = gone && a.kind === 'reforge' && all[0].removed && all[0].removed.was; if (!was) return all; const left = all.filter(o => !(gone === 'group' ? o.added.groups.some(g => was.groups.includes(g)) : o.added.id === was.id && (gone === 'mod' || o.added.ti === was.ti))), sum = left.reduce((n, o) => n + o.p, 0); return left.map(o => ({...o, p: o.p / sum})); };
+  const next = (st, a, o) => E.craftResultState(st, gone && a.kind === 'mark' && a.grade !== 'upgrading' ? {...o, added: {...o.added, was: {id: o.removed.id, ti: o.removed.ti, groups: o.removed.groups}}} : o);
   const place = st => { const k = key(st); let i = at.get(k); if (i == null) { i = items.length; at.set(k, i); items.push(st); const s = E.solverPosition(M, st); done.push(E.solverDone(M, s) ? 1 : 0); } return i; };
   const start = place(E.craftStart(C)), price = menu.map(a => Object.entries(a.ledger).reduce((n, [k, q]) => n + q * C.p(k), 0));
   for (let i = 0; i < items.length; i++) {
     if (items.length > most) return {tooLarge: true};
     const own = []; steps.push(own); if (done[i]) continue; const st = items[i];
     menu.forEach((a, m) => { for (const b of a.kind === 'mark' ? st.mods.filter(x => markAny || a.grade === 'upgrading' || !M.T.some(t => E.simSatisfies(x, t.flat))).map(x => ({...a, modId: x.id})) : [a]) {
-      if (E.craftRefusal(C, st, b)) continue; const to = new Map(); for (const o of E.craftOutcomes(C, st, b)) if (o.p > 0) { const j = place(E.craftResultState(st, o)); to.set(j, (to.get(j) || 0) + o.p); }
+      if (E.craftRefusal(C, st, b)) continue; const to = new Map(); const outs = results(st, b); if (!outs.length) continue; for (const o of outs) { const j = place(next(st, b, o)); to.set(j, (to.get(j) || 0) + o.p); }
       const stay = to.get(i) || 0; if (stay > 1 - 1e-12) continue; to.delete(i); own.push({m, a: b, cost: price[m] / (1 - stay), to: [...to.keys()], p: [...to.values()].map(p => p / (1 - stay)), stay});
     } });
   }
@@ -42,7 +45,7 @@ function costOfPlan(E, T, plan) {
   for (let x = 0; x < order.length; x++) {
     const i = order[x]; if (T.done[i]) { rows.push(null); continue; } const a = E.solverNextAction(S.C, policy, T.items[i]); if (a.kind === 'terminal') return {stuck: a.reason};
     const to = new Map(); for (const o of E.craftOutcomes(S.C, T.items[i], a)) if (o.p > 0) { const j = T.find(E.craftResultState(T.items[i], o)); if (j == null) return {stuck: 'an item that the rules do not come to'}; const y = place(j); to.set(y, (to.get(y) || 0) + o.p); }
-    rows.push({m: 0, to: Int32Array.from(to.keys()), p: Float64Array.from(to.values()), cost: Object.entries(a.ledger).reduce((n, [k, q]) => n + q * S.C.p(k), 0)});
+    rows.push({m: x, to: Int32Array.from(to.keys()), p: Float64Array.from(to.values()), cost: Object.entries(a.ledger).reduce((n, [k, q]) => n + q * S.C.p(k), 0)});
   }
   const own = Float64Array.from(rows, r => r ? r.cost : 0), V = E.context.solverExactValues(rows.length, i => rows[i], own); return {cost: V[0], items: rows.length};
 }

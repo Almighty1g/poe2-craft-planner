@@ -53,12 +53,12 @@ test('the data: Essence of the Sanguar on wands and staves, Bloodbound Essence o
   assert.equal(P.craftRefusal(C, {...st, rarity: 'magic', mods: st.mods.slice(0, 1)}, step) != null, true, 'not on a Magic item');
 });
 
-test('build_data.py: the patch is put in once, a second run changes nothing, and a file that has moved on stops the script', {skip: spawnSync('python3', ['--version']).status !== 0 && 'no Python here'}, () => {
+test('build_data.py: the patch is put in once, a second run changes nothing, and a file that has moved on stops the script', {skip: spawnSync('python3', ['--version'], {timeout: 60000}).status !== 0 && 'no Python here'}, () => {
   const code = ['import sys, json, io, contextlib, build_data as B', 'text = sys.stdin.read(); data = B.bases_of(text); how = sys.argv[1]', 'ring = next(b for b in data.values() if b["name"] == "Ring"); fire = next(m for m in ring["mods"] if m["name"] == "#% increased Fire Damage"); cast = next(m for m in ring["mods"] if m["name"] == "#% increased Cast Speed")',
     'if how == "before":\n    for t in fire["tiers"]:\n        if "was" in t: t["val"] = t.pop("was")\n    for t in cast["tiers"]: t["weight"] = 1000\n    cast.pop("w101")',
     'if how == "other value": fire["tiers"][-1]["val"] = "9–11% increased Fire Damage"', 'if how == "other weight":\n    cast.pop("w101")\n    for t in cast["tiers"]: t["weight"] = 1100',
     'B.patch_1_0_1(data)', 'print("=====" + json.dumps([[t["val"], t.get("was"), t["weight"]] for t in fire["tiers"]] + [[cast.get("w101"), cast["tiers"][0]["weight"]]], ensure_ascii=False))'].join('\n');
-  const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8'), run = how => spawnSync('python3', ['-B', '-c', code, how], {cwd: repo, encoding: 'utf8', input: data, maxBuffer: 1 << 26});
+  const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8'), run = how => { const r = spawnSync('python3', ['-B', '-c', code, how], {cwd: repo, encoding: 'utf8', input: data, maxBuffer: 1 << 26, timeout: 60000}); assert.ok(!r.error, `python3 (${how}) did not come to its end within a minute: ${r.error && r.error.message}`); return r; };
   const again = run('again'); assert.equal(again.status, 0, again.stderr); assert.doesNotMatch(again.stdout.split('=====')[0], /patch 1\.0\.1/, 'nothing left to do on the data that is there');
   const before = run('before'); assert.equal(before.status, 0, before.stderr); assert.equal(before.stdout.split('=====')[1], again.stdout.split('=====')[1], 'from the file as it was to the data that is there');
   assert.match(before.stdout, /patch 1\.0\.1: #% increased Fire Damage on Ring, level 8: '12–14% increased Fire Damage', was '8–12% increased Fire Damage'/); assert.match(before.stdout, /patch 1\.0\.1: #% increased Cast Speed on Ring rolls 1\.25 times as often: weight 1250, was 1000/);
