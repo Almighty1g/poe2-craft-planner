@@ -1197,20 +1197,22 @@ function planAnswerHTML(recipe,desecration,shopping){
 // The plan can then be asked about single items (ask: items -> a promise of answers, see planStepFor). It stays where it was made: the
 // worker is kept for that, and to go on checking what the plan costs (checked: a promise of that, planCheckWork), until close.
 // room: a promise of what the search may keep in memory (searchRoom).
+// What comes after the plan: checked and proved, promises of what planAfterWork tells (null: it has ended without).
+function planLater(){ let a, b; const checked=new Promise(give=>{ a=give; }), proved=new Promise(give=>{ b=give; }); return {checked,proved,told:x=>{ if("checked" in x) a(x.checked); if("proved" in x) b(x.proved); },end:()=>{ a(null); b(null); }}; }
 function solveCraft(ctx,signal,told,room){
   let halt=()=>{}, ended=false; const stop=()=>{ ended=true; halt(); };
   const here=async()=>{ const run=planDrive(planForPageWork(ctx,await room),told); halt=run.stop; if(ended) run.stop(); if(signal) signal.addEventListener("abort",run.stop,{once:true});
-    return run.done.then(view=>{ if(signal&&signal.aborted) return null; const {plan}=view; if(plan.ok) plan.solution=solverSlim(plan.solution); const kept=plan.ok?planKeep(plan):null, check=plan.ok?planDrive(planCheckWork(Object.assign({},plan)),null,10):null; delete plan.solution; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x)),checked:check?check.done:Promise.resolve(null),close:()=>{ if(check){ check.done.catch(()=>{}); check.stop(); } }}); }); };
+    return run.done.then(view=>{ if(signal&&signal.aborted) return null; const {plan}=view; if(plan.ok) plan.solution=solverSlim(plan.solution); const kept=plan.ok?planKeep(plan):null, later=plan.ok?planLater():null, own=plan.ok?Object.defineProperty(Object.assign({},plan),"proof",{value:plan.proof,configurable:true}):null, check=plan.ok?planDrive(planAfterWork(own,later.told),null,10):null; if(check) check.done.then(later.end,later.end); delete plan.solution; delete plan.proof; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x)),checked:later?later.checked:Promise.resolve(null),proved:later?later.proved:Promise.resolve(null),close:()=>{ if(check){ check.done.catch(()=>{}); check.stop(); } }}); }); };
   if(typeof Worker==="undefined"||!ctx.recipe) return {answer:here(),stop};
   const answer=new Promise(resolve=>{
-    let worker, over=false, last=1, checked; const asked=new Map(), later=new Promise(give=>{ checked=give; });
+    let worker, over=false, last=1; const asked=new Map(), later=planLater();
     const done=(value,fallback)=>{ if(over) return; over=true; const stay=value&&value.plan.ok&&!(signal&&signal.aborted); if(worker&&!stay) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
     const ask=items=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,ask:items}); });
     try{
       worker=new Worker("solve-worker.js"); halt=()=>worker.postMessage({stop:true});
       worker.onmessage=({data})=>{
-        if(data.word){ if(!over && told) told(data.word); return; } if(data.checked){ checked(data.checked); return; }
-        if(!over) return done(data.solved&&Object.assign(data.solved,{ask,checked:later,close:()=>worker.terminate()}),!data.solved);
+        if(data.word){ if(!over && told) told(data.word); return; } if(data.checked || data.proved){ later.told(data); return; }
+        if(!over) return done(data.solved&&Object.assign(data.solved,{ask,checked:later.checked,proved:later.proved,close:()=>worker.terminate()}),!data.solved);
         const q=asked.get(data.id); asked.delete(data.id); if(q) data.answers?q.give(data.answers):q.fail(Error(data.error));
       };
       worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); done(null,true); };
@@ -1268,7 +1270,7 @@ async function planWithSim(ctx){
     const choice=result&&(result.best||result.bestConditional);
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
     else {resetLedger(); if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) renderPlan(""); else { out.innerHTML=planAnswerHTML("","",""); seeAnswer(); }}
-    if(SOLVED&&SOLVED.checked) showChecked(SOLVED);
+    if(SOLVED&&SOLVED.checked){ const solved=SOLVED; showChecked(solved).then(()=>{ if(solved===SOLVED) showProved(solved); }); }
   }catch(e){
     if(gone())return;
     controller.abort();      // (ends the search beside it)
@@ -1283,6 +1285,13 @@ async function showChecked(solved){
   if(got.cost!=null){ solved.plan.expected=got.cost; if(cost) cost.textContent=costDisp(got.cost); const open=most&&planOpen(solved.plan); if(open) most.textContent=open.most;
     if(check) check.innerHTML=`<b>⚠ Corrected from ${costDisp(was)}.</b> Played ${played} times on full items, this plan costs ${costDisp(got.cost)} on average, give or take ${costDisp(2*got.margin*solved.plan.calculated)}. The steps stay the same; the costs on the cards are still the planner's own.`; }
   else if(check) check.textContent=`Checked by playing it ${played} times on full items: the cost holds, give or take ${costDisp(2*got.margin*solved.plan.calculated)}.`;
+}
+// Then a better lower limit is worked out, which can also prove the plan the cheapest. When it is there the heading and its line go by it, and the line says that the check has finished. Until then, and
+// where it does not come to its end, they stay as they were.
+async function showProved(solved){
+  let got=null; try{ got=await solved.proved; }catch(e){ return; } if(!got || solved!==SOLVED) return; const {plan}=solved;
+  Object.assign(plan,{least:got.least,sameCost:got.same,provenCheapest:got.proven,proved:true}); const {title,claim}=planClaim(plan,planLeft(plan,solved.runes)), head=$("#plantitle"), line=$("#planclaim"), note=$("#planmarks");
+  if(head) head.textContent=title; if(line) line.innerHTML=claim; if(note) note.textContent=`The game's rules let a ${plan.marksUntried.join(" or a ")} go on a modifier you want as well. The planner does not try that yet. The lower limit counts it in, whether or not a Reforge can bring back the modifier that was marked${got.proven?": no such craft is cheaper than this plan":`: no craft costs less than ${costDisp(got.least)}`}.`;
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
   if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;

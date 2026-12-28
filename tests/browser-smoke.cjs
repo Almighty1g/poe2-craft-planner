@@ -243,6 +243,17 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.match(await generated(), /average cost, from the item you have/);
     });
 
+    await check('after the plan the lower limit is worked out in the background: until it is there the heading claims nothing, then it says that the check has finished, and the page answers meanwhile', async () => {
+      const [life, cold] = ['+# to maximum Life', '+#% to Cold Resistance'].map(ringMod), claim = async () => (await page.locator('#planclaim').innerText()).replace(/\s+/g, ' ');
+      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      for (const [m, ti] of [[life, 4], [cold, 3]]) { await page.locator(`#cb_${m.id}`).check(); await page.locator(tier(m.id)).selectOption(String(ti)); }
+      await generated(); await page.evaluate(() => { window.__claims = []; const show = showProved; window.showProved = async solved => { window.__claims.push([document.querySelector('#plantitle')?.textContent, document.querySelector('#planclaim')?.textContent]); return show(solved); }; });
+      await page.locator('#out .typeprices').first().click(); const gold = page.locator('#pricerows .pricerow[data-name="Auric Gold"]'); await gold.locator('input').fill('300'); await gold.locator('input').press('Tab');
+      await page.waitForFunction(() => activeSimulation === null && /The check in the background has finished/.test(document.querySelector('#planclaim')?.textContent || ''), null, {timeout: 120000});
+      const [[before, why]] = await page.evaluate(() => window.__claims.slice(-1)); assert.equal(before, 'Best plan found for this craft'); assert.match(why, /The planner doesn't yet try putting a Forgemark on a mod you want to keep/); assert.doesNotMatch(why, /has finished/);
+      assert.match(await claim(), /^(The check in the background has finished: no plan is cheaper, with a Forgemark on a mod you want or without\.|⚠ Not proven to be the cheapest\. .*(At most \d+% could be saved|It can't save much|No plan costs less than).* The check in the background has finished\.$)/); await screenshot('limit.png', '.planview');
+    });
+
     await check('while a big craft is searched the page says how far it is, and Stop shows the best plan so far, marked as that', async () => {
       const working = () => page.waitForFunction(() => /^(First a small search|Listing every item|Finding the cheapest step|Following the mod levels)/.test(document.querySelector('#simprogress')?.textContent || ''), null, {timeout: 20000}), said = async () => (await page.locator('#out').innerText()).replace(/\s+/g, ' ');
       await expensiveCraft(); await working(); await page.locator('#stopsim').click({timeout: 2000});

@@ -271,7 +271,9 @@ limit, and is never headed "Cheapest".
 
 **A mark on a wanted modifier** is allowed by the rule functions and not tried by the search yet. It can be cheaper: on small made-up rings of
 which every item was listed, by up to a half. So as long as a Forgemark currency (or, for a Bloodforged modifier, a vial) has a price and fits
-the item, no plan is headed "Cheapest" and none states a lower limit (`marksUntried`); the page says why.
+the item, a plan has `marksUntried`, is not `provenCheapest`, and states no lower limit; the page says why. The limit that is worked out after
+the plan (below) counts such marks in, whether or not a Reforge can bring back the modifier that was marked, which no source says. Where a
+plan without a mark costs no more than that, it is the cheapest after all.
 
 **Bloodvials** are steps of the search for a craft that asks for a Bloodforged modifier. The vials' own texts: "Applies a
 Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "on an Armour Item" (Eldra), "on an
@@ -542,7 +544,15 @@ gives the heap its full 4 GB with `--max-old-space-size`; that reaches the worke
 
 The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed (nor where a mark can be used, `marksUntried`; nor, with `marksLimited`, where the search had no room for every Forgemark and placed two or one per item: the game sets no limit); else it is "Best plan found", and the answer says
 why it is not proven and how much could still be saved at most (`planOpen`, from `least`). The tools that were skipped for want of a price stand right under the
-heading. All of it holds by the planner's averages, and the page says that too. A craft that is too much even for the smallest search ends without
+heading. All of it holds by the planner's averages, and the page says that too.
+
+**After the plan** two things go on in the background, one after the other (`planAfterWork`). First the plan is played on, to check its cost (`planCheckWork`). Then a better lower limit is worked
+out (`solverProveWork`): the search with levels once more, where the player may choose whatever the planner does not note of the levels. No craft costs less than the best way through that, by the
+planner's averages; the argument is in `docs/review/remaining-mechanics.md`, section 21. It begins when the plan's own graph has gone, in the room that this had, takes from a moment to a minute or
+two, and ends with the plan (a new Generate). Nothing in it goes by the clock. When it is there the page says how much can still be saved at most by it, or that the plan is the cheapest (only where
+the check has found the cost to hold), and that the check has finished. Where it does not come to its end nothing changes. For Upgrading Forgemarks and for Bloodforged goals there is none.
+
+A craft that is too much even for the smallest search ends without
 a plan (`search-limited`); `planNoneHTML` says so and what the player can do.
 
 `node tests/browser-smoke.cjs` drives the real page in Chromium (it needs Playwright; see the top of the file).

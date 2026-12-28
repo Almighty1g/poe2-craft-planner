@@ -14,7 +14,7 @@ const planAllNamed=plan=>{ if(plan.ok && plan.solution) for(const s of plan.step
 // (planForPageWork): it says how far it is (planWord), and whoever drives it can end it (planDrive). Then the best plan that it had in hand is the answer, and says so (plan.stopped).
 // The answer does not go by the time that anything took, so it is the same on every computer, and on one that is busy.
 function planForPage(C,options){ return solverRun(planForPageWork(C,options)); }
-function* planForPageWork(C,options){ const view=yield* solverForPageWork(C,options); planAllNamed(view.plan); return view; }
+function* planForPageWork(C,options){ const view=yield* solverForPageWork(C,Object.assign({proof:true},options)); planAllNamed(view.plan); return view; }
 // Drives such work to its end in slices, with a turn for everything else in between, so a page or a worker goes on answering. told: gets a word on how far it is, a few times a second.
 // Returns {done, stop}: done is a promise of what comes of the work. stop() ends it: done is then what it had in hand.
 function planDrive(work,told,slice=40){
@@ -29,6 +29,14 @@ function* planCheckWork(plan){
   const got=yield* solverWeighWork(plan.solution,{steps:plan.length,sharp:0.002,most:PV_CHECKED}); if(!got) return null;
   const real=plan.calculated*(1+got.off), off=Math.abs(real/plan.expected-1); return {tries:got.tries,margin:got.margin,cost:off>0.005 && off>3*got.margin?real:null};
 }
+// After that check a better lower limit is worked out (solverProveWork), when nothing of the search is left but what it needs. checked: what the check came to (without an answer there is no limit
+// either). {least, same, proven}: see solverProveWork; proven: the plan costs no more than that limit, whatever a Reforge can bring back, and the check has found its cost to hold. null: nothing new.
+function* planProveWork(plan,proof,checked){
+  if(!proof || !checked) return null; const got=yield* solverProveWork(plan,proof); if(!got) return null;
+  return Object.assign(got,{proven:checked.cost==null && plan.converged && !plan.stopped && !plan.marksUsed && !plan.solution.base && plan.expected===plan.calculated && plan.expected<=got.least*(1+SOLVER_PROVEN)});
+}
+// The two, one after the other. told: gets {checked}, then {proved}. The proof goes from the plan at once, so that nothing keeps it when this is done.
+function* planAfterWork(plan,told){ const {proof}=plan; delete plan.proof; const checked=yield* planCheckWork(plan); told({checked}); told({proved:yield* planProveWork(plan,proof,checked)}); }
 const PV_CHECKED=400000;
 // How far a search is, in the player's words.
 const pvCount=n=>n>=1000?(Math.round(n/100)*100).toLocaleString("en-US"):String(n);
@@ -474,9 +482,19 @@ function planOpen(plan){
     why.push(`The game sets no limit on the Forgemarks an item can carry. ${plan.marksAsked?`This search was asked to put ${n} on an item at most`:`The search had no ${short} for more than ${n} on one item`}, and a craft with more of them on one item could cost less.`); }
   if(plan.marksUntried) why.push(`The planner doesn't yet try putting a ${plan.marksUntried.join(" or a ")} on a mod you want to keep. The rules allow it, and it could make the craft cheaper.`);
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
-  const save=least>0?1-least/expected:null, most=save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
+  // (Of the cost shown, or of what the plan costs by the averages of the limit, whichever is more: that is its own number, calculated, or sameCost where that one goes by other averages. A plan with a mark
+  // in it costs something else where the Reforge does: no share then.)
+  const save=least>0?1-least/Math.max(expected,plan.proved?plan.sameCost||plan.calculated||0:0):null, most=least>0 && plan.marksUsed?`No plan costs less than ${costDisp(least)}, by the planner's averages.`:save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
   return {why,most};
 }
+// The heading, and the line that says what it rests on (proved: the better limit is there, planProveWork. Then the line says that the check has finished, for it can change both).
+function planClaim(plan,left){
+  const open=planOpen(plan), cheapest=!open && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length, done=plan.proved?"The check in the background has finished":"";
+  return {title:!cheapest?"Best plan found for this craft":left.length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft",
+    claim:open?`<b>⚠ Not proven to be the cheapest.</b> ${open.why.join(" ")} <b id="planmost">${open.most}</b>${done&&` ${done}.`}`
+      :cheapest?`${done&&`<b>${done}: no plan is cheaper${plan.marksUntried?", with a Forgemark on a mod you want or without":""}.</b> `}<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.`:""};
+}
+const planLeft=(plan,runes)=>[...new Set([...plan.leftOut,...(runes||[]).filter(n=>priceSource(n)==="guess")])].sort();
 // view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, ask}. runes: the names a craft
 // may socket whenever that is cheaper (the engine only names one without a price when the item cannot do without it).
 // ask: it can say what to do with a pasted item (plan-ask.js).
@@ -497,10 +515,8 @@ function planViewHTML(view,options){
   if(thin.length) warn.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
   // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Where tools were skipped for want of a price, it is the cheapest
   // with those that have one, and says so. Else the reason why there may be a cheaper one comes first of all, with what it could save at most. All of it holds by the planner's averages.
-  const left=[...new Set([...plan.leftOut,...(o.runes||[]).filter(n=>priceSource(n)==="guess")])].sort(), open=planOpen(plan), cheapest=!open && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length;
-  const title=!cheapest?"Best plan found for this craft":left.length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft";
-  if(open) warn.unshift(`<b>⚠ Not proven to be the cheapest.</b> ${open.why.join(" ")} <b id="planmost">${open.most}</b>`);
-  else if(cheapest) warn.unshift("<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.");
+  const left=planLeft(plan,o.runes), {title,claim}=planClaim(plan,left);
+  if(claim) warn.unshift(`<span id="planclaim">${claim}</span>`);
   if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
   // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)
   const des=plan.desecration, has=name=>plan.tools.includes(name);
@@ -509,7 +525,7 @@ function planViewHTML(view,options){
   if(cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))) warn.push("<b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.");
   if(o.finish){ if(!bought) warn.push("<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item."); }
   else if(!hasBase) warn.push("<b>Tip:</b> type what a new base costs, next to the prices above. Starting over is often much cheaper than fixing a bad item.");
-  return `<div class="simbox planview"><h4>${title}</h4>
+  return `<div class="simbox planview"><h4><span id="plantitle">${title}</span></h4>
     <div class="simgrid"><div class="simstat hl"><b id="plancost">${costDisp(plan.expected)}</b><span>average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span></div></div>
     ${pvSkipped(left)}<p class="legend"><span id="plancheck">${check}</span> Any one craft can cost much less or much more.</p>
     ${warn.map(w=>`<p class="legend planwarn">${w}</p>`).join("")}
@@ -517,7 +533,7 @@ function planViewHTML(view,options){
     ${o.ask?askBoxHTML():""}<p style="margin:14px 0 0"><b>${o.ask?"Or go by the cards: after":"After"} every step, look at your item, find the card that matches, and do what it says.</b></p>
     ${cards.map((c,i)=>planCardHTML(c,i+1)).join("")}
     <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
-    <ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
+    <ul class="legend notes">${plan.caveats.map(x=>`<li>${x===plan.marksNote?`<span id="planmarks">${escapeHTML(x)}</span>`:escapeHTML(x)}</li>`).join("")}</ul></div>`;
 }
 // ---------- a value asked for on the page ("96 or more", craft-engine.js: wantValue) ----------
 // The wanted modifiers as the checks before a search see them: one that is asked for by value at the worst tier that has the value
