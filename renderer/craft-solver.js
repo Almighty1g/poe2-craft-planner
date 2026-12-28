@@ -2571,7 +2571,7 @@ const solverHidden=(M,s)=>s.u?solverUSide(M,s):s.hd?(s.jd.prefix?"prefix":"suffi
 function solverDescribe(M,s){
   if(s===SOLVER_DEAD) return "an item that cannot be finished";
   const rarity=s.r[0].toUpperCase()+s.r.slice(1), parts=[];
-  M.T.forEach((t,i)=>{ parts.push(t.name+(s.t[i]?" on"+(M.flux && M.flux.slot[i]>=0 && !s.f[i]?` (tier class ${solverFluxClass(M,s,i)+1})`:"")+(s.f[i]?" (fractured)":"")+(s.c[i] && !M.T[i].either?" (crafted)":"")+(s.nq>>i&1?s.q?" (with the quality)":" (needs the quality)":""):s.up>>i&1?" under an Upgrading Forgemark":solverBlocked(M,s,i)?" blocked":" missing")); });
+  M.T.forEach((t,i)=>{ parts.push(t.name+(s.t[i]?" on"+(M.flux && M.flux.slot[i]>=0 && !s.f[i]?` (tier class ${solverFluxClass(M,s,i)+1})`:"")+(s.f[i]?" (fractured)":"")+(s.dz===i+1 && !t.des?" (desecrated)":"")+(s.c[i] && !M.T[i].either?" (crafted)":"")+(s.nq>>i&1?s.q?" (with the quality)":" (needs the quality)":""):s.up>>i&1?" under an Upgrading Forgemark":solverBlocked(M,s,i)?" blocked":" missing")); });
   M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(b.name?`${b.name} still to remove`:b.flag==="x"?`${s.b[k]} ${b.side}${s.b[k]>1?"es":""} that the planner does not know`:b.flux && !b.mask.length?`${b.flux.label}${b.flux.crafted?" (crafted)":""}, not asked for`:`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
   for(const x of M.sides){ const d=s.hd?0:s.jd[x], n=s.j[x]+s.jc[x]+d; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(d?" (one desecrated)":""));
     if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
@@ -2638,6 +2638,8 @@ function solverPositionData(M,s){
   const tiers={}; if(M.flux) M.T.forEach((t,i)=>{ if(s.t[i] && !s.f[i] && M.flux.slot[i]>=0){ const f=M.flux.of[i], of=f.cls[solverFluxClass(M,s,i)].tiers.map(ti=>f.raw.tiers[ti].t); tiers[t.name]=of.length>1?of[0]+" to "+of[of.length-1]:of[0]; } });
   return {rarity:s.r,on:names(i=>s.t[i]===1),missing:names(i=>!s.t[i] && !blocked(i)),blocked:names(blocked),
     fractured:names(i=>s.f[i]===1),crafted:names(i=>s.c[i]===1 && !M.T[i].either),
+    // (desecrated: the wanted ordinary modifier that is on the item as its desecrated one, from a bone. Present only when there is one.)
+    ...(s.dz>0 && !M.T[s.dz-1].des?{desecrated:[M.T[s.dz-1].name]}:{}),
     blockers:M.btypes.map((b,k)=>({side:b.side,blocks:b.mask.map(i=>M.T[i].name),count:s.b[k],hasToGo:!!b.go})).filter(b=>b.count>0 && b.blocks.length>0),
     toRemove:M.btypes.filter((b,k)=>b.name && s.b[k]>0).map(b=>b.name),
     others,pending:s.pend,...(Object.keys(tiers).length?{tiers}:{}),...(like.length?{resistances:like.map(b=>b.flux.label+(b.flux.crafted?" (crafted)":""))}:{}),
@@ -3132,7 +3134,7 @@ function solverCaveats(C,R,G=R){
   if(G.abyss===false) out.push("Essence of the Abyss was not considered for this craft: with it it has more items to work out than the search allows. The plan is the best one without it.");
   if(G.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
   if(kinds.has("desecrate")){
-    out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers the desecrated modifier you asked for`
+    out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers ${R.M.des&&(R.M.des.cands||[]).some(c=>!R.M.T[c.i].des)?"one given mod you want":"the desecrated modifier you asked for"}`
       +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");
     const onMark=menu.filter(a=>a.kind==="desecrate" && a.side==="mark");
     if(menu.some(a=>a.kind==="desecrate" && a.side!=="mark")) out.push((onMark.length?"On an item without the Mark of the Abyssal Lord the plan":"The plan")+" names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented.");
@@ -3143,7 +3145,8 @@ function solverCaveats(C,R,G=R){
     const D=R.M.des, any=D?D.cands.filter(c=>!R.M.T[c.i].des).map(c=>R.M.T[c.i].name):[], kept=(C.targets||[]).some(t=>t.bone && !t.isKeeper);
     if(any.length) out.push(`A bone for any wanted mod: a reveal can give ${any.map(n=>`“${n}”`).join(" or ")} here, as a desecrated mod. Reveals have offered ordinary mods like ${any.length>1?"these":"this one"} on real items; how often is not published, so the chance is yours${any.length>1?", one number for each of them":""}. `
       +(any.length>1?"The plan counts on it once per reveal, for the one mod that the step names. If the reveal offers another mod you want, take it and paste your item: the plan goes on from there. ":"")+(kept?"You kept the bone for "+(any.length>1?"these":"this one")+". ":"")+"A mod counts however it comes: from the bone, from an orb or from an essence.");
-    const out_=boneLeftOut(C); if(out_.length) out.push(`Not taken from a bone in this plan: ${out_.map(x=>`“${x.name}” (${x.why==="value"?"asked for by value: which tier a reveal gives is not known":"you kept the bone for another mod"})`).join("; ")}. A craft that takes one of them from a bone could cost less, so this plan is not called the cheapest.`);
+    // (Only the ones still to get are named: one that is on the item and stays is not.)
+    const out_=boneLeftOut(C).filter(x=>!(C.targets||[]).some(t=>t.isKeeper && t.name===x.name)); if(out_.length) out.push(`Not taken from a bone in this plan: ${out_.map(x=>`“${x.name}” (${x.why==="value"?"asked for by value: which tier a reveal gives is not known":"you kept the bone for another mod"})`).join("; ")}. A craft that takes ${out_.length>1?"one of them":"it"} from a bone could cost less, so this plan is not called the cheapest.`);
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
     if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)

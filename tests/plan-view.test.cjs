@@ -282,3 +282,111 @@ test('the cards tell how to finish: the owner\'s mace names its essence, and a F
   const words = V.planText({...view.plan, steps: [step]}, 'X');
   assert.match(words, /a Greater Forgemark in place of a prefix.*: reforge at the Reforging Bench/);
 });
+
+// ---------- a bone for any wanted modifier, as the player reads it (craft-engine.js, boneCandidates) ----------
+// The made-up ring of tests/bone-any.test.cjs: two prefixes and eight suffixes like each other, wanted suffixes W0 and W1 that hardly ever roll, and D, which only
+// desecration gives. The prefix p0 is on the item and stays. Its plans are worked out by hand there; here it is what the page says of them.
+const {madeUpBase} = require('./support/solver-kit.cjs');
+function boneRing(wants, opts, prices = {}) {
+  const E = page(), V = E.context.V, has = id => wants.some(w => (typeof w === 'string' ? w : w[0]) === id); setPrices(E, {'Exalted Orb': 1000, 'Chaos Orb': 1000, 'Orb of Annulment': 2, 'Preserved Collarbone': 10, 'Omen of Dextral Necromancy': 5, 'Omen of Sinistral Necromancy': 5, 'Omen of Light': 3, ...prices}, {});
+  const base = madeUpBase('Ring', [['p0', 'prefix', [[10, 100]]], ['p1', 'prefix', [[10, 100]]], ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => ['s' + i, 'suffix', [[10, 1000]]]), ['W0', 'suffix', [[40, 1]]], ...(has('W1') ? [['W1', 'suffix', [[45, 1]]]] : []), ['D', 'prefix', [[60, 1]], {des: true, faction: null}]]), flat = (id, more) => Object.assign(E.flatten(base.mods.find(m => m.id === id), 0), more || {});
+  const C = Object.assign(E.planContext(base, [flat('p0')], [], wants.map(w => typeof w === 'string' ? flat(w) : flat(...w)), 82, 'rare', 'finish', {leftovers: false, ...opts}), {league: 'challenge'}), view = V.planForPage(C, {trials: 0}); assert.equal(view.plan.ok, true, view.plan.reason);
+  const all = (more = {}) => V.planViewHTML({...view, plan: {...view.plan, ...more}}, {finish: true}), top = more => text(all(more).split('<div class="step">')[0]), cards = () => all().split('<div class="step">').slice(1).map(h => text(h.split('<p class="legend" style="margin-top:10px">')[0]));
+  return {E, V, C, view, plan: view.plan, all, top, cards};
+}
+const FIELD = '“🦴 Chance that one reveal offers a mod I want”';
+
+test('no reveal chance typed: the bone is a tool that was skipped, like one without a price. The heading says so, the Skipped line names it and where to type the chance', () => {
+  const x = boneRing(['W0'], {}, {'Chaos Orb': 1}), {plan} = x; assert.deepEqual(plain(plan.boneUntyped), ['W0 T1']); assert.ok(!plan.conditional);
+  // No new heading: the one for skipped tools, also where every tool has a price. Without the skipped bone it is the plain one.
+  const proven = {provenCheapest: true, leftOut: [], guessedPrices: []};
+  assert.match(x.top(proven), /^Cheapest plan with the tools that have a price [\d,.]+ ex average cost, from the item you have Skipped: bones, because no reveal chance is typed\. A bone could give “W0 T1”, and that could make this craft cheaper\. To plan with bones, type your chance under the list of mods, at “🦴 Chance that one reveal offers a mod I want”\. Type the chance /);
+  assert.match(x.top({...proven, boneUntyped: undefined}), /^Cheapest plan for this craft [\d,.]+ ex average cost, /); assert.doesNotMatch(x.top({...proven, boneUntyped: undefined}), /Skipped/);
+  assert.match(x.top({...proven, boneUntyped: ['A', 'B']}), /A bone could give “A” or “B”, and that could make this craft cheaper\./);
+  // Beside tools without a price both lines stand under the cost, and the cost is a whole one: nothing wanted is left out of it.
+  assert.match(x.top(), /^Cheapest plan with the tools that have a price [\d,.]+ ex average cost, from the item you have Skipped because there's no price: .*\. Type prices Skipped: bones, because no reveal chance is typed\./); assert.doesNotMatch(x.top(), /\+ the bone/);
+  assert.match(x.all(), /<button class="btn sm ghost typechance" type="button">Type the chance<\/button>/); assert.ok(html.includes('[".typechance","#deschance"]'), 'the button goes to the field');
+  // The copied steps say it too.
+  assert.match(x.V.planText(plan, 'T'), /^Average cost: about [\d,.]+ ex\. After every step, find the line that matches your item\.\nSkipped: bones, because no reveal chance is typed\. A bone could give “W0 T1”\.\n/m);
+  // With the chance typed nothing was skipped for want of it.
+  const typed = boneRing(['W0'], {desChance: 0.25}); assert.equal(typed.plan.boneUntyped, undefined); assert.doesNotMatch(typed.top() + typed.V.planText(typed.plan, 'T'), /no reveal chance is typed/);
+});
+
+test('a mod that only desecration gives and no chance typed: every cost says "+ the bone for" it: the headline, the shopping total, the copied steps and the older recipe', () => {
+  const x = boneRing(['W0', 'D'], {}, {'Chaos Orb': 1}), {plan, V} = x; assert.equal(plan.conditional, true);
+  assert.match(x.top(), /^Cheapest plan with the tools that have a price [\d,.]+ ex \+ the bone for “D T1” average cost, from the item you have /);
+  assert.match(x.all(), /<b id="plancost">[\d,.]+ ex<\/b><b id="planplus"> \+ the bone for “D T1”<\/b>/, 'beside the number, in an element of its own: the check that corrects the number leaves it');
+  assert.match(x.top(), /⚠ The bone for “D T1” isn't in this cost\. The planner has no chance for the reveal\. Type yours under the list of mods, at “🦴 Chance that one reveal offers a mod I want”, and the plan includes the bone\. Type the chance/);
+  assert.match(text(V.planShoppingHTML(plan, null, null)), /In all: ≈ [\d,.]+ ex \+ the bone for “D T1” on average, the same as the plan's cost/);
+  assert.match(V.planText(plan, 'T'), /^Average cost: about [\d,.]+ ex \+ the bone for “D T1”\. After every step, find the line that matches your item\.\nThe bone is not in this cost: no reveal chance was typed, so the plan stops before it\.\n/m);
+  assert.ok(html.includes('` (about ${costDisp(choice.mean)}${AUTOSIM.best?"":escapeHTML(pvPlus(SOLVED.plan)||" + the bone")})`'), 'the older recipe that stops before the bone says so next to its cost');
+  // With the chance the bone is in the plan and in its cost.
+  const typed = boneRing(['W0', 'D'], {desChance: 0.25}); assert.ok(!typed.plan.conditional); assert.doesNotMatch(typed.top() + typed.V.planText(typed.plan, 'T') + text(typed.V.planShoppingHTML(typed.plan, null, null)), /\+ the bone|isn't in this cost/); assert.doesNotMatch(typed.all(), /id="planplus"/);
+});
+
+test('"Not taken from a bone" names only mods that are still to get, in the folded reasons; a plan with a bone says why it is not called the cheapest', () => {
+  // The bone is kept for W0. W1 is wanted too and could come from a bone; the prefix p0 is on the item and stays.
+  const x = boneRing([['W0', {bone: true}], 'W1'], {desChance: 0.25, atLeast: 2}), {plan, V} = x; assert.deepEqual(plain(plan.boneOut), [{name: 'W1 T1', why: 'kept'}, {name: 'p0 T1', why: 'kept'}]); assert.equal(plan.provenCheapest, false);
+  const why = plain(V.planOpen(plan).why);
+  assert.deepEqual(why, ['The plan counts on one mod per reveal and never uses a bone without a Necromancy omen; a craft that gains from either could cost less.', 'Not taken from a bone in this plan: “W1 T1” (you kept the bone for another mod). A craft that takes it from a bone could cost less.']);
+  // One folded line, under "Why it isn't proven"; the kept prefix is named nowhere as "not taken".
+  assert.match(x.all(), /<details><summary>Why it isn't proven<\/summary> The plan counts on one mod per reveal[^<]* Not taken from a bone in this plan: “W1 T1” \(you kept the bone for another mod\)\. A craft that takes it from a bone could cost less\.<\/details>/);
+  for (const said of [x.all(), ...plan.caveats]) assert.doesNotMatch(String(said), /Not taken from a bone[^.]*p0 T1/);
+  assert.ok([...plan.caveats].some(c => /^Not taken from a bone in this plan: “W1 T1” \(you kept the bone for another mod\)\. A craft that takes it from a bone could cost less, so this plan is not called the cheapest\.$/.test(c)));
+  // By value: the other reason, in the player's words.
+  assert.match(V.planOpen({...plan, boneOpen: false, boneOut: [{name: 'A', why: 'value'}, {name: 'B', why: 'kept'}]}).why.join(' '), /^Not taken from a bone in this plan: “A” \(you asked for it by value, and which tier a reveal gives is not known\) and “B” \(you kept the bone for another mod\)\. A craft that takes one of them from a bone could cost less\.$/);
+  // Only the kept prefix is left out: it is not named, the plan still says why it is not called the cheapest, and no note names it.
+  const alone = boneRing([['W0', {bone: true}]], {desChance: 0.25}); assert.deepEqual(plain(alone.plan.boneOut), [{name: 'p0 T1', why: 'kept'}]);
+  assert.deepEqual(plain(alone.V.planOpen(alone.plan).why), ['The plan counts on one mod per reveal and never uses a bone without a Necromancy omen; a craft that gains from either could cost less.', 'You kept the bone for one mod, so this plan never uses it to bring back a mod that is on your item. A craft that does could cost less.']);
+  assert.ok(![...alone.plan.caveats].some(c => /Not taken from a bone/.test(c))); assert.doesNotMatch(alone.top(), /Some tools were left out of the search/);
+  // (boneOpen alone: the hand example of 75 ex against a limit of 55.)
+  const one = boneRing(['W0'], {desChance: 0.25}); assert.deepEqual([one.plan.boneOpen, one.plan.boneOut], [true, undefined]); assert.match(one.top(), /^Best plan found for this craft 75 ex average cost, .*⚠ Not proven to be the cheapest\. At most 27% could be saved: no plan costs less than 55 ex, by the planner's averages\. Why it isn't proven The plan counts on one mod per reveal and never uses a bone without a Necromancy omen; a craft that gains from either could cost less\. Not played out/);
+});
+
+test('a plan with a bone for ordinary mods: the note at the top says what the chance means and names the mods still to get; a card says "(desecrated)" of a wanted mod that is on as that', () => {
+  // Both suffixes are needed. The bone gives one of them; the other has to roll.
+  const x = boneRing(['W0', 'W1'], {desChance: 0.25}), {plan, V} = x, cards = V.planCards(plan), shown = x.cards();
+  assert.match(x.top(), /🦴 Bones: a bone is in this plan, at the chance you typed: 25% that one reveal offers one given mod you want\. That number is yours, not the game's\. The bone can give “W0 T1” or “W1 T1”\. With two or more of them missing the plan still counts on this chance once per reveal, for the mod the card names\. If the reveal offers another mod you want, take it and paste the item\. Clearing a miss costs 5 ex \(Orb of Annulment with Omen of Light\)\./);
+  assert.doesNotMatch(x.top(), /The bone can give[^.]*p0 T1|your desecrated mod is in this plan/, 'the prefix that is on the item and stays is not named, and no mod is called "your desecrated mod"');
+  // Items that have a wanted suffix as the desecrated one and are not finished: the bone kept for W0, and W1 has to roll afterwards. The engine's position says so,
+  // its text says so, and the card says so. An item that has the suffix from an orb is another card.
+  const k = boneRing([['W0', {bone: true}], 'W1'], {desChance: 0.25}), on = k.plan.steps.filter(s => !s.done && s.position.desecrated), kc = k.V.planCards(k.plan), ks = k.cards(); assert.ok(on.length > 0, 'the plan has such items');
+  for (const s of k.plan.steps.filter(s => !s.position.dead)) { const [name] = plain(s.position.desecrated || []); assert.equal(/W0 T1 on \(desecrated\)/.test(s.item), name === 'W0 T1', s.item); assert.doesNotMatch(s.item, /(W1|p0) T1 on \(desecrated\)/); if (name) assert.ok(s.position.on.includes(name)); }
+  kc.forEach((c, i) => { const [name] = c.position.desecrated || []; assert.equal(/^\d+ Rare item with [^.]*W0 T1 \(desecrated\)/.test(ks[i]), !!name, ks[i]); assert.equal(k.V.pvItem(c).includes('W0 T1 (desecrated)'), !!name); });
+  assert.ok(kc.some(c => c.position.desecrated)); assert.match(k.V.planText(k.plan, 'T'), /^\d+\. Rare item with W0 T1 \(desecrated\) and p0 T1 /m);
+  { const step = plain(on[0]), twin = {...step, id: -1, position: {...step.position, desecrated: undefined}}; assert.equal(k.V.planCards({steps: [step, twin]}).length, 2, 'the same item with the suffix from an orb is a card of its own'); }
+  // One mod for the bone: what a try costs is said, and nothing of "two or more". A mod that only desecration gives is called that, and has no such word on its card.
+  const one = boneRing(['W0'], {desChance: 0.25}); assert.match(one.top(), /🦴 Bones: a bone is in this plan, at the chance you typed: 25% that one reveal offers one given mod you want\. That number is yours, not the game's\. The bone can give “W0 T1”\. Clearing a miss costs 5 ex/); assert.doesNotMatch(one.top(), /two or more/);
+  const only = boneRing(['W0', 'D'], {desChance: 0.25}); assert.match(only.top(), /🦴 Desecration: your desecrated mod is in this plan, at the chance you typed: 25% that one reveal offers it\./); assert.ok(!only.plan.steps.some(s => s.position.desecrated)); assert.doesNotMatch(only.cards().join(' '), /D T1 \(desecrated\)/);
+  // The notes under the plan speak of the same chance in the same words.
+  assert.ok([...plan.caveats].some(c => /^What the Well of Souls offers is not published\. The plan uses the chance you typed: 25% that one reveal offers one given mod you want\. Every cost that follows a bone rests on that number\.$/.test(c)));
+  assert.ok([...only.plan.caveats].some(c => /The plan uses the chance you typed: 25% that one reveal offers the desecrated modifier you asked for\./.test(c)));
+});
+
+test('"Not confirmed in game" is said once at the top of the plan, each reason once; a card has a short mark with the number of its note, and so have the copied steps', () => {
+  const x = CRAFTS['an essence above the item\'s level'](), V = x.E.context.V, view = answer(x.E, x.C, 0), {plan} = view, cards = V.planCards(plan), all = V.planViewHTML(view, {basePrice: 5}), reason = 'that Essence of the Body works on an item whose level is too low for its mod. One player saw a Greater Essence do that in patch 0.5. To plan without it, untick “Allow essences above my item\'s level”.';
+  const marked = cards.map((c, i) => c.unsure.length ? i + 1 : 0).filter(Boolean); assert.equal(marked.length, 1);
+  // Once, with its number and its card (a button that goes to the card), above the cards.
+  assert.equal(all.split('⚠ Not confirmed in game:').length, 2); assert.ok(all.includes(`<span class="unsurenote" id="unsure1" tabindex="-1"><b>⚠ Not confirmed in game:</b> ${reason.replace(/'/g, '&#39;')} <span class="where">This is note 1, for card <button type="button" class="tocard linkish" data-n="${marked[0]}">${marked[0]}</button>.</span></span>`));
+  assert.ok(all.indexOf('id="unsure1"') < all.indexOf('<div class="step">'), 'above the cards');
+  // The mark on exactly that card, and no reason on any card.
+  const parts = h => h.split('<div class="step">').slice(1).map(c => c.split('<p class="legend" style="margin-top:10px">')[0]), html1 = parts(all);
+  html1.forEach((h, i) => assert.equal(h.includes('<p class="unsure"><b>⚠ Not confirmed:</b> <button type="button" class="tonote linkish" data-n="1">note 1 at the top</button></p>'), marked.includes(i + 1), `card ${i + 1}`));
+  assert.ok(!html1.join('').includes('Essence of the Body works on an item whose level'));
+  // The first step: the top names the note when that step rests on it.
+  assert.equal(cards[cards.findIndex(c => c.items.includes(plan.steps[0]))].unsure.length > 0, all.includes('This step is not confirmed in game: <button type="button" class="tonote linkish" data-n="1">note 1 below</button> says why.'));
+  // Copied steps: the reason once at the top, a short mark under the same step.
+  const copied = V.planText(plan, 'T'); assert.equal(copied.split(reason).length, 2); assert.ok(copied.includes(`\nNot confirmed in game (note 1): ${reason}\n`)); assert.equal((copied.match(/^ {3}Not confirmed: note 1 above$/gm) || []).length, 1);
+  // Several cards on two reasons (the ring with a bone, steps before the reveal): each reason once with its cards, each card with the number of its own note.
+  const r = boneRing(['W0', 'W1'], {desChance: 0.25}), rc = r.V.planCards(r.plan), notes = r.V.pvUnsureNotes(rc), page2 = r.all(), cards2 = parts(page2);
+  assert.equal(notes.texts.length, 2); assert.ok(notes.cards.every(list => list.length >= 2)); assert.equal(page2.split('⚠ Not confirmed in game:').length, 3);
+  plain(notes.texts).forEach((words, k) => { assert.equal(page2.split(words.replace(/'/g, '&#39;')).length, 2, 'each reason once'); assert.deepEqual((page2.split(`id="unsure${k + 1}"`)[1].split('<span class="where">')[1].split('</span>')[0].match(/data-n="\d+"/g) || []).map(m => +m.match(/\d+/)[0]), plain(notes.cards[k])); });
+  cards2.forEach((h, i) => { const at = plain(notes.at[i]); assert.equal(h.includes(`<b>⚠ Not confirmed:</b> <button type="button" class="tonote linkish" data-n="${at[0]}">note ${at[0]} at the top</button>`), at.length === 1, `card ${i + 1}`); assert.equal(h.includes('⚠ Not confirmed'), at.length > 0); });
+  assert.equal((r.V.planText(r.plan, 'T').match(/^Not confirmed in game \(note [12]\): /gm) || []).length, 2); assert.equal((r.V.planText(r.plan, 'T').match(/^ {3}Not confirmed: note [12] above$/gm) || []).length, notes.at.filter(a => a.length).length);
+  // Two reasons on one card: both numbers on its mark. Many cards for one reason: how many, not a long list.
+  assert.match(V.planCardHTML(cards[marked[0] - 1], 1, [], [1, 2]), /<b>⚠ Not confirmed:<\/b> <button type="button" class="tonote linkish" data-n="1">notes 1 and 2 at the top<\/button>/);
+  const many = V.planViewHTML({...view, plan: {...plan, steps: plan.steps.map(s => s.done || !s.step ? s : {...s, unconfirmed: ['two_runes']})}}, {basePrice: 5}), count = V.planCards(plan).length;
+  if (count > 6) assert.ok(many.includes(`This is note 1, for ${count} of the ${count} cards below.`)); else assert.equal((many.split('<span class="where">')[1].split('</span>')[0].match(/data-n=/g) || []).length, count);
+  // The page: a mark goes to its note, and the note can take the focus.
+  assert.ok(html.includes('const mark=e.target.closest(".tonote"), note=mark&&out.querySelector("#unsure"+mark.dataset.n); if(note){ note.scrollIntoView({behavior:glide(),block:"center"}); note.focus({preventScroll:true}); }'));
+});

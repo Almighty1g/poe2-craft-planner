@@ -53,7 +53,7 @@
         <p id="nomods" class="legend" role="status" hidden></p>
         <details id="valuehelp" class="legend" style="display:none"><summary>Want a number and not a tier?</summary><p>Pick the mod and type the number next to it: 96 means “96 or more”. It is the number the finished item shows. <span id="valuehelpq">On a ring or amulet that is with its quality: the plan adds catalysts when they are needed or cheaper. </span>A plan counts on the lowest roll of a tier, so your item can come out higher.</p></details>
         <div class="cols" id="modcols"></div>
-        <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess: how often the Well of Souls shows the desecrated mod you want among its three choices. With it, the plan includes the desecration. Leave it empty and the plan stops before the bone and prices one try.">Chance a reveal offers my 🦴 mod <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> %</label>
+        <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess. Leave it empty and the plan uses no bone. If a mod you want only comes from a bone, the plan then stops before the bone and its cost leaves the bone out.">🦴 Chance that one reveal offers a mod I want <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> % <span class="legend deshelp">How often one reveal offers one given mod you want. With two or more of your mods missing the plan still counts on this chance once per reveal, for the mod the card names. If the reveal offers another mod you want, take it and paste the item.</span></label>
         <label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: how often the Reforge turns the Bloodmark into a 🩸 mod you picked (any one of them, if you picked several). Leave it empty and the planner takes every mod of the vial as equally likely.">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n"> %</label>
       </div>
       <aside class="side notref">
@@ -217,10 +217,12 @@ function renderMods(){
   const listed=b.mods.filter(m=>!m.tree||mode==="finish"), pre=listed.filter(m=>m.type==="prefix"), suf=listed.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
   const mustBox=m=>m.des?"":`<label class="mustlab"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="must"> must have</label>`;
-  // An ordinary mod as a desecrated one, from a bone (craft-engine.js, flattenBone): on bases that take bones. On the Finish tab the box
-  // says what the mod on the item is, or how a mod to add is to come; on the other tabs it is "through a bone".
+  // An ordinary mod and the bone, on bases that take bones (craft-engine.js, flattenBone, boneCandidates). Two boxes that mean two things.
+  // "Desecrated" is a fact about a mod that is on the item (Finish tab): the game calls it a Desecrated modifier. "🦴 keep the bone for this one" is a
+  // choice on a mod to add: without it the plan may take any wanted mod from the bone. A pasted "(desecrated)" line never ticks the choice.
   // (A Bloodforged mod comes from its vial alone: no bone gives it.)
-  const bones=b.mods.some(m=>m.des), boneBox=(m,words,title)=>!bones||m.des||m.essOnly||m.blood?"":`<label${finish?"":' class="bonelab"'} title="${title}"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="desecrated"> ${words}</label>`;
+  const bones=b.mods.some(m=>m.des), boneBox=(m,flag,cls,words,title)=>!bones||m.des||m.essOnly||m.blood?"":`<label class="${cls}" title="${title}"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="${flag}"> ${words}</label>`;
+  const keepBone=m=>boneBox(m,"bone","bonelab","🦴 keep the bone for this one","Without a tick the plan may take any mod you want from the bone, whichever is cheapest. With a tick the bone is kept for this mod. The mod still counts however it comes. A plan uses a bone only when a reveal chance is typed under the list.");
   const row=m=>{
     const sc=(m.name+" "+m.tags.join(" ")+(m.essOnly?" "+essenceSources(m):"")+(m.des?" desecrated "+(m.faction||""):"")+(m.blood?" bloodforged bloodmark "+m.blood.join(" "):"")+(m.tree?" genesis tree":"")).toLowerCase();
     // (A Bloodforged mod: it never rolls. The Reforge turns a Bloodmark into one of its vial's mods, and the plan needs a price for the vial.)
@@ -244,7 +246,7 @@ function renderMods(){
           ${valLab(m,b)}
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="crafted"> Crafted</label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="fractured"> Fractured</label>
-          ${boneBox(m,"Desecrated","On your item: the game calls this mod a Desecrated modifier (it came from a bone). On a mod to add: get it through a bone, as a desecrated mod, with your chance for the reveal. An item holds one desecrated mod.")}
+          ${boneBox(m,"desecrated","factlab","Desecrated","On your item the game calls this mod a Desecrated modifier: it came from a bone. An item holds one desecrated mod.")}${keepBone(m)}
           ${mustBox(m)}
         </div></div></div>`;
     }
@@ -254,7 +256,7 @@ function renderMods(){
         ${perfect
           ? `<span class="t1tag">${m.tiers[0].t} · ${m.tiers[0].val} · ilvl ${m.tiers[0].ilvl}</span>`
           : tierSelHtml(m,"the lowest tier you'll accept")+valLab(m,b)}
-        ${mustBox(m)}${boneBox(m,"🦴 through a bone","Get this mod from a bone, as a desecrated mod, and not by rolling it. Type your chance for the reveal below. An item holds one desecrated mod.")}
+        ${mustBox(m)}${keepBone(m)}
       </div></div>`;
   };
   const hint=perfect?"(up to 3, all T1)":finish?"(what is on your item, and what do you want?)":mode==="jewel"?"(up to 2)":"(up to 3)";
@@ -401,7 +403,8 @@ function valueInputProblem(){
   for(const el of modcols.querySelectorAll("input.minval")){
     const id=el.dataset.id, v=minCounts(id)?readMin(id):null, m=b.mods.find(x=>x.id===id); if(v==null||!m) continue;
     if(Number.isNaN(v)) return `“${m.name}”: type the value as a whole number above 0, like ${tierFloor(m,Math.min(1,m.tiers.length-1))}. Or clear it to go by the tier.`;
-    if(readModFlags(id).desecrated) return `“${m.name}”: a value can't be asked for on a desecrated mod. Clear the value and pick a tier, or untick the 🦴 box.`;
+    // (A mod that is asked for by value is not taken from a bone: which tier a reveal gives is not known. craft-engine.js, boneCould.)
+    if(boneKept(id)) return `“${m.name}”: the bone can't be kept for a mod that is asked for by value, because which tier a reveal gives is not known. Clear the value and pick a tier, or untick the 🦴 box.`;
   }
   return null;
 }
@@ -468,11 +471,13 @@ function goalProblem(ctx,fits){
 }
 // What gives a modifier that never rolls: the essences and alloys that name it.
 function essenceSources(m){ return [...new Set((m.ess||[]).map(e=>e.n))].join(" or "); }
-function showDesRow(){ $("#desrow").style.display=(BASES[baseSel.value]||{mods:[]}).mods.some(m=>m.des)?"":"none"; }
-function wantsDesecrated(list){ return list.some(m=>m.des); }
-// count: the ordinary picks. A desecrated mod to add counts as a pick once its chance is typed.
+// The reveal chance is asked for on every base that takes bones: with it a bone may give any mod that is wanted (craft-engine.js, boneCandidates).
+const takesBones=()=>(BASES[baseSel.value]||{mods:[]}).mods.some(m=>m.des);
+function showDesRow(){ $("#desrow").style.display=mode!=="ref"&&takesBones()?"":"none"; }
+function wantsDesecrated(list){ return list.some(m=>m.des); }      // (a mod that only desecration gives)
+// count: the ordinary picks. desToAdd: a mod that only desecration gives is to be added; it counts as a pick once its chance is typed.
 function goalOptions(count,desToAdd){
-  const n=$("#atleast").value===""?null:+$("#atleast").value, desChance=desToAdd?readDesChance().chance:null, all=count+(desChance!=null?1:0);
+  const n=$("#atleast").value===""?null:+$("#atleast").value, desChance=takesBones()?readDesChance().chance:null, all=count+(desToAdd&&desChance!=null?1:0);
   return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance,essencesBelowLevel:$("#esslevel").checked,bloodChance:readBloodChance().chance};
 }
 // Bloodforged mods (craft-engine.js, Bloodvials). The row for the player's own chance shows on a base that has some.
@@ -508,23 +513,30 @@ function showGoal(){
 }
 function readModFlags(id){
   const flags=Object.assign({},importFlags[id]);
-  ["crafted","fractured","desecrated"].forEach(flag=>{
+  ["crafted","fractured","desecrated","bone"].forEach(flag=>{
     const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${flag}"]`);
     if(el) flags[flag]=!!el.checked;
   });
-  // (desecrated: an ordinary mod that is a desecrated one on the item, or that is to come through a bone. Only where it is so.)
-  return {crafted:!!flags.crafted,fractured:!!flags.fractured,...(flags.desecrated?{desecrated:true}:{})};
+  // (desecrated: an ordinary mod that is the desecrated one on the item, a fact. bone: the bone is kept for this mod to add, a choice. Only where it is so.)
+  return {crafted:!!flags.crafted,fractured:!!flags.fractured,...(flags.desecrated?{desecrated:true}:{}),...(flags.bone?{bone:true}:{})};
 }
 function setModFlags(id,flags){
-  importFlags[id]={crafted:!!flags.crafted,fractured:!!flags.fractured,...(flags.desecrated?{desecrated:true}:{})};
-  ["crafted","fractured","desecrated"].forEach(flag=>{
+  importFlags[id]={crafted:!!flags.crafted,fractured:!!flags.fractured,...(flags.desecrated?{desecrated:true}:{}),...(flags.bone?{bone:true}:{})};
+  ["crafted","fractured","desecrated","bone"].forEach(flag=>{
     const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${flag}"]`);
     if(el) el.checked=!!flags[flag];
   });
 }
-// A row as a mod for the engine. A row of an ordinary mod that is flagged desecrated is that mod as a desecrated one: on the item, or
-// to come through a bone (craft-engine.js, flattenBone).
-function flatRow(mod,ti,flags){ return flags&&flags.desecrated&&!mod.des&&!mod.essOnly?flattenBone(mod,ti):flatten(mod,ti); }
+// Which of the two words of a row counts goes by what the row is. A mod that is on the item (keep, remove, want it better) can be its desecrated one: the fact.
+// A mod that is still to come (a pick for a new item, one to add, the better tier of "want it better") can have the bone kept for it: the choice.
+const rowRole=id=>{ const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`); return rs?rs.value:"add"; };
+const rowOnItem=id=>["keep","junk","up"].includes(rowRole(id)), rowToCome=id=>["add","up"].includes(rowRole(id));
+const boneKept=id=>rowToCome(id)&&!!readModFlags(id).bone;
+// The flags of a row as a saved craft keeps them: only the words that count.
+function pickFlags(id){ const f=readModFlags(id); return {crafted:f.crafted,fractured:f.fractured,...(rowOnItem(id)&&f.desecrated?{desecrated:true}:{}),...(boneKept(id)?{bone:true}:{})}; }
+// A row as a mod for the engine. asBone: an ordinary mod that is the desecrated one on the item, or one to add that the bone is kept for
+// (craft-engine.js, flattenBone: bone: true says either, by where the mod stands).
+function flatRow(mod,ti,asBone){ return asBone&&!mod.des&&!mod.essOnly&&!mod.blood?flattenBone(mod,ti):flatten(mod,ti); }
 function rowIsSelected(id){
   const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`);
   if(rs) return rs.value!=="none";
@@ -545,12 +557,13 @@ function selectImportedMod(m,ti,flags){
   else if(cb) cb.checked=true;
   const ts=modcols.querySelector(`select.tiersel[data-id="${m.id}"]`);
   if(ts){ ts.value=String(ti); ts.dataset.chosen="1"; } // -1 is an explicit unresolved option, never a T1 fallback.
-  setModFlags(m.id,Object.assign({},flags,m.des?{desecrated:false}:{}));      // (a mod that only desecration gives needs no word for it)
+  // (A mod that only desecration gives needs no word for it. On a wish list for a new item a "(desecrated)" line is an ordinary wish: how the mod came is no part of the goal.)
+  setModFlags(m.id,Object.assign({},flags,m.des||mode!=="finish"?{desecrated:false}:{},{bone:false}));
   return ti;
 }
 function renderImportReview(){
   const el=$("#importreview"); if(!el) return;
-  if(!importMeta.source && !importIssues.length && !importOthers.length){el.innerHTML="";el.style.display="none";return;}
+  if(!importMeta.source && !importIssues.length && !importOthers.length && !importMeta.note){el.innerHTML="";el.style.display="none";return;}
   const b=BASES[baseSel.value], pending=importIssues.filter(x=>!x.resolution), tiers=unresolvedTierIds();
   // What was read of the item, mod by mod, with what the game's text says of each: so the player sees that it was understood.
   const said=r=>[r.side||"",r.tier?"T"+r.tier:"",r.fractured?"Fractured":"",r.crafted?"Crafted":"",r.desecrated?"Desecrated":"",r.increased?`${r.increased}% larger by the item's quality${r.roll?`; without it: ${r.roll}`:""}`:""].filter(Boolean).join(" · ");
@@ -573,7 +586,7 @@ function renderImportReview(){
     return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name+(m.essOnly&&(m.ess||[]).length?` (only from ${essenceSources(m)})`:m.des?" (desecrated)":""))}</option>`).join("")}${
       sides.map(x=>`<option value="other:${x}">${candidates.length?"None of these: a":"A"} ${x} that the planner doesn't know</option>`).join("")}${issue.side?"":`<option value="ignore">This line is no mod of the item</option>`}</select></li>`;
   }).join("");
-  el.innerHTML=`<b>Your item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${quality}${readRows?`<p>Read from your item:</p><ul>${readRows}</ul>`:""}${stays}${pending.length?`<p>${pending.length} line(s) can be more than one thing. Say which before Generate.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
+  el.innerHTML=`<b>${importMeta.source||importRead.length||importOthers.length||importIssues.length||mode==="finish"?"Your item":"This craft"}</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${quality}${readRows?`<p>Read from your item:</p><ul>${readRows}</ul>`:""}${stays}${pending.length?`<p>${pending.length} line(s) can be more than one thing. Say which before Generate.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
   el.style.display="block";
   el.querySelectorAll("select.importresolve").forEach(sel=>sel.addEventListener("change",()=>resolveImportIssue(+sel.dataset.issue,sel.value)));
   el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); $("#pasteitembtn").focus(); });
@@ -724,7 +737,7 @@ function selected(){
     let ti=0;
     if(mode!=="perfect"){ const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`); ti=ts&&ts.value!==""?+ts.value:-1; }
     const min=rowMin(id);      // (a value in place of the tier: "96 or more")
-    return Object.assign(min!=null?wantValue(mod,min):flatRow(mod,ti,readModFlags(id)),readMust(id));   // perfect mode forces T1 (index 0)
+    return Object.assign(min!=null?wantValue(mod,min):flatRow(mod,ti,boneKept(id)),readMust(id));   // perfect mode forces T1 (index 0)
   });
 }
 
@@ -734,9 +747,10 @@ function selectedFinish(){
     if(rs.value==="none") return;
     const id=rs.dataset.id, mod=b.mods.find(m=>m.id===id);
     const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-    const flags=readModFlags(id); if(mod.blood && rs.value!=="add") flags.fractured=true;      // (a Bloodforged mod on an item is always fractured)
-    const min=rowMin(id), wanted=ti=>min!=null?wantValue(mod,min):flatRow(mod,ti,flags);      // (a mod to add or to make better can be asked for by value)
-    const f=rs.value==="add"?wanted(ts&&ts.value!==""?+ts.value:-1):flatRow(mod, ts&&ts.value!==""?+ts.value:-1, flags); f.role=rs.value;
+    const add=rs.value==="add", read=readModFlags(id), flags={crafted:read.crafted,fractured:read.fractured,...(!add&&read.desecrated?{desecrated:true}:{})}; if(mod.blood && !add) flags.fractured=true;      // (a Bloodforged mod on an item is always fractured)
+    // (A mod to add or to make better can be asked for by value. The bone can be kept for a mod that is to come; "Desecrated" is a fact of a mod that is on the item.)
+    const min=rowMin(id), wanted=ti=>min!=null?wantValue(mod,min):flatRow(mod,ti,boneKept(id));
+    const f=add?wanted(ts&&ts.value!==""?+ts.value:-1):flatRow(mod, ts&&ts.value!==""?+ts.value:-1, !!read.desecrated); f.role=rs.value;
     // "Have it, want it better" is a mod to remove and the better tier to add, for the planner as for the item.
     if(rs.value==="up"){
       const better=wanted(+modcols.querySelector(`select.uptier[data-id="${id}"]`).value);
@@ -762,6 +776,8 @@ function readStartPrice(){
   const ex=basePriceExalted(entry,PRICES.rates);
   return ex==null?{why:"No exchange rate for that currency yet. Press Get prices, or give the price of another item in Exalted."}:{ex};
 }
+// A mod that only desecration gives is wanted, and the bone is kept for another one: an item holds one desecrated mod, so both can't be.
+const boneTaken=(only,keptFor)=>`“${only.name}” only comes from a bone, and an item holds one desecrated mod. So the bone can't be kept for “${keptFor.name}”: untick “🦴 keep the bone for this one” on it.`;
 $("#go").addEventListener("click",()=>{
   const b=BASES[baseSel.value];
   lastBase=b; lastDesTargets=[]; lastItemMods=[];
@@ -804,6 +820,12 @@ $("#go").addEventListener("click",()=>{
     if(goal.atLeast!=null) goal.atLeast+=stuck.length;      // (a mod that stays whatever happens is none of the picks that "I need N of" counts)
     // A fractured mod that the planner doesn't know is an extra mod that stays for good: the plan allows extra mods for it, as the review box says.
     if(importOthers.some(o=>o.fractured)) goal.leftovers=true;
+    // An item holds one desecrated mod. On the item it is the row that says "Desecrated" (a fact), a mod that only desecration gives, or one that the planner doesn't know.
+    const desOn=m=>!!(m.des||m.bone), onItem=[...keepers,...junk].filter(desOn).map(m=>m.name).concat(importOthers.filter(o=>o.des).map(o=>o.line)), stays=keepers.find(desOn), only=targets.find(m=>m.des), keptFor=targets.find(m=>m.bone);
+    // (Two that only desecration gives: the engine's own words, finishInputError.)
+    if(onItem.length>1&&[...keepers,...junk].some(m=>m.bone)){warn.textContent=`The starting item can have only 1 desecrated modifier, and ${onItem.length} are marked as on it: ${onItem.map(n=>`“${n}”`).join(" and ")}. Untick “Desecrated” where it is wrong.`;return;}
+    if(stays&&only&&!stays.des){warn.textContent=`The finished item can have only 1 desecrated modifier: “${stays.name}” is on your item as that one and stays, and “${only.name}” only comes from a bone. Set “${stays.name}” to “remove”, or drop “${only.name}”.`;return;}
+    if(only&&keptFor){warn.textContent=boneTaken(only,keptFor);return;}
     const invalid=finishInputError(keepers,junk,targets.map(lowTier),rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast,others:importOthers,kind:kindNow()}));
     // (The engine's hints to socket a rune are left only for items that take none.)
     if(invalid){warn.textContent=invalid.replace(/, or socket Serle's Triumph for a 4th suffix| \(two with Astrid's Creativity\)/,"");return;}
@@ -833,6 +855,7 @@ $("#go").addEventListener("click",()=>{
   if(!fewer&&pre.length>cap){warn.textContent=`A ${ofKind} can have at most ${cap} prefix${cap===1?"":"es"}.${orFewer}`;return;}
   if(!fewer&&suf.length>sufCap){warn.textContent=`A ${ofKind} can have at most ${sufCap} suffix${sufCap===1?"":"es"}${rune?", and the 4th needs Serle's Triumph":""}.${orFewer}`;return;}
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
+  { const only=sel.find(m=>m.des), keptFor=sel.find(m=>m.bone); if(only&&keptFor){warn.textContent=boneTaken(only,keptFor);return;} }
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
   const th=tooHigh(sel.filter(m=>m.minValue==null));
@@ -857,22 +880,28 @@ function captureCraft(){
       if(rs.value==="none")return;
       const id=rs.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
       const min=minPick(id), have=ts&&ts.value!==""?+ts.value:-1, up=rs.value==="up";
-      picks.push({id,role:rs.value,ti:min&&!up?min.ti:have,...(up?{want:min?min.ti:+modcols.querySelector(`select.uptier[data-id="${id}"]`).value}:{}),...(min?{min:min.min}:{}),...readModFlags(id),...readMust(id)});
+      picks.push({id,role:rs.value,ti:min&&!up?min.ti:have,...(up?{want:min?min.ti:+modcols.querySelector(`select.uptier[data-id="${id}"]`).value}:{}),...(min?{min:min.min}:{}),...pickFlags(id),...readMust(id)});
     });
   } else {
     modcols.querySelectorAll("input[type=checkbox]:checked:not(.modflag)").forEach(cb=>{
       const id=cb.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
       const min=minPick(id);
-      picks.push({id,ti:mode==="perfect"?0:min?min.ti:ts&&ts.value!==""?+ts.value:-1,...(min?{min:min.min}:{}),...readModFlags(id),...readMust(id)});
+      picks.push({id,ti:mode==="perfect"?0:min?min.ti:ts&&ts.value!==""?+ts.value:-1,...(min?{min:min.min}:{}),...pickFlags(id),...readMust(id)});
     });
   }
-  return {version:2,base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
+  // (bones: "any": saved since a bone may give any wanted mod. A pick says "desecrated" only of a mod that is on the item, and "bone" where the bone is kept for it.
+  // Without the marker "desecrated" on a pick to add, or on a pick for a new item, was the choice "through a bone": applyCraft.)
+  return {version:2,bones:"any",base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
     leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value), ...($("#bloodchance").value.trim()===""?{}:{bloodChance:Number($("#bloodchance").value)}),
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))}};
 }
 
+// What a craft from before the bone could give any wanted mod says once when it is loaded: its picks "through a bone" keep their meaning.
+let boneTold="";
+const boneNotice=names=>!names.length?"":`This craft was saved by an older version of the planner. There, ${names.map(n=>`“${inputEscape(n)}”`).join(" and ")} ${names.length>1?"were":"was"} to come through a bone. ${names.length>1?"They still are":"It still is"}: “🦴 keep the bone for this one” is ticked on ${names.length>1?"them":"it"}. Untick it, and the plan may take any mod you want from the bone.`;
 function applyCraft(c){
+  boneTold="";
   if(!c||!BASES[c.base]||!Array.isArray(c.picks)){warn.textContent="Couldn't load that craft (unknown base or missing modifiers).";return false;}
   c=currentCraft(c,BASES[c.base]);      // (a mod that used to stand twice in the list is one entry now)
   const nextMode=c.mode||"custom";
@@ -910,7 +939,7 @@ function applyCraft(c){
     candidates:(Array.isArray(issue.candidates)?issue.candidates:[]).filter(known),
     flags:{crafted:issue.flags?.crafted===true,fractured:issue.flags?.fractured===true,desecrated:issue.flags?.desecrated===true},side:side(issue.side)?issue.side:null,
     resolution:issue.resolution==="ignore"||/^other:(prefix|suffix)$/.test(issue.resolution)||known(issue.resolution)?issue.resolution:null}));
-  const seen=new Set();
+  const seen=new Set(), viaBone=[], older=c.bones!=="any";
   c.picks.forEach(p=>{
     const m=b.mods.find(m=>m.id===p.id);
     if(!m||seen.has(p.id)||nextMode==="finish"&&!["keep","junk",...(m.tree?[]:["add","up"])].includes(p.role)||m.tree&&nextMode!=="finish"){
@@ -927,7 +956,10 @@ function applyCraft(c){
     }
     const ts=modcols.querySelector(`select.tiersel[data-id="${p.id}"]`);
     if(ts){ ts.value=Number.isInteger(p.ti)&&m.tiers[p.ti]?String(p.ti):"-1"; ts.dataset.chosen="1"; }
-    setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true,desecrated:p.desecrated===true&&!m.des&&!m.essOnly});
+    // A mod that is on the item can be its desecrated one (a fact); the bone can be kept for a mod to add (a choice). In an older craft "desecrated" said either.
+    // (A mod to make better is both: the one on the item, and the better tier to come.)
+    const onItem=nextMode==="finish"&&p.role!=="add", toCome=nextMode!=="finish"||p.role==="add"||p.role==="up", ordinary=!m.des&&!m.essOnly&&!m.blood, kept=toCome&&ordinary&&(older?p.desecrated===true:p.bone===true);
+    setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true,desecrated:p.desecrated===true&&onItem&&!m.des&&!m.essOnly,bone:kept}); if(kept&&older) viaBone.push(m.name);
     // A value in place of the tier. What was saved goes into the field as it is: Generate says so if it is no number.
     if(p.min!=null&&p.min!==""){
       const field=modcols.querySelector(`input.minval[data-id="${p.id}"]`), text=String(p.min).slice(0,12);
@@ -935,6 +967,7 @@ function applyCraft(c){
       else importIssues.push({key:importIssues.length,line:`The saved value for ${m.name} can't be used here. Pick the mod again.`,candidates:[m.id],flags:{},resolution:null});
     }
   });
+  boneTold=boneNotice(viaBone); if(boneTold) importMeta.note=boneTold;
   showValueHints(); updateConflicts(); renderImportReview(); if(typeof liftPicked==="function") liftPicked();
   return true;
 }
@@ -1101,7 +1134,8 @@ function planAnswerHTML(recipe,desecration,shopping,preview=""){
   // (Under the reason why there is no plan, a table of what did not work either is no answer: it is folded.)
   const noHelp=SOLVED&&SOLVED.plan&&AUTOSIM&&!choice;
   if(!solved) return preview+(SOLVED?planNoneHTML(SOLVED,!!choice):"")+(noRune?"":noHelp?`<details class="oldplan"><summary>Show how the older fixed recipes did</summary>${autoSimHTML(AUTOSIM)}</details>`:autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
-  const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
+  // (A recipe that stops before the bone says so next to its cost, as the plan does: pvPlus.)
+  const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)}${AUTOSIM.best?"":escapeHTML(pvPlus(SOLVED.plan)||" + the bone")})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
   return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`)+
@@ -1350,8 +1384,11 @@ out.addEventListener("click",e=>{
     openPrices(true);
   }
   // (The price to start again with: another item like the starting one, or a fresh base.)
-  for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:glide(),block:"center"}); box.focus({preventScroll:true}); }
+  // (The same for the reveal chance, where a plan had to do without a bone.)
+  for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"],[".typechance","#deschance"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:glide(),block:"center"}); box.focus({preventScroll:true}); }
 });
+// The mark on a card goes to its note at the top of the plan: what the step rests on that nobody has confirmed in the game.
+out.addEventListener("click",e=>{ const mark=e.target.closest(".tonote"), note=mark&&out.querySelector("#unsure"+mark.dataset.n); if(note){ note.scrollIntoView({behavior:glide(),block:"center"}); note.focus({preventScroll:true}); } });
 // "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks
 // the plan that is shown. asked: what the last one came to.
 let asked=null, askRun=0;
@@ -1385,7 +1422,7 @@ function askFinish(source){
   if(!applyCraft(Object.assign({},goal,{base:ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
   // (Which base of its class the item is, a Penumbra Ring or a plain one, is the item's to say and not the old plan's.)
   { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
-  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true,bone:p.desecrated===true,min:Number.isInteger(p.min)&&p.min>0?p.min:null}));
+  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true,bone:p.bone===true&&(goal.mode!=="finish"||p.role==="add"||p.role==="up"),min:Number.isInteger(p.min)&&p.min>0?p.min:null}));
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
   modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
   for(const w of wanted){
@@ -1394,7 +1431,7 @@ function askFinish(source){
     // worse one it is to get better, and the plan says whether catalysts alone do that.)
     const field=modcols.querySelector(`input.minval[data-id="${w.id}"]`), raw=w.min!=null&&field?BASES[baseSel.value].mods.find(m=>m.id===w.id):null, by=raw?wantValue(raw,w.min):null;
     if(by && rs.value==="keep"){ if(by.valueNeedsQuality || +ts.value>by.tierIdx){ rs.value="up"; const up=modcols.querySelector(`select.uptier[data-id="${w.id}"]`); if(up) up.value=String(by.tierIdx); field.value=String(w.min); } }
-    else if(rs.value!=="keep"){ if(by) field.value=String(w.min); rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; if(w.bone) setModFlags(w.id,Object.assign(readModFlags(w.id),{desecrated:true})); }      // (a mod that was asked for through a bone is still to come that way)
+    else if(rs.value!=="keep"){ if(by) field.value=String(w.min); rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; if(w.bone) setModFlags(w.id,Object.assign(readModFlags(w.id),{bone:true})); }      // (a mod to add that the bone was kept for: it still is. What is on the old item as a desecrated mod is a fact of that item, and no choice.)
     else if(+ts.value>w.ti){ rs.value="up"; const up=modcols.querySelector(`select.uptier[data-id="${w.id}"]`); if(up) up.value=String(w.ti); }
     const must=flag(w.id,"must"); if(must) must.checked=w.must;
   }
@@ -1422,7 +1459,7 @@ const BRING_BACK="Bring back what I had";
 $("#go").addEventListener("click",()=>{ $("#note").hidden=true; });      // (going on: the way back is no longer asked for)
 // (Before the page's own answer to the button, so that what is there now can be kept.)
 for(const [button,words] of [["#pasteimport","Your item is filled in."],["#loadcraft","The saved craft is loaded."],["#importbtn","The craft code is loaded."]]) $(button).addEventListener("click",()=>{
-  const back=keepBack(), had=JSON.stringify(captureCraft()); setTimeout(()=>{ if(JSON.stringify(captureCraft())!==had) if(back) sayNote(words,back,BRING_BACK); },0); },true);
+  const back=keepBack(), had=JSON.stringify(captureCraft()); boneTold=""; setTimeout(()=>{ const told=boneTold.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&"); if(JSON.stringify(captureCraft())!==had) if(back||told) sayNote(words+(told?" "+told:""),back,BRING_BACK); },0); },true);
 out.addEventListener("click",e=>{ if(!e.target.closest(".askfinish")) return; const back=keepBack(); setTimeout(()=>sayNote("The item you pasted is filled in under Finish My Item. The plan you had is not gone.",back,"Back to that plan"),0); },true);
 // Ctrl+V anywhere but in a field. With a plan on the page it is asked what to do with the item (the listener above has taken it); without
 // one the item is filled in as the item to plan from.

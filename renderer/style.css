@@ -94,10 +94,11 @@ summary:hover{color:var(--txt)}
 .goalrow{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;margin-top:14px}
 #leftrow{cursor:pointer}
 .more{margin-top:12px} .more>div{display:flex;flex-direction:column;align-items:start;gap:10px;padding:10px 0 2px}
-/* The two chances matter only for a mod from a bone or a Bloodvial: they show when one is picked, or when something is typed. */
-.setup:not(:has(.desmod>input:checked,.desmod select.rolesel option[value=add]:checked,.modflag[data-flag=desecrated]:checked,#deschance:not(:placeholder-shown))) #desrow,
+/* The chance for a reveal shows on every base that takes bones: a bone may give any mod that is wanted (the page sets it, showDesRow).
+   The chance for a Bloodvial matters only for a mod from one: it shows when one is picked, or when something is typed. */
 .setup:not(:has([data-blood]>input:checked,[data-blood] select.rolesel option[value=add]:checked,#bloodchance:not(:placeholder-shown))) #bloodrow{display:none !important}
 #desrow,#bloodrow{background:repeating-linear-gradient(var(--care) 0 7px,transparent 7px 11px) 0 0/4px 100% no-repeat,var(--care-deep);padding:8px 12px 8px 16px;margin-top:12px;display:flex;flex-wrap:wrap;width:fit-content;max-width:100%}
+#desrow .deshelp{flex-basis:100%;margin-top:4px;max-width:70ch}
 #pastebox{margin-top:14px;background:var(--raised);padding:14px;border-radius:4px}
 #pasteitem{min-height:96px;font:13px/1.4 Consolas,ui-monospace,monospace}
 #pastemsg{color:var(--txt);margin:10px 0 0} #pastemsg:empty{display:none}
@@ -133,9 +134,12 @@ input.minval{width:5.5em} .valhint{color:var(--muted)}
 /* A row says one thing until its mod is picked: tier, value and the rest come with the pick. */
 .mod:has(>input:not(:checked)) select.tiersel,.finishrow:has(select.rolesel option[value=none]:checked)>:not(select.rolesel),
 .mod:has(>input:checked) .best,.mod:has(select.rolesel):not(:has(select.rolesel option[value=none]:checked)) .best{display:none}
-.finishrow .uplab,.vallab,.mustlab,.bonelab,.finishrow .vallab,.finishrow .mustlab{display:none}
+.finishrow .uplab,.vallab,.mustlab,.bonelab,.finishrow .vallab,.finishrow .mustlab,.finishrow .bonelab{display:none}
 .finishrow:has(option[value=up]:checked) .uplab,.mod:has(>input:checked) .vallab,.finishrow:has(select.rolesel option[value=add]:checked) .vallab,.finishrow:has(select.rolesel option[value=up]:checked) .vallab,
-.partial .mod:has(>input:checked) .mustlab,.partial .finishrow:not(:has(select.rolesel option[value=none]:checked)) .mustlab,.mod:has(>input:checked) .bonelab{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 7px}
+.partial .mod:has(>input:checked) .mustlab,.partial .finishrow:not(:has(select.rolesel option[value=none]:checked)) .mustlab,.mod:has(>input:checked) .bonelab,
+.finishrow:has(select.rolesel option[value=add]:checked) .bonelab,.finishrow:has(select.rolesel option[value=up]:checked) .bonelab{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 7px}
+/* "Desecrated" is a fact about a mod that is on the item: a mod to add has the choice in its place. */
+.finishrow:has(select.rolesel option[value=add]:checked) .factlab{display:none}
 .finishrow select.tiersel:has(option[value="-1"]:checked){border:2px solid var(--care)}
 .mod.byvalue:not(:has(.finishrow)) select.tiersel,.mod.byvalue .finishrow:has(select.rolesel option[value=add]:checked) select.tiersel,.mod.byvalue select.uptier{opacity:.6}
 .mod.conflict{background:none} .mod.conflict .mt,.mod.conflict .best{color:#978d82} .mod.conflict .mt::after{content:" (can't be with a mod you picked)";color:var(--care);font-size:14px}
@@ -186,13 +190,15 @@ input.minval{width:5.5em} .valhint{color:var(--muted)}
 .planhead .lead.now{margin:0 12px;padding:16px 18px} .planhead .lead.now .step-do{font-size:24px}
 .leadname{color:var(--muted);font-size:14px} .lead.now .leadname{color:var(--go)}
 #plancost{display:block;font-size:42px;font-weight:400;line-height:1.1;color:var(--ember)}
+#planplus{display:block;font-family:var(--plate);font-size:22px;font-weight:400;line-height:1.25;color:var(--ember);margin-top:2px}
 #plancost.changed{background:var(--txt);color:#1a130b;width:fit-content;padding:2px 10px;border-radius:3px}
 #plannews{min-height:22px} #plannews.changed{color:var(--txt);font-weight:600}
 .planwarn{margin:6px 0} .careful{background:repeating-linear-gradient(var(--care) 0 7px,transparent 7px 11px) 0 0/4px 100% no-repeat;padding-left:16px;margin:14px 0} .careful:empty{display:none}
 .careful .planwarn b:first-child,.money>b:first-child,b.care{color:var(--care) !important}
 .leads{display:grid;align-content:start} .leads .lead:last-child{height:100%}
 #planclaim details{margin-top:4px}
-.tocard{font:inherit}
+.tocard,.tonote{font:inherit}
+.unsurenote:focus-visible{outline:2px solid var(--go);outline-offset:3px} .unsurenote .where{color:var(--muted)}
 .price{color:var(--go);white-space:nowrap;font-weight:400}
 /* Follow the plan with the item in hand. */
 .askbox{margin:16px 0;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:14px 16px;scroll-margin:12px}

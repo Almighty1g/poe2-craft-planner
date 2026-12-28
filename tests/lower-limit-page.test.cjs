@@ -16,7 +16,11 @@ const claim = (E, plan) => { const {title, claim} = E.context.planClaim(plan, []
 test('after the plan: a craft with marks that no mark can make cheaper is called the cheapest, and says that the check has finished; until then, or stopped, nothing changes', () => {
   const x = after('general-1113'), {E, plan, proved} = x; assert.ok(x.had && proved && proved.proven); assert.ok(Math.abs(proved.least / plan.expected - 1) < 1e-6); assert.equal(plan.proof, undefined);
   const before = claim(E, plan); assert.equal(before[0], 'Best plan found for this craft'); assert.match(before[1], /^⚠ Not proven to be the cheapest\. How much a better plan could save isn't known\.Why it isn't proven .*The planner doesn't yet try putting a Forgemark on a mod you want to keep\./);
-  assert.match(claim(E, {...plan, least: proved.least, sameCost: proved.same, provenCheapest: true, proved: true}).join(' '), /^Cheapest plan for this craft The check in the background has finished: no plan is cheaper, with a Forgemark on a mod you want or without\. Cheapest goes by the planner's averages\./);
+  // (No reveal chance is typed in this craft, and a bone has a price: the bone is a tool that was skipped, and the heading says "with the tools that have a price".
+  // Without that it is the plain heading.)
+  const done = {...plan, least: proved.least, sameCost: proved.same, provenCheapest: true, proved: true}, skipped = (plan.boneUntyped || []).length > 0;
+  assert.match(claim(E, done).join(' '), new RegExp(`^Cheapest plan ${skipped ? 'with the tools that have a price' : 'for this craft'} The check in the background has finished: no plan is cheaper, with a Forgemark on a mod you want or without\\. Cheapest goes by the planner's averages\\.`));
+  assert.match(claim(E, {...done, boneUntyped: undefined}).join(' '), /^Cheapest plan for this craft The check in the background has finished: no plan is cheaper, with a Forgemark on a mod you want or without\. Cheapest goes by the planner's averages\./);
   const cut = after('general-1113', {stopAt: x.n - 1}); assert.equal(cut.proved, undefined); assert.deepEqual([cut.plan.provenCheapest, cut.plan.least], [false, null]);
   // The cost that the check corrects is what counts: then nothing is proven.
   const c = crafts.find(c => c.name === 'general-1113'), y = load(require('node:path').join(__dirname, '..')).one(c), fresh = y.E.context.V.planForPage(y.C, {trials: 0}).plan, dearer = y.E.context.solverRun(y.E.context.planProveWork(fresh, fresh.proof, {cost: 1.01 * fresh.expected})); assert.equal(dearer.proven, false);

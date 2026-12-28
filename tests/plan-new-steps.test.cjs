@@ -12,7 +12,11 @@ const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 
 const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${what}: ${a} against ${b}`);
 // The cards of a plan as a player reads them, one text each.
-const read = (V, view, options) => V.planViewHTML(view, options).split('<div class="step">').slice(1).map(h => text(h.split('<p class="legend" style="margin-top:10px">')[0]));
+// (What a step rests on that nobody has confirmed is said once, in a note at the top of the plan, and the card has a mark with the note's number.
+// Here each mark is read as a player reads it: with the words of its notes.)
+const noteOf = (all, n) => text((all.split(`id="unsure${n}"`)[1] || '').split('<span class="where">')[0].replace(/^[^>]*>/, ''));
+const read = (V, view, options) => { const all = V.planViewHTML(view, options);
+  return all.split('<div class="step">').slice(1).map(h => text(h.split('<p class="legend" style="margin-top:10px">')[0]).replace(/⚠ Not confirmed: notes? ([\d, and]+) at the top/, (mark, list) => list.match(/\d+/g).map(n => noteOf(all, n)).join(' '))); };
 // What holds for every plan, whatever is in it. Returns its cards.
 function checkAnswer({E, C, basePrice, startPrice, finish}, view, what) {
   const V = E.context.V, {plan} = view, options = {basePrice, startPrice, finish}, cards = V.planCards(plan), shown = read(V, view, options), list = V.planShoppingHTML(plan, basePrice, startPrice);
@@ -20,23 +24,28 @@ function checkAnswer({E, C, basePrice, startPrice, finish}, view, what) {
   // The list adds up to the plan's cost: the plan's own count of every tool at the prices of this test, and as printed.
   const cost = name => name === 'a fresh base' ? basePrice : name === 'another item like the starting one' ? startPrice : name === 'Exalted Orb' ? 1 : E.ledgerPrice({[V.pricedTools().get(name)]: 1});
   near(Object.entries(plan.expectedCounts).reduce((sum, [name, n]) => sum + n * cost(name), 0), plan.expected, `${what}: the list and the plan`);
-  const total = text(list).match(/(?:Together with the bases|In all): ≈ ([\d,.]+ ex) on average, the same as the plan's cost/), top = text(V.planViewHTML(view, options)), head = top.match(/^(Cheapest plan for this craft|Cheapest plan with the tools that have a price|Best plan found for this craft) ([\d,.]+ ex) average cost/);
+  const total = text(list).match(/(?:Together with the bases|In all): ≈ ([\d,.]+ ex(?: \+ the bone for “[^”]*”)?) on average, the same as the plan's cost/), top = text(V.planViewHTML(view, options)), head = top.match(/^(Cheapest plan for this craft|Cheapest plan with the tools that have a price|Best plan found for this craft) ([\d,.]+ ex(?: \+ the bone for “[^”]*”)?) average cost/);
+  // (A plan that stops before the bone says so wherever its cost stands.)
+  assert.equal(/ \+ the bone for /.test(head ? head[2] : ''), !!plan.conditional, what);
   assert.ok(total && head, `${what}: ${text(list).slice(-400)}`); assert.equal(total[1], head[2], what);
   // Only a plan that is proven to be the cheapest is called that, and any other says why there may be a cheaper one. (Proven with odds
   // or a price that are only guessed is not proven.)
   const guessed = plan.oddsBasis === 'placeholder' || !plan.reliable, lines = top.split('After every step')[0]; assert.equal(guessed, /⚠ The odds for this base aren't known|⚠ Rests on a guess/.test(lines), what);
   assert.equal(/^Cheapest/.test(head[1]), plan.provenCheapest && !guessed, what); assert.equal(/⚠ Not proven to be the cheapest\. (.* )?(At most \d+% could be saved: |It can't save much: |How much a better plan could save isn't known)/.test(lines), !plan.provenCheapest, what);
   // Tools without a price are named right under the cost, and then it is the cheapest plan with the others only.
-  if (/^Cheapest/.test(head[1])) assert.equal(/with the tools/.test(head[1]), plan.leftOut.length > 0, what); assert.equal(/average cost, [^.]*? Skipped because there's no price: /.test(lines), plan.leftOut.length > 0, what);
+  if (/^Cheapest/.test(head[1])) assert.equal(/with the tools/.test(head[1]), plan.leftOut.length > 0 || (plan.boneUntyped || []).length > 0, what); assert.equal(/ Skipped: bones, because no reveal chance is typed\. /.test(lines), (plan.boneUntyped || []).length > 0, what); assert.equal(/average cost, [^.]*? Skipped because there's no price: /.test(lines), plan.leftOut.length > 0, what);
   for (const [name, n] of Object.entries(plan.expectedCounts)) if (!/^a(nother)? /.test(name)) assert.ok(text(list).includes(name), `${what}: ${name} (${n}) is in the list`);
-  // Every step that rests on something says so on its card and in the copied text; no other card does.
+  // Every step that rests on something has a mark that leads to its reasons, on its card and in the copied text; no other card does.
   cards.forEach((c, i) => {
     const codes = [...new Set(c.items.flatMap(s => s.unconfirmed || []))];
     assert.equal((shown[i].match(/⚠ Not confirmed in game: /g) || []).length, codes.length, `${what}: card ${i + 1} (${codes})`);
   });
-  const notes = cards.reduce((n, c) => n + c.unsure.length, 0);
-  assert.equal((V.planText(plan, 'x').match(/^ {3}Not confirmed in game: /gm) || []).length, notes, `${what}: the copied steps say it too`);
-  assert.equal(notes > 0, /⚠ Not confirmed in game: \d+ of the \d+ cards below/.test(text(V.planViewHTML(view, options))), what);
+  // Each reason is said once, at the top of the plan and at the top of the copied steps; a card has one short mark and never the reason itself.
+  const reasons = [...new Set(cards.flatMap(c => plain(V.pvUnsure(c))))], marked = cards.filter(c => c.unsure.length).length, all = V.planViewHTML(view, options), copied = V.planText(plan, 'x');
+  assert.equal((all.match(/<b>⚠ Not confirmed in game:<\/b>/g) || []).length, reasons.length, what); assert.equal((all.match(/<b>⚠ Not confirmed:<\/b> <button type="button" class="tonote linkish"/g) || []).length, marked, what);
+  reasons.forEach((reason, k) => { assert.equal(noteOf(all, k + 1), `⚠ Not confirmed in game: ${reason}`, what); assert.equal(copied.split(`Not confirmed in game (note ${k + 1}): ${reason}`).length, 2, `${what}: the copied steps say it once`); });
+  assert.equal((copied.match(/^Not confirmed in game \(note \d+\): /gm) || []).length, reasons.length, what); assert.equal((copied.match(/^ {3}Not confirmed: notes? [\d, and]+ above$/gm) || []).length, marked, `${what}: the copied steps mark the same cards`);
+  assert.equal(all.split('<div class="step">').slice(1).map(h => h.split('<p class="legend" style="margin-top:10px">')[0]).join('').includes('Not confirmed in game'), false, `${what}: no card repeats a reason`);
   // Every note of the plan stands under the cards, each on a line of its own.
   assert.equal((V.planViewHTML(view, options).split('<ul class="legend notes">')[1].match(/<li>/g) || []).length, plan.caveats.length, what);
   // Two cards with different steps never read the same.

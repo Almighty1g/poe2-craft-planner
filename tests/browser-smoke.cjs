@@ -309,6 +309,23 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       for (const width of [1920, 1440, 1180, 900, 720, 390]) { await page.setViewportSize({width, height: 900}); for (const tab of ['custom', 'perfect', 'finish', 'jewel', 'ref']) { await page.locator('#tab-' + tab).click(); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tab} at ${width}`); } }
       await page.setViewportSize({width: 1440, height: 1100});
     });
+
+    await check('the bone: the reveal chance is asked for on a base that takes bones; "Desecrated" shows on a mod that is on the item and "keep the bone" on one to come; a pasted desecrated line is a fact of the item, and an ordinary wish on a wish list', async () => {
+      await finish('1');
+      assert.ok(await page.locator('#desrow').isVisible()); assert.match((await page.locator('#desrow').innerText()).replace(/\s+/g, ' '), /🦴 Chance that one reveal offers a mod I want % How often one reveal offers one given mod you want\./);
+      const life = ringMod('+# to maximum Life').id, by = {};
+      for (const r of ['keep', 'junk', 'up', 'add']) { await page.locator(role(life)).selectOption(r); by[r] = [await page.locator(flag(life, 'desecrated')).isVisible(), await page.locator(flag(life, 'bone')).isVisible()]; }
+      assert.deepEqual(by, {keep: [true, false], junk: [true, false], up: [true, true], add: [false, true]});
+      await page.locator('#tab-ref').click(); assert.equal(await page.locator('#desrow').isVisible(), false); await page.locator('#tab-custom').click(); assert.ok(await page.locator('#desrow').isVisible());
+      // A ring whose Life is its desecrated mod, pasted on the Custom tab: it is an item to finish, and the row says "Desecrated".
+      await paste(itemText(ring, {rarity: 'rare', mods: [{id: life, type: 'prefix', ti: 0, des: true}]}, 82));
+      assert.equal(await page.evaluate(() => mode), 'finish'); assert.equal(await page.locator(role(life)).inputValue(), 'keep'); assert.equal(await page.locator(flag(life, 'desecrated')).isChecked(), true); assert.equal(await page.locator(flag(life, 'bone')).isChecked(), false);
+      // Its mods as a wish list for a new item: Life is picked, an ordinary wish; the bone is kept for nothing unless the player ticks the box.
+      await page.locator('#importaswish').click(); assert.equal(await page.evaluate(() => mode), 'custom');
+      assert.equal(await page.locator(`#cb_${life}`).isChecked(), true); assert.ok(await page.locator(flag(life, 'bone')).isVisible()); assert.equal(await page.locator(flag(life, 'bone')).isChecked(), false); assert.equal(await page.locator(flag(life, 'desecrated')).count(), 0);
+      assert.deepEqual(await page.evaluate(() => selected().map(m => [!!m.des, !!m.bone])), [[false, false]]); assert.match(await page.locator('#importreview').innerText(), /Desecrated/);
+      await page.locator(flag(life, 'bone')).check(); assert.deepEqual(await page.evaluate(() => selected().map(m => [!!m.des, !!m.bone])), [[false, true]]);
+    });
     console.log(`Browser smoke complete: ${completed.length} scenarios passed.`);
   } catch (error) {
     console.error(`Browser smoke failed after ${completed.length} completed scenarios:`, error);
