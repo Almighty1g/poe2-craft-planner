@@ -54,6 +54,10 @@ summary:hover{color:var(--txt)}
 #out{border-radius:6px;scroll-margin-top:8px;overflow-anchor:none}
 #updbar{background:var(--raised);border-left:4px solid var(--go);padding:9px 14px;margin:0 0 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 #updbar .x{margin-left:auto;text-decoration:none;color:var(--txt);padding:2px 8px}
+/* What a paste did, and the way back. */
+#note{position:fixed;z-index:70;left:50%;bottom:104px;transform:translateX(-50%);width:max-content;max-width:min(620px,calc(100vw - 24px));background:var(--txt);color:#1a1c1f;border-radius:4px;padding:10px 14px;
+  display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#note .linkish{color:#0f5a43;font-weight:600} #note :focus-visible{outline-color:#0f5a43}
 
 /* ---- the way in ---- */
 .lbl{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
