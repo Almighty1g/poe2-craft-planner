@@ -9,7 +9,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
   'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML','priceSource','priceSourceNote',
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
-  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor','formerMod','currentCraft',
+  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor','formerMod','changedMod','currentCraft',
   // item state and rules
   'CRAFT_KINDS','flattenBone','boneOrdinary','boneCandidates','boneCould','boneLeftOut','boneUntyped','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','FLUXES','fluxLines','fluxOf','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
@@ -44,6 +44,9 @@ function createEngine({extra = ''} = {}) {
     ctx, {timeout: 10000});
   return {...ctx.__E, context: ctx, dataSha256: src.dataSha256, factsSha256: src.factsSha256, engineSha256: src.engineSha256, solverSha256: src.solverSha256};
 }
+
+// An id that no modifier of the base has: what to say of it. (One that a patch has made another modifier is named: changedMod.)
+const noSuchMod = (E, base, id) => { const other = E.changedMod(base, id); return other ? `Modifier ${id} is another one now (${other.id}). ${other.text}` : `No modifier ${id} on ${base.name}`; };
 
 // Plan a rare from structured targets: [{id, tier}] with tier 0 = T1 (the base's best tier).
 // Runs the same strategy search as the app and returns plain data plus the engine's HTML recipe.
@@ -117,7 +120,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   const flat = ({id, tier = 0, crafted = false, fractured = false, must, bone}) => {
     // (The id of an entry that is gone, because an essence gives what another entry rolls: that one, at the tier with the same numbers.)
     const was = base.mods.some(m => m.id === id) ? null : E.formerMod(base, id, tier), raw = was ? was.mod : base.mods.find(m => m.id === id);
-    if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
+    if (!raw) throw Error(noSuchMod(E, base, id));
     if (was) tier = was.ti;
     if (!Number.isInteger(tier) || tier < 0 || tier >= raw.tiers.length) throw Error(`Bad tier ${tier} for ${id}`);
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
@@ -131,7 +134,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   // to plan with (a key of E.CATALYSTS); by default the one that helps most.
   const byValue = ({id, minValue, must}) => {
     const raw = base.mods.find(m => m.id === id && !m.des);
-    if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
+    if (!raw) throw Error(noSuchMod(E, base, id));
     if (!(typeof minValue === 'number' && Number.isFinite(minValue) && minValue > 0)) throw Error(`minValue of ${id} must be a number above 0`);
     if (E.tierFloor(raw, 0) == null) throw Error(`${raw.name} cannot be asked for by value: its text has more than one number, or none`);
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');

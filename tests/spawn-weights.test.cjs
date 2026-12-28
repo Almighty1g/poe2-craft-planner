@@ -33,7 +33,7 @@ test('every modifier tier that can roll has a spawn weight above zero on its bas
 
 test('the two-hand mace offers "increased Critical Hit Chance" and no flat critical chance suffix', () => {
   // The flat "+#% to Critical Hit Chance" suffix is reported to have no ordinary weight on two-hand maces.
-  const [, mace] = baseNamed('Two Hand Mace'), crit = [...mace.mods].filter(m => !m.des && /Critical Hit Chance/.test(m.name));
+  const [, mace] = baseNamed('Two Hand Mace'), crit = [...mace.mods].filter(m => !m.des && !m.essOnly && /Critical Hit Chance/.test(m.name));
   assert.deepEqual([...crit].map(m => [m.type, m.name]), [['suffix', '#% increased Critical Hit Chance']]);
   assert.ok(crit[0].tiers.every(t => t.weight > 0));
 });
