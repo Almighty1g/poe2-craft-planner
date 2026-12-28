@@ -64,12 +64,14 @@ What is derived, and from where:
     conversions    Expedition2ElementalModConversions, the resistance rows of ordinary items: which modifier takes another's place in
                    the other elements. lines: the families, and for each tier of an elemental one (T1 first) the tier of the chaos one.
                    Among the elements the tier stays the same (checked here). hybrid: the desecrated ones with two resistances
+    skillBases     ItemInherentSkills: the kinds of item whose bases grant a skill ("all": every base that is not made for a unique item), or the
+                   names of the bases that do
     itemCurrency   every item of the currency exchange that is used on something else (CurrencyItems.CurrencyUseType is not "in hand
                    only", with an action), and every omen: the list that tests/currency-list.test.cjs goes through
 """
 import argparse, json, os, re, sys
 
-TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats", "Tags", "ConquerorsCurrencyTypes", "PassiveSkills", "CurrencyItems", "Expedition2ElementalModConversions"]
+TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats", "Tags", "ConquerorsCurrencyTypes", "PassiveSkills", "CurrencyItems", "Expedition2ElementalModConversions", "ItemInherentSkills"]
 # The stats of a base's own modifier that change what the item can hold: how many prefixes and suffixes, and how much quality.
 HOLDS = {"local_maximum_prefixes_allowed_+": "prefix", "local_maximum_suffixes_allowed_+": "suffix", "local_maximum_quality_+": "quality"}
 # The Genesis Tree: the tag that its minion modifiers have their spawn weight on, and the stat of the passive that allows them.
@@ -140,6 +142,7 @@ def derive(export, patch):
     need(t["Essences"], "Essences", "BaseItemType")
     need(t["EssenceMods"], "EssenceMods", "Essence", "TargetItemCategory", "Mod", "OutcomeMods", "OutcomeModWeights")
     need(t["EssenceTargetItemCategories"], "EssenceTargetItemCategories", "ItemClasses")
+    need(t["ItemInherentSkills"], "ItemInherentSkills", "BaseItemType", "SkillsGranted")
     need(t["CurrencyItems"], "CurrencyItems", "BaseItemType", "CurrencyUseType", "Action")
     need(t["Expedition2ElementalModConversions"], "Expedition2ElementalModConversions", "Id", *ELEMENTS.values())
     item = lambda i: t["BaseItemTypes"][i]["Name"]
@@ -315,6 +318,13 @@ def derive(export, patch):
     if len(both) != 1:
         sys.exit("Expedition2ElementalModConversions: no row for the desecrated modifiers with two resistances")
     hybrid = {e: family(t["Mods"][both[0][c]]) for e, c in ELEMENTS.items()}
+    # The bases that grant a skill. (A base that is made for a unique item says so in its id.)
+    skilled, skill_bases = {r["BaseItemType"] for r in t["ItemInherentSkills"]}, {}
+    for k in sorted({t["BaseItemTypes"][b]["ItemClass"] for b in skilled}):
+        own = [n for n, b in enumerate(t["BaseItemTypes"]) if b["ItemClass"] == k and not re.search(r"Unique\d*", b["Id"])]
+        with_skill = sorted({item(b) for b in own if b in skilled})
+        if with_skill:
+            skill_bases[cls(k)] = "all" if all(b in skilled for b in own) else with_skill
     # What can be used on an item (an omen acts through the currency that comes after it).
     use = {c["BaseItemType"]: c for c in t["CurrencyItems"]}
     on_sale = {x["Item"] for x in t["CurrencyExchange"] if x["EnabledInStandardLeague"] or x["EnabledInChallengeLeague"]}
@@ -335,6 +345,7 @@ def derive(export, patch):
         "treeMods": {k: tree_mods[k] for k in sorted(tree_mods)},
         "fluxes": {k: fluxes[k] for k in sorted(fluxes)},
         "conversions": {"lines": lines, "hybrid": hybrid},
+        "skillBases": {k: skill_bases[k] for k in sorted(skill_bases)},
         "itemCurrency": currency,
     }
 
