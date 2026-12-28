@@ -120,14 +120,16 @@ test('the craft is worked out in a worker, which stays to be asked, and on the p
   // A worker that breaks later on: what was asked is told so.
   let live; class Later extends Good { constructor() { super(); live = this; } postMessage(m) { if (m.ask) setTimeout(() => this.onerror({}), 0); else super.postMessage(m); } } await assert.rejects((await run(Later, C).answer).ask(['a']), /the plan is gone/); assert.ok(live);
 });
-test('the worker loads the engine files in page order, gives the same answer, checks it on and can be stopped', async () => {
-  const vm = require('node:vm'), files = [], out = []; const box = vm.createContext({setTimeout, clearTimeout, console, postMessage: m => out.push(m)});
-  box.importScripts = (...names) => { files.push(...names); vm.runInContext(names.map(read).join('\n') + '\nglobalThis.PRICES=PRICES;', box); };
+// core: how the solver core is: there, not to be loaded, or not to be started (as where WebAssembly is turned off).
+for (const core of ['there', 'missing', 'broken']) test(`the worker loads the engine files in page order, gives the same answer, checks it on and can be stopped (the solver core: ${core})`, async () => {
+  const vm = require('node:vm'), files = [], out = []; const box = vm.createContext({setTimeout, clearTimeout, console, postMessage: m => out.push(m), ...(core === 'there' ? {atob} : {})});
+  box.importScripts = (...names) => { if (names.some(f => /^solver-core/.test(f))) { assert.deepEqual(names, ['solver-core-wasm.js', 'solver-core.js']); if (core === 'missing') throw Error('NetworkError'); vm.runInContext(names.map(read).join('\n'), box); return; } files.push(...names); vm.runInContext(names.map(read).join('\n') + '\nglobalThis.PRICES=PRICES;', box); };
   vm.runInContext(read('solve-worker.js'), box); const until = async test => { for (let k = 0; k < 6000; k++) { const m = out.find(test); if (m) return m; await new Promise(done => setTimeout(done, 5)); } throw Error('the worker says nothing'); }, sent = async data => { out.length = 0; box.onmessage({data}); return until(m => m.id === data.id && (m.solved || m.error)); };
   const order = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
-  assert.deepEqual(files, order.filter(f => files.includes(f)));
+  assert.deepEqual(files, order.filter(f => files.includes(f))); assert.equal(vm.runInContext('!!solverCore', box), core === 'there');
   const E = page(), C = ring(E, 5), {loaded, byName, meta, rates, display, league, ts, basePrice} = E.PRICES, same = E.solverForPage(C);
   const first = {args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}]}, league: 'challenge', prices: plain({loaded, byName, meta, rates, display, league, ts, basePrice})}, got = await sent({id: 7, ...first});
+  assert.equal(vm.runInContext('solverCore?solverCore.used>0 && !solverCore.failed:null', box), core === 'there' ? true : null);
   assert.equal(got.error, undefined); assert.equal(got.solved.plan.expected, same.plan.expected); assert.equal(got.solved.sim.mean, same.sim.mean); assert.equal(got.solved.plan.solution, undefined); structuredClone(got.solved);
   // Then it plays the plan on, to check its cost: that comes once, and holds here to a part in 500.
   const {checked} = await until(m => m.checked); assert.ok(checked.cost === null && checked.margin < 0.002 && checked.tries >= 150, JSON.stringify(checked));

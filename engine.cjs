@@ -33,13 +33,17 @@ function sources() {
   return {data, facts, engine, solver, dataSha256: sha(data), factsSha256: sha(facts), engineSha256: sha(engine), solverSha256: sha(solver)};
 }
 
-// extra: more source text run in the same context (the test harness adds UI-only helpers).
-function createEngine({extra = ''} = {}) {
+// The page's solver core (solver-core/, Rust): it solves the same graphs with the same results, sooner.
+const coreSource = () => ['solver-core-wasm.js', 'solver-core.js'].map(f => fs.readFileSync(path.join(DIR, f), 'utf8')).join('\n');
+
+// extra: more source text run in the same context (the test harness adds UI-only helpers). core: with the solver core, as the page's worker has it. Without it (the
+// default, unless POE2_SOLVER_CORE=1 is set) the JavaScript solves, which is the reference.
+function createEngine({extra = '', core = process.env.POE2_SOLVER_CORE === '1'} = {}) {
   const src = sources();
   // (With a global object of its own, as a page has one, where Node offers that. In a context made around an object of ours every look-up of a
   // global name goes through that object, and a search takes three times as long as on the page.)
-  const own = vm.constants && vm.constants.DONT_CONTEXTIFY, ctx = Object.assign(vm.createContext(own || {}), {setTimeout, clearTimeout, console});
-  vm.runInContext([src.data, src.facts, src.engine, src.solver, extra,
+  const own = vm.constants && vm.constants.DONT_CONTEXTIFY, ctx = Object.assign(vm.createContext(own || {}), {setTimeout, clearTimeout, console, atob});
+  vm.runInContext([src.data, src.facts, src.engine, src.solver, core ? coreSource() : '', extra,
     'globalThis.__E={' + EXPORTS.map(k => `${k}:typeof ${k}==="undefined"?undefined:${k}`).join(',') + '};'].join('\n'),
     ctx, {timeout: 10000});
   return {...ctx.__E, context: ctx, dataSha256: src.dataSha256, factsSha256: src.factsSha256, engineSha256: src.engineSha256, solverSha256: src.solverSha256};

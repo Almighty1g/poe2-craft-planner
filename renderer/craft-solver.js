@@ -1416,7 +1416,8 @@ function* solverListWork(C,opts){
 // From which places can the craft be finished for certain? Shrink the set until every place in it has a
 // step that stays inside it and can make progress. (A graph computation; no numbers.) given: only these count; gone: entries of the menu that are not used; down: the places from the last to
 // the first. more: further steps of the places, {from, count} (solverBoundWork). first: for each such place the step that was found.
-function* solverSafeWork(flat,done,given,gone,down,more){
+function* solverSafeWork(flat,done,given,gone,down,more){ return yield* (solverCore?solverCore.safe:solverSafePlacesWork)(flat,done,given,gone,down,more); }
+function* solverSafePlacesWork(flat,done,given,gone,down,more){
   const N=flat.places, {from,count}=flat, first=new Uint32Array(N).fill(SOLVER_NONE); let safe=given||new Uint8Array(N).fill(1), looks=0;
   for(;;){
     const reach=new Uint8Array(N); for(let i=0;i<N;i++) if(done[i] && safe[i]) reach[i]=1; first.fill(SOLVER_NONE);
@@ -1861,6 +1862,19 @@ function* solverFirstWork(G,live,ok,price){
   }
   if(G.first) for(const i of live) if(cu[i]===SOLVER_NONE) cu[i]=G.first[i]; return cu;
 }
+// What every entry of the menu costs (trueCost), and what it counts for while solving (cost). floored: whether the two differ.
+// A step that costs nothing could be repeated for ever at no cost, and then a plan that never ends would look
+// as good as one that does. Every step is given a price of at least a billionth of an Exalted Orb while solving. (Not the steps that never cost
+// anything: each of them uses up what one with a price has left on the item, a modifier still owed, a mark, an unrevealed modifier.)
+function solverStepCosts(menu,priceOf){
+  const trueCost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
+  const least=menu.map(a=>["roll","reforge","reveal"].includes(a.kind)?0:SOLVER_MIN_STEP); return {trueCost,floored:trueCost.some((c,m)=>!(c>=least[m])),cost:Float64Array.from(trueCost,(c,m)=>c>=least[m]?c:least[m])};
+}
+// Does the item at place i of the graph have an unrevealed modifier?
+function solverUnrevealed(G){ if(!G.base) return i=>{ const s=G.stateAt(i); return s!==SOLVER_DEAD && !!s.u; }; const of=Uint8Array.from(G.G.keys,k=>{ const s=k===SOLVER_DEAD?null:solverOfKey(G.M,k); return s && s.u?1:0; }); return i=>G.base[i]>=0 && of[G.base[i]]===1; }
+// The same work outside of JavaScript (solver-core.js, where it could be loaded), with the same results to the last bit: {rounds, safe}, which stand in for solverRoundsWork and solverSafeWork.
+// The JavaScript here is the reference, and what is used where there is no core.
+let solverCore=null;
 // The cheapest expected cost among the plans that finish for certain, for one price of every step.
 // Policy iteration: take a plan that is known to finish, work out exactly what it costs from every place, then let every place switch
 // to the step that is cheapest given those costs, one place after another, each using the improvements of those before it;
@@ -1873,16 +1887,12 @@ function solverSolve(G,priceOf,opts){ return solverRun(solverSolveWork(G,priceOf
 function* solverSolveWork(G,priceOf,opts){
   // (What it keeps while it works comes out of the graph's room and goes back into it, all but the answer: a cost and a step for every place.)
   const room=G.room||new SolverRoom(), N=G.flat.places; let mine=0;
-  try{ const R=yield* solverRoundsWork(G,priceOf,opts,n=>{ room.take(n); mine+=n; }); mine-=12*N; return R; } finally{ room.give(mine); }
+  try{ const R=yield* (solverCore?solverCore.rounds:solverRoundsWork)(G,priceOf,opts,n=>{ room.take(n); mine+=n; }); mine-=12*N; return R; } finally{ room.give(mine); }
 }
 function* solverRoundsWork(G,priceOf,opts,take){
   opts=opts||{}; priceOf=priceOf||G.C.p;
   const {done,safe,menu,through,flat,gone}=G, N=flat.places, {from,count,blocks,to:results,p:chance}=flat, more=G.more||null, clock=opts.now||Date.now, began=clock(); let until=opts.maxMs>0?began+opts.maxMs:Infinity;
-  const trueCost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
-  // A step that costs nothing could be repeated for ever at no cost, and then a plan that never ends would look
-  // as good as one that does. Every step is given a price of at least a billionth of an Exalted Orb while solving. (Not the steps that never cost
-  // anything: each of them uses up what one with a price has left on the item, a modifier still owed, a mark, an unrevealed modifier.)
-  const least=menu.map(a=>["roll","reforge","reveal"].includes(a.kind)?0:SOLVER_MIN_STEP), floored=trueCost.some((c,m)=>!(c>=least[m])); let cost=Float64Array.from(trueCost,(c,m)=>c>=least[m]?c:least[m]);
+  const prices=solverStepCosts(menu,priceOf), {trueCost,floored}=prices; let {cost}=prices;
   const live=(()=>{ let n=0; for(let i=0;i<N;i++) if(safe[i] && !done[i]) n++; const a=new Int32Array(n); n=0; for(let i=0;i<N;i++) if(safe[i] && !done[i]) a[n++]=i; return a; })();
   const {MASK,ALL}={MASK:SOLVER_STEP_OF,ALL:SOLVER_RESULT_OF};
   // What a step costs, for as often as it is taken until something changes.
@@ -1984,7 +1994,7 @@ function* solverRoundsWork(G,priceOf,opts,take){
   }catch(e){ if(e!==SOLVER_STOP && e!==SOLVER_FULL || !held) throw e; stopped=e; cu.set(held.cu); V=held.V; }
   // An unrevealed modifier is revealed at once where that costs no more: a step before the reveal rests on a player's report only.
   if(converged && G.M.des){
-    const asks=menu.map(a=>a.kind==="reveal"), hidden=G.base?(()=>{ const of=Uint8Array.from(G.G.keys,(k,b)=>{ const s=k===SOLVER_DEAD?null:solverOfKey(G.M,k); return s && s.u?1:0; }); return i=>G.base[i]>=0 && of[G.base[i]]===1; })():i=>{ const s=G.stateAt(i); return s!==SOLVER_DEAD && !!s.u; };
+    const asks=menu.map(a=>a.kind==="reveal"), hidden=solverUnrevealed(G);
     for(const i of live){ if(through[i] || asks[flat.entry(cu[i])] || !hidden(i)) continue; for(let u=from[i],end=u+count[i];u<end;u++) if(ok(u) && asks[flat.entry(u)]){ if(price(u)+flat.mean(u,V)<=V[i]*(1+1e-9)){ cu[i]=u; break; } } }
   }
   // The cost reported is that of the plan at the real prices.

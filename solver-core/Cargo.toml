@@ -1,0 +1,18 @@
+[package]
+name = "solver-core"
+version = "1.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "The numerical part of the planner's search (renderer/craft-solver.js), for WebAssembly"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
