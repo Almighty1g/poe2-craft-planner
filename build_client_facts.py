@@ -13,7 +13,14 @@ want. The export's config.json needs these tables:
     TieredCurrency         columns BaseItemType, MinimumModLevel
     AbyssBenchTicketTypes  columns BaseItemType, UsableOnItemClasses, MaximumItemLevel, MinimumModLevel
     LiquidEmotionOutcomes  columns BaseItemType, RadiusJewel, and Prefix / Suffix for Ruby, Emerald, Sapphire, Diamond
-    Mods                   columns Id, Level, GenerationType, Families, Stat1 to Stat6, Stat1Value to Stat6Value
+    Mods                   columns Id, Level, GenerationType, Families, Stat1 to Stat6, Stat1Value to Stat6Value,
+                           Domain, ImplicitTags, SpawnWeight_Tags, SpawnWeight_Values
+    Tags                   column  Id
+    ConquerorsCurrencyTypes  columns ItemClasses and Name, and three that the community's schema has no names for: the first (the
+                           currency), the fourth (the minimum modifier level) and the sixth (the tag of the modifiers that its
+                           mark becomes). pathofexile-dat leaves columns without a name out, so this one table has to be
+                           exported with every column of the schema; the three are then expected as _c0, _c3 and _c5. Its file can
+                           be in the export folder or in a folder "allcols" in it.
     ModFamily              column  Id
     Essences               column  BaseItemType
     EssenceMods            columns Essence, TargetItemCategory, Mod, OutcomeMods, OutcomeModWeights
@@ -43,10 +50,15 @@ What is derived, and from where:
     baseTypes      BaseItemTypes.Implicit_Mods: the bases whose own modifier changes what the item can hold, by the name of the
                    base: its item class, and "prefix" and "suffix" (the item's line "+2 Prefix Modifiers allowed" is prefix: 2,
                    "-2 Suffix Modifiers allowed" is suffix: -2) or "quality" ("+20% to Maximum Quality" is quality: 20)
+    bloodvials     ConquerorsCurrencyTypes and Mods: for each Bloodvial the item classes it is used on, the name its mark has on
+                   an item ("Bloodmarked by Rithva"), the minimum modifier level of what the mark becomes, and those
+                   Bloodforged modifiers by their id: the kinds of item each can
+                   be on (the tags of its spawn weights that are above zero, in their order), then the side, the modifier
+                   level, the modifier families and the range of each value, with its sign
 """
-import argparse, json, os, sys
+import argparse, json, os, re, sys
 
-TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats"]
+TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats", "Tags", "ConquerorsCurrencyTypes"]
 # The stats of a base's own modifier that change what the item can hold: how many prefixes and suffixes, and how much quality.
 HOLDS = {"local_maximum_prefixes_allowed_+": "prefix", "local_maximum_suffixes_allowed_+": "suffix", "local_maximum_quality_+": "quality"}
 JEWELS = ["Ruby", "Emerald", "Sapphire", "Diamond"]
@@ -55,13 +67,24 @@ STATS = ["Stat" + str(n) for n in range(1, 7)]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renderer", "client-facts.js")
 
 
+# The columns of a table that the community's schema has no names for, as they are called when the table is exported with every
+# column: the table is then taken from the first place that has them (the export folder, tables/English, allcols).
+UNNAMED = {"ConquerorsCurrencyTypes": ("_c0", "_c3", "_c5")}
+
+
 def load(export, name):
-    for sub in ("", os.path.join("tables", "English")):
+    found = None
+    for sub in ("", os.path.join("tables", "English"), "allcols"):
         p = os.path.join(export, sub, name + ".json")
         if os.path.exists(p):
             with open(p, encoding="utf-8") as f:
-                return json.load(f)
-    sys.exit(f"{name}.json not found in {export} (looked there and in tables/English/)")
+                rows = json.load(f)
+            if not rows or all(c in rows[0] for c in UNNAMED.get(name, ())):
+                return rows
+            found = found or rows
+    if found is not None:
+        sys.exit(f"{name}.json has no columns {', '.join(UNNAMED[name])}: export the table with every column of the schema (see the top of this file)")
+    sys.exit(f"{name}.json not found in {export} (looked there, in tables/English/ and in allcols/)")
 
 
 def patch_of(export, given):
@@ -92,7 +115,9 @@ def derive(export, patch):
     need(t["TieredCurrency"], "TieredCurrency", "BaseItemType", "MinimumModLevel")
     need(t["AbyssBenchTicketTypes"], "AbyssBenchTicketTypes", "BaseItemType", "UsableOnItemClasses", "MaximumItemLevel", "MinimumModLevel")
     need(t["LiquidEmotionOutcomes"], "LiquidEmotionOutcomes", "BaseItemType", "RadiusJewel", *[j + s for j in JEWELS for s in ("Prefix", "Suffix")])
-    need(t["Mods"], "Mods", "Id", "Level", "GenerationType", "Families", *STATS, *[s + "Value" for s in STATS])
+    need(t["Mods"], "Mods", "Id", "Level", "GenerationType", "Families", *STATS, *[s + "Value" for s in STATS], "Domain", "ImplicitTags", "SpawnWeight_Tags", "SpawnWeight_Values")
+    need(t["Tags"], "Tags", "Id")
+    need(t["ConquerorsCurrencyTypes"], "ConquerorsCurrencyTypes", "ItemClasses", "Name", *UNNAMED["ConquerorsCurrencyTypes"])
     need(t["ModFamily"], "ModFamily", "Id")
     need(t["Essences"], "Essences", "BaseItemType")
     need(t["EssenceMods"], "EssenceMods", "Essence", "TargetItemCategory", "Mod", "OutcomeMods", "OutcomeModWeights")
@@ -182,6 +207,37 @@ def derive(export, patch):
                 sys.exit(f"BaseItemTypes: two bases are called {b['Name']}")
             base_types[b["Name"]] = {"class": cls(b["ItemClass"]), **holds}
 
+    # The Bloodvials. A row of ConquerorsCurrencyTypes is a currency that puts a mark on an item; one with a tag is a Bloodvial, and
+    # the modifiers that carry that tag are what its mark becomes. (A row whose tag no modifier carries is left out: this client has
+    # one, a jewel's "Bloodstone of Sevira".)
+    tag = lambda i: t["Tags"][i]["Id"]
+    vials = {}
+    for r in t["ConquerorsCurrencyTypes"]:
+        if r["_c5"] is None:
+            continue
+        mods = {}
+        for m in t["Mods"]:
+            if r["_c5"] not in (m["ImplicitTags"] or []):
+                continue
+            on = [tag(k) for k, w in zip(m["SpawnWeight_Tags"], m["SpawnWeight_Values"]) if w > 0]
+            if not on:
+                continue
+            if SIDES.get(m["GenerationType"]) != "suffix" or int(m["Level"]) < int(r["_c3"]):
+                sys.exit(f"Mods: {m['Id']} is not a suffix of the vial's minimum modifier level")
+            ranges = [[int(v) for v in m[s + "Value"]] for s in STATS if m[s] is not None]
+            values = ", ".join(str(v[0]) if v[0] == v[-1] else f"{v[0]} to {v[-1]}" for v in ranges)
+            mods[m["Id"]] = f'{", ".join(on)}: suffix {int(m["Level"])} {" + ".join(t["ModFamily"][f]["Id"] for f in m["Families"])}: {values}'
+        if mods:
+            name = item(r["_c0"])
+            if name in vials:
+                sys.exit(f"ConquerorsCurrencyTypes: two rows for {name}")
+            # (The table names one class twice for the weapons' vial; each is given once here, in the table's order.)
+            # (The mark's name is written with the game's link markup, "[Bloodmark|Bloodmarked] by Rithva": the words that show are kept.)
+            mark = re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", r["Name"] or "").strip()
+            if not mark:
+                sys.exit(f"ConquerorsCurrencyTypes: the mark of {name} has no name")
+            vials[name] = {"classes": list(dict.fromkeys(cls(i) for i in r["ItemClasses"])), "mark": mark, "minModLevel": int(r["_c3"]), "mods": {k: mods[k] for k in sorted(mods)}}
+
     return {
         "patch": patch,
         "tables": TABLES,
@@ -193,6 +249,7 @@ def derive(export, patch):
         "weightedEssences": weighted,
         "essences": {k: essences[k] for k in sorted(essences)},
         "baseTypes": {k: base_types[k] for k in sorted(base_types)},
+        "bloodvials": {k: vials[k] for k in sorted(vials)},
     }
 
 
