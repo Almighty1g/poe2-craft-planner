@@ -97,6 +97,7 @@ summary:hover{color:var(--txt)}
 .mod:has(select.rolesel option[value=junk]:checked){background:var(--care-deep) !important}
 .mod:has(>input:checked) .mt,.mod.onitem .mt{font-weight:600}
 .mod.onitem{order:-1}
+.mod input,.mod select{scroll-margin:74px 0 150px}      /* (the keyboard never stops behind the search field or the bar) */
 .modbody{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;min-width:0;flex:1}
 .modbody>.mt{flex:1 1 200px}
 .best{color:var(--muted);font-size:14px;white-space:nowrap;margin-left:auto}
