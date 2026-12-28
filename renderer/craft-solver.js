@@ -536,9 +536,14 @@ function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,hd:0,am:"",
 function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,hd:s.hd,am:s.am,rn:s.rn,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
   mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,bm:s.bm||0,nq:s.nq,q:s.q}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
-// How many Forgemarks a plan places on one item. The game sets no limit; each further mark multiplies the items the
-// search has to work out, and most of what marks save comes with the first. The search tries two; when that makes
-// it too large it tries one, and then none (solverPlanOf).
+// How many marks a plan places on one item: Forgemarks, and a Bloodmark among them. The game sets no limit on Forgemarks
+// (glossary: "There is no limit to the number of Forgemarks an item can have"), and neither do the rule functions. This limit is
+// the search's own: each further mark multiplies the items it has to work out, and the paste box works a Reforge out on the very
+// item for two marks. The search tries two; when that makes it too large it tries one, and then none (solverPlanOf).
+// It can keep a cheaper plan out. Measured on four rings where other modifiers may stay, with this limit and with every mark
+// allowed: 686 against 559 ex and 1,946 against 1,305 ex (each with a Bloodvial, the Greater Forgemark's currency at 0.1 ex), 512
+// against 364 ex (no vial, the currencies at 3 and 4 ex), 2,796 against 2,723 ex (no vial, the currencies at 30 and 120 ex). So a
+// plan whose search had Forgemarks as steps is never called the cheapest (marksLimited, solverPlanOf), and its note says why.
 const SOLVER_MAX_MARKS=2;
 const solverMarks=(s,side)=>s.mk[side][0]+s.mk[side][1]+s.mk[side][2];
 const solverMarked=s=>s.up>0 || s.bm>0 || solverMarks(s,"prefix")+solverMarks(s,"suffix")>0;
@@ -2344,7 +2349,9 @@ function solverCaveats(C,R){
   if(menu.some(a=>a.emotion)) out.push(EMOTION_NOTE);
   const above=menu.filter(a=>essenceAboveLevel(C,a)); if(above.length) out.push(essenceLevelNote(C,above));
   const lifts=menu.filter(a=>a.kind==="mark" && a.grade==="upgrading"), vials=[...new Set(menu.filter(a=>a.kind==="mark" && a.grade===BLOOD).map(a=>a.tool))],
-    perItem=R.marksPerItem===1?` For this craft it places one mark per item at most${vials.length?", a Forgemark or the Bloodmark":""}: with two the search grows past its limit.`:` It places two marks per item at most${vials.length?", the Bloodmark among them":""}.`;
+    // (The limit is the planner's: SOLVER_MAX_MARKS.)
+    perItem=" The game sets no limit on Forgemarks. "+(R.marksPerItem===1?`For this craft the planner places one mark per item at most${vials.length?", a Forgemark or the Bloodmark":""}: with two the search grows past its limit.`
+      :`The planner places two marks per item at most${vials.length?", the Bloodmark among them":""}, to keep its search small.`)+" A plan with more marks on one item can be cheaper, so this one is not called the cheapest.";
   // (Which of several like modifiers a mark goes on matters to a plan that follows their levels, see solverMarkTarget.)
   if(vials.length) out.push(bloodNote(R.M,vials));
   if(menu.some(a=>a.kind==="mark" && a.grade!=="upgrading" && a.grade!==BLOOD)) out.push(FORGEMARK_NOTE+perItem+(R.M.lines?" Where a mark can go on one of several modifiers alike to the plan, it goes on the one with the highest modifier level.":""));
@@ -2617,20 +2624,32 @@ function solverPlanOf(asked,opts){
   // (The lower limit is one for the tools of this search. With something left out for size a plan can cost less: then there is none.)
   const complete=!runesDropped && G.abyss!==false && (G.marksPerItem==null || G.marksPerItem>=SOLVER_MAX_MARKS); if(whittling && !complete) whittling=Object.assign({},whittling,{atBest:null});
   const whole=R.converged && complete && !(G.whittles.length && !whittling);
-  const provenCheapest=whole && more===1 && (!whittling || (whittling.atBest!=null && R.expected<=whittling.atBest*(1+1e-9)));
+  // The marks per item are limited by the search, not by the game (SOLVER_MAX_MARKS): a plan with more of them on an item can cost
+  // less. marksLimited: how many this search allowed, where that can keep a cheaper plan out: a Forgemark that takes a modifier's
+  // place is a step of it (any number of those fit on an item), or more wanted modifiers can take an Upgrading Forgemark than the
+  // limit. Such a plan is the cheapest among those with that many marks at most (within), and is not called the cheapest; the
+  // omen's lower limit is one for those plans only, so there is none.
+  // (An item holds no more marks than it holds modifiers: a search that allows that many has no limit in force.)
+  const marked=G.menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD), lifted=new Set(marked.filter(a=>a.grade==="upgrading").map(a=>a.cls.up!=null?a.cls.up:a.cls.lock));
+  const holds=craftLimits(limitsWith(C.base,canSocketAugment(C.base),false,C.kind),"rare"), room=holds.prefix+holds.suffix;
+  const marksLimited=G.marksPerItem>0 && G.marksPerItem<room && (marked.some(a=>a.grade!=="upgrading") || lifted.size>G.marksPerItem)?G.marksPerItem:null;
+  const within=whole && more===1 && (!whittling || (whittling.atBest!=null && R.expected<=whittling.atBest*(1+1e-9)));
+  const provenCheapest=within && !marksLimited; if(whittling && marksLimited) whittling=Object.assign({},whittling,{atBest:null});
   // What the plan has to say of the omen's search, where it is not all there could be.
   const least=whittling&&whittling.atBest!=null?`${costDisp(whittling.atBest)} by the planner's averages`:null, omen=!whittling?null
     :whittling.tooLarge?`Omen of Whittling was not worked out for this craft: that takes more items or more time than the search has. It could make the craft cheaper${least?`, but not below ${least}`:""}.`
     :whittling.linesOf?`For the omen the plan tells ${whittling.lines} of the ${whittling.linesOf} levels of the wanted modifiers apart: all of them take more items or more time than the search has. A cheaper plan may exist${least?`, but none below ${least}`:""}.`
     :whittling.refused?`With Omen of Whittling a cheaper plan than this one may exist${least?`, but none below ${least}`:""}: the search came to none that is sure to end.`
-    :whittling.searched && !provenCheapest?`With Omen of Whittling a cheaper plan than this one may exist${least?`, but none below ${least}`:""}: the planner goes by what it notes of the modifier levels, and that is less than you can see on the item.`:null;
+    :whittling.searched && !within?`With Omen of Whittling a cheaper plan than this one may exist${least?`, but none below ${least}`:""}: the planner goes by what it notes of the modifier levels, and that is less than you can see on the item.`:null;
   const steps=solverBranches(R,opts,passing), counts=passing.counts; solverUnlike(R,steps); if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
   return {ok:true,expected:more*R.expected,positions:R.positions,
     // calculated: the plan's own number, by its averages and guesses; expected is higher where the plan turned out to cost more. weighed:
     // how that was found, {off, margin, tries} (solverWeigh; null: the plan does not go by levels, or there was no time for it).
     calculated:R.expected,weighed,
     // converged: the search came to its end by itself. provenCheapest: and there is no cheaper plan (see above).
-    converged:R.converged,provenCheapest,
+    // marksLimited: the marks per item that the search allowed, where more of them could make a cheaper plan (null: that cannot be).
+    // cheapestWithinMarks: the plan is proven the cheapest among those with that many marks at most.
+    converged:R.converged,provenCheapest,...(marksLimited?{marksLimited,cheapestWithinMarks:within}:{}),
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
     leftOut:[...new Set(G.leftOut.concat((C.runesLeft||[]).map(r=>AUGMENT_RUNES[r]).filter(n=>priceSource(n)==="guess")))].sort(),builtinPrices:dated,
     // Forgemarks: how many per item the search considered (two unless that made it too large; 0: left out for size;

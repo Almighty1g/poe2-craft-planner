@@ -453,9 +453,12 @@ function planViewHTML(view,options){
     whittling.linesOf?`For ${omen} the plan only tells ${whittling.lines} of the ${whittling.linesOf} levels of your mods apart, so it uses the omen less than it could.`:""].filter(Boolean);
   if(cheapest) warn.push("<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.");
   else if(cut.length) warn.push(`<b>⚠ A ${plan.converged||known?"":"much "}cheaper plan may exist${limit}.</b> ${cut.join(" ")}`+(o.longer?` ${PV_LONGER} Worth it before you spend anything.`:""));
-  else if(!plan.provenCheapest && !large.length) warn.push(whittling.refused?`<b>A cheaper plan may exist${limit}.</b> ${omen} could help, but the search found no plan with it that is sure to finish.`:whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`
+  // (marksLimited: the search had Forgemarks as steps and placed two per item at most, or one. The game sets no limit, so a plan with
+  // more could cost less; cheapestWithinMarks: nothing else stands against this plan.)
+  else if(!plan.provenCheapest && !large.length && !(plan.marksLimited && plan.cheapestWithinMarks)) warn.push(whittling.refused?`<b>A cheaper plan may exist${limit}.</b> ${omen} could help, but the search found no plan with it that is sure to finish.`:whittling.searched?`<b>A cheaper plan may exist${limit}.</b> You can see more of the mod levels on your item than this plan goes by.`
     :`<b>${omen} could save a little more,</b> but less than 1%, so it wasn't tried.`);
   if(large.length) warn.push(`<b>⚠ Left out:</b> ${pvJoin(large)}. With ${large.length>1||/^(Forgemarks|runes)$/.test(large[0])?"them":"that"} this craft is too big to work out.`);
+  if(plan.marksLimited>1) warn.push(`<b>⚠ A cheaper plan may exist.</b> The game sets no limit on the Forgemarks an item can carry. This plan puts two marks on an item at most${plan.tools.some(t=>Object.prototype.hasOwnProperty.call(CLIENT_FACTS.bloodvials||{},t))?", the Bloodmark among them":""}: that limit is the planner's own, and a craft with more marks on one item could cost less.`);
   if(plan.conditional) warn.push("<b>⚠ The desecrated mod isn't in this cost.</b> Type your guess for the reveal chance to include it.");
   // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)
   const des=plan.desecration, has=name=>plan.tools.includes(name);

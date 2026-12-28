@@ -237,6 +237,12 @@ test('a plain, Greater or Perfect Forgemark is named by its grade, and its Refor
   const reforge = cards.find(c => /Reforge at the Reforging Bench/.test(c));
   assert.match(reforge, /2 Greater Forgemarks in place of suffixes/); assert.match(reforge, /Each Forgemark turns into a new random mod that is fractured: it stays for good\./);
   assert.match(reforge, /⚠ Not confirmed in game: that the new mod comes on the side of the mod you marked, and with the usual odds\./);
+  // The game sets no limit on Forgemarks and the planner places two per item: such a plan is not headed "Cheapest", and a line says why.
+  // (No other reason is given for it: the search came to its end, and nothing was left out.)
+  const top = text(E.context.V.planViewHTML(view, {basePrice: 5})).split('After every step')[0];
+  assert.deepEqual([view.plan.converged, view.plan.provenCheapest, view.plan.marksLimited, view.plan.cheapestWithinMarks], [true, false, 2, true]);
+  assert.match(top, /^Best plan found for this craft /); assert.match(top, /⚠ A cheaper plan may exist\. The game sets no limit on the Forgemarks an item can carry\. This plan puts two marks on an item at most: that limit is the planner's own, and a craft with more marks on one item could cost less\./);
+  assert.doesNotMatch(top, /could save a little more|Cheapest goes by|Left out/);
   // Which of several: only a plan that goes by mod levels cares, and it counts on the highest.
   const V = E.context.V, step = plain(view.plan.steps.find(s => s.kind === 'mark')), side = /another (prefix|suffix)/.exec(step.step)[1], none = {plain: 0, crafted: 0, desecrated: 0, fractured: 0}, levels = {of: 1, lowest: [{what: `another ${side}`}], range: {from: null, below: 40}};
   const why = (n, more) => V.pvWhy(V.planCards({...view.plan, steps: [{...step, position: {...step.position, others: {prefix: none, suffix: none, [side]: {...none, plain: n}}, ...more}}]})[0]); assert.equal(why(2, {levels}), 'If there is more than one, mark the one with the highest mod level.'); assert.equal(why(1, {levels}), ''); assert.equal(why(2), '');

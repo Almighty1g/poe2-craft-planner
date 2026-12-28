@@ -258,7 +258,7 @@ Action kind: `mark` with `grade: "upgrading"` (no new kind). Price and tool keys
 - **Two uses, not one.** The obvious use is to lift a tier that is one short. The other one follows from the same text and is worth more: marking a modifier that is good enough locks it for the price of one currency, without the odds of a Fracturing Orb. In the example ring of the test the locking is what brings the plan from 405 ex down to 28 ex.
 - **Lock only where the highest tier cannot roll.** The game refuses the mark on a highest tier, and a position does not say which of the good tiers is on the item. On nearly every modifier the highest tier is far above level 35, so little is lost.
 - **One bit per wanted modifier** instead of a count per grade: which modifier comes back is the whole point. Both uses set the same bit, because the Reforge gives the same position. The price is that the Reforge step cannot tell which use it follows; its code is given when the plan locks that modifier anywhere.
-- **Included in the limit of two marks per item** from #30. Marking three wanted modifiers for one Reforge would sometimes be better still; the note says that the plan places two at most.
+- **Included in the limit of two marks per item** from #30. Marking three wanted modifiers for one Reforge would sometimes be better still; the note says that the plan places two at most. (Since section 10: that limit is the planner's own, the game has none, and a plan under it is not called the cheapest where more marks could be used. See 10.8.)
 - **No option to turn it off.** The currencies are in no saved price list, so they are only used when someone types a price.
 - **The split of the low tiers costs positions**, so it is only made where the mark has a price. Without that a ring of item level 30 with three wanted modifiers went from 1,615 to 2,900 positions for nothing.
 - **Dropped:** marks on modifiers that are not wanted (nothing is gained by keeping one for good), and a mark that ends one tier short of the wanted one (it would be fractured there).
@@ -1029,7 +1029,7 @@ Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
 2. **The chance is for the set.** With several asked for, the typed chance is that the Reforge gives any of them, as the player would estimate it from a trade site. Inside the set and outside it the shares are even.
 3. **A miss ends the item where the modifier is needed.** The item takes no second Bloodmark and no mark at all, so the plan starts over (or buys the found item again). Where the craft can do without it ("at least N of my picks") and other modifiers may stay, the miss is a suffix that stays for good.
 4. **No built-in order.** The search places the vial where it is cheapest. On a fresh base that is the first Rare item, before anything is worked for (10.4). On a found item with the other modifiers on it, it is that item.
-5. **Two marks per item, the Bloodmark among them.** The paste box works the Reforge of two marks out on the very item; with three it would be an average. The owner's ring needs two.
+5. **Two marks per item, the Bloodmark among them.** The paste box works the Reforge of two marks out on the very item; with three it would be an average. The owner's ring needs two. This limit is the planner's own and costs something: 10.8.
 6. **What the search only counts.** A suffix that it only counts may be one that keeps a member of the vial out. Its chance for the Reforge is the average over what those suffixes can be, by the same clusters and weights that it uses for a roll. With one such suffix that is exact (a test compares it with the rule functions on every suffix of amulets). A crafted or desecrated modifier that is only counted, and one that the planner does not know, is taken to be in no member's way.
 7. **Answers without a plan** name the reason: `needs_a_bloodvial_without_a_price` (with the vials), `bloodvial_needs_item_level`, `bloodvial_not_on_a_fractured_item`, `one_bloodforged_modifier_per_item`.
 
@@ -1080,5 +1080,37 @@ In other files: the reader (`tests/item-reader.test.cjs`), the page (`tests/inpu
 4. **One helmet modifier** has a range across zero: "Curse Skills have (-50–30)% reduced Skill Effect Duration". The reader knows the "reduced" wording; what the game writes for a roll on the other side of zero is not known.
 5. **The mark's line in a copied item** (10.1). If it reads otherwise, a pasted item with a Bloodmark is not recognised and its line is taken for a modifier that the planner does not know.
 6. **A kept fractured modifier and a wanted Bloodforged one.** The item takes no vial, and the search never makes a modifier again that has to be fractured, so there is no plan; the answer says so and points to the Custom tab, where the same modifiers are a goal like the owner's ring.
-7. **Three marks.** Two Forgemarks beside the Bloodmark could be cheaper still (two fractured suffixes leave only prefixes for the orbs that follow). The search stops at two marks per item.
+7. **Three marks.** Two Forgemarks beside the Bloodmark could be cheaper still (two fractured suffixes leave only prefixes for the orbs that follow). The search stops at two marks per item: 10.8 has what that costs.
 8. **A Bloodforged modifier of the wanted one's family** (four of the amulet's are "Grants Skill: ..."). As a miss it is taken to end the item even where the craft could do without the Bloodforged modifier; that is the cautious side.
+
+### 10.8 The limit of two marks per item is the planner's own
+
+| | Limit | Source |
+|---|---|---|
+| The game | none for Forgemarks; one Bloodmark | Glossary: "There is no limit to the number of Forgemarks an item can have", "An item may only have a single Bloodmark." |
+| The rule functions, the checker | none; one Bloodmark | A test puts four Forgemarks on one ring and reforges them; the checker agrees with every step. |
+| The search | two marks per item, a Bloodmark among them; one or none where the craft is too large | `SOLVER_MAX_MARKS` in `craft-solver.js`, from #30. For the size of the search, and because the paste box works a Reforge out on the very item for two marks. |
+
+What it costs. The same craft with the search's limit and with every mark allowed (`solvePlan(C, {maxMarks: 6})`); rings of item level 82, other modifiers may stay, a fresh ring 5 ex:
+
+| Craft | Forgemark currencies | Two marks | Every mark | Dearer by |
+|---|---|---|---|---|
+| Bloodforged suffix and the prefix Rarity at tier 1 | Auric Gold 0.1 ex | 686 ex | 559 ex | 23% |
+| Bloodforged suffix, Life at tier 3, the suffix Rarity at tier 2 | Auric Gold 0.1 ex | 1,946 ex | 1,305 ex | 49% |
+| Life, Fire and Cold Resistance at tier 3, no vial | Auric Gold 3 ex, Eternal Gold 4 ex | 512 ex | 364 ex | 40% |
+| Life at tier 2, the prefix Rarity at tier 1, Fire Resistance at tier 2, no vial | Auric Gold 30 ex, Eternal Gold 120 ex | 2,796 ex | 2,723 ex | 3% |
+
+With every mark allowed these searches have about two and a half times the positions. The comment at the constant used to say that most of what marks save comes with the first; the third row has 1,308 ex without a mark, 702 with one, 512 with two and 364 with six.
+
+It cannot make a real craft impossible: no goal needs a Forgemark, and the Bloodmark goes on alone where the search allows no Forgemark.
+
+What the plan says since this section. A plan whose search had Forgemarks as steps and a limit in force:
+
+- has `marksLimited` (2 or 1) and `cheapestWithinMarks`;
+- is never `provenCheapest`, so the page heads it "Best plan found" and adds "A cheaper plan may exist. The game sets no limit on the Forgemarks an item can carry. This plan puts two marks on an item at most ...";
+- states no lower limit from the omen's search, which would be one for plans with two marks only;
+- says in its note that the game sets no limit and that the limit is the planner's.
+
+A search with Upgrading Forgemarks alone is limited only where more wanted modifiers can take one than the limit. A craft with a vial and no Forgemark currency priced has no limit in force: one Bloodmark is the game's own.
+
+Still open: to lift the limit. The search copes; the paste box has to work a Reforge out for any number of marks, or say that it cannot, and the tests that pin costs at two marks get new values.

@@ -568,7 +568,9 @@ test('"proven the cheapest" is said only where nothing was left out and no use o
   // Cut short; Forgemarks left out for size, or on request; the omen left out on request.
   assert.deepEqual(said(ringCraft({[OMEN]: undefined}).plan({maxRounds: 1})), [false, false]);
   const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Vermilion Gold': 5, 'Auric Gold': 20, 'Eternal Gold': 60}); const ring = baseNamed(E, 'Ring'), flat = (name, tier) => E.flatten(ordinary(ring, name), tier), C = Object.assign(E.planContext(ring, [flat(FIRE, 0)], [flat(MANA, 8)], [flat(COLD, 2)], 82, 'rare', 'finish', {leftovers: true, startPrice: 500}), {league: 'challenge'}), sizes = [0, 1, 2].map(maxMarks => E.solverGraph(C, {maxMarks}).positions); assert.ok(sizes[0] < sizes[1] && sizes[1] < sizes[2]);
-  const both = E.solvePlan(C), one = E.solvePlan(C, {maxStates: sizes[2] - 1}); assert.deepEqual([both.marksPerItem, ...said(both)], [2, true, true]); assert.deepEqual([one.marksPerItem, ...said(one)], [1, true, false]);
+  // (With Forgemarks as steps the plan is never proven: the search places two per item at most, or one, and the game sets no limit. It
+  // is the cheapest among the plans with that many marks, and says that.)
+  const both = E.solvePlan(C), one = E.solvePlan(C, {maxStates: sizes[2] - 1}); assert.deepEqual([both.marksPerItem, ...said(both), both.marksLimited, both.cheapestWithinMarks], [2, true, false, 2, true]); assert.deepEqual([one.marksPerItem, ...said(one), one.marksLimited], [1, true, false, 1]);
   assert.deepEqual(said(E.solvePlan(C, {maxMarks: 1})), [true, false]); assert.deepEqual(said(ringCraft({[OMEN]: 200000}).plan({levels: false})), [true, false]); assert.deepEqual(said(ringCraft({[OMEN]: undefined}).plan({levels: false})), [true, true]);
 });
 

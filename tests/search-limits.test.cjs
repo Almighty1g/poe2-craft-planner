@@ -20,14 +20,23 @@ function armour({runes = false, prices = {}} = {}) {
 }
 const LIMIT = /none below|not below/;
 
-test('a lower limit is stated only where nothing was left out for size: with Forgemarks the armour costs less than the limit of the search without them', () => {
+// The same armour without a price for any Forgemark currency: no mark is a step of its search.
+const NO_MARKS = {'Scarlet Hide': undefined, 'Incurable Hide': undefined, 'Undying Hide': undefined, 'Sanguar Thread': undefined};
+
+test('a lower limit is stated only where the search had every tool and no limit of its own: none where something was left out for size, and none with Forgemarks, of which the search places two per item', () => {
   const {E, C, size} = armour(), full = E.solvePlan(C), none = size({maxMarks: 0}), one = size({maxMarks: 1}); assert.ok(full.ok && full.converged && full.marksPerItem === 2 && none < one && one < size({}));
-  assert.ok(full.whittling.atBest != null && full.whittling.atBest < full.expected); assert.equal([...full.caveats].filter(c => LIMIT.test(c)).length, 2, 'the sentence on the omen, and the one that says what the claim rests on');
+  // With Forgemarks as steps the search places two per item at most. The game sets no such limit, so a plan with more could cost less than
+  // any limit this search can give: none is stated, and the plan is not called the cheapest.
+  assert.deepEqual([full.marksLimited, full.provenCheapest, full.whittling.atBest], [2, false, null]); assert.equal([...full.caveats].filter(c => LIMIT.test(c)).length, 1, 'only the sentence that says what such a claim rests on');
+  assert.ok([...full.caveats].some(c => /The game sets no limit on Forgemarks\. The planner places two marks per item at most, to keep its search small\. A plan with more marks on one item can be cheaper, so this one is not called the cheapest\./.test(c)));
+  // Without a price for them no mark is a step: the limit is stated.
+  const priceless = armour({prices: NO_MARKS}), bare = priceless.E.solvePlan(priceless.C);
+  assert.ok(bare.whittling.atBest != null && bare.whittling.atBest < bare.expected && bare.marksPerItem === null && bare.marksLimited === undefined); assert.equal([...bare.caveats].filter(c => LIMIT.test(c)).length, 2, 'the sentence on the omen, and the one that says what the claim rests on');
   // The bound of the search without marks: a limit for plans without them, and far above the plan with one.
   const G = E.solverGraph(C, {maxMarks: 0}), without = E.context.solverWhittleBound(G, E.solverSolve(G, null, {}), {}).least; assert.ok(without > 1.3 * full.expected, `${without} against ${full.expected}`);
   for (const [opts, marks] of [[{maxStates: one - 1}, 0], [{maxStates: one}, 1], [{maxMarks: 0}, 0]]) { const plan = E.solvePlan(C, opts); assert.deepEqual([plan.ok, plan.marksPerItem, plan.provenCheapest, plan.whittling.atBest], [true, marks, false, null]); assert.ok(![...plan.caveats].some(c => /^(With|Omen of|For the) .*Whittling.*(none|not) below/.test(c)), JSON.stringify(plan.caveats)); }
   // The same for runes left out for size, and for Essence of the Abyss.
-  const x = armour({runes: true, prices: {'Scarlet Hide': undefined, 'Incurable Hide': undefined, 'Undying Hide': undefined, 'Sanguar Thread': undefined}}), plain = armour({prices: {'Scarlet Hide': undefined, 'Incurable Hide': undefined, 'Undying Hide': undefined, 'Sanguar Thread': undefined}}), tight = x.E.solvePlan(x.C, {maxStates: plain.size({})}), room = x.E.solvePlan(x.C);
+  const x = armour({runes: true, prices: NO_MARKS}), plain = armour({prices: NO_MARKS}), tight = x.E.solvePlan(x.C, {maxStates: plain.size({})}), room = x.E.solvePlan(x.C);
   assert.deepEqual([tight.runesDropped, tight.whittling.atBest, tight.provenCheapest], [true, null, false]); assert.ok(room.whittling.atBest != null && !room.runesDropped);
   const ring = (() => { const F = createEngine(), base = baseNamed(F, 'Ring'), of = (name, tier) => F.flatten(base.mods.find(m => m.name === name && !m.des && !m.essOnly && !m.blood), tier), des = base.mods.find(m => m.des && m.type === 'suffix' && !m.faction) || base.mods.find(m => m.des && m.type === 'suffix'); setPrices(F, {...MARKETS.CHEAP_OMENS, [OMEN]: 2, 'Essence of the Abyss': 5}); return {F, C: Object.assign(F.planContext(base, [of('+# to maximum Life', 1)], [of('+# to maximum Mana', 8)], [F.flatten(des, 0)], 82, 'rare', 'finish', {leftovers: true, startPrice: 300, desChance: 0.4}), {league: 'challenge'})}; })();
   const more = ring.F.solverGraph(ring.C).positions, less = ring.F.solvePlan(ring.C, {maxStates: more - 1}), all = ring.F.solvePlan(ring.C); assert.deepEqual([all.abyss, less.abyss, less.whittling && less.whittling.atBest, less.provenCheapest], [true, false, null, false]);
@@ -90,5 +99,5 @@ test('on a jewel every modifier has the same level: the omen does nothing there,
 });
 
 test('"proven" and "none below" hold by the averages the planner goes by, and every plan says so', () => {
-  const {E, C} = armour(), plan = E.solvePlan(C), notes = [...plan.caveats]; assert.equal(notes.filter(c => /That no plan is cheaper, or none below some cost, holds by this average too/.test(c)).length, 1); assert.equal(notes.filter(c => /, but none below [\d,.]+ ex by the planner's averages: /.test(c)).length, 1);
+  const {E, C} = armour({prices: NO_MARKS}), plan = E.solvePlan(C), notes = [...plan.caveats]; assert.equal(notes.filter(c => /That no plan is cheaper, or none below some cost, holds by this average too/.test(c)).length, 1); assert.equal(notes.filter(c => /, but none below [\d,.]+ ex by the planner's averages: /.test(c)).length, 1);
 });

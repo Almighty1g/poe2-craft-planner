@@ -265,6 +265,8 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
     leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, quality: plan.quality, searchFinished: plan.converged, provenCheapest: plan.provenCheapest,
+    // (marksLimited: the marks per item that the search allowed, where the game sets no limit and more could make a cheaper plan.)
+    marksLimited: plan.marksLimited, cheapestWithinMarks: plan.cheapestWithinMarks, marksPerItem: plan.marksPerItem,
     oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,
     // (How many of each tool a finished craft uses on average, restarts included: the README has named it since the list of steps was rebuilt.)
     steps: plan.steps, expectedCounts: plan.expectedCounts, sensitivity: moved ? [...moved] : undefined, sensitivityLeftOut: moved ? [...moved.left] : undefined,
