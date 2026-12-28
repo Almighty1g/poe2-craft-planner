@@ -815,3 +815,10 @@ test('an item that the game calls Unmodifiable is not planned from, and a text f
   assert.equal(read(text).tooLong, undefined); assert.equal(read(text).mods.length, 1);
   long.element('#importbox').value = 'A'.repeat(200001); long.element('#importbtn').click(); assert.equal(long.element('#warn').textContent, 'That text is too long to be a craft code. Copy the code again and paste only that.'); assert.equal(long.calls.length, 0);
 });
+
+test('a saved craft with a mod that a patch has made another one: it loads, says so, and does not take the new one by itself', () => {
+  const h = loadUI(), {BASES} = engine, bowId = Object.keys(BASES).find(k => BASES[k].name === 'Bow'), mods = BASES[bowId].mods, alloy = mods.find(m => (m.changed || [])[0] === '7062'), other = mods.find(m => !m.des && !m.essOnly && !m.blood && m.type === 'suffix');
+  assert.equal(h.UI.applyCraft({version: 2, base: bowId, mode: 'custom', ilvl: 82, picks: [{id: '7062', ti: 0}, {id: other.id, ti: 1}]}), true); const issues = JSON.parse(JSON.stringify(h.UI.state().importIssues));
+  assert.equal(issues.length, 1); assert.match(issues[0].line, /5–8% increased Attack Speed.*Celestial Alloy now gives .*Critical Hit Chance/); assert.deepEqual(issues[0].candidates, [alloy.id]); assert.equal(issues[0].resolution, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.UI.captureCraft())).picks.map(p => p.id), [other.id]);
+});

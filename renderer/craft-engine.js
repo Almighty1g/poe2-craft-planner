@@ -225,6 +225,12 @@ function formerMod(base,id,ti){
   const mod=base.mods.find(m=>(m.ess||[]).some(e=>e.was && e.was[0]===id)); if(!mod) return null;
   const e=mod.ess.find(e=>e.was && e.was[0]===id && e.was[1]===ti); return {mod,ti:e?e.ti:-1};
 }
+// A modifier that a patch has made another one, under an id of its own (changed in data.js: the id it had, its text then, what gives it): the sentence for a saved craft that still names
+// the old one, and the new one's id; null for any other id. It is never taken for the new one without a word: the player did not ask for that.
+function changedMod(base,id){
+  const mod=base.mods.find(m=>m.changed && m.changed[0]===id); if(!mod) return null; const [,was,by]=mod.changed;
+  return {id:mod.id,text:`This craft asks for “${was}” from ${by}. A patch has changed that: ${by} now gives “${mod.tiers[0].val}”. Pick the new one if you want it, or ignore the line.`};
+}
 // A saved craft (captureCraft in index.html) with today's entries: the same goal from the same item. The craft itself when it has none
 // that is gone. What was on the item under the essence's entry is crafted. With both entries in it, one on the item to go and the
 // other to add, it is one modifier that is there and is wanted better ("up"). The tab "all T1" has no tiers to choose, and the essence's

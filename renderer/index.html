@@ -1034,7 +1034,8 @@ function applyCraft(c){
   c.picks.forEach(p=>{
     const m=b.mods.find(m=>m.id===p.id);
     if(!m||seen.has(p.id)||nextMode==="finish"&&!["keep","junk",...(m.tree?[]:["add","up"])].includes(p.role)||m.tree&&nextMode!=="finish"){
-      importIssues.push({key:importIssues.length,line:`Saved modifier ${String(p.id)} needs review.`,candidates:m?[m.id]:[],flags:{},resolution:null});return;
+      const other=m?null:changedMod(b,p.id);      // (a mod that a patch has made another one)
+      importIssues.push({key:importIssues.length,line:other?other.text:`Saved modifier ${String(p.id)} needs review.`,candidates:m?[m.id]:other?[other.id]:[],flags:{},resolution:null});return;
     }
     seen.add(p.id);
     const mustEl=modcols.querySelector(`input.modflag[data-id="${p.id}"][data-flag="must"]`); if(mustEl) mustEl.checked=p.must===true;
