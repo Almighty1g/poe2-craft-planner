@@ -320,6 +320,33 @@ ESSENCE_TEXT = {
        for c in ("One Hand Swords", "One Hand Axes", "One Hand Maces", "Two Hand Swords", "Two Hand Axes", "Two Hand Maces", "Spears", "Bows",
                  "Quarterstaves", "Daggers", "Crossbows", "Flails", "Talismans", "Traps")},
 }
+# The words of a stat, for what an essence gives where the file has the words of another stat with the same numbers (essenceStats in
+# client-facts.js). Patch 1.0.0: "The Celestial Alloy now grants 5-8% increased Critical Hit Chance when used on Martial Weapons
+# (previously 5-8% increased Attack Speed)." The file still has the old words.
+STAT_WORDS = {"accuracy_rating": "+# to Accuracy Rating", "local_critical_strike_chance_+%": "#% increased Critical Hit Chance"}
+def words_from_client(b, m):
+    """The words by the client's stats. A modifier that gets others is another one: it has an id of its own, and notes which it was
+    (changed: the id and the text it had), so that a saved craft that names the old one can say so."""
+    facts = client_facts()
+    for e in m.get("ess", []):
+        for classes, stats in facts["essenceStats"].get(e["n"], {}).items():
+            if not set(client_classes(b["name"])) & set(classes.split(", ")) or not all(s in STAT_WORDS for s in stats.split(", ")): continue
+            name = ", ".join(STAT_WORDS[s] for s in stats.split(", "))
+            if name == m["name"]: continue
+            print(f"  words from the client: {e['n']} on {b['name']}: {name!r}, not {m['name']!r}")
+            m["changed"] = [m["id"], m["tiers"][0]["val"], e["n"]]
+            for t in m["tiers"]: old = iter(values_in(m["name"], t["val"])); t["val"] = re.sub("#", lambda _: next(old), name)
+            m["name"], m["id"] = name, "essence_" + e["n"].replace(" ", "")
+
+def right_way_round(data):
+    """"increased" where the client's number is negative: the game's own text is then "reduced" (lowers in client-facts.js)."""
+    for b in data.values():
+        for m in b["mods"]:
+            if len(m["groups"]) == 1 and m["groups"][0] in client_facts()["lowers"] and "increased" in m["name"]:
+                print(f"  the other way round: {m['name']} on {b['name']}"); m["name"] = m["name"].replace("increased", "reduced")
+                for t in m["tiers"]: t["val"] = t["val"].replace("increased", "reduced")
+    return data
+
 # An essence with several modifiers gives the one that the base can have. Essence of Enhancement has six in the client's table, one
 # for each kind of armour with one or two defences. None of them is for a base with all three, as Grasping Mail is: what the essence
 # does there the table does not tell, and it is left out.
@@ -636,6 +663,7 @@ def fix_essences(data):
                 if sorted(values_in(m["name"], t["val"])) == sorted(values): continue
                 old, new = t["val"], iter(values); t["val"] = re.sub("#", lambda _: next(new), m["name"])
                 print(f"  values from the client: {m['name']} on {b['name']}: {t['val']!r}, not {old!r}")
+            words_from_client(b, m)
             keep.append(m)
         b["mods"] = sorted(keep, key=lambda x: (x["type"] != "prefix", -x["tiers"][0]["weight"]))
     return data
@@ -682,7 +710,7 @@ def join_doubles(data):
 
 def hold(data):
     """All that is taken from the client's facts, and what patch 1.0.1 changed. (The doubles last: they go by the values that come before.)"""
-    return join_doubles(add_tree(add_bloodforged(add_essences(fix_essences(patch_1_0_1(part_doubles(add_emotions(data))))))))
+    return join_doubles(add_tree(add_bloodforged(add_essences(fix_essences(patch_1_0_1(part_doubles(add_emotions(right_way_round(data)))))))))
 
 
 def bases_of(js):

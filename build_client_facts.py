@@ -60,6 +60,9 @@ What is derived, and from where:
                    the modifier families, the range of each value and, in brackets, the modifier's tags. The kinds are those with a
                    passive on their part of the tree that allows minion modifiers (rings and belts; the amulets' part has none), less
                    those that the modifier's own spawn weights rule out
+    essenceStats   EssenceMods and Mods: the stats of what an essence or alloy adds, for those that side, level, families and values do not
+                   tell apart from another modifier with other stats. (Patch 1.0.0 gave Celestial Alloy another stat and left the numbers.)
+    lowers         Mods: the values of a modifier whose text the source data has the wrong way round ("increased" for a negative number)
     fluxes         Blazing, Chilling, Crackling and Void Flux: what each turns a resistance modifier into (CurrencyItems.Action)
     conversions    Expedition2ElementalModConversions, the resistance rows of ordinary items: which modifier takes another's place in
                    the other elements. lines: the families, and for each tier of an elemental one (T1 first) the tier of the chaos one.
@@ -289,6 +292,25 @@ def derive(export, patch):
         values = ", ".join(str(int(v[0])) if v[0] == v[-1] else f"{int(v[0])} to {int(v[-1])}" for v in (m[s + "Value"] for s in STATS if m[s] is not None))
         tree_mods[m["Id"]] = f'{", ".join(on)}: {SIDES[m["GenerationType"]]} {int(m["Level"])} {" + ".join(t["ModFamily"][f]["Id"] for f in m["Families"])}: {values} [{", ".join(tag(k) for k in m["ImplicitTags"])}]'
 
+    # What an essence adds where numbers alone do not say what it is.
+    stats_of = lambda m: tuple(m[s] for s in STATS if m[s] is not None)
+    looks = lambda m: (m["GenerationType"], m["Level"], tuple(sorted(m["Families"])), tuple(tuple(m[s + "Value"]) for s in STATS if m[s] is not None))
+    alike = {}
+    for m in t["Mods"]:
+        alike.setdefault(looks(m), set()).add(stats_of(m))
+    essence_stats = {}
+    for r in t["EssenceMods"]:
+        if r["Mod"] is None or r["TargetItemCategory"] is None:
+            continue
+        m = t["Mods"][r["Mod"]]
+        if len(alike[looks(m)]) > 1:
+            on = ", ".join(cls(i) for i in t["EssenceTargetItemCategories"][r["TargetItemCategory"]]["ItemClasses"])
+            essence_stats.setdefault(item(t["Essences"][r["Essence"]]["BaseItemType"]), {})[on] = ", ".join(t["Stats"][x]["Id"] for x in stats_of(m))
+    lowers = {}
+    for m in t["Mods"]:
+        if [t["ModFamily"][f]["Id"] for f in m["Families"]] == ["ReadyStanceMovementPenalty"] and any(m["SpawnWeight_Values"]) and all(v < 0 for v in m["Stat1Value"]):
+            lowers["ReadyStanceMovementPenalty"] = f'{m["Stat1Value"][0]} to {m["Stat1Value"][-1]}'
+
     # The Fluxes, and what the conversion table says of resistances.
     fluxes = {}
     for c in t["CurrencyItems"]:
@@ -343,6 +365,8 @@ def derive(export, patch):
         "baseTypes": {k: base_types[k] for k in sorted(base_types)},
         "bloodvials": {k: vials[k] for k in sorted(vials)},
         "treeMods": {k: tree_mods[k] for k in sorted(tree_mods)},
+        "essenceStats": {k: essence_stats[k] for k in sorted(essence_stats)},
+        "lowers": lowers,
         "fluxes": {k: fluxes[k] for k in sorted(fluxes)},
         "conversions": {"lines": lines, "hybrid": hybrid},
         "skillBases": {k: skill_bases[k] for k in sorted(skill_bases)},
