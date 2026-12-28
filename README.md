@@ -477,6 +477,9 @@ box above the cards: copy the item in the game, paste it, and the page shows the
 1. `readItem` (`renderer/item-reader.js`) reads the text. Since patch 0.5.0 the game always copies the advanced form, with the side, the
    tier and the range of every modifier, so the text settles nearly everything. `readMatches` finds the modifier and its tiers
    in the data by its words and its range. Import on the Finish My Item tab uses the same reader.
+   A text of more than 20,000 characters is no item and is not read at all (`readTooLong`; a craft code stops at 200,000). An item
+   whose text says "Unmodifiable" takes no currency (the game's error is "Target is unmodifiable."): the paste box and Finish My
+   Item stop there and say so.
 2. `askRead` (`renderer/plan-ask.js`) holds it against the plan's base and item level, and lists every reading of what is open.
 3. `planStepFor(kept, item)` (`renderer/plan-view.js`) says what the solved plan does with an item. It never searches: it looks the item
    up, as it is and then as the plan sees it (a reveal that missed is any "desecrated modifier that was not asked for" to the plan).

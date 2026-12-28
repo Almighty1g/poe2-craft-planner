@@ -21,10 +21,12 @@ function askSameLevel(base,a,b){
 // wanted and on the item already, in a plan that stops before the desecration.
 function askRead(source,about){
   const text=readItem(source), stop=(title,problem,offer)=>({title,problem,offer:!!offer,text,source}), base=BASES[about.base], parts=[], other="This item doesn't fit the plan";
+  if(text.tooLong) return {title:"That text is too long",problem:`It is too long to be one item. ${ASK_COPY}`,offer:false,text,source:""};
   if(!text.rarity || !text.itemClass&&!text.mods.length) return stop("That isn't an item",`It doesn't look like text copied from the game (in English). ${ASK_COPY}`);
   if(!["normal","magic","rare"].includes(text.rarity)) return stop(other,`It is ${askCap(text.rarity)}. A plan is for Normal, Magic and Rare items.`);
   if(text.unidentified) return stop("Not identified yet","Identify the item, copy it again and paste it here.");
   const spent=["corrupted","sanctified","mirrored"].find(k=>text[k]); if(spent) return stop(`This item is ${spent}`,"Nothing in this plan works on it any more.");
+  if(text.unmodifiable) return stop("This item is unmodifiable","The game lets no currency change it, so nothing in this plan works on it.");
   if(text.itemLevel==null) return stop("That isn't the whole item",`There is no item level in the text. ${ASK_COPY}`);
   const {ids,sure}=readBases(text), name=text.names[text.names.length-1]||"item";
   if(!ids.includes(about.base)) return stop(other,`The plan is for the base ${askSaid(askBase(about.base))}. Your item is ${ids.length===1?`of the base ${askSaid(askBase(ids[0]))}`:`another one, ${askSaid(name)}`}.`,ids.length===1);

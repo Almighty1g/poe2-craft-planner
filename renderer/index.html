@@ -675,7 +675,7 @@ function renderImportReview(){
   // A fractured mod never leaves the item. One that the planner doesn't know is no pick of the player's, so it is an extra mod: the plan allows for it.
   const stays=importOthers.filter(o=>o.fractured).map(o=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(o.line.replace(/(\d)\([^)]*\)/g,"$1"))}. The plan goes around it.</p>`).join("")+(importMeta.stays||[]).map(n=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(n)}. It is set to “keep”.</p>`).join("");
   const quality=importMeta.quality?`<p>Quality: +${importMeta.quality.pct}% (${inputEscape(importMeta.quality.name)} modifiers).</p>`:"";
-  const status=[importMeta.corrupted?"Corrupted":null,importMeta.sanctified?"Sanctified":null,importMeta.mirrored?"Mirrored":null,importMeta.unidentified?"Unidentified":null].filter(Boolean);
+  const status=[importMeta.corrupted?"Corrupted":null,importMeta.sanctified?"Sanctified":null,importMeta.mirrored?"Mirrored":null,importMeta.unmodifiable?"Unmodifiable":null,importMeta.unidentified?"Unidentified":null].filter(Boolean);
   const issueRows=importIssues.map(issue=>{
     if(/^other:/.test(issue.resolution)) return `<li>${inputEscape(issue.line)} — kept as a ${issue.resolution.slice(6)} that the planner doesn't know</li>`;
     if(issue.resolution) return `<li>${inputEscape(issue.line)} — ${issue.resolution==="ignore"?"left out: no mod of the item":`mapped to ${inputEscape(b.mods.find(m=>m.id===issue.resolution)?.name||issue.resolution)}`}</li>`;
@@ -710,7 +710,7 @@ function importItemText(text){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   const b=BASES[baseSel.value], item=readItem(text), {itemLevel:il,rarity}=item;
   resetImportedState();
-  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,
+  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,...(item.unmodifiable?{unmodifiable:true}:{}),
     // (unrevealed, marks: an Unrevealed Desecrated mod or a Forgemark on the item. Nobody can say what it will be, so the item is not planned from before it is.)
     unrevealed:item.mods.filter(m=>m.unrevealed).length,marks:item.mods.filter(m=>m.mark).length,quality:item.quality||null};
   if(il!=null) $("#ilvl").value=String(il); else if(mode==="finish") $("#ilvl").value="";
@@ -786,6 +786,8 @@ function importBase(item){
 $("#pasteimport").addEventListener("click",()=>{
   const txt=$("#pasteitem").value, msg=$("#pastemsg");
   if(!txt.trim()){msg.textContent="Paste an item's text first.";return;}
+  // (A text far too long to be an item is not read at all.)
+  if(readTooLong(txt)){msg.textContent="That text is too long to be one item. Copy one item in the game (Ctrl+C) and paste it again.";return;}
   // An item that is already made is an item to finish: its fractured, crafted and desecrated mods only show there. The player can have its
   // mods as a wish list for a new item instead (importAsWish, one click in the review box).
   const made=readItem(txt), base=importBase(made);
@@ -1008,7 +1010,7 @@ function applyCraft(c){
   $("#modsearch").value=""; applyFilter();
   const stored=c.importState||{}, meta=stored.meta||{};
   importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
-    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true,
+    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true,...(meta.unmodifiable===true?{unmodifiable:true}:{}),
     unrevealed:Number.isInteger(meta.unrevealed)?meta.unrevealed:0,marks:Number.isInteger(meta.marks)?meta.marks:0,
     quality:meta.quality&&typeof meta.quality.tag==="string"&&Number.isInteger(meta.quality.pct)?{tag:meta.quality.tag,pct:meta.quality.pct,name:String(meta.quality.name||meta.quality.tag).replace(/[^A-Za-z ]/g,"")}:null};
   const side=x=>x==="prefix"||x==="suffix", line=x=>String(x||"a mod that the planner doesn't know").slice(0,300);
@@ -1072,8 +1074,10 @@ $("#delcraft").addEventListener("click",()=>{
 });
 
 const craftCode=()=>btoa(unescape(encodeURIComponent(JSON.stringify(captureCraft()))));
+const CODE_MOST=200000;      // (a craft code with every mod of a base picked has a few thousand characters)
 $("#importbtn").addEventListener("click",()=>{
   const code=($("#importbox").value||"").trim(); if(!code)return;
+  if(code.length>CODE_MOST){ warn.textContent="That text is too long to be a craft code. Copy the code again and paste only that."; return; }      // (not read at all)
   try{
     const c=JSON.parse(decodeURIComponent(escape(atob(code))));
     if(applyCraft(c)){ $("#importbox").value=""; $("#go").click(); }

@@ -24,7 +24,12 @@ const READ_QUALITY={life:"life",mana:"mana",defence:"defences",physical:"physica
 // An item's text taken apart. mods: one entry per modifier, {lines, text, side, tier, crafted, fractured, desecrated} and, where it is
 // no ordinary one, unrevealed or mark (the grade of a Forgemark; "blood" for a Bloodmark, with vial: the Bloodvial it is of). told: the
 // text says of each what it is (the new format).
+// The longest text that is read as an item. A copied item has a few thousand characters at most; a text far beyond that is no item,
+// and it is refused before any of it is read (readTooLong; the item then comes back empty, with tooLong).
+const READ_MOST=20000;
+function readTooLong(text){ return String(text==null?"":text).length>READ_MOST; }
 function readItem(text){
+  const tooLong=readTooLong(text); if(tooLong) text="";
   const raw=String(text).replace(/[\u200b\ufeff]/g,"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean), has=re=>raw.some(l=>re.test(l)), told=has(/^\{.*\b(?:Prefix|Suffix) Modifier\b.*\}$/);
   const head=re=>{ const l=raw.find(l=>re.test(l)); return l?l.replace(re,"").trim():null; }, ruled=l=>/^[-─]+$/.test(l), level=head(/^Item Level:\s*(?=\d)/i), top=raw.findIndex(ruled), first=raw.findIndex(l=>/^Rarity:/i.test(l));
   // Full item headers come before the item level. A fragment without them is taken as modifier lines.
@@ -57,7 +62,9 @@ function readItem(text){
   const q=/^Quality \(([a-z]+) Modifiers\):\s*\+?(\d{1,3})%/i.exec(raw.find(l=>/^Quality \(/i.test(l))||""), kind=q&&READ_QUALITY[q[1].toLowerCase()];
   return {itemClass:head(/^Item Class:\s*/i),rarity:first<0?null:raw[first].replace(/^Rarity:\s*/i,"").toLowerCase(),names:first<0?[]:raw.slice(first+1,top<first?first+3:top),itemLevel:level==null?null:parseInt(level,10),defence,told,mods,runes,allowed:Object.keys(allowed).length?allowed:null,
     quality:kind&&+q[2]>0?{tag:kind,pct:+q[2],name:q[1][0].toUpperCase()+q[1].slice(1).toLowerCase()}:null,      // (null: none, or of a kind that is not known)
-    corrupted:has(/^(?:Twice )?Corrupted$/i),sanctified:has(/^Sanctified$/i),mirrored:has(/^Mirrored$/i),unidentified:has(/^Unidentified$/i)};
+    corrupted:has(/^(?:Twice )?Corrupted$/i),sanctified:has(/^Sanctified$/i),mirrored:has(/^Mirrored$/i),unidentified:has(/^Unidentified$/i),
+    // ("Unmodifiable": the game's own word on an item that no currency can change; its error for one is "Target is unmodifiable.")
+    ...(has(/^Unmodifiable$/i)?{unmodifiable:true}:{}),...(tooLong?{tooLong:true}:{})};
 }
 
 // A single line (two parts, " / ", for a modifier with two lines) as an entry of its own, where nothing else is known of it.

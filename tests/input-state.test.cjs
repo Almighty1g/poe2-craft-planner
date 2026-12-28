@@ -774,3 +774,20 @@ test('"Plan from this item" with a value in the last plan: the value goes along,
   const top = from(135, [life, 0], [cold, 5]); assert.deepEqual(state(top), ['up', '0', '135']); top.element('#startprice').value = '50'; top.generate(); assert.equal(top.element('#warn').textContent, '');
   const plan = solved(top, top.calls[0]); assert.ok(near(plan.expected, 1), String(plan.expected));
 });
+
+test('an item that the game calls Unmodifiable is not planned from, and a text far too long to be an item or a craft code is not read', () => {
+  const h = loadUI(); h.import(['+135 to maximum Life', '+32 to Dexterity', '--------', 'Unmodifiable']); addTarget(h);
+  assert.equal(h.UI.state().importMeta.unmodifiable, true); assert.match(h.element('#importreview').innerHTML, /Unmodifiable/);
+  h.generate(); assert.equal(h.calls.length, 0); assert.equal(h.element('#warn').textContent, 'This item is unmodifiable: the game lets no currency change it, so there is nothing to plan.');
+  h.shareReload(); assert.equal(h.calls.length, 0); assert.equal(h.UI.state().importMeta.unmodifiable, true); assert.match(h.element('#warn').textContent, /^This item is unmodifiable/);
+  // The same item without the line is planned, and says nothing of it.
+  const free = loadUI(); free.import(['+135 to maximum Life', '+32 to Dexterity']); addTarget(free); free.generate(); assert.equal(free.calls.length, 1); assert.equal('unmodifiable' in free.UI.state().importMeta, false);
+  // Too long: 20,000 characters is the most that is read. Nothing of the page changes.
+  const long = loadUI(), text = ['Rarity: Rare', 'Test Name', 'Stellar Amulet', '--------', 'Item Level: 82', '--------', '+135 to maximum Life'].join('\n');
+  long.element('#pasteitem').value = text + '\n' + 'x'.repeat(20001 - text.length); long.element('#pasteimport').click();
+  assert.equal(long.element('#pastemsg').textContent, 'That text is too long to be one item. Copy one item in the game (Ctrl+C) and paste it again.'); assert.equal(long.UI.state().importRead.length, 0); assert.equal(long.UI.state().importMeta.source, undefined);
+  const read = vm.runInContext('readItem', long.context), tooLong = vm.runInContext('readTooLong', long.context);
+  assert.deepEqual([tooLong('x'.repeat(20000)), tooLong('x'.repeat(20001)), tooLong(null)], [false, true, false]); const none = read(text + '\n' + 'x'.repeat(20001)); assert.deepEqual([none.tooLong, none.mods.length, none.rarity], [true, 0, null]);
+  assert.equal(read(text).tooLong, undefined); assert.equal(read(text).mods.length, 1);
+  long.element('#importbox').value = 'A'.repeat(200001); long.element('#importbtn').click(); assert.equal(long.element('#warn').textContent, 'That text is too long to be a craft code. Copy the code again and paste only that.'); assert.equal(long.calls.length, 0);
+});

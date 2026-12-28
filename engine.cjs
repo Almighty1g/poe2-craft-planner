@@ -54,7 +54,7 @@ function createEngine({extra = ''} = {}) {
 // astridsCreativity: true models the augment rune's 'Can have 1 additional Crafted Modifier'.
 // start: a half-finished item to plan from instead of a Normal base (what the app's Finish My Item tab does):
 //   {rarity: 'magic' | 'rare', keep: [{id, tier, crafted, fractured}], remove: [{id, tier, crafted, fractured}],
-//    corrupted, sanctified, mirrored}. keep = modifiers on the item that stay; remove = modifiers on it that must go.
+//    corrupted, sanctified, mirrored, unmodifiable}. keep = modifiers on the item that stay; remove = modifiers on it that must go.
 //   An item the planner cannot work on comes back as {ok: false, reason: 'invalid-item', message}.
 // prices: {name: Exalted Orbs} for this call only, by in-game name ("Orb of Annulment": 124). They count as the
 //   caller's own prices; a name that is not given falls back as usual (built-in estimate, then a guess).
@@ -177,7 +177,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, ...(bloodChance != null ? {bloodChance} : {}), leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {}), ...(kind ? {baseType: kind.name} : {})};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
-    const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
+    const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored, unmodifiable: !!start.unmodifiable};
     // (A wanted modifier that is asked for by value is checked at the worst tier that has the value with quality: the item's level may
     // allow that one and not the tier that has the value by itself.)
     const q = E.craftQuality({base, kind, targets: mods, qualityTag}), loose = m => { const x = q && q.tag && m.minValue != null ? q.tiers.get(m.id + '|' + m.type) : null; return x && x.loose > x.strict ? E.flatten(base.mods.find(r => r.id === m.id && !r.des), x.loose) : m; };

@@ -279,6 +279,8 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(!["magic","rare"].includes(rarity)) return "Choose the item's actual rarity: Magic or Rare.";
   if(meta.rarity && !["magic","rare"].includes(meta.rarity)) return `The imported ${meta.rarity} item is not a Magic or Rare item supported by these finishing steps.`;
   if(meta.corrupted||meta.sanctified||meta.mirrored) return `This imported item is ${meta.corrupted?"corrupted":meta.sanctified?"sanctified":"mirrored"} and cannot use these crafting steps.`;
+  // (meta.unmodifiable: the item's text says "Unmodifiable". The game refuses every currency on such an item: "Target is unmodifiable.")
+  if(meta.unmodifiable) return "This item is unmodifiable: the game lets no currency change it, so there is nothing to plan.";
   if(meta.unidentified) return "Identify the item before importing its modifiers.";
   // (meta.unrevealed, meta.marks: how many Unrevealed Desecrated modifiers and Forgemarks the pasted item has. Nobody can say what
   // either will be, so the item is planned from once it is revealed or reforged.)
