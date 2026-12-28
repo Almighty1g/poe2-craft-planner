@@ -7,8 +7,9 @@ The client's data tables are not kept in this repository. Export them yourself w
 want. The export's config.json needs these tables:
 
     CurrencyExchange       columns Item, EnabledInStandardLeague, EnabledInChallengeLeague
-    BaseItemTypes          column  Name
+    BaseItemTypes          columns Name, ItemClass, Implicit_Mods
     ItemClasses            column  Name
+    Stats                  column  Id
     TieredCurrency         columns BaseItemType, MinimumModLevel
     AbyssBenchTicketTypes  columns BaseItemType, UsableOnItemClasses, MaximumItemLevel, MinimumModLevel
     LiquidEmotionOutcomes  columns BaseItemType, RadiusJewel, and Prefix / Suffix for Ruby, Emerald, Sapphire, Diamond
@@ -39,10 +40,15 @@ What is derived, and from where:
     essences       EssenceMods: for each essence and alloy, by the item classes it is used on, what it adds: the side, the
                    modifier level, the modifier families and the range of each of its values (without a sign; 1 or 0 for one that is
                    only on or off); where it adds one of several, each of them
+    baseTypes      BaseItemTypes.Implicit_Mods: the bases whose own modifier changes what the item can hold, by the name of the
+                   base: its item class, and "prefix" and "suffix" (the item's line "+2 Prefix Modifiers allowed" is prefix: 2,
+                   "-2 Suffix Modifiers allowed" is suffix: -2) or "quality" ("+20% to Maximum Quality" is quality: 20)
 """
 import argparse, json, os, sys
 
-TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories"]
+TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats"]
+# The stats of a base's own modifier that change what the item can hold: how many prefixes and suffixes, and how much quality.
+HOLDS = {"local_maximum_prefixes_allowed_+": "prefix", "local_maximum_suffixes_allowed_+": "suffix", "local_maximum_quality_+": "quality"}
 JEWELS = ["Ruby", "Emerald", "Sapphire", "Diamond"]
 SIDES = {1: "prefix", 2: "suffix"}      # Mods.GenerationType
 STATS = ["Stat" + str(n) for n in range(1, 7)]
@@ -79,7 +85,8 @@ def need(rows, table, *cols):
 
 def derive(export, patch):
     t = {name: load(export, name) for name in TABLES}
-    need(t["BaseItemTypes"], "BaseItemTypes", "Name")
+    need(t["BaseItemTypes"], "BaseItemTypes", "Name", "ItemClass", "Implicit_Mods")
+    need(t["Stats"], "Stats", "Id")
     need(t["ItemClasses"], "ItemClasses", "Name")
     need(t["CurrencyExchange"], "CurrencyExchange", "Item", "EnabledInStandardLeague", "EnabledInChallengeLeague")
     need(t["TieredCurrency"], "TieredCurrency", "BaseItemType", "MinimumModLevel")
@@ -156,6 +163,25 @@ def derive(export, patch):
             sys.exit(f"EssenceMods: two rows for one essence and one kind of item ({on})")
         row[on] = adds if len(adds) > 1 else adds[0]
 
+    base_types = {}
+    for b in t["BaseItemTypes"]:
+        holds = {}
+        for i in b["Implicit_Mods"] or []:
+            m = t["Mods"][i]
+            for s in STATS:
+                what = HOLDS.get(t["Stats"][m[s]]["Id"]) if m[s] is not None else None
+                if not what:
+                    continue
+                low, high = (int(v) for v in m[s + "Value"])
+                if low != high or what in holds:
+                    sys.exit(f"BaseItemTypes: {b['Name']} does not have one fixed number for its {what}")
+                if low:
+                    holds[what] = low
+        if holds:
+            if b["Name"] in base_types:
+                sys.exit(f"BaseItemTypes: two bases are called {b['Name']}")
+            base_types[b["Name"]] = {"class": cls(b["ItemClass"]), **holds}
+
     return {
         "patch": patch,
         "tables": TABLES,
@@ -166,6 +192,7 @@ def derive(export, patch):
         "emotions": emotions,
         "weightedEssences": weighted,
         "essences": {k: essences[k] for k in sorted(essences)},
+        "baseTypes": {k: base_types[k] for k in sorted(base_types)},
     }
 
 

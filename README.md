@@ -49,7 +49,8 @@ To plan from a half-finished item instead of a Normal base (what the Finish My I
 `start: {rarity: 'rare', keep: [{id, tier}], remove: [{id, tier}]}`; `crafted: true` and `fractured: true`
 mark such modifiers. An item the planner cannot work on comes back as `{ok: false, reason: 'invalid-item', message}`.
 
-Other inputs and answers of `planItem`: `serlesTriumph: true` (one more suffix) and `astridsCreativity: true` (a second
+Other inputs and answers of `planItem`: `baseType: 'Penumbra Ring'` (a base that holds another number of prefixes and
+suffixes than its class, see below), `serlesTriumph: true` (one more suffix) and `astridsCreativity: true` (a second
 crafted modifier) for the two augment runes, `runeSteps` and `start.runes` for what the solver does with them (see
 below); `{ok: false, reason: 'target-cannot-roll', message}` when a wanted
 modifier can never come onto the item (a tier above the item's level, or no spawn weight on that base);
@@ -276,6 +277,23 @@ than the one without the omen is not used.
 Not confirmed in game, and marked on the steps that rest on it (code `whittle_level`): that a
 crafted or desecrated modifier counts with its own modifier level, and that the omen passes over a fractured one.
 
+**Bases that hold another number of modifiers.** Some rings and amulets say so in a line of their own: a Penumbra Ring has
+"+2 Prefix Modifiers allowed" and "-2 Suffix Modifiers allowed", so it holds five prefixes and one suffix. The planner's base
+is the item class ("Ring"); which base of that class the item is comes with the craft: `baseType: 'Penumbra Ring'` for
+`planItem` (the names for a base: `E.baseTypesOf(base)`), "Which one" under the base on the page. A pasted item sets it by
+itself, by the base's name in its text. Without it the item is a plain one, three and three. There are thirteen such bases
+(Dusk, Gloam, Penumbra and Tenebrous rings and amulets; Twisted, Distorted, Lament, Portent and Absent amulets), in
+`renderer/client-facts.js` (`baseTypes`), which is made from the client's table of base items. The rule is the game's own, in
+its glossary ("Changes to Allowed Modifier Count"): the change is "applied to the base limit imposed by the item's Rarity",
+and its two examples are an item with "+1 Suffix Modifier allowed" (one prefix and two suffixes when Magic, three and four
+when Rare) and one with "-1 Prefix Modifier allowed and -1 Suffix Modifier allowed" (none when Magic, two and two when
+Rare). So a Magic Penumbra Ring holds three prefixes and no suffix, and an Orb of Transmutation gives it a prefix every
+time. A Magic Absent Amulet holds nothing: the planner uses no Orb of Transmutation on it (what the orb would do is not
+known) and makes it Rare at once. A plan for such a base says what the base holds in its first note. A text with such
+lines on a base that the planner does not know, or with other numbers than it has for that base, is not planned: it says
+so and guesses nothing. The four bases that take more quality (Breach Ring, Refined Breach Ring, Greatbow, Warbow) are in
+the same list; the planner does not plan with their extra quality yet and takes them for plain ones.
+
 Serle's Triumph (one more suffix) and Astrid's Creativity (a second crafted modifier) are steps of the search in a craft
 that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give, on this base
 or at this item level). A rune is there for good, and an item that is given up takes its rune along, so the plan sockets it as late as it can. It
@@ -290,6 +308,22 @@ text of the game says). Where a craft asks for both runes and the item has one s
 if the goal can be met with it, else the other, and names the one it leaves out. Both runes in one item are **not confirmed in
 game**, whether the plan sockets them or takes them to be there: a sentence says so, and the step carries the code `two_runes`.
 
+A modifier that the planner does not know (a line of a pasted item that is in no list of its base) stays on the item as an
+unnamed modifier: it holds its place on its side and is fractured, crafted or desecrated as the item's text says. Nothing is asked
+of the player. Its level, its group and its tags are not known, so:
+- a fractured one never leaves. It is an extra modifier that stays for good, and the page plans with extra modifiers allowed
+  for it and says so ("This mod is fractured, so it stays: …"). The engine itself calls such an item unfinishable where nothing
+  else may stay;
+- one that is not fractured can be removed like any other. Omen of Whittling is not a step while it is on the item: the omen
+  takes the modifier with the lowest level;
+- it is taken to be in no other modifier's way, and it is left out of the odds. That can only make a wanted modifier a little
+  likelier than stated. But if it is of the same kind as a wanted modifier, the game never adds that one while it is there, and the
+  plan would spend without end: the plan's note says so (it starts "Unknown mod:"), and what to make of many tries without a hit.
+In the item it is `E.unknownMod(side, {fractured, crafted, des, name}, n)`; a craft takes them as `opts.others` of
+`E.planContext`, `planItem` as `start.unknown: [{side, fractured, crafted, desecrated, text}]`, and a position counts one that
+can go under `others[side].unknown`. An item with an unrevealed desecrated modifier or a Forgemark is not planned from: the page
+says to reveal it or to reforge it first.
+
 Quality on rings and amulets is part of the search in a craft that asks for a modifier by value. Thirteen catalysts each add
 quality that makes one kind of modifier larger (Life, Mana, Defence, Physical, Fire, Cold, Lightning, Chaos, Attack, Caster, Speed,
 Attribute, Minion: the game's own table), up to 20%, or 40% with "+20% to Maximum Quality" (Essence of the Breach) on the item. So a
@@ -298,9 +332,11 @@ worse tier can be good enough: Life of 80 to 99 is "96 or more" with 20% quality
 modifiers), and the catalysts are the last step of such an item (`steps[].kind: "quality"`, "Flesh Catalyst until the item has 20%
 quality"): on an item that has everything else, and nothing follows them. Their price decides whether a plan aims for them.
 `solver.quality` is `{tag, tool, percent, count, used}`, or null where no value is asked for or no catalyst helps.
-**Not confirmed in game**, and said by every plan that uses them (code `catalyst_quality` on the step): that each 1% of quality
-makes a value 1% larger (three guides; no text of the game), that the value is rounded down, and how much one catalyst adds (guides
-say 1 to 2%, more on a low item level; the plan counts 1%, so it never buys too few). What another step leaves of an item's
+Each 1% of quality makes a value 1% larger, rounded down: an item's own text says how much the quality acts on a modifier ("— 20%
+Increased" at the end of its line in braces), and the game shows the larger numbers (four real items of patch 1.0.1 are in the
+tests; +107 shows as +128 at 20%, 46% as 64% and +3 as +4 at 40%). It acts on fractured, crafted and desecrated modifiers too.
+**Not confirmed in game**, and said by every plan that uses catalysts (code `catalyst_quality` on the step): how much one catalyst
+adds (guides say 1 to 2%, more on a low item level; the plan counts 1%, so it never buys too few). What another step leaves of an item's
 quality is not documented either: that is why the catalysts come last, and why quality that a starting item already has is not
 counted. The plan goes by the lowest value a tier can roll, so what it calls good enough is so whatever the modifier rolled; a
 lucky roll of a worse tier is not planned with. A value that only the quality gives needs a price for the catalysts
@@ -310,9 +346,9 @@ planner.
 
 A pasted ring or amulet is read with its quality line ("Quality (Life Modifiers): +20%", the game's own words for the thirteen
 kinds). Where a modifier that was asked for by value has the value with the quality that is on the item, it counts, so the ring
-with its catalysts is "Finished" (with the reminder to check the value on the item). Any other item the plan takes without its
-quality and says so: the next step is that of the same item without quality, and the cost is with all the catalysts. How the game
-shows the numbers of a modifier under quality is not known from a real copy; the reader goes by the tier that the text names.
+with its catalysts is "Finished". Any other item the plan takes without its quality and says so: the next step is that of the same
+item without quality, and the cost is with all the catalysts. The numbers in a copied text are the roll without the quality, in the
+tier's own range; which modifiers the quality acts on is read from the text itself.
 
 In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution, trials, seed)`,
 `E.solverSensitivity(plan.solution)`, `E.solverCompare(E.solverGraph(C), tables)` and, for the page,
@@ -425,21 +461,40 @@ and into the checker, each written from the source, not copied from the other. A
    After a patch do this before step 4: `build_data.py` reads from this file which Liquid Emotion adds what to a jewel, and it
    holds every modifier that only an essence or alloy gives against it: the side, the groups and the values are the client's.
    `python3 build_data.py --again` does the same for the `data.js` already there, without a download.
+6. **When a patch is newer than Craft of Exile's file:** `build_data.py` puts in what the patch changed, each time it runs
+   (`patch_1_0_1`). For patch 1.0.1 (23 December 2026) those are 22 value ranges on rings and amulets, which are the client's own
+   and agree with the patch notes line by line, and three changes to how often a modifier appears ("25% more often"), which only
+   the notes give: the game publishes no weights, so the weights of the file are multiplied by that much, the modifiers are
+   marked (`w101`), and a plan that rolls for one of them says what its odds rest on (code `patch_weight` on those steps). Each
+   changed tier keeps its range from before (`was`): "Existing items can be updated by using a Divine Orb", so an item can still
+   show it. The reader takes both ranges and says which one it saw; a range that is neither is said to be another ("the game
+   shows other numbers than the planner has"). That needs the ranges in the text, as the game copies them. Lines
+   without them (typed by hand, or from an old copy) are read by their number alone, so a roll from before the patch that is
+   below the range of now reads as the tier below. The script stops when the file has neither the old nor the new value, so a later
+   file of Craft of Exile's that has the patch in it is noticed. The page's header names the patch that the data is for.
 
-## Build the Windows app
-- `npm run dist:dir` → builds the unpacked x64 app into `dist/win-unpacked/` (what we ship). **Run this on
-  the Mac with:** `npx electron-builder --win --x64 --dir`
-- `npm run dist` → *tries* to build a single portable `.exe`, but the installer tool (NSIS) is Intel-only and
-  won't run on Apple Silicon, so on this Mac use the `--dir` build above and zip `win-unpacked`. A single-file
-  `.exe` would build fine on a Windows machine or via a free GitHub Actions runner if we want that later.
+## Build the Windows app and release an update
+- `npm run dist` builds `dist/PoE2-Craft-Planner-Setup-<version>.exe`, an installer for one user without admin rights. It works on
+  Windows and on an Apple Silicon Mac (`toolsets.nsis` in `package.json` brings a native installer tool).
+- `npm run dist:dir` builds only the unpacked app, in `dist/win-unpacked/`.
+
+**A release that the app can update to** needs these three files under the tag `v<version>`:
+1. the installer,
+2. `latest.yml`, which the build writes next to it,
+3. the signature: `npm run sign-update -- dist/PoE2-Craft-Planner-Setup-<version>.exe <version> <private key.pem>` writes the `.sig`.
+
+The app downloads a newer release in the background, checks the signature with the public key in `updater.js`, and offers a restart. It
+never installs by itself, and never without a good signature. A beta (`1.8.0-beta.2`) is offered betas and releases, a release only
+releases. The private key stays off GitHub. If it is lost, users have to download one version by hand that carries a new public key.
+The zip and the portable `.exe` up to 1.8.0-beta.1 can't update themselves.
 
 ## Adding features
 Everything the user sees and every bit of crafting logic is in `renderer/index.html` (and the mod data in
 `renderer/data.js`). Add UI or engine features there exactly like the web version — `main.js` just hosts it
-in a window. Rebuild with the `--dir` command above to produce a fresh `.exe`.
+in a window. Build again as above for a fresh `.exe`.
 
 ## Notes
 - **Size:** Electron apps bundle a browser engine, so the app is ~350 MB unpacked (~145 MB zipped). That's the
   cost of the easy cross-platform path. If size ever matters, the tiny alternative is Tauri (~10 MB), which
   needs a Windows or cloud build.
-- Mod data © Craft of Exile (community tooling). Crafting logic and data target **patch 1.0** (Bloodmarks not modelled yet).
+- Mod data © Craft of Exile (community tooling), with the changes of patch 1.0.1 from the game client and its patch notes. Crafting logic and data target **patch 1.0.1** (Bloodmarks not modelled yet).

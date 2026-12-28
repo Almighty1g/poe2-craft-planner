@@ -170,7 +170,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🔨 PoE2 Craft Planner <span>· patch 1.0 · currency &amp; omen recipe builder</span></h1>
+  <h1>🔨 PoE2 Craft Planner <span>· game data of patch <span id="datapatch" title="The planner's mod data is for this patch of the game. After a newer patch some numbers can differ until the planner is updated.">1.0.1</span> · currency &amp; omen recipe builder</span></h1>
   <p class="sub">Pick a base, check the prefixes &amp; suffixes you want on the finished item, and get the step-by-step
     orb&nbsp;+&nbsp;omen sequence to craft it — with the reasoning, rough odds, and a cost estimate.</p>
 
@@ -186,6 +186,7 @@
   <div class="panel">
     <label class="lbl" for="base">1 · Choose a base type</label>
     <select id="base"></select>
+    <label id="kindrow" class="ilvlrow" style="display:none" title="Some rings and amulets hold another number of prefixes and suffixes than usual. The base says so in a line of its own, like “+2 Prefix Modifiers allowed”. Choose the base your item is. A pasted item sets this by itself.">Which one <select id="basekind" aria-label="Which base of this kind"></select></label>
     <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set" style="width:90px"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
@@ -262,7 +263,10 @@
     prefixes/suffixes (spawn weights, tiers, tags, Essence mappings) <b>plus 200+ desecrated mods</b>
     (Amanamu/Ulaman/Kurgal) — is generated from
     <a href="https://www.craftofexile.com/?game=poe2" target="_blank" rel="noopener">Craft of Exile</a>'s 1.0 dataset,
-    so the mod lists and odds are live-patch accurate. Odds shown are first-order (weight ÷ side pool); real crafting
+    with what patch <b id="datapatch2">1.0.1</b> changed since: the new values on rings and amulets and its two essences are the game's
+    own, and the three mods that its notes say appear more or less often have their weights changed by that much (the game
+    publishes no weights). An item from before the patch can still show the old numbers; the planner says so when you paste
+    one. Odds shown are first-order (weight ÷ side pool); real crafting
     also blocks already-present mods and group conflicts, so treat them as a strong guide.
   </div>
 </div>
@@ -280,20 +284,37 @@
 
 /* ===================== UI ===================== */
 const $=s=>document.querySelector(s);
+// Which patch of the game the mod data is for: that of the client whose tables the facts were made from (client-facts.js).
+const DATA_PATCH=CLIENT_FACTS.patch.split(".").slice(0,3).join(".");
+for(const id of ["#datapatch","#datapatch2"]){ const el=$(id); if(el) el.textContent=DATA_PATCH; }
 let pricesReady=false;   // true once the price code below has run
 const baseSel=$("#base"), modcols=$("#modcols"), warn=$("#warn"), out=$("#out");
 let mode="custom";   // "custom" | "perfect" | "finish" | "jewel" | "ref"
 let importFlags={};  // per-mod provenance; edited through the Finish rows and saved with the item
 let importMeta={};   // recognized item properties, separate from target modifiers
-let importIssues=[]; // an imported line must be mapped or explicitly skipped before Generate
+let importIssues=[]; // an imported line that can be more than one modifier is matched by the player before Generate
+let importOthers=[]; // the pasted item's modifiers that the planner does not know, [{line,type,fractured,crafted,des}]: they stay on the item (unknownMod)
+let importRead=[];   // every modifier of the pasted item as it was read, for the review box
+let importAsWish=false;   // the next import stays on the Custom tab: the player asked for the item's mods as a wish list
 const inputEscape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 function resetImportedState(){
-  importFlags={}; importMeta={}; importIssues=[]; clearStartPrice(); setOwnRunes([]);
+  importFlags={}; importMeta={}; importIssues=[]; importOthers=[]; importRead=[]; clearStartPrice(); setOwnRunes([]);
   const review=$("#importreview"); if(review){ review.innerHTML=""; review.style.display="none"; }
   const message=$("#pastemsg"); if(message) message.textContent="";
 }
 
+// The base's own kind (craft-engine.js, baseType): a Penumbra Ring holds five prefixes and one suffix where a plain ring holds three and
+// three. The list has the bases of the chosen class that hold another number; it is shown only where there are any.
+const kindSel=$("#basekind");
+function kindNow(){ return baseType(BASES[baseSel.value],kindSel.value); }
+function showKinds(){
+  const b=BASES[baseSel.value], names=b?baseTypesOf(b).filter(n=>{ const k=baseType(b,n); return !!(k.prefix||k.suffix); }):[], cur=kindSel.value;
+  const count=(n,w)=>`${n} ${w}${n===1?"":"es"}`, words=name=>{ const rare=craftLimits(limitsWith(b,false,false,name?baseType(b,name):null),"rare"); return `${name||"Any other "+b.name.toLowerCase()}: ${count(rare.prefix,"prefix")}, ${count(rare.suffix,"suffix")}`; };
+  kindSel.innerHTML=""; for(const name of names.length?["",...names]:[]){ const o=document.createElement("option"); o.value=name; o.textContent=words(name); kindSel.appendChild(o); }
+  kindSel.value=names.includes(cur)?cur:""; $("#kindrow").style.display=names.length&&mode!=="ref"?"":"none";
+}
+kindSel.addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); warn.textContent=""; });
 // The base dropdown shows jewels only in the Jewels tab, gear bases everywhere else.
 function populateBases(){
   const jewelMode = mode==="jewel", cur=baseSel.value;
@@ -313,7 +334,7 @@ function renderMods(){
   resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
-  const craftEls=[$("#base"), $("#ilvlrow"), $("#esslevelrow"), $("#runerow"), $("#hasrunerow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
+  const craftEls=[$("#base"), $("#kindrow"), $("#ilvlrow"), $("#esslevelrow"), $("#runerow"), $("#hasrunerow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
   if(refMode) $("#pastebox").style.display="none";
@@ -322,6 +343,7 @@ function renderMods(){
   const b=BASES[baseSel.value];
   const shown=(row,yes)=>{ $(row).style.display=yes?"":"none"; };
   shown("#runerow",canSocketAugment(b)); shown("#hasrunerow",canSocketAugment(b)&&mode==="finish");   // only bases that can hold a rune
+  showKinds();                                                                                       // only bases that come in kinds of their own
   shown("#esslevelrow",b.mods.some(m=>(m.ess||[]).some(e=>!e.alt&&(m.tiers[e.ti]||{}).ilvl>1)));      // not on jewels: every item level takes a Liquid Emotion
   const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
@@ -465,7 +487,7 @@ function goalProblem(ctx){
     :`The only essence that gives “${never.name}” adds one of several mods at random, and the planner can't plan with that. Drop it.`;
   const code=craftGoalError(runeContext(ctx,()=>true)), rune=canSocketAugment(ctx.base);
   if(!code) return null;
-  if(rune&&!craftGoalError(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true)}))) return "Your picks need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune. Drop one of your picks.";
+  if(rune&&!craftGoalError(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true,ctx.kind)}))) return "Your picks need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune. Drop one of your picks.";
   // Without a number the checks before this one speak, but for what only this one knows.
   if(ctx.atLeast==null && !["more_crafted_only_modifiers_than_one_item_holds","abyssal_mark_next_to_a_desecrated_modifier"].includes(code)) return null;
   // (With every pick a must-have, "at least" asks for all of them.)
@@ -492,6 +514,8 @@ function goalOptions(count,desToAdd){
 // price for it they are not: the plan would then count it as free.
 const ownRunes=()=>Object.keys(AUGMENT_RUNES).filter(r=>$("#has"+r).checked);
 function setOwnRunes(list){ for(const r of Object.keys(AUGMENT_RUNES)) $("#has"+r).checked=list.includes(r); }
+// The base's own kind, as an option of the craft (simCtx, opts.baseType).
+function kindOption(){ return kindSel.value&&kindNow()?{baseType:kindSel.value}:{}; }
 function runeOptions(suffixes){
   if(!canSocketAugment(BASES[baseSel.value])) return {};
   const priced=[AUGMENT_RUNES.serles,ORBS.artificer.n].every(n=>priceSource(n)!=="guess");
@@ -539,22 +563,40 @@ function selectImportedMod(m,ti,flags){
 }
 function renderImportReview(){
   const el=$("#importreview"); if(!el) return;
-  if(!importMeta.source && !importIssues.length){el.innerHTML="";el.style.display="none";return;}
+  if(!importMeta.source && !importIssues.length && !importOthers.length){el.innerHTML="";el.style.display="none";return;}
   const b=BASES[baseSel.value], pending=importIssues.filter(x=>!x.resolution), tiers=unresolvedTierIds();
+  // What was read of the item, mod by mod, with what the game's text says of each: so the player sees that it was understood.
+  const said=r=>[r.side||"",r.tier?"T"+r.tier:"",r.fractured?"Fractured":"",r.crafted?"Crafted":"",r.desecrated?"Desecrated":"",r.increased?`${r.increased}% larger by the item's quality`:""].filter(Boolean).join(" · ");
+  const readRows=importRead.map(r=>`<li>${r.unknown?"•":r.kind?"!":"✓"} ${inputEscape(r.line.replace(/(\d)\([^)]*\)/g,"$1"))}${said(r)?` <span class="legend">(${inputEscape(said(r))})</span>`:""}${
+    r.kind==="unrevealed"?" — not revealed yet: reveal it at the Well of Souls first, which costs nothing":r.kind==="mark"?" — a Forgemark: reforge the item first":
+    r.unknown?` — the planner doesn't know this mod. It stays on your item as it is${r.fractured?"":", and it can be removed like any other mod"}.`:
+    r.old?` — these are the numbers from before patch 1.0.1. A Divine Orb brings the new ones: ${inputEscape(r.now)}.`:
+    r.other?` — <b>the game shows other numbers than the planner has</b>${r.now?` (${inputEscape(r.now)})`:""}. The planner's data may be older than the game.`:""}</li>`).join("");
+  // A fractured mod never leaves the item. One that the planner doesn't know is no pick of the player's, so it is an extra mod: the plan allows for it.
+  const stays=importOthers.filter(o=>o.fractured).map(o=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(o.line.replace(/(\d)\([^)]*\)/g,"$1"))}. The plan goes around it.</p>`).join("")+(importMeta.stays||[]).map(n=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(n)}. It is set to “keep”.</p>`).join("");
+  const quality=importMeta.quality?`<p>Quality: +${importMeta.quality.pct}% (${inputEscape(importMeta.quality.name)} modifiers).</p>`:"";
   const status=[importMeta.corrupted?"Corrupted":null,importMeta.sanctified?"Sanctified":null,importMeta.mirrored?"Mirrored":null,importMeta.unidentified?"Unidentified":null].filter(Boolean);
   const issueRows=importIssues.map(issue=>{
-    if(issue.resolution) return `<li>${inputEscape(issue.line)} — ${issue.resolution==="ignore"?"explicitly skipped":`mapped to ${inputEscape(b.mods.find(m=>m.id===issue.resolution)?.name||issue.resolution)}`}</li>`;
-    const candidates=(issue.candidates.length?issue.candidates:b.mods.map(m=>m.id)).map(id=>b.mods.find(m=>m.id===id)).filter(Boolean);
-    return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name+(m.essOnly&&(m.ess||[]).length?` (only from ${essenceSources(m)})`:m.des?" (desecrated)":""))}</option>`).join("")}<option value="ignore">Skip this line explicitly</option></select></li>`;
+    if(/^other:/.test(issue.resolution)) return `<li>${inputEscape(issue.line)} — kept as a ${issue.resolution.slice(6)} that the planner doesn't know</li>`;
+    if(issue.resolution) return `<li>${inputEscape(issue.line)} — ${issue.resolution==="ignore"?"left out: no mod of the item":`mapped to ${inputEscape(b.mods.find(m=>m.id===issue.resolution)?.name||issue.resolution)}`}</li>`;
+    // A line that fits several mods of the list: the player says which. One that fits none and has no side in the text (a copy without the
+    // game's own notes): the player says which side it is on, or that it is no mod of the item. A mod is never left out silently.
+    const candidates=issue.candidates.map(id=>b.mods.find(m=>m.id===id)).filter(Boolean), sides=issue.side?[issue.side]:["prefix","suffix"];
+    return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name+(m.essOnly&&(m.ess||[]).length?` (only from ${essenceSources(m)})`:m.des?" (desecrated)":""))}</option>`).join("")}${
+      sides.map(x=>`<option value="other:${x}">${candidates.length?"None of these: a":"A"} ${x} that the planner doesn't know</option>`).join("")}${issue.side?"":`<option value="ignore">This line is no mod of the item</option>`}</select></li>`;
   }).join("");
-  el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${pending.length?`<p>${pending.length} imported line(s) need a decision before Generate. Match each to one modifier, or explicitly skip a line that is not part of this craft.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
+  el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${quality}${readRows?`<p>Read from your item:</p><ul>${readRows}</ul>`:""}${stays}${pending.length?`<p>${pending.length} line(s) can be more than one thing. Say which before Generate.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
   el.style.display="block";
   el.querySelectorAll("select.importresolve").forEach(sel=>sel.addEventListener("change",()=>resolveImportIssue(+sel.dataset.issue,sel.value)));
   el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); });
+  const wish=el.querySelector("#importaswish"); if(wish) wish.addEventListener("click",()=>{ importAsWish=true; setMode("custom"); $("#pasteimport").click(); });
 }
 function resolveImportIssue(key,choice){
   const issue=importIssues.find(x=>x.key===key); if(!issue||!choice) return false;
-  if(choice!=="ignore"){
+  // (A mod that the planner doesn't know: it stays on the item, on the side that was named.)
+  if(/^other:(prefix|suffix)$/.test(choice)){ if(issue.side && choice!=="other:"+issue.side) return false; importOthers.push({line:issue.line,type:choice.slice(6),fractured:!!issue.flags.fractured,crafted:!!issue.flags.crafted,des:!!issue.flags.desecrated}); }
+  else if(choice==="ignore"){ if(issue.side) return false; }      // (the game's own text says that it is a mod: it is not left out)
+  else {
     const m=BASES[baseSel.value].mods.find(x=>x.id===choice);
     if(!m || (issue.candidates.length&&!issue.candidates.includes(choice))) return false;
     if(rowIsSelected(choice)){warn.textContent="That modifier is already selected. Resolve this line separately or explicitly skip it.";return false;}
@@ -568,7 +610,9 @@ function importItemText(text){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   const b=BASES[baseSel.value], item=readItem(text), {itemLevel:il,rarity}=item;
   resetImportedState();
-  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified};
+  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,
+    // (unrevealed, marks: an Unrevealed Desecrated mod or a Forgemark on the item. Nobody can say what it will be, so the item is not planned from before it is.)
+    unrevealed:item.mods.filter(m=>m.unrevealed).length,marks:item.mods.filter(m=>m.mark).length,quality:item.quality||null};
   if(il!=null) $("#ilvl").value=String(il); else if(mode==="finish") $("#ilvl").value="";
   if(mode==="finish") $("#rarity").value=["magic","rare"].includes(rarity)?rarity:"unknown";
   modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{cb.checked=false;});
@@ -577,16 +621,24 @@ function importItemText(text){
   let matched=0; const ambiguous=[],noTier=[];
   for(const entry of item.mods){
     const line=entry.text, flags=Object.fromEntries(["crafted","fractured","desecrated"].filter(k=>entry[k]).map(k=>[k,true])), found=entry.unrevealed||entry.mark?[]:readMatches(b,entry,item.told);
+    const read=Object.assign({line,side:entry.side,tier:entry.tier,increased:entry.increased||0},flags);
+    if(entry.unrevealed||entry.mark){ importRead.push(Object.assign(read,{kind:entry.unrevealed?"unrevealed":"mark"})); continue; }
+    // A line that is in no list of this base, with the side that the game's text names: a mod that the planner doesn't know. It stays on
+    // the item as it is, and nothing is asked. (On a wish list for a new item it is only shown: it can't be asked for.)
+    if(!found.length && entry.side){ importOthers.push({line,type:entry.side,fractured:!!entry.fractured,crafted:!!entry.crafted,des:!!entry.desecrated}); importRead.push(Object.assign(read,{unknown:true})); continue; }
     if(found.length!==1 || rowIsSelected(found[0].m.id)){
       ambiguous.push(line);
-      importIssues.push({key:importIssues.length,line,flags,candidates:found.map(x=>x.m.id),resolution:null}); continue;
+      importIssues.push({key:importIssues.length,line,flags,side:entry.side||null,candidates:found.map(x=>x.m.id),resolution:null}); continue;
     }
     const {m,tiers}=found[0], ti=tiers.length===1?tiers[0]:-1;
+    // The numbers in the text against the planner's own: those from before a patch (a Divine Orb brings the new ones), or others
+    // altogether (the planner's data may then be older than the game). Said in the review box, not passed over.
+    if(found[0].old && ti>=0) Object.assign(read,{old:true,now:m.tiers[ti].val}); else if(item.told && !found[0].exact) Object.assign(read,{other:true},ti>=0?{now:`${m.tiers[ti].t}: ${m.tiers[ti].val}`}:{});
     if(ti<0) noTier.push(line);
     if(mode==="perfect" && ti<0){
-      importIssues.push({key:importIssues.length,line,flags,candidates:[m.id],resolution:null}); continue;
+      importIssues.push({key:importIssues.length,line,flags,side:entry.side||null,candidates:[m.id],resolution:null}); continue;
     }
-    selectImportedMod(m,ti,flags); matched++;
+    selectImportedMod(m,ti,flags); matched++; importRead.push(read);
   }
   setOwnRunes(item.runes);
   updateConflicts(); renderImportReview();
@@ -613,11 +665,39 @@ modcols.addEventListener("change",event=>{
   renderImportReview();
 });
 $("#pasteitembtn").addEventListener("click",()=>{ const pb=$("#pastebox"); const show=pb.style.display==="none"; pb.style.display=show?"block":"none"; if(show)$("#pasteitem").focus(); });
+// The base that a pasted text belongs to: {id, jewel, kind}, or {stop: why it can't be taken}. The text decides, not what happens to be
+// chosen on the page: read against another base, a good mod looks like one that the planner doesn't know. A text without an item class
+// (bare lines) goes by the page.
+// kind: the name of a base that holds another number of prefixes and suffixes than its class (a Penumbra Ring: five and one), by the
+// item's name. Such a base says so in lines of its own ("+2 Prefix Modifiers allowed"); where the text has them, they have to be the
+// numbers the planner has for that name. A base with such lines that the planner doesn't know is not guessed at.
+function importBase(item){
+  const here={id:baseSel.value,jewel:!!BASES[baseSel.value].jewel,kind:kindSel.value||null}; if(!item.itemClass) return here;
+  const {ids,sure}=readBases(item), called=item.names[item.names.length-1]||item.itemClass, type=readBaseType(item), known=type?CLIENT_FACTS.baseTypes[type]:null, said=item.allowed;
+  if(said && !(known && (known.prefix||0)===(said.prefix||0) && (known.suffix||0)===(said.suffix||0)))
+    return {stop:`${called}: this base allows another number of prefixes or suffixes than usual, and ${known?"other numbers than the planner has for it":"the planner doesn't know it"}. It can't plan this item, so it doesn't guess.`};
+  if(!ids.length) return {stop:`The planner has no mods for this kind of item (${called}, ${item.itemClass}).`};
+  const kind=known&&(known.prefix||known.suffix)?type:null;
+  if(ids.includes(here.id)) return {...here,kind};
+  if(ids.length>1 && !sure) return {stop:`This text doesn't say which kind of ${item.itemClass.toLowerCase()} it is. Choose the base at the top, then paste it again.`};
+  return {id:ids[0],jewel:!!BASES[ids[0]].jewel,kind};
+}
 $("#pasteimport").addEventListener("click",()=>{
   const txt=$("#pasteitem").value, msg=$("#pastemsg");
   if(!txt.trim()){msg.textContent="Paste an item's text first.";return;}
-  const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length;
-  msg.textContent=`Matched ${n} modifier(s)${mode==="finish"?" as existing keepers":""}. ${unresolved?"Resolve the imported lines and tiers below before Generate.":"Review the item and mark any unwanted mods as remove."}`;
+  // An item that is already made is an item to finish: its fractured, crafted and desecrated mods only show there. The player can have its
+  // mods as a wish list for a new item instead (importAsWish, one click in the review box).
+  const made=readItem(txt), base=importBase(made);
+  if(base.stop){ msg.textContent=base.stop; return; }
+  if(base.jewel!==(mode==="jewel")) setMode(base.jewel?"jewel":"custom");
+  if(baseSel.value!==base.id){ baseSel.value=base.id; baseSel.dispatchEvent(new Event("change")); }
+  kindSel.value=base.kind||"";      // (the item's own base: a Penumbra Ring, or a plain one)
+  $("#pasteitem").value=txt;
+  const switched=mode==="custom" && !importAsWish && ["magic","rare"].includes(made.rarity) && made.mods.length>0 && !BASES[baseSel.value].jewel; importAsWish=false;
+  if(switched){ setMode("finish"); $("#pasteitem").value=txt; }
+  const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length, unknown=importOthers.length;
+  if(switched){ importMeta.note=`Your item is already made, so this is now <b>Finish My Item</b>: the mods on it are set to “keep”. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead</button>`; renderImportReview(); }
+  msg.textContent=`Matched ${n} modifier(s)${mode==="finish"?" as existing keepers":""}${unknown?`, and ${unknown} that the planner doesn't know stay${unknown>1?"":"s"} on the item`:""}. ${unresolved?"Say which mod the lines below are, and choose the tiers, before Generate.":mode==="finish"?"Review the item and mark any unwanted mods as remove.":"Review the picks."}`;
 });
 
 renderMods();
@@ -694,7 +774,7 @@ $("#go").addEventListener("click",()=>{
   lastBase=b; lastDesTargets=[]; lastItemMods=[];
   warn.textContent="";
   out.style.display="none";
-  if(importIssues.some(x=>!x.resolution)){warn.textContent="Resolve every imported line below before Generate; none has been guessed.";return;}
+  if(importIssues.some(x=>!x.resolution)){warn.textContent="Say which mod each line below is before Generate; none has been guessed.";return;}
   if(unresolvedTierIds().length){warn.textContent="Choose an actual tier for every selected modifier before Generate.";return;}
   const reveal=readDesChance();
   if(reveal.why){warn.textContent=reveal.why;return;}
@@ -705,13 +785,22 @@ $("#go").addEventListener("click",()=>{
 
   if(mode==="finish"){
     const rows=selectedFinish();
-    const keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"), targets=rows.filter(r=>r.role==="add");
-    if(!junk.length && !targets.length){warn.textContent="Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
+    let keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"); const targets=rows.filter(r=>r.role==="add");
+    // A fractured mod can never leave the item. One that was set to “remove” stays: it is kept, and the review box says so.
+    const stuck=junk.filter(m=>m.fractured&&!m.up);
+    if(stuck.length){
+      for(const m of stuck){ const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`); if(rs) rs.value="keep"; m.role="keep"; }
+      keepers=keepers.concat(stuck); junk=junk.filter(m=>!stuck.includes(m)); importMeta.stays=[...new Set([...(importMeta.stays||[]),...stuck.map(m=>m.name)])]; importMeta.source=importMeta.source||"rows"; renderImportReview();
+    }
+    if(!junk.length && !targets.length){warn.textContent=keepers.length||importOthers.length?"Nothing is left to do: every mod on your item is set to “keep” and no other is asked for. To go on, set a mod to “remove” or “have it, want it better”, or pick a mod to add.":"Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
     const same=junk.find(j=>j.up&&targets.some(t=>t.id===j.id&&t.tierIdx>=j.tierIdx));
     if(same){warn.textContent=`“${same.name}” (${same.tierLabel}): pick a better tier than the one you have, or tag it “keep”.`;return;}
     const rarity=$("#rarity").value;
-    const goal=goalOptions(keepers.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
-    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast}));
+    const goal=goalOptions(keepers.length-stuck.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
+    if(goal.atLeast!=null) goal.atLeast+=stuck.length;      // (a mod that stays whatever happens is none of the picks that "I need N of" counts)
+    // A fractured mod that the planner doesn't know is an extra mod that stays for good: the plan allows extra mods for it, as the review box says.
+    if(importOthers.some(o=>o.fractured)) goal.leftovers=true;
+    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast,others:importOthers,kind:kindNow()}));
     // (The engine's hints to socket a rune are left only for items that take none.)
     if(invalid){warn.textContent=invalid.replace(/, or socket Serle's Triumph for a 4th suffix| \(two with Astrid's Creativity\)/,"");return;}
     const again=readStartPrice();
@@ -719,10 +808,12 @@ $("#go").addEventListener("click",()=>{
     lastDesTargets=targets.filter(m=>m.des);
     lastItemMods=[...keepers,...targets];   // the finished item = kept mods + added targets
     const start={rarity,corrupted:!!importMeta.corrupted,sanctified:!!importMeta.sanctified,mirrored:!!importMeta.mirrored,
-      mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted}))};
+      mods:[...keepers,...junk].map(m=>sMod(m,m.tierIdx,{fractured:!!m.fractured,crafted:!!m.crafted})).concat(importOthers.map((o,n)=>unknownMod(o.type,{fractured:o.fractured,crafted:o.crafted,des:o.des,name:o.line},n)))};
     const simTargets=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(k=>Object.assign({},k,{isKeeper:true})));
     const simDes=keepers.filter(m=>m.des).map(k=>({id:k.id,keeper:true,state:sMod(k,k.tierIdx,{fractured:!!k.fractured,crafted:!!k.crafted}),attempt:desLedger(b,k)}));
-    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{...runeOptions(goal.atLeast==null?Math.max(suffixes([...keepers,...junk]),suffixes([...keepers,...targets])):0),...goal,startPrice:again.ex});
+    // (For a 4th suffix the mods that the planner doesn't know count like the others: one that is on the item, and a fractured one on the finished item too.)
+    const strange=list=>importOthers.filter(o=>o.type==="suffix" && (!list||o.fractured)).length;
+    const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{...runeOptions(goal.atLeast==null?Math.max(suffixes([...keepers,...junk])+strange(),suffixes([...keepers,...targets])+strange(true)):0),...goal,startPrice:again.ex,...kindOption()});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
     const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
     planWithSim(ctx); return;
@@ -730,12 +821,13 @@ $("#go").addEventListener("click",()=>{
 
   const sel=selected();
   const pre=sel.filter(m=>m.type==="prefix"), suf=sel.filter(m=>m.type==="suffix");
-  const cap = mode==="jewel" ? 2 : 3, rune=canSocketAugment(b), sufCap=cap+(rune?1:0);   // a 4th suffix needs Serle's Triumph, and the plan sockets it
+  // (What a Rare item of this base holds: three and three, two and two on a jewel, or the numbers of the base's own kind.)
+  const held=craftLimits(limitsWith(b,false,false,kindNow()),"rare"), cap=held.prefix, rune=canSocketAugment(b), sufCap=held.suffix+(rune?1:0), ofKind=kindNow()?kindNow().name:mode==="jewel"?"jewel":"Rare item";   // a 4th suffix needs Serle's Triumph, and the plan sockets it
   if(!sel.length){warn.textContent="Pick at least one modifier you want on the finished item.";return;}
   const goal=goalOptions(sel.filter(m=>!m.des).length,wantsDesecrated(sel)), fewer=goal.atLeast!=null;   // fewer: some of the picks are enough, so the list may be longer than an item
   const orFewer=" Or keep them all and pick how many you need under “I need”.";
-  if(!fewer&&pre.length>cap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${cap} prefixes.${orFewer}`;return;}
-  if(!fewer&&suf.length>sufCap){warn.textContent=`A ${mode==="jewel"?"jewel":"Rare item"} can have at most ${sufCap} suffixes${rune?", and the 4th needs Serle's Triumph":""}.${orFewer}`;return;}
+  if(!fewer&&pre.length>cap){warn.textContent=`A ${ofKind} can have at most ${cap} prefix${cap===1?"":"es"}.${orFewer}`;return;}
+  if(!fewer&&suf.length>sufCap){warn.textContent=`A ${ofKind} can have at most ${sufCap} suffix${sufCap===1?"":"es"}${rune?", and the 4th needs Serle's Triumph":""}.${orFewer}`;return;}
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
@@ -743,7 +835,7 @@ $("#go").addEventListener("click",()=>{
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.${!essences&&!th.des&&(th.essence||th.replEssence)?` Or tick “Allow essences above my item's level”: ${th.essence||th.replEssence} gives it.`:""}`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal});
+  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal,...kindOption()});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
   planWithSim(ctx);
@@ -768,10 +860,10 @@ function captureCraft(){
       picks.push({id,ti:mode==="perfect"?0:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id),...readMust(id)});
     });
   }
-  return {version:2,base:baseSel.value,mode,picks,rarity:$("#rarity").value,
+  return {version:2,base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
     leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value),
-    importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues))}};
+    importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))}};
 }
 
 function applyCraft(c){
@@ -791,18 +883,26 @@ function applyCraft(c){
   $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
   $("#deschance").value=typeof c.desChance==="number"&&c.desChance>0&&c.desChance<=100?String(c.desChance):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
+  { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=k&&(k.prefix||k.suffix)?c.kind:""; }      // (a Penumbra Ring, or a plain one)
   setOwnRunes(runes);
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   if(nextMode==="finish"&&c.startPrice&&!baseProblem(c.startPrice.amount,c.startPrice.unit)){ $("#startprice").value=String(c.startPrice.amount); $("#startunit").value=c.startPrice.unit; }
   $("#modsearch").value=""; applyFilter();
   const stored=c.importState||{}, meta=stored.meta||{};
   importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
-    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true};
+    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true,
+    unrevealed:Number.isInteger(meta.unrevealed)?meta.unrevealed:0,marks:Number.isInteger(meta.marks)?meta.marks:0,
+    quality:meta.quality&&typeof meta.quality.tag==="string"&&Number.isInteger(meta.quality.pct)?{tag:meta.quality.tag,pct:meta.quality.pct,name:String(meta.quality.name||meta.quality.tag).replace(/[^A-Za-z ]/g,"")}:null};
+  const side=x=>x==="prefix"||x==="suffix", line=x=>String(x||"a mod that the planner doesn't know").slice(0,300);
+  importOthers=nextMode==="finish"&&Array.isArray(stored.others)?stored.others.filter(o=>o&&side(o.type)).slice(0,8).map(o=>({line:line(o.line),type:o.type,fractured:o.fractured===true,crafted:o.crafted===true,des:o.des===true})):[];
+  importRead=(Array.isArray(stored.read)?stored.read:[]).filter(r=>r&&typeof r.line==="string").slice(0,16).map(r=>({line:line(r.line),side:side(r.side)?r.side:null,tier:Number.isInteger(r.tier)?r.tier:null,increased:Number.isInteger(r.increased)?r.increased:0,
+    fractured:r.fractured===true,crafted:r.crafted===true,desecrated:r.desecrated===true,unknown:r.unknown===true,...(r.kind==="unrevealed"||r.kind==="mark"?{kind:r.kind}:{}),
+    ...(r.old===true?{old:true}:r.other===true?{other:true}:{}),...(typeof r.now==="string"?{now:line(r.now)}:{})}));
   const b=BASES[c.base], known=id=>b.mods.some(m=>m.id===id);
   importIssues=(Array.isArray(stored.issues)?stored.issues:[]).map((issue,key)=>({key,line:String(issue.line||"Unresolved saved line"),
     candidates:(Array.isArray(issue.candidates)?issue.candidates:[]).filter(known),
-    flags:{crafted:issue.flags?.crafted===true,fractured:issue.flags?.fractured===true},
-    resolution:issue.resolution==="ignore"||known(issue.resolution)?issue.resolution:null}));
+    flags:{crafted:issue.flags?.crafted===true,fractured:issue.flags?.fractured===true,desecrated:issue.flags?.desecrated===true},side:side(issue.side)?issue.side:null,
+    resolution:issue.resolution==="ignore"||/^other:(prefix|suffix)$/.test(issue.resolution)||known(issue.resolution)?issue.resolution:null}));
   const seen=new Set();
   c.picks.forEach(p=>{
     const m=b.mods.find(m=>m.id===p.id);
@@ -1178,6 +1278,8 @@ out.addEventListener("click",e=>{
     $("#pricebook").style.display=""; $("#pricesearch").value=""; renderPriceRows();
     $("#pricebook").scrollIntoView({behavior:"smooth",block:"start"}); const box=$("#pricerows input"); if(box) box.focus({preventScroll:true});
   }
+  // (The price to start again with: another item like the starting one, or a fresh base.)
+  for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:"smooth",block:"center"}); box.focus({preventScroll:true}); }
 });
 // "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks
 // the plan that is shown. asked: what the last one came to.
@@ -1210,6 +1312,8 @@ out.addEventListener("click",e=>{
 function askFinish(source){
   const goal=lastPlanned.ctx.craft, item=readItem(source), {ids,sure}=readBases(item), role=id=>modcols.querySelector(`select.rolesel[data-id="${id}"]`), tier=id=>modcols.querySelector(`select.tiersel[data-id="${id}"]`);
   if(!applyCraft(Object.assign({},goal,{base:ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
+  // (Which base of its class the item is, a Penumbra Ring or a plain one, is the item's to say and not the old plan's.)
+  { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
   importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true}));
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
   modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
@@ -1230,19 +1334,20 @@ pricesReady=true; applyPrices();
 populateLeagues().then(()=>{ applyPrices(); if(window.poeapi) return getPrices(); });
 setInterval(applyPrices,60000);   // keeps the age shown honest while the app stays open
 
-// On launch, check the public version manifest and show a banner if a newer build exists.
-(async()=>{
-  if(!window.poeapi || !window.poeapi.checkUpdate) return;
-  try{
-    const u=await window.poeapi.checkUpdate();
-    if(u && u.update){
-      const bar=$("#updbar");
-      bar.innerHTML=`🆕 <b>Update available — v${u.version}</b>${u.notes?` · ${u.notes}`:""} <a id="updlink">Download →</a><span class="x" id="updx">✕</span>`;
-      bar.style.display="flex";
-      $("#updlink").onclick=()=>window.poeapi.openExternal(u.url||"");
-      $("#updx").onclick=()=>bar.style.display="none";
-    }
-  }catch(e){}
+// Updates: main.js downloads them by itself; this only says how far it is, and restarts when asked.
+(()=>{
+  if(!window.poeapi || !window.poeapi.onUpdate) return;
+  const bar=$("#updbar"); let hidden=null;
+  const show=u=>{
+    if(!u || u.state==="none" || !u.version || hidden===u.state+u.version) return;
+    const say={downloading:"Downloading version ",ready:"Version ",failed:"There is a new version: "}[u.state]; if(!say) return;
+    bar.textContent=""; const text=document.createElement("b"); text.textContent=say+u.version+(u.state==="downloading"?" …":u.state==="ready"?" is ready.":""); bar.append(text," ");
+    if(u.state!=="downloading"){ const a=document.createElement("a"); a.textContent=u.state==="ready"?"Restart and update":"Download it here"; a.onclick=()=>u.state==="ready"?window.poeapi.installUpdate():window.poeapi.openExternal(u.page); bar.append(a); }
+    const x=document.createElement("span"); x.className="x"; x.textContent="✕"; x.onclick=()=>{ hidden=u.state+u.version; bar.style.display="none"; }; bar.append(x);
+    bar.style.display="flex";
+  };
+  window.poeapi.onUpdate(show);
+  window.poeapi.checkUpdate().then(show).catch(()=>{}); setInterval(()=>window.poeapi.checkUpdate().then(show).catch(()=>{}),4*3600*1000);
 })();
 
 </script>

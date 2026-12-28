@@ -77,7 +77,7 @@ test('an essence above the item\'s level: planned, marked on its card, and gone 
   const card = cards.find(c => /Use Essence of the Body 9\.1 ex/.test(c));
   assert.match(card, /⚠ Not confirmed in game: that Essence of the Body works on an item whose level is too low for its mod\. One player saw a Greater Essence do that in patch 0\.5\. To plan without it, untick “Allow essences above my item's level”\./);
   assert.equal(cards.filter(c => /Not confirmed/.test(c)).length, 1, 'the Orb of Transmutation and the fresh base rest on nothing');
-  near(view.plan.expected, 9.639925925925926, 'the review document\'s worked example');
+  near(view.plan.expected, 9.633188405797101, 'the review document\'s worked example');
   const none = E.solverForPage(Object.assign(C, {essencesBelowLevel: false}), {trials: 0}); assert.equal(none.plan.ok, false);
 });
 
@@ -150,8 +150,8 @@ test('levels are told where another one needs another step, also when the plan d
 });
 
 test('the heading claims the cheapest plan only where that is proven; else the answer says why not, and how much could still be saved', () => {
-  const {V, view} = solved('Omen of Whittling'), say = plan => text(V.planViewHTML({...view, plan: {...view.plan, leftOut: [], ...plan}}, {startPrice: 5000, finish: true})), omen = more => ({searched: true, atBest: 87047, lines: 4, ...more}), OPEN = '⚠ Not proven to be the cheapest\\.', ex = view.plan.expected, starts = (said, words) => assert.match(said, new RegExp(`^Best plan found for this craft .*${OPEN} ${words}`));
-  const share = Math.ceil(100 * (1 - view.plan.least / ex)), most = `At most ${share}% could be saved: no plan costs less than 87,047 ex, by the planner's averages\\.`;
+  const {V, view} = solved('Omen of Whittling'), say = plan => text(V.planViewHTML({...view, plan: {...view.plan, leftOut: [], ...plan}}, {startPrice: 5000, finish: true})), omen = more => ({searched: true, atBest: 86889, lines: 4, ...more}), OPEN = '⚠ Not proven to be the cheapest\\.', ex = view.plan.expected, starts = (said, words) => assert.match(said, new RegExp(`^Best plan found for this craft .*${OPEN} ${words}`));
+  const share = Math.ceil(100 * (1 - view.plan.least / ex)), most = `At most ${share}% could be saved: no plan costs less than 86,889 ex, by the planner's averages\\.`;
   // The search was done, and a player still sees more than the planner notes.
   starts(say({}), `You can see more of the mod levels on your item than this plan goes by\\. ${most}`);
   assert.match(say({provenCheapest: true}), /^Cheapest plan for this craft .* Cheapest goes by the planner's averages\. You see the very mods on your item, so at times you can do a little better\./); assert.doesNotMatch(say({provenCheapest: true}).split('After every step')[0], /Not proven|could be saved/);
@@ -159,10 +159,10 @@ test('the heading claims the cheapest plan only where that is proven; else the a
   // Tools without a price: it is the cheapest with the others, and the line that names them stands right under the cost.
   assert.match(say({provenCheapest: true, leftOut: ['Omen of Light', 'Fracturing Orb']}), /^Cheapest plan with the tools that have a price [\d,]+ ex average cost, from the item you have Skipped because there's no price: Fracturing Orb and Omen of Light\. Add one under My prices to include it\./);
   // Ended by the player: the best that was in hand, and it says so first of all.
-  starts(say({stopped: true, converged: false, whittling: {searched: false, atBest: 87047, tooLarge: true}}), `You stopped the search before it was done\\. This is the best plan it had found\\. Omen of Whittling wasn't tried: the search had no time for it\\. ${most}`);
+  starts(say({stopped: true, converged: false, whittling: {searched: false, atBest: 86889, tooLarge: true}}), `You stopped the search before it was done\\. This is the best plan it had found\\. Omen of Whittling wasn't tried: the search had no time for it\\. ${most}`);
   starts(say({stopped: true, converged: false, marksPerItem: 0, runesDropped: true, least: null, whittling: null}), "You stopped the search before it was done\\. This is the best plan it had found\\. The search had no time for Forgemarks and runes\\. How much a better plan could save isn't known\\.");
   // No room for everything: what it did without.
-  starts(say({whittling: {searched: false, atBest: 87047, tooLarge: true}}), `Omen of Whittling wasn't tried: the search had no room for it\\. ${most}`);
+  starts(say({whittling: {searched: false, atBest: 86889, tooLarge: true}}), `Omen of Whittling wasn't tried: the search had no room for it\\. ${most}`);
   starts(say({whittling: omen({lines: 3, linesOf: 5})}), `For Omen of Whittling the plan only tells 3 of the 5 levels of your mods apart, so it uses the omen less than it could\\. ${most}`);
   starts(say({whittling: omen({without: ['Forgemarks', 'runes']})}), `With Omen of Whittling the search had no room for Forgemarks and runes\\. ${most}`);
   for (const [plan, name] of [[{marksPerItem: 0}, 'Forgemarks'], [{marksPerItem: 1}, 'a second Forgemark on the same item'], [{abyss: false}, 'Essence of the Abyss'], [{runesDropped: true}, 'runes']]) starts(say({...plan, least: null}), `The search had no room for ${name}\\. How much a better plan could save isn't known\\.`);
@@ -363,10 +363,10 @@ test('no plan for want of a price: the answer names it and offers the price boxe
   assert.match(text(said), /^Your picks need a rune They only fit on one item with a rune in it, and there's no price for Artificer's Orb and Serle's Triumph\. Type what they cost under My prices/); assert.match(said, /class="btn sm ghost typeprices"/);
   // Any other answer without a plan keeps the engine's words and names what had no price.
   const ring = baseNamed(E, 'Ring'), life = modNamed(ring, '+# to maximum Life'), none = E.solverForPage(craft(E, ring, {remove: [E.flatten(life, 4)], want: [E.flatten(life, 3)], level: 30, rarity: 'rare'}), {trials: 0});
-  assert.equal(none.plan.ok, false); assert.match(text(V.planNoneHTML(none)), /No plan: .*Skipped because there's no price: .*Sanguar Oil.*Type prices/);
+  assert.equal(none.plan.ok, false); assert.match(text(V.planNoneHTML(none)), /No plan that is sure to finish .*type what another item like yours costs.* Or a tool that was left out for want of a price would do it without: see below\. .*Skipped because there's no price: .*Sanguar Oil.*Type prices/);
   // On the page it stands alone: the tested strategies had no rune to work with. Without any other plan their table stays.
   const tested = {best: null, finals: [], tried: 1, minTrials: 100}; V.set(view, tested); assert.doesNotMatch(V.planAnswerHTML('', '', ''), /No reliable strategy found/); assert.match(V.planAnswerHTML('', '', ''), /Your picks need a rune/);
-  V.set(none, tested); assert.match(text(V.planAnswerHTML('', '', '')), /No plan: .*No reliable strategy found/);
+  V.set(none, tested); assert.match(text(V.planAnswerHTML('', '', '')), /No plan that is sure to finish .*No reliable strategy found/);
   // Too much for the search: said plainly, with what can be done.
   const big = (left, recipe) => V.planNoneHTML({plan: {ok: false, reason: 'search-limited', detail: 'positions', leftOut: left}, html: 'ENGINE'}, recipe), rest = "No plan: this craft is too big It can lead to more different items than the planner can keep track of\\. That doesn't mean your item can't be made\\. You can: Pick fewer mods, or lower tiers\\. Get the rest later: put the half-finished item under Finish My Item\\. Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks\\.";
   assert.match(text(big()), new RegExp(`^${rest}$`)); assert.match(text(big([], true)), new RegExp(`^${rest} Or use the recipe below\\. It was tested for this craft, but it can cost more than a plan would\\.$`)); assert.match(text(big(['Sanguar Oil'])), /Skipped because there's no price: Sanguar Oil\./); assert.doesNotMatch(big(), /ENGINE|longer|minute/);

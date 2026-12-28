@@ -93,3 +93,18 @@ test('the base: by class, by the kinds of defence, and for wands and staves by n
   const odd = V.readBases(V.readItem(REAL.wand.replace('Bone Wand', 'Unheard-of Wand'))); assert.equal(odd.sure, false); assert.equal(odd.ids.length, 6);
   assert.equal(names(V.readBases(V.readItem('Item Class: Helmets\nRarity: Rare\nA\nB\n--------\nArmour: 10\nEvasion Rating: 5\nEnergy Shield: 5\n--------\nItem Level: 80')).ids).length, 0, 'the planner has no helmet with all three');
 });
+
+test('two real items of patch 1.0.1 with quality: its kind and percentage, the modifiers it acts on by the text\'s own word, and what is no modifier of the item', () => {
+  const ring = V.readItem(REAL.ring), amulet = V.readItem(REAL.amulet), of = m => [m.side, m.tier, m.increased, m.fractured, m.crafted, m.desecrated];
+  assert.deepEqual(plain([ring.itemClass, ring.rarity, ring.itemLevel, ring.quality, amulet.itemClass, amulet.itemLevel, amulet.quality]), ['Rings', 'rare', 80, {tag: 'mana', pct: 20, name: 'Mana'}, 'Amulets', 81, {tag: 'caster', pct: 40, name: 'Caster'}]);
+  // The ring: quality acts on the two Mana modifiers, one of them crafted. Two fractured modifiers, a crafted and a desecrated one.
+  assert.deepEqual(plain(ring.mods.map(of)), [['prefix', 1, 0, true, false, false], ['prefix', 4, 20, false, false, false], ['prefix', 1, 20, false, true, false], ['suffix', 1, 0, true, false, false], ['suffix', 1, 0, false, false, false], ['suffix', 1, 0, false, false, true]]);
+  // The amulet: on the Spell Damage and on the fractured Spell Skills, not on "+20% to Maximum Quality" (fractured and crafted, "Unscalable Value").
+  assert.deepEqual(plain(amulet.mods.map(of)), [['prefix', 1, 0, true, true, false], ['prefix', 1, 0, false, false, false], ['prefix', 1, 40, false, false, false], ['suffix', 1, 40, true, false, false], ['suffix', 1, 0, false, false, true], ['suffix', 2, 0, false, false, false]]);
+  assert.deepEqual(plain(amulet.mods.map(m => m.text)), ['+20% to Maximum Quality', '19(16-19)% increased Rarity of Items found', '46(42-48)% increased Spell Damage', '+3 to Level of all Spell Skills', '17(15-18)% increased Rarity of Items found', '+40(36-40)% to Fire Resistance']);
+  // "{ Enhancement }" (an allocated notable) and the implicit are no modifiers of the item; neither item has a rune.
+  for (const item of [ring, amulet]) { assert.ok(!item.mods.some(m => /Allocates|increased Rarity of Items found$/.test(m.text) && m.side == null)); assert.equal(item.mods.length, 6); assert.deepEqual(plain(item.runes), []); assert.equal(item.told, true); }
+  assert.deepEqual(plain(names(V.readBases(ring).ids).concat(names(V.readBases(amulet).ids))), ['Ring', 'Amulet']);
+  // The numbers under quality are the roll without it, in the tier's own range: the ring's Mana is read as the tier that the game names.
+  const mana = V.readMatches(named('Ring'), ring.mods[1], true); assert.equal(mana.length, 1); assert.deepEqual(plain([mana[0].m.name, mana[0].tiers, mana[0].exact]), ['+# to maximum Mana', [3], true]);
+});

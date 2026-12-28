@@ -35,12 +35,23 @@
 // ---------- how many modifiers fit ----------
 // [glossary: Item Rarity] "Magic items can have up to 2 Modifiers - 1 Prefix and 1 Suffix. Rare items can have up
 // to 6 Modifiers - 3 Prefixes and 3 Suffixes." A Normal item has none. [players] A Rare jewel holds 2 and 2.
-// [glossary: Changes to Allowed Modifier Count] "+1 Suffix Modifier allowed" applies to the limit of the item's
-// rarity: 1 prefix and 2 suffixes when Magic, 3 and 4 when Rare.
+// [glossary: Changes to Allowed Modifier Count] "Changes to the number of Prefixes or Suffixes allowed on an item are applied
+// to the base limit imposed by the item's Rarity. For example: An item with +1 Suffix Modifier allowed can have 1 Prefix and 2
+// Suffixes when Magic, or 3 Prefixes and 4 Suffixes when Rare. An item with -1 Prefix Modifier allowed and -1 Suffix Modifier
+// allowed can have no Prefixes or Suffixes when Magic, and 2 Prefixes and 2 Suffixes when Rare"
+// [item] The bases that have such a line as a modifier of their own, with the numbers of the line: prefixes, suffixes. (A Penumbra
+// Ring: "+2 Prefix Modifiers allowed", "-2 Suffix Modifiers allowed"; the owner's ring is one.) Typed in from the texts of these
+// bases as Path of Building has them (v0.28.0); the planner's own list is made from the client's table.
+const ALLOWED = {
+  'Dusk Ring': [1, -1], 'Gloam Ring': [-1, 1], 'Penumbra Ring': [2, -2], 'Tenebrous Ring': [-2, 2],
+  'Dusk Amulet': [1, -1], 'Gloam Amulet': [-1, 1], 'Penumbra Amulet': [2, -2], 'Tenebrous Amulet': [-2, 2],
+  'Twisted Amulet': [-1, 0], 'Distorted Amulet': [0, -1], 'Lament Amulet': [-1, 0], 'Portent Amulet': [0, -1], 'Absent Amulet': [-1, -1],
+};
+// item.type: the name of the item's base where that is one of these; item.plusSuffix: 1 with the rune Serle's Triumph.
 function limits(item, rarity = item.rarity) {
-  const side = rarity === 'rare' ? (item.base.jewel ? 2 : 3) : rarity === 'magic' ? 1 : 0;
-  const plus = rarity === 'normal' ? 0 : (item.plusSuffix || 0);
-  return {prefix: side, suffix: side + plus};
+  if (rarity === 'normal') return {prefix: 0, suffix: 0};
+  const side = rarity === 'rare' ? (item.base.jewel ? 2 : 3) : 1, [prefixes, suffixes] = ALLOWED[item.type] || [0, 0];
+  return {prefix: Math.max(0, side + prefixes), suffix: Math.max(0, side + suffixes + (item.plusSuffix || 0))};
 }
 
 const craftedLimit = item => 1 + (item.plusCrafted || 0);
@@ -173,7 +184,9 @@ const rawOf = (item, m) => {
 // item of patch 1.0] It is shown as a Fractured Suffix Modifier, next to two other suffixes.
 // An Upgrading Forgemark is on a modifier that stays what it is ({mark: 'upgrading', side, keeps: {id, tier}}): its group
 // is still on the item.
-const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark);
+// A fourth one is a modifier of an item in the player's hand that nobody could name ({stranger: true, side, desecrated}): a line
+// of its text that is in no list. It holds a slot on its side; it is crafted, fractured or desecrated as the text says.
+const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark || m.stranger);
 const sideOf = (item, m) => unnamed(m) ? m.side : rawOf(item, m).type;
 // The level of a modifier is that of its tier. [client: EssenceMods, Mods] What an essence or alloy gives is, for a few of them, a modifier of its
 // own with the words and numbers of a tier that rolls and another level: Perfect Essence of Sorcery's +2 on a wand has level 72, the roll 35. On an
@@ -182,7 +195,7 @@ const levelOf = (item, m) => {
   if (unnamed(m)) return null; const raw = rawOf(item, m), giver = m.crafted ? (raw.ess || []).find(e => e.ti === m.tier) : undefined;
   return giver ? giver.lvl : raw.tiers[m.tier].ilvl;
 };
-const isDesecrated = (item, m) => m.mark ? false : unnamed(m) || !!rawOf(item, m).des;
+const isDesecrated = (item, m) => m.mark ? false : m.stranger ? !!m.desecrated : unnamed(m) || !!rawOf(item, m).des;
 const onSide = (item, side) => item.mods.filter(m => sideOf(item, m) === side);
 const groupsOn = item => item.mods.flatMap(m => m.keeps ? rawOf(item, m.keeps).groups || [] : unnamed(m) ? [] : rawOf(item, m).groups || []);
 // What an essence does on this base: the raw data lists, per modifier, the essences that give it and at which tier.

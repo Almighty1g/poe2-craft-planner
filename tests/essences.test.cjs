@@ -14,7 +14,7 @@ const {prng, pick, randomStart, contextOf} = require('./support/random-crafts.cj
 const {playedThrough, checkListedSteps, agreesWithPlan} = require('./support/solver-kit.cjs');
 const {MARKETS} = require('./support/markets.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
-const checker = require('./checker/rules.cjs');
+const checker = require('./checker/rules.cjs'), bridge = require('./checker/bridge.cjs');
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
@@ -612,7 +612,8 @@ test('its cost in closed form: Transmutation, start over when a Life modifier ca
   // fresh ring as well; one try in 1/(1-p) goes on to the essence.
   const weight = m => m.tiers.filter(t => t.ilvl <= 30).reduce((n, t) => n + t.weight, 0), pool = ring.mods.filter(m => !m.des).reduce((n, m) => n + weight(m), 0);
   const p = weight(life) / pool, orb = 0.4, base = 5, essence = 9.1;
-  assert.ok(Math.abs(p - 8 / 143) < 1e-12, `${weight(life)} of ${pool}`);
+  // (4,000 of 73,000. Before patch 1.0.1 it was 4,000 of 71,500: the four kinds of damage on a ring and Cast Speed weigh more since, Life Regeneration less.)
+  assert.ok(Math.abs(p - 4 / 73) < 1e-12, `${weight(life)} of ${pool}`);
   assert.ok(Math.abs(plan.expected - ((orb + p * base) / (1 - p) + essence)) < 1e-9, `${plan.expected}`);
   // The step is marked, and the note says what it rests on, for which essence.
   const step = plan.steps.find(s => s.kind === 'essence_upgrade');
@@ -699,4 +700,109 @@ test('on random crafts on items of low level, after a tier that only an essence 
   }
   t.diagnostic(`${tally.drawn} crafts drawn, ${tally.plans} plans checked, ${tally.upgrades} with an essence on a Magic item, ${tally.swaps} with one on a Rare item; without a plan: ${JSON.stringify(tally.reasons)}`);
   assert.equal(tally.plans, 14, JSON.stringify(tally));
+});
+
+// ---------- 7. what the client's table gives and Craft of Exile's file did not have ----------
+// (build_data.py, add_essences: the Lesser, normal and Greater Essence of Sorcery on wands, staves and foci; Essence of Hysteria on
+// gloves; every essence on Grasping Mail. tests/client-facts.test.cjs holds the data against the client's table.)
+const SORCERY = ['Lesser Essence of Sorcery', 'Essence of Sorcery', 'Greater Essence of Sorcery'], SPELL = '#% more Spell Damage', HYSTERIA = 'Essence of Hysteria';
+const plainly = x => JSON.parse(JSON.stringify(x));      // (lists made in the engine's own realm are no lists of this one to assert)
+const fresh = (E, base, want, opts) => Object.assign(E.planContext(base, [], [], want, (opts && opts.level) || 82, 'normal', 'custom', {basePrice: 1, leftovers: true, ...opts}), {league: 'challenge'});
+
+test('Essence of Sorcery on a wand: each grade gives the spell damage prefix at its own tier, and a plan takes the grade that is good enough instead of rolling', () => {
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Greater Essence of Sorcery': 6, 'Essence of Sorcery': 3, 'Lesser Essence of Sorcery': 1});
+  const wand = baseNamed(E, 'Wand'), spell = wand.mods.find(m => m.name === SPELL && !m.des);
+  assert.deepEqual(SORCERY.map(n => { const e = spell.ess.find(x => x.n === n); return [e.ti, e.lvl, e.kind, e.alt, spell.tiers[e.ti].val]; }), [[6, 8, 'u', false, '24–26% more Spell Damage'], [4, 33, 'u', false, '32–36% more Spell Damage'], [2, 60, 'u', false, '42–46% more Spell Damage']]);
+  assert.deepEqual([1, 2, 3, 4, 6].map(ti => E.flatten(spell, ti).essence), [null, 'Greater Essence of Sorcery', 'Greater Essence of Sorcery', 'Essence of Sorcery', 'Lesser Essence of Sorcery']);
+  // "42–46% more Spell Damage or better" on a fresh wand: Transmutation, then the Greater essence. In closed form, from the raw weights:
+  // hit is the chance that the orb gives the prefix at a tier that is good enough already, low that it gives a lower tier (in the
+  // essence's way: start over); else the essence. cost = orb + low x (base + cost) + (1 - hit - low) x essence.
+  const C = fresh(E, wand, [E.flatten(spell, 2)]), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason);
+  assert.deepEqual([...plan.tools].sort(), ['Greater Essence of Sorcery', 'Orb of Transmutation', 'a fresh base'].sort()); assert.equal(plan.provenCheapest, true);
+  const weight = (m, from = 0, to = m.tiers.length) => m.tiers.slice(from, to).reduce((n, t) => n + t.weight, 0), pool = wand.mods.filter(m => !m.des).reduce((n, m) => n + weight(m), 0);
+  const hit = weight(spell, 0, 3) / pool, low = weight(spell, 3) / pool, orb = E.PRICES.byName['Orb of Transmutation'], closed = (orb + low * 1 + (1 - hit - low) * 6) / (1 - low);
+  assert.ok(Math.abs(plan.expected - closed) < 1e-9, `${plan.expected} against ${closed}`);
+  const sim = E.solverSimulate(C, plan.solution, 3000, 5 + SHIFT, GUARD); assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
+  const policy = E.solverPolicy(C, plan.solution), rng = E.mulberry(6); let crafted = 0;
+  for (let i = 0; i < 60; i++) { const done = E.simTrial(C, policy, rng, {maxActions: 5000}); assert.equal(done.status, 'completed'); const m = done.terminalState.mods.find(x => x.id === spell.id); assert.ok(m.ti <= 2); if (m.crafted) { crafted++; assert.equal(m.ti, 2); } }
+  assert.ok(crafted > 40, `${crafted} of 60 finished with the essence`);
+  // A lower tier is asked of the cheaper grade, and the tier above the Greater one's of no essence.
+  assert.deepEqual([...E.solvePlan(fresh(E, wand, [E.flatten(spell, 4)])).tools].sort(), ['Essence of Sorcery', 'Orb of Transmutation', 'a fresh base'].sort());
+  assert.ok(!E.solvePlan(fresh(E, wand, [E.flatten(spell, 1)])).tools.some(n => /Sorcery/.test(n)));
+  // Without a price for the three the plan has to roll for the tier, at more than ten times the cost, and the answer names them.
+  const N = createEngine(); setPrices(N, {...MARKETS.LIVE_LIKE}); for (const n of SORCERY) { delete N.PRICES.byName[n]; delete N.PRICES.meta[n]; } const wandN = baseNamed(N, 'Wand'), rolled = N.solvePlan(fresh(N, wandN, [N.flatten(wandN.mods.find(m => m.name === SPELL && !m.des), 2)]));
+  assert.ok(rolled.ok && rolled.expected > 10 * plan.expected, `${rolled.expected}`); assert.deepEqual(plainly(rolled.leftOut.filter(n => /Sorcery/.test(n)).sort()), [...SORCERY].sort());
+  // On a staff and on a focus the same three, with their own numbers.
+  const staff = baseNamed(E, 'Staff'), focus = baseNamed(E, 'Focus'), given = base => { const m = base.mods.find(x => x.name === SPELL && !x.des); return SORCERY.map(n => m.tiers[m.ess.find(e => e.n === n).ti].val.split('%')[0]); };
+  assert.deepEqual([given(staff), given(focus)], [['38–43', '51–57', '67–76'], ['13–15', '16–17', '18–19']]);
+  assert.deepEqual([...E.solvePlan(fresh(E, focus, [E.flatten(focus.mods.find(m => m.name === SPELL && !m.des), 1)])).tools].sort(), ['Greater Essence of Sorcery', 'Orb of Transmutation', 'a fresh base'].sort());
+});
+
+test('Essence of Hysteria on gloves: a suffix that gloves cannot roll, on all six kinds; the plan swaps it in on a Rare item, and the checker reads the step the same way', () => {
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [HYSTERIA]: 6, [DEXTRAL]: 2});
+  const all = Object.values(E.BASES).filter(b => /^Gloves/.test(b.name)), own = b => b.mods.filter(m => (m.ess || []).some(e => e.n === HYSTERIA)); assert.equal(all.length, 6);
+  for (const b of all) { const [m, more] = own(b); assert.equal(more, undefined, b.name);
+    assert.deepEqual([m.name, m.type, m.essOnly, [...m.groups], [...m.tags], m.tiers.length, m.tiers[0].val, m.tiers[0].ilvl, m.tiers[0].weight, {...m.ess[0]}], ['#% increased Critical Damage Bonus', 'suffix', true, ['CriticalStrikeMultiplier'], ['damage', 'critical'], 1, '25–29% increased Critical Damage Bonus', 45, 0, {n: HYSTERIA, lvl: 45, kind: 'r', alt: false, ti: 0}], b.name);
+    assert.ok(!b.mods.some(x => x !== m && x.groups.includes('CriticalStrikeMultiplier')), `${b.name} rolls no modifier of that family`); }
+  const gloves = baseNamed(E, 'Gloves (STR)'), [crit] = own(gloves), C = fresh(E, gloves, [E.flatten(crit, 0)]), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason);
+  assert.ok(plan.tools.includes(HYSTERIA) && plan.provenCheapest, plan.tools.join()); assert.equal(E.targetRollable(C, C.targets[0]), false); assert.equal(E.targetReachable(C, C.targets[0]), true);
+  const sim = E.solverSimulate(C, plan.solution, 2000, 9 + SHIFT, GUARD); assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
+  // The step on a Rare pair of gloves with two suffixes: one of them goes, at even chances, and the new one is the crafted modifier.
+  const suffixes = gloves.mods.filter(m => !m.des && !m.essOnly && m.type === 'suffix').filter((m, i, list) => !list.slice(0, i).some(x => x.groups.some(g => m.groups.includes(g)))).slice(0, 2), prefix = gloves.mods.find(m => !m.des && !m.essOnly && m.type === 'prefix');
+  const st = item('rare', [prefix, ...suffixes].map(m => E.sMod(m, m.tiers.length - 1))), step = stepFor(E, C, HYSTERIA, 'suffix'), outs = E.craftOutcomes(C, st, step);
+  assert.ok(step && Math.abs(total(outs) - 1) < 1e-12); assert.deepEqual(plainly(outs.map(o => [o.p, o.removed.type, o.added.id, o.added.crafted])), [0, 1].map(() => [0.5, 'suffix', crit.id, true]));
+  // The independent checker, from the same modifier data: the same results at the same chances, with the omen and without.
+  // (The swap as the rules have it, a.random: the planner's own "only when it is certain" is no rule of the game.)
+  const swaps = E.craftMenu(C).filter(x => x.kind === 'essence_replace' && x.essence === HYSTERIA && x.random); assert.ok(swaps.length >= 2);
+  for (const a of swaps) { const c = bridge.compareAction(E, C, st, a); assert.ok(c.agree, JSON.stringify(c)); }
+});
+
+test('Grasping Mail is a body armour to the essences: what they give body armours they give it, but for Essence of Enhancement, which has no modifier for its three defences', () => {
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Greater Essence of the Body': 6});
+  const mail = baseNamed(E, 'Grasping Mail'), named = n => mail.mods.find(m => m.name === n && !m.des), life = named('+# to maximum Life'), all = named('#% increased Armour, Evasion and Energy Shield');
+  assert.deepEqual(plainly(life.ess.map(e => [e.n, life.tiers[e.ti].val, e.lvl]).sort()), [['Essence of the Body', '+100–119 to maximum Life', 46], ['Greater Essence of the Body', '+120–139 to maximum Life', 54], ['Lesser Essence of the Body', '+30–39 to maximum Life', 16]]);
+  // The modifier of the three defences rolls on it at the very tier that Essence of Enhancement gives other armour, and yet no essence
+  // is noted on it: the client's six modifiers are for armour with one or two defences.
+  assert.equal(all.ess, undefined); assert.ok(all.tiers.some(t => t.ilvl === 46 && t.val === '56–67% increased Armour, Evasion and Energy Shield'));
+  assert.ok(!E.craftMenu(fresh(E, mail, [E.flatten(all, 0)])).some(a => /Enhancement/.test(a.essence || '')));
+  const other = baseNamed(E, 'Body Armour (STR/DEX)'); assert.ok(other.mods.some(m => (m.ess || []).some(e => e.n === 'Essence of Enhancement')));
+  // One of three attributes, as on every base that rolls all three: noted, and no step that a plan can count on.
+  for (const n of ['+# to Strength', '+# to Dexterity', '+# to Intelligence']) { const m = named(n); assert.deepEqual(plainly(m.ess.map(e => [e.n, e.alt, e.kind]).sort()), [['Essence of the Infinite', true, 'u'], ['Greater Essence of the Infinite', true, 'u'], ['Lesser Essence of the Infinite', true, 'u']]); assert.equal(E.flatten(m, 4).essence, null); }
+  // What only an essence or alloy gives it is what the other body armours have, word for word.
+  const only = b => b.mods.filter(m => m.essOnly).map(m => `${m.type} ${m.name} ${m.tiers.map(t => `${t.val}@${t.ilvl}`).join()} ${m.ess.map(e => `${e.n}/${e.kind}/${e.alt}`).join()}`).sort();
+  assert.deepEqual(plainly(only(mail)), plainly(only(other).filter(x => only(baseNamed(E, 'Body Armour (INT)')).includes(x)))); assert.equal(only(mail).length, 9);
+  // A plan: Life of 120 or more by the Greater essence.
+  const C = fresh(E, mail, [E.flatten(life, life.ess.find(e => /^Greater/.test(e.n)).ti)]), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason); assert.ok(plan.tools.includes('Greater Essence of the Body'), plan.tools.join());
+  const sim = E.solverSimulate(C, plan.solution, 2000, 11 + SHIFT, GUARD); assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
+});
+
+// ---------- 8. two fractured modifiers on one item ----------
+test('two fractured modifiers, as on the owner\'s amulets: the Fracturing Orb or a Forgemark first, then Essence of the Breach; the other order is refused', () => {
+  // REAL.amulet (tests/support/item-text.cjs): a fractured "+3 to Level of all Spell Skills" beside the fractured and crafted "+20% to Maximum
+  // Quality" of Essence of the Breach. The orb takes no item that has a fractured modifier, so the essence came second.
+  const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Fracturing Orb': 20, [BREACH]: 6});
+  const amulet = baseNamed(E, 'Amulet'), named = (n, side) => amulet.mods.find(m => m.name === n && !m.des && !m.essOnly && (!side || m.type === side));
+  const spell = named('+# to Level of all Spell Skills'), damage = named('#% increased Spell Damage'), rarity = named('#% increased Rarity of Items found', 'prefix'), fire = named('+#% to Fire Resistance'), quality = amulet.mods.find(m => m.name === QUALITY && m.essOnly);
+  const C = fresh(E, amulet, [E.flatten(spell, 0), Object.assign(E.flatten(quality, 0), {must: true}), E.flatten(damage, 0)], {level: 81, basePrice: 10});
+  const menu = E.craftMenu(C), orb = menu.find(a => a.kind === 'fracture'), swaps = menu.filter(a => a.kind === 'essence_replace' && a.random && a.essence === BREACH); assert.ok(orb && swaps.length === 3);
+  const agrees = (st, a) => { const c = bridge.compareAction(E, C, st, a); assert.ok(c.agree, JSON.stringify(c)); return c; };
+  // 1. The orb on a Rare amulet with four modifiers: any of them, at a quarter each.
+  const four = item('rare', [E.sMod(spell, 0), E.sMod(damage, 2), E.sMod(rarity, 0), E.sMod(fire, 1)]);
+  assert.equal(E.craftRefusal(C, four, orb), null); assert.deepEqual(plainly(E.craftOutcomes(C, four, orb).map(o => [o.p, o.fractured.id]).sort()), plainly([spell, damage, rarity, fire].map(m => [0.25, m.id]).sort())); agrees(four, orb);
+  // 2. Then the essence: one of the three that are not fractured goes, and its own modifier comes, crafted and fractured.
+  const locked = item('rare', [E.sMod(spell, 0, {fractured: true}), E.sMod(damage, 2), E.sMod(rarity, 0), E.sMod(fire, 1)]);
+  for (const a of swaps) { assert.equal(E.craftRefusal(C, locked, a), null, a.side); const outs = E.craftOutcomes(C, locked, a); assert.ok(Math.abs(total(outs) - 1) < 1e-12);
+    assert.ok(outs.every(o => o.removed.id !== spell.id && o.added.id === quality.id && o.added.crafted && o.added.fractured), a.side); agrees(locked, a); }
+  assert.equal(E.craftOutcomes(C, locked, swaps.find(a => a.side === 'any')).length, 3);
+  // 3. The amulet with both is an item that the rules allow, and nothing takes either modifier off it again.
+  const both = item('rare', [E.sMod(spell, 0, {fractured: true}), E.sMod(quality, 0, {crafted: true, fractured: true}), E.sMod(rarity, 0), E.sMod(fire, 1)]);
+  assert.equal(E.simStateError(both, C.cap), null); assert.deepEqual(checker.problems(bridge.itemOf(E, C, both)), []);
+  for (const a of menu.filter(x => x.kind === 'annul' || x.kind === 'chaos')) if (!E.craftRefusal(C, both, a)) assert.ok(E.craftOutcomes(C, both, a).every(o => !o.removed.fractured), JSON.stringify(a.ledger));
+  // 4. The other order does not exist: the orb refuses an item with a fractured modifier, and the essence's is one.
+  const essenceFirst = item('rare', [E.sMod(spell, 0), E.sMod(quality, 0, {crafted: true, fractured: true}), E.sMod(rarity, 0), E.sMod(fire, 1), E.sMod(damage, 2)]);
+  assert.equal(E.craftRefusal(C, essenceFirst, orb), 'ineligible_fracture'); assert.equal(agrees(essenceFirst, orb).rule, 'already-fractured'); assert.equal(E.craftRefusal(C, both, orb), 'ineligible_fracture');
+  // 5. A Forgemark does what the orb does, on a modifier of the player's choice: before the essence it can be put on, after it no more.
+  const marks = st => E.craftMarkActions(C, st).filter(a => a.modId === spell.id && a.grade === 'greater'); assert.equal(marks(four).length, 1);
+  assert.equal(E.craftRefusal(C, four, marks(four)[0]), null); agrees(four, marks(four)[0]);
+  assert.ok(E.craftRefusal(C, essenceFirst, marks(essenceFirst)[0]), 'no mark beside a fractured modifier'); agrees(essenceFirst, marks(essenceFirst)[0]);
 });

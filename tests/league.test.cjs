@@ -29,7 +29,7 @@ test('league kind: permanent leagues are standard, everything else is challenge'
 
 test('the Standard-only items of the client list are unavailable in challenge leagues and available in Standard', () => {
   const E = createEngine();
-  // 14 exchange rows in client 1.0.0.5.3 (9 in 1.0.0.3.3); tests/client-facts.test.cjs pins the names.
+  // 14 exchange rows in client 1.0.1.2.2, as in 1.0.0.5.3 (9 in 1.0.0.3.3); tests/client-facts.test.cjs pins the names.
   assert.equal(E.STANDARD_ONLY_NAMES.size, E.CLIENT_FACTS.standardOnly.length);
   assert.equal(E.STANDARD_ONLY_NAMES.size, 14);
   // Modelled omens that the client flags Standard-only must keep matching names, or the gate silently lapses.

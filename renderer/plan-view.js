@@ -91,7 +91,8 @@ function planDraw(M,s,step,st,seen,goes,id){
 // each; on, the one that a Forgemark goes on.
 function planStepFor(kept,item){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
-  const real=item.mods.map((x,k)=>x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
+  // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
+  const real=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
   // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
   const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   // (A rune that the plan takes to be in every item is no news to it.)
@@ -109,17 +110,24 @@ function planStepFor(kept,item){
   // plan takes without its quality and says so (counted: false): what a step leaves of quality is not documented, which is why the plan's
   // own catalysts come last.
   const byValue=m=>m.unrevealed||m.mark?null:M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number");
-  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, told=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
+  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
   if(q && !x.done){
-    const has=(m,t)=>{ const r=raw({id:m.id,side:m.type}); return withQuality(tierFloor(r,m.ti),(r.tags||[]).includes(q.tag)?q.pct:0)>=t.flat.minValue; };
+    // (How much the quality acts on a modifier: what the item's own text says of it, "— 20% Increased", where it says so of any; else by the
+    // modifier's kind in the planner's list.)
+    const told=item.mods.some(o=>o.increased>0), acts=m=>{ const k=x.st.mods.indexOf(m), o=item.mods[k]; return told?(o&&o.increased)||0:(raw({id:m.id,side:m.type}).tags||[]).includes(q.tag)?q.pct:0; };
+    const has=(m,t)=>withQuality(tierFloor(raw({id:m.id,side:m.type}),m.ti),acts(m))>=t.flat.minValue;
     // (One that has the value of itself at a better tier stands as that tier; one that no tier has without quality counts as the plan's own
     // catalysts would make it count, and only where every such modifier on the item has its value.)
     const as=x.st.mods.map(m=>{ const t=byValue(m); return t && t.strict>=0 && m.ti>t.strict && has(m,t)?sMod(raw({id:m.id,side:m.type}),t.strict,{crafted:!!m.crafted,fractured:!!m.fractured}):m; });
     const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null);
-    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...told(true)};
+    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
   }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
-  const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null; if(!own || step.kind==="mark"&&!on) return {outside:"unknown",position};
+  // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
+  // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
+  const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null;
+  const stranger=real.findIndex(m=>m.unknown && String(m.id).indexOf(UNKNOWN_MOD)===0 && !m.crafted && !m.des && (m.fractured?!M.leftovers:!M.btypes.some(b=>b.flag==="x" && b.side===m.type)));
+  if(!own || step.kind==="mark"&&!on) return stranger>=0?{outside:"stranger",by:stranger,position}:{outside:"unknown",position};
   const off=exact||x.dead?[]:odd.map(by=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([real[by]],t)))})).filter(o=>o.blocks.length);
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
   const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
@@ -128,7 +136,7 @@ function planStepFor(kept,item){
   return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),
     ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
     // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
-    ...(q?{quality:Object.assign(told(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
+    ...(q?{quality:Object.assign(says(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
 }
 const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
 const pvBig=x=>x[0].toUpperCase()+x.slice(1);
@@ -155,6 +163,8 @@ function pvExtras(p,named,short){
   for(const side of ["prefix","suffix"]){
     const o=p.others[side], kinds=["crafted","desecrated","fractured"].filter(k=>o[k]), n=o.plain+kinds.reduce((sum,k)=>sum+o[k],0);
     if(n) out.push(`${n} other ${side}${n>1?"es":""}${kinds.length?` (${n===1?kinds[0]:pvJoin(kinds.map(k=>o[k]+" "+k))})`:""}`);
+    // (One that the planner doesn't know and that can go. A fractured, crafted or desecrated one is among the others above.)
+    if(o.unknown) out.push(o.unknown>1?`${o.unknown} ${side}es that the planner doesn't know`:`1 ${side} that the planner doesn't know`);
   }
   return out.length?pvJoin(out):"nothing else";
 }
@@ -344,7 +354,8 @@ const PV_UNSURE={
   before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence.")
     +(c.position.unrevealedWanted===false?" If the game doesn't allow it, reveal the mod first: that costs nothing.":""),
   whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
-  catalyst_quality:c=>`that each 1% of quality makes the mod's value 1% larger, rounded down, and how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. Guides say so; the game's texts don't. Check the value on the item when you are done.`,
+  patch_weight:()=>"how often a mod you want comes now: patch 1.0.1 changed that, its notes give only a percentage, and the planner changed the weight by that much.",
+  catalyst_quality:c=>`how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. The plan counts one for each 1%; guides say a catalyst adds 1 to 2%, so you may need fewer.`,
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
 // What can come out of the step on a card of one item, likeliest first. Results that read the same are told once, with their
@@ -472,6 +483,11 @@ function planNoneHTML(view,recipe){
     +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
   if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item).")+"</div>";
   if(plan.reason==="stopped") return box("Stopped before there was a plan","The search hadn't found one yet. Press Generate to start it again.")+below+"</div>";
+  // No plan is sure to finish, because a step can take a mod that can't be put back, and nothing says what starting again costs.
+  if(plan.reason==="no-certain-plan" && (plan.detail==="needs_a_start_price" || plan.detail==="needs_a_base_price")){ const item=plan.detail==="needs_a_start_price";
+    return box("No plan that is sure to finish",`Every way to do this can ${item?"take a mod off your item that can't be put back":"end on an item that can't be finished"}, and then the craft is stuck. `
+      +`The planner needs to know what it costs to start again: type what ${item?"another item like yours":"a fresh base"} costs${item?", under “Another one like it costs” above your mods":", under “A new base costs” in the price bar"}. It will then plan with buying ${item?"another one":"a new base"} when a step goes wrong.${left.length?" Or a tool that was left out for want of a price would do it without: see below.":""}`)
+      +`<p><button class="btn sm ghost ${item?"typestart":"typebase"}" type="button">✏️ Type that price</button></p>${pvSkipped(left)}</div>`; }
   if(plan.reason==="search-limited"){
     const ways=[...(plan.detail==="memory"?["Close other programs and try again."]:[]),"Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks."];
     return box("No plan: this craft is too big",`It can lead to more different items than ${plan.detail==="memory"?"this PC has free memory for":"the planner can keep track of"}. That doesn't mean your item can't be made. You can:`)

@@ -20,17 +20,21 @@ function readItem(text){
   const raw=String(text).replace(/[\u200b\ufeff]/g,"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean), has=re=>raw.some(l=>re.test(l)), told=has(/^\{.*\b(?:Prefix|Suffix) Modifier\b.*\}$/);
   const head=re=>{ const l=raw.find(l=>re.test(l)); return l?l.replace(re,"").trim():null; }, ruled=l=>/^[-─]+$/.test(l), level=head(/^Item Level:\s*(?=\d)/i), top=raw.findIndex(ruled), first=raw.findIndex(l=>/^Rarity:/i.test(l));
   // Full item headers come before the item level. A fragment without them is taken as modifier lines.
-  const at=raw.findIndex(l=>/^Item Level:\s*\d/i.test(l)), from=at>=0?at+1:first>=0?first+3:0, mods=[], runes=[]; let open=null;
+  const at=raw.findIndex(l=>/^Item Level:\s*\d/i.test(l)), from=at>=0?at+1:first>=0?first+3:0, mods=[], runes=[], allowed={}; let open=null;
   for(const line of raw.slice(from)){
     const brace=/^\{\s*(.*?)\s*\}$/.exec(line);
     if(ruled(line)){ open=null; continue; }
     if(brace){
       const words=brace[1].split(" — ")[0], side=(/\b(Prefix|Suffix) Modifier\b/.exec(words)||[])[1], kind=words.split(/\b(?:Prefix|Suffix) Modifier\b/)[0];
-      open=side?{lines:[],side:side.toLowerCase(),tier:+(/\bTier: (\d+)/.exec(words)||[])[1]||null,crafted:/\bCrafted\b/.test(kind),fractured:/\bFractured\b/.test(kind),desecrated:/\bDesecrated\b/.test(kind)}:{skip:true}; if(side) mods.push(open); continue;
+      // (" — 20% Increased" at the end: the item's quality acts on this modifier, by that much. The numbers under it are the roll without it.)
+      open=side?{lines:[],side:side.toLowerCase(),tier:+(/\bTier: (\d+)/.exec(words)||[])[1]||null,crafted:/\bCrafted\b/.test(kind),fractured:/\bFractured\b/.test(kind),desecrated:/\bDesecrated\b/.test(kind),
+        increased:+(/ — (\d{1,3})% Increased$/.exec(brace[1])||[])[1]||0}:{skip:true,implicit:/^Implicit Modifier\b/.test(words)}; if(side) mods.push(open); continue;
     }
     let bare=line.replace(/\s+— Unscalable Value$/,""), note; const flags={};
     while((note=/\s*\((fractured|crafted|desecrated|implicit|rune|enchant)\)\s*$/i.exec(bare))){ flags[note[1].toLowerCase()]=true; bare=bare.slice(0,note.index).trim(); }
     if(flags.rune) runes.push(...Object.keys(RUNE_LINES).filter(r=>RUNE_LINES[r].test(bare)));
+    // (The base's own line that it holds another number of modifiers: "+2 Prefix Modifiers allowed". A rune's line of that kind is not the base's.)
+    const more=!flags.rune && (flags.implicit || open&&open.implicit)?/^([+-]\d+) (Prefix|Suffix) Modifiers? allowed$/i.exec(bare):null; if(more) allowed[more[2].toLowerCase()]=(allowed[more[2].toLowerCase()]||0)+parseInt(more[1],10);
     if(open&&open.skip || /^\(.*\)$/.test(bare) || READ_META.test(bare) || flags.implicit||flags.rune||flags.enchant) continue;
     const hidden=(/^Desecrated (Prefix|Suffix)$/i.exec(bare)||[])[1], mark=READ_GRADE.exec(bare), odd=hidden?{unrevealed:true,desecrated:true}:mark?{mark:(mark[1]||"plain").trim().toLowerCase()}:null;
     // (These two may come without a line in braces of their own.)
@@ -41,7 +45,7 @@ function readItem(text){
   for(const m of mods){ if(!m.lines.length && m.desecrated) m.unrevealed=true; m.text=m.lines.join(" / "); }
   const defence=[["STR",/^Armour:/i],["DEX",/^Evasion Rating:/i],["INT",/^Energy Shield:/i]].filter(([,re])=>has(re)).map(([a])=>a).join("/");
   const q=/^Quality \(([a-z]+) Modifiers\):\s*\+?(\d{1,3})%/i.exec(raw.find(l=>/^Quality \(/i.test(l))||""), kind=q&&READ_QUALITY[q[1].toLowerCase()];
-  return {itemClass:head(/^Item Class:\s*/i),rarity:first<0?null:raw[first].replace(/^Rarity:\s*/i,"").toLowerCase(),names:first<0?[]:raw.slice(first+1,top<first?first+3:top),itemLevel:level==null?null:parseInt(level,10),defence,told,mods,runes,
+  return {itemClass:head(/^Item Class:\s*/i),rarity:first<0?null:raw[first].replace(/^Rarity:\s*/i,"").toLowerCase(),names:first<0?[]:raw.slice(first+1,top<first?first+3:top),itemLevel:level==null?null:parseInt(level,10),defence,told,mods,runes,allowed:Object.keys(allowed).length?allowed:null,
     quality:kind&&+q[2]>0?{tag:kind,pct:+q[2],name:q[1][0].toUpperCase()+q[1].slice(1).toLowerCase()}:null,      // (null: none, or of a kind that is not known)
     corrupted:has(/^(?:Twice )?Corrupted$/i),sanctified:has(/^Sanctified$/i),mirrored:has(/^Mirrored$/i),unidentified:has(/^Unidentified$/i)};
 }
@@ -72,11 +76,16 @@ function readMatches(base,entry,told){
     if(entry.side && m.type!==entry.side) continue;
     const t=texts.find(t=>t.words===readVal(m.name).words || t.words===readVal(m.tiers[0].val).words); if(!t) continue;
     const fits=test=>m.tiers.map((x,i)=>i).filter(i=>{ const r=readVal(m.tiers[i].val).nums; return r.length===t.nums.length && t.nums.every((n,k)=>test(n,r[k])); }), within=(n,r)=>n.v>=r.lo&&n.v<=r.hi;
-    let tiers=told?fits((n,r)=>n.lo===r.lo&&n.hi===r.hi):fits(within); const exact=told&&tiers.length>0;
-    // The game's range is not in the list: the tier it names, where the roll fits that one; else every tier the roll fits.
+    let tiers=told?fits((n,r)=>n.lo===r.lo&&n.hi===r.hi):fits(within), exact=told&&tiers.length>0, old=false;
+    // The range that the tier had before a patch (tier.was: patch 1.0.1 raised some, and "existing items can be updated by using a
+    // Divine Orb", so an item that was not updated still shows it). Such an item is of that tier.
+    if(told && !tiers.length){ const before=m.tiers.map((x,i)=>i).filter(i=>{ const r=m.tiers[i].was?readVal(m.tiers[i].was).nums:[]; return r.length===t.nums.length && r.length>0 && t.nums.every((n,k)=>n.lo===r[k].lo&&n.hi===r[k].hi); });
+      if(before.length){ tiers=before; exact=true; old=true; } }
+    // The game's range is not in the list: the tier it names, where the roll fits that one; else every tier the roll fits. (exact: false
+    // then, and whoever shows the item says that the game has other numbers than the planner.)
     if(!tiers.length && told){ const near=fits(within); tiers=near.includes(entry.tier-1)?[entry.tier-1]:near; }
     if(tiers.length>1 && entry.tier && tiers.includes(entry.tier-1)) tiers=[entry.tier-1];
-    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[],fits:tiers.length>0,exact});
+    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[],fits:tiers.length>0,exact,...(old?{old:true}:{})});
   }
   const made=m=>(m.ess||[]).length>0, close=found.some(x=>x.fits)?found.filter(x=>x.fits):found;
   const kind=close.filter(told?({m})=>!!m.des===entry.desecrated && (entry.crafted?made(m):!m.essOnly):({m})=>(!entry.desecrated||m.des) && (!entry.crafted||made(m)));
@@ -94,6 +103,13 @@ const READ_CLASS={Warstaff:"Quarterstaves",Staff:"Staves",Focus:"Foci",Gloves:"G
 // Wands and staves that roll spell modifiers of one kind only, by the name of the base. The others roll all of them.
 const READ_KIND={Chaos:["Withered Wand","Primordial Wand","Rending Staff"],Physical:["Bone Wand","Offering Wand","Druidic Staff","Reaping Staff"],Fire:["Volatile Wand","Searing Wand","Ashen Staff","Pyrophyte Staff"],Ice:["Frigid Wand","Gelid Staff","Icicle Staff"],Lightning:["Galvanic Wand","Voltaic Staff","Paralysing Staff"],
   "":["Attuned Wand","Siphoning Wand","Acrid Wand","Torture Wand","Critical Wand","Dueling Wand","Chiming Staff","Roaring Staff","Sanctified Staff","Dark Staff","Ravenous Staff"]};
+// The item's base where that is one that holds another number of modifiers than its class, or more quality (craft-engine.js, baseType;
+// CLIENT_FACTS.baseTypes): its name, as it stands in the item's name lines ("Dragon Knuckle / Penumbra Ring", or within the name of a
+// Magic item). null: a plain base.
+function readBaseType(item){
+  const name=item.names.join(" "), all=CLIENT_FACTS.baseTypes||{};
+  return Object.keys(all).filter(n=>all[n].class===item.itemClass && name.includes(n)).sort((a,b)=>b.length-a.length)[0]||null;
+}
 // The ids of the planner's bases that this item can be: one, none, or several where the text does not tell (sure: false).
 function readBases(item){
   const name=item.names.join(" "), kinds=Object.keys(READ_KIND).filter(k=>READ_KIND[k].some(n=>name.includes(n))), sure=!/^(Wands|Staves)$/.test(item.itemClass)||kinds.length>0;

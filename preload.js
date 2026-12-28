@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("poeapi", {
   appVersion: () => ipcRenderer.invoke("app-version"),
   memory: () => ipcRenderer.invoke("memory"),
   checkUpdate: () => ipcRenderer.invoke("check-update"),
+  installUpdate: () => ipcRenderer.invoke("install-update"),
+  onUpdate: (tell) => ipcRenderer.on("update-state", (_e, state) => tell(state)),
   openExternal: (url) => ipcRenderer.invoke("open-external", url)
 });
 

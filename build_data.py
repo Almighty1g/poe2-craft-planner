@@ -20,8 +20,9 @@ from renderer/client-facts.js (side and family of each outcome, from the game
 client) and is matched to the jewel's own modifiers here.
 
 What only an essence or alloy gives is held against the same facts (fix_essences):
-Craft of Exile's file has a few of these as they were before patch 1.0. To apply that
-to the data.js that is already there, without a download:
+Craft of Exile's file has a few of these as they were before patch 1.0. And what the
+client's table gives a base that the file does not have at all is added from there
+(add_essences). To apply both to the data.js that is already there, without a download:
     python3 build_data.py --again
 """
 import argparse, datetime, json, os, re, urllib.request
@@ -38,6 +39,15 @@ ESSENCE_MGROUP = "13"   # modifiers that only an essence or alloy gives
 # used. (The 188 other essence and alloy outcomes that could be compared agree on level and side.)
 LEVEL_FIX = {"EssenceBreach": 72}
 FACTION_MTYPE = {"39": "Amanamu", "40": "Kurgal", "41": "Ulaman"}  # defensive / ailment / offensive
+
+# Perfect and corrupted essences work on a Rare item: they remove a random modifier and add their own ("r"). Alloys work like Perfect
+# essences ("Removes a random modifier and augments a Rare item with a new guaranteed modifier") and are stored with them. Every other
+# essence upgrades a Magic item to Rare ("u").
+REPLACE_ESS = {"Essence of Delirium", "Essence of Horror", "Essence of Hysteria",
+               "Essence of Insanity", "Essence of the Abyss", "Essence of the Breach",
+               # patch 1.0.1; their own text: "Removes a random modifier and augments a Rare Caster Weapon / Martial Weapon with a new guaranteed modifier"
+               "Essence of the Sanguar", "Bloodbound Essence"}
+def essence_kind(name): return "r" if (name.startswith("Perfect ") or name in REPLACE_ESS or name.endswith(" Alloy")) else "u"
 
 def truthy(x): return str(x) in ("1", "true", "True")
 
@@ -71,16 +81,13 @@ def build(d):
     # Essence outcomes per (base, mod): every essence that can put this mod on this base, with the
     # exact mod level it rolls at, whether it upgrades Magic→Rare ("u") or removes a random mod on a
     # Rare and replaces it ("r": Perfect + corrupted essences), and whether the outcome is one of
-    # several random alternatives (e.g. Essence of the Infinite = Str OR Dex OR Int). Alloys work
-    # like Perfect essences ("Removes a random modifier and augments a Rare item with a new
-    # guaranteed modifier") and are stored with them, so they are kind "r" too.
-    REPLACE_ESS = {"Essence of Delirium", "Essence of Horror", "Essence of Hysteria",
-                   "Essence of Insanity", "Essence of the Abyss", "Essence of the Breach"}
+    # several random alternatives (e.g. Essence of the Infinite = Str OR Dex OR Int). (essence_kind:
+    # alloys are kind "r" too.)
     essmap = {}; level_fix = {}
     for e in d["essences"]["seq"]:
         nm = e.get("name_essence") or ""; t = e.get("tiers")
         if not t: continue
-        kind = "r" if (nm.startswith("Perfect ") or nm in REPLACE_ESS or nm.endswith(" Alloy")) else "u"
+        kind = essence_kind(nm)
         try: tj = json.loads(t) if isinstance(t, str) else t
         except Exception: continue
         for base_id, arr in (tj or {}).items():
@@ -300,6 +307,127 @@ def values_in(name, text):
     if not found: raise SystemExit(f"the text {text!r} is not one of {name!r}")
     return found.groups()
 
+# ---- What the client's table gives a base and Craft of Exile's file does not have ----
+# The text of a modifier that only an essence gives and that no base of its class has in the file: (essence, the client's item
+# class) -> (text, tags).
+# Essence of Hysteria on gloves gives the modifier that an amulet rolls at modifier level 45 (the client's table names that very
+# one); gloves themselves cannot roll it. The two essences of patch 1.0.1 are not in the file at all: Essence of the Sanguar is for
+# staves and wands, Bloodbound Essence for martial weapons (the client's table; the texts are the game's own).
+ESSENCE_TEXT = {
+    ("Essence of Hysteria", "Gloves"): ("#% increased Critical Damage Bonus", ["damage", "critical"]),
+    **{("Essence of the Sanguar", c): ("Empowered Spells inflict Corrupted Blood on Hit equal to #% of Damage Dealt", []) for c in ("Staves", "Wands")},
+    **{("Bloodbound Essence", c): ("Critical Hits with this weapon inflicts Corrupted Blood on Hit equal to #% of Damage Dealt", [])
+       for c in ("One Hand Swords", "One Hand Axes", "One Hand Maces", "Two Hand Swords", "Two Hand Axes", "Two Hand Maces", "Spears", "Bows",
+                 "Quarterstaves", "Daggers", "Crossbows", "Flails", "Talismans", "Traps")},
+}
+# An essence with several modifiers gives the one that the base can have. Essence of Enhancement has six in the client's table, one
+# for each kind of armour with one or two defences. None of them is for a base with all three, as Grasping Mail is: what the essence
+# does there the table does not tell, and it is left out.
+NO_OUTCOME = {(grade + "Essence of Enhancement", "Grasping Mail") for grade in ("Lesser ", "", "Greater ")}
+
+def add_essences(data):
+    """What an essence or alloy gives a base by the client's table (client-facts.js, essences) and the data does not have. Craft
+    of Exile's file has no Lesser, normal or Greater Essence of Sorcery (wands, staves and foci), no Essence of Hysteria on gloves,
+    and no essence at all on Grasping Mail. An outcome goes onto the modifier of the base that rolls with that side, those
+    families, that modifier level and those values. One that the base cannot roll is a modifier that only the essence gives: it
+    is taken from another base of the same class, or from ESSENCE_TEXT. Of an essence with several modifiers a base gets the ones
+    it can roll (Essence of the Infinite: the attributes of the base), as in the file. (After fix_essences: what the file has
+    wrong is put right first, so that it is not taken for missing.)"""
+    essences = client_facts()["essences"]
+    def same(m, side, families): return m["type"] == side and set(m["groups"]) == set(families)
+    def tier_of(m, level, values):
+        for i, t in enumerate(m["tiers"]):
+            if t["ilvl"] != level: continue
+            if "#" not in m["name"] or sorted(values_in(m["name"], t["val"])) == sorted(values): return i
+        return None
+    for b in data.values():
+        if b.get("jewel"): continue                                 # (what a Liquid Emotion adds: add_emotions)
+        peers = [o for o in data.values() if o is not b and not o.get("jewel") and set(client_classes(o["name"])) & set(client_classes(b["name"]))]
+        for essence in sorted(essences):
+            raw = [a for classes, adds in essences[essence].items() if set(client_classes(b["name"])) & set(classes.split(", "))
+                   for a in ([adds] if isinstance(adds, str) else adds)]
+            several, entry = len(raw) > 1, lambda level, ti: {"n": essence, "lvl": level, "kind": essence_kind(essence), "alt": len(raw) > 1, "ti": ti}
+            for side, level, families, values in sorted(client_outcomes(essences, essence, b["name"]), key=lambda o: (o[0], o[1], sorted(o[2]), o[3])):
+                if any(same(m, side, families) and any(e["n"] == essence and e["lvl"] == level for e in m.get("ess", [])) for m in b["mods"]): continue
+                said = f"{essence} on {b['name']}"
+                rolls = [(m, tier_of(m, level, values)) for m in b["mods"] if not m.get("des") and not m.get("essOnly") and same(m, side, families)]
+                rolls = [(m, ti) for m, ti in rolls if ti is not None]
+                if len(rolls) > 1: raise SystemExit(f"{said}: more than one modifier of the base fits the client's outcome")
+                if rolls and (essence, b["name"]) in NO_OUTCOME:
+                    print(f"  not added, the client's table has no modifier for such a base: {said}"); continue
+                if rolls:
+                    (m, ti), = rolls; m.setdefault("ess", []).append(entry(level, ti))
+                    print(f"  added from the client's table: {said}, {m['name']} ({', '.join(values)})"); continue
+                # A modifier that only the essence gives. Another base of the class has it in the file, or its text is typed above.
+                own = {json.dumps({k: m[k] for k in ("id", "name", "type", "groups", "tags", "tiers")}, sort_keys=True, ensure_ascii=False)
+                       for o in peers for m in o["mods"] if m.get("essOnly") and same(m, side, families) and tier_of(m, level, values) is not None
+                       and any(e["n"] == essence and e["lvl"] == level for e in m["ess"])}
+                if len(own) > 1: raise SystemExit(f"{said}: the other bases of its class have more than one modifier for it")
+                if own:
+                    made = json.loads(min(own)); made = {k: made[k] for k in ("id", "name", "type", "groups", "tags", "tiers")}
+                elif several: continue                              # (one of several, and not one that this base can have)
+                elif any((essence, c) in ESSENCE_TEXT for c in client_classes(b["name"])):
+                    name, tags = next(ESSENCE_TEXT[(essence, c)] for c in client_classes(b["name"]) if (essence, c) in ESSENCE_TEXT)
+                    if name.count("#") != len(values): raise SystemExit(f"{said}: the text {name!r} does not have one # for each value of the client's table")
+                    new = iter(values)
+                    made = {"id": "essence_" + essence.replace(" ", ""), "name": name, "type": side, "groups": sorted(families), "tags": tags,
+                            "tiers": [{"t": "T1", "ilvl": level, "weight": 0, "val": re.sub("#", lambda _: next(new), name)}]}
+                else: raise SystemExit(f"{said}: the client's table has {side} {level} {sorted(families)} {values}, the base cannot roll it and no base of its class has it; add its text to ESSENCE_TEXT")
+                ti = tier_of(made, level, values); mine = next((m for m in b["mods"] if m["id"] == made["id"] and m.get("essOnly")), None)
+                if mine is None: mine = {**made, "ess": [], "essOnly": True}; b["mods"].append(mine)
+                mine["ess"].append(entry(level, ti))
+                print(f"  added from the client's table: {said}, {made['name']} ({', '.join(values)}), a modifier that only it gives")
+        b["mods"].sort(key=lambda x: (x["type"] != "prefix", -x["tiers"][0]["weight"]))
+    return data
+
+
+# ---- Patch 1.0.1 (23 December 2026) ----
+# Craft of Exile's file is from before it. The values are those of the client's tables of 1.0.1.2.2, which agree line by line with
+# the patch notes: "The values on a number of underperforming offensive jewellery modifiers have been buffed. Existing items can
+# be updated by using a Divine Orb". An item that was not updated still has the old range, so a tier keeps it as "was".
+# By modifier level: (the range before, the range now).
+PATCH_VALUES = {
+    "Amulet": {"#% increased Spell Damage": {1: ("9–14", "14–18"), 16: ("15–20", "19–23"), 33: ("21–26", "24–28"), 46: ("27–32", "29–34"), 60: ("33–38", "35–41"), 75: ("39–45", "42–48")}},
+    "Ring": {f"#% increased {x} Damage": {8: ("8–12", "12–14"), 16: ("13–17", "15–18"), 33: ("18–22", "19–23"), 46: ("23–28", "24–28")} for x in ("Fire", "Cold", "Lightning", "Chaos")},
+}
+# The same notes: "The Cast Speed Modifiers on Rings and Amulets now appear 25% more often." "The increased Fire, Cold, Lightning
+# and Chaos Damage modifiers on Rings can now roll roughly 50% more often." "The Life Regeneration Modifiers on Rings and Amulets
+# now appear 20% less often." The game's own tables hold no weights at all (only whether a modifier can roll), so these three
+# sentences are all there is. The weights of the file are multiplied by them, and the modifier is marked (w101: the factor), so
+# that a plan which rests on one of them says so.
+# How often a modifier appears is not its weight: it also depends on what else can roll. Measured on the pools of item levels 30, 60
+# and 82 with these weights: Cast Speed comes 1.25 to 1.27 times as often among the suffixes and Life Regeneration 0.80 to 0.81
+# times, which is what the notes say. Each of the four kinds of damage comes 1.38 to 1.40 times as often among a ring's prefixes,
+# not 1.5 times: the four grew together, and the pool with them. If the notes mean that each of them appears half as often again,
+# their factor would be about 1.65 (1.63 to 1.68 by item level). Which of the two the notes mean is not known; they say "roughly".
+# The factor here is the plain reading of the number, and a plan that rolls for one of these says how far off that can be.
+# (base, modifier) -> (the weight of its tiers in the file, the factor).
+PATCH_WEIGHTS = {("Ring", "#% increased Cast Speed"): (1000, 1.25), ("Amulet", "#% increased Cast Speed"): (800, 1.25),
+                 **{("Ring", f"#% increased {x} Damage"): (500, 1.5) for x in ("Fire", "Cold", "Lightning", "Chaos")},
+                 ("Ring", "# Life Regeneration per second"): (1000, 0.8), ("Amulet", "# Life Regeneration per second"): (1000, 0.8)}
+
+def patch_1_0_1(data, weights=True):
+    """The values and the weights that patch 1.0.1 changed, on the data as Craft of Exile's file has it. Each is held against what the
+    file had before: if it has something else, the file has moved on and this table has to be looked at again."""
+    for b in data.values():
+        for m in b["mods"]:
+            if m.get("des") or m.get("essOnly"): continue
+            values = PATCH_VALUES.get(b["name"], {}).get(m["name"])
+            for t in m["tiers"] if values else []:
+                if t["ilvl"] not in values: continue
+                old, new = (m["name"].replace("#", v) for v in values[t["ilvl"]])
+                if t["val"] == old: print(f"  patch 1.0.1: {m['name']} on {b['name']}, level {t['ilvl']}: {new!r}, was {old!r}")
+                elif t["val"] != new: raise SystemExit(f"{m['name']} on {b['name']}, level {t['ilvl']}: the file has {t['val']!r}, neither the value before patch 1.0.1 nor the one after")
+                t["val"], t["was"] = new, old
+            if values and any(t["ilvl"] not in values and "was" in t for t in m["tiers"]): raise SystemExit(f"{m['name']} on {b['name']}: a tier that the patch did not change has an old value")
+            had, factor = PATCH_WEIGHTS.get((b["name"], m["name"]), (None, None))
+            if not (weights and factor) or m.get("w101") == factor: continue
+            if any(t["weight"] != had for t in m["tiers"]): raise SystemExit(f"{m['name']} on {b['name']}: the file has other weights than {had}, the one before patch 1.0.1: take it out of PATCH_WEIGHTS if the file has caught up")
+            for t in m["tiers"]: t["weight"] = round(had * factor)
+            m["w101"] = factor; print(f"  patch 1.0.1: {m['name']} on {b['name']} rolls {factor} times as often: weight {round(had * factor)}, was {had}")
+    return data
+
+
 def fix_essences(data):
     """What only an essence or alloy gives, as the client's table has it: the side, the families and the values are taken from there,
     and an outcome it does not have is left out. Craft of Exile's file still has some from before patch 1.0: the modifier of Perfect
@@ -374,8 +502,8 @@ def join_doubles(data):
     return data
 
 def hold(data):
-    """All that is taken from the client's facts."""
-    return join_doubles(fix_essences(part_doubles(add_emotions(data))))
+    """All that is taken from the client's facts, and what patch 1.0.1 changed. (The doubles last: they go by the values that come before.)"""
+    return join_doubles(add_essences(fix_essences(patch_1_0_1(part_doubles(add_emotions(data))))))
 
 
 def bases_of(js):

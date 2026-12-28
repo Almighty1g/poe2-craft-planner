@@ -266,21 +266,30 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(meta.rarity && !["magic","rare"].includes(meta.rarity)) return `The imported ${meta.rarity} item is not a Magic or Rare item supported by these finishing steps.`;
   if(meta.corrupted||meta.sanctified||meta.mirrored) return `This imported item is ${meta.corrupted?"corrupted":meta.sanctified?"sanctified":"mirrored"} and cannot use these crafting steps.`;
   if(meta.unidentified) return "Identify the item before importing its modifiers.";
-  const start=[...keepers,...junk], goal=[...keepers,...targets];
+  // (meta.unrevealed, meta.marks: how many Unrevealed Desecrated modifiers and Forgemarks the pasted item has. Nobody can say what
+  // either will be, so the item is planned from once it is revealed or reforged.)
+  if(meta.unrevealed) return "Your item has an unrevealed desecrated mod. Reveal it at the Well of Souls first (that costs nothing), then copy the item and paste it again.";
+  if(meta.marks) return "Your item has a Forgemark on it. Reforge the item first, then copy it and paste it again: the planner can't plan from an item with a mark on it.";
+  // meta.others: the modifiers of the item that the planner does not know, [{type, fractured, crafted, des}]. Each holds a place on
+  // its side; a fractured one is on the finished item too.
+  const others=(meta.others||[]).map((o,n)=>unknownMod(o.type||o.side,o,n));
+  const start=[...keepers,...junk,...others], goal=[...keepers,...targets,...others.filter(o=>o.fractured)];
   if(start.concat(targets).some(m=>m.unresolved)) return "Choose an actual tier for every selected modifier before Generate.";
   if(junk.some(m=>m.fractured)) return "A fractured modifier cannot be removed. Keep it or use a different item.";
   if(targets.some(m=>m.fractured)) return "Fractured marks an existing locked modifier; it cannot be promised for a new target.";
   // meta.jewel: the base is a jewel (two and two when Rare). meta.extraSuffix / meta.extraCrafted: the runes.
   // meta.canSocket: the plan may socket a rune itself, and an item that holds more than the usual has one in it already.
   if(meta.canSocket) meta=Object.assign({},meta,{extraSuffix:true,extraCrafted:true});
+  // meta.kind: the base holds another number of modifiers than its class (baseType: "+2 Prefix Modifiers allowed"). The change
+  // is applied to the limit of the rarity, and no side holds fewer than none (limitsWith).
   const rareSide=meta.jewel?2:3, craftedMax=meta.extraCrafted?2:1;
   for(const side of ["prefix","suffix"]){
-    const extra=side==="suffix"&&meta.extraSuffix?1:0, cap=rarity==="magic"?1+extra:rareSide+extra, goalCap=rareSide+extra;
+    const extra=(side==="suffix"&&meta.extraSuffix?1:0)+(meta.kind&&meta.kind[side]||0), cap=Math.max(0,(rarity==="magic"?1:rareSide)+extra), goalCap=Math.max(0,rareSide+extra);
     if(start.filter(m=>m.type===side).length>cap) return `A ${rarity==="magic"?"Magic":"Rare"} ${meta.jewel?"jewel":"item"} can already have at most ${cap} ${side}${cap===1?"":"es"}. Check its rarity and existing mods.`;
     // meta.atLeast: "at least N of the wanted modifiers" with N below their number. The list may then hold more than
     // fits on one item; whether N of them fit is checked when the craft is planned (craftGoalError).
     const wishList=Number.isInteger(meta.atLeast) && meta.atLeast>=1 && meta.atLeast<goal.length;
-    if(!wishList && goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!extra&&!meta.jewel?", or socket Serle's Triumph for a 4th suffix":""}.`;
+    if(!wishList && goal.filter(m=>m.type===side).length>goalCap) return `Keepers + target ${side}es exceed ${goalCap}. Remove or drop a target${side==="suffix"&&!meta.extraSuffix&&!meta.jewel&&!meta.kind?", or socket Serle's Triumph for a 4th suffix":""}.`;
   }
   for(const [label,mods] of [["starting item",start],["finished item",goal]]){
     if(mods.filter(m=>m.des).length>1) return `The ${label} can have only 1 desecrated modifier.`;
@@ -461,13 +470,27 @@ function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.
 // other weapon or armour (four guides agree; the game's texts give no number).
 const TWO_SOCKETS=/^(Body Armour|Grasping Mail|Two Hand|Bow|Crossbow|Warstaff|Talisman)\b|\bStaff\b/;
 function augmentSockets(base){ return !canSocketAugment(base)?0:TWO_SOCKETS.test(base.name)?2:1; }
+// ---------- bases that hold another number of modifiers ----------
+// Some bases say so in a modifier of their own: a Penumbra Ring has "+2 Prefix Modifiers allowed" and "-2 Suffix Modifiers
+// allowed", a Breach Ring "+20% to Maximum Quality". CLIENT_FACTS.baseTypes has them by the name of the base, from the client's
+// table of base items: {class, prefix, suffix, quality}. The planner's base is the item class ("Ring"). Which of these bases the
+// item is comes with the craft (opts.baseType of simCtx, C.kind); without it the item is a plain one.
+const BASE_TYPES=CLIENT_FACTS.baseTypes||{};
+const baseClass=base=>base.name+"s";      // the client's name for the class of the planner's base: "Rings", "Amulets", "Bows"
+// The names of such bases for this base of the planner's, and one of them: {name, class, prefix, suffix, quality}, or null.
+function baseTypesOf(base){ return base.jewel?[]:Object.keys(BASE_TYPES).filter(n=>BASE_TYPES[n].class===baseClass(base)).sort(); }
+function baseType(base,name){ const t=typeof name==="string"&&Object.prototype.hasOwnProperty.call(BASE_TYPES,name)?BASE_TYPES[name]:null; return t&&!base.jewel&&t.class===baseClass(base)?Object.assign({name},t):null; }
 // What an item of this base can hold. A number: that many prefixes and suffixes on a Rare item, one and one on a Magic
-// item, one crafted modifier. Or, with a rune, the limits written out. "+1 Suffix Modifier allowed" applies to the limit
-// of the item's rarity: 1 prefix and 2 suffixes when Magic, 3 and 4 when Rare (the glossary's own example).
-function limitsWith(base,extraSuffix,extraCrafted){
-  const side=base.jewel?2:3;
-  return !(extraSuffix||extraCrafted)?side:Object.assign({prefix:side,suffix:side+(extraSuffix?1:0),
-    magic:{prefix:MAGIC_SIDE,suffix:MAGIC_SIDE+(extraSuffix?1:0)}},extraCrafted?{crafted:2}:{});
+// item, one crafted modifier. Or, with a rune or on a base of its own kind (kind: baseType), the limits written out.
+// The game's glossary, "Changes to Allowed Modifier Count": "Changes to the number of Prefixes or Suffixes allowed on an item are
+// applied to the base limit imposed by the item's Rarity. For example: An item with +1 Suffix Modifier allowed can have 1 Prefix
+// and 2 Suffixes when Magic, or 3 Prefixes and 4 Suffixes when Rare. An item with -1 Prefix Modifier allowed and -1 Suffix
+// Modifier allowed can have no Prefixes or Suffixes when Magic, and 2 Prefixes and 2 Suffixes when Rare".
+// So a Penumbra Ring (+2 and -2) holds 5 and 1 when Rare, and 3 and none when Magic.
+function limitsWith(base,extraSuffix,extraCrafted,kind){
+  const side=base.jewel?2:3, dp=kind&&kind.prefix||0, ds=(kind&&kind.suffix||0)+(extraSuffix?1:0), most=(n,d)=>Math.max(0,n+d);
+  return !(dp||ds||extraCrafted)?side:Object.assign({prefix:most(side,dp),suffix:most(side,ds),
+    magic:{prefix:most(MAGIC_SIDE,dp),suffix:most(MAGIC_SIDE,ds)}},extraCrafted?{crafted:2}:{});
 }
 function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // Serle's Triumph (augment rune, any equipment): "+1 Suffix Modifier allowed". Socketed before or
@@ -477,7 +500,11 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const extraCrafted=!!(opts&&opts.extraCrafted)&&canSocketAugment(base);
   // (With either option every item of the craft counts as having that rune from the start, a fresh base too. The tested
   // strategies work that way. The order worked out per craft sockets the rune as a step of its own: runeContext.)
-  const tabs={}, price={}, cap=limitsWith(base,extraSuffix,extraCrafted);
+  // opts.baseType: the name of a base that holds another number of modifiers than its class, or more quality ("Penumbra Ring";
+  // see baseType). Every item of the craft is of that base, a fresh one too.
+  const kind=opts&&opts.baseType!=null&&opts.baseType!==""?baseType(base,opts.baseType):null;
+  if(opts&&opts.baseType!=null&&opts.baseType!==""&&!kind) throw new Error(`"${opts.baseType}" is not a kind of ${base.name} that the planner knows.`);
+  const tabs={}, price={}, cap=limitsWith(base,extraSuffix,extraCrafted,kind);
   // opts.runeSteps: true: the order worked out per craft may socket either rune wherever that is cheaper. false: it never
   // does. Absent: it does for a rune the craft asks for (extraSuffix, extraCrafted), or cannot do without.
   // opts.startRunes: the runes that are in the starting item already (keys of AUGMENT_RUNES).
@@ -516,7 +543,7 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const typedChance=opts&&opts.desChance, desChance=typeof typedChance==="number"&&typedChance>0&&typedChance<=1?typedChance:null;
   // Essences on an item whose level is below that of their modifier (essenceLevelNote): used unless this is set to false.
   const essencesBelowLevel=!(opts&&opts.essencesBelowLevel===false);
-  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
+  const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
   return C;
 }
 // ---------- the runes as steps ----------
@@ -531,7 +558,7 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
 const runeKeysOf=list=>["serles","astrids"].filter(r=>(list||[]).includes(r));
 function runeLimits(C,runes){
   const key=runeKeysOf(runes).join("+"), all=C.runeCaps||(C.runeCaps={});
-  return key in all?all[key]:all[key]=limitsWith(C.base,(C.runesFixed||[]).includes("serles")||key.includes("serles"),(C.runesFixed||[]).includes("astrids")||key.includes("astrids"));
+  return key in all?all[key]:all[key]=limitsWith(C.base,(C.runesFixed||[]).includes("serles")||key.includes("serles"),(C.runesFixed||[]).includes("astrids")||key.includes("astrids"),C.kind);
 }
 // The limits of this item: those of the craft, or, when runes are steps, those its own sockets give.
 function itemCap(C,st){ return C.runeSteps?runeLimits(C,st&&st.runes):C.cap; }
@@ -556,7 +583,7 @@ function runeContext(C,usable){
   // Can the goal be an item that holds some of these runes next to the fixed ones, as many as fit into its sockets? (Whatever is
   // in the starting item: a fresh base has none.)
   const goalFits=(runes,fixed,made)=>[[],...runes.map(r=>[r]),runes].some(set=>{ const has=runeKeysOf(set.concat(fixed));
-    return has.length<=sockets && !craftGoalError(Object.assign({},C,{made,runeSteps:null,cap:limitsWith(C.base,has.includes("serles"),has.includes("astrids"))})); });
+    return has.length<=sockets && !craftGoalError(Object.assign({},C,{made,runeSteps:null,cap:limitsWith(C.base,has.includes("serles"),has.includes("astrids"),C.kind)})); });
   if(runeKeysOf(steps.concat(fixed)).length>sockets && fixed.length){
     const ways=[...(steps.length?[[steps,[]]]:[]),...fixed.map(r=>[[],[r]])]; [steps,fixed]=ways.find(([s,f])=>goalFits(s,f))||ways[ways.length-1];
   }
@@ -569,14 +596,14 @@ function runeContext(C,usable){
     steps=runeKeysOf((C.runesForEssences===false?[]:joinedTargets(C)).reduce((sets,t)=>sets.concat(sets.map(x=>x.concat(t.id))),[[]]).flatMap(needs));
   }
   const left=asked.filter(r=>!steps.includes(r) && !fixed.includes(r) && !own.includes(r));
-  return !steps.length && !own.length && !left.length?C:Object.assign({},C,{runeSteps:runeKeysOf(steps),runesFixed:fixed,runesLeft:left,runeCaps:null,menu:null,startLegal:null,againItem:null,cap:limitsWith(C.base,fixed.includes("serles"),fixed.includes("astrids"))});
+  return !steps.length && !own.length && !left.length?C:Object.assign({},C,{runeSteps:runeKeysOf(steps),runesFixed:fixed,runesLeft:left,runeCaps:null,menu:null,startLegal:null,againItem:null,cap:limitsWith(C.base,fixed.includes("serles"),fixed.includes("astrids"),C.kind)});
 }
 function sMod(mod,ti,extra){
   ti=Number.isInteger(ti)?ti:Number.isInteger(mod.ti)?mod.ti:Number.isInteger(mod.tierIdx)?mod.tierIdx:0;
   return Object.assign({id:mod.id,type:mod.type,ti,tierIdx:ti,groups:[...(mod.groups||[])],tags:[...(mod.tags||[])],
     des:!!mod.des,crafted:!!mod.crafted,fractured:!!mod.fractured,faction:mod.faction||null,
     name:mod.tiers&&mod.tiers[ti]?mod.tiers[ti].val:mod.name,
-    source:mod.source||null},extra||{});
+    source:mod.source||null},mod.unknown?{unknown:true}:{},extra||{});      // (unknown: one that the planner does not know stays that, unknownMod)
 }
 function simTier(t){ return Number.isInteger(t.tierIdx)?t.tierIdx:Number.isInteger(t.ti)?t.ti:0; }
 function simSatisfies(x,t){
@@ -657,10 +684,14 @@ const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch",
 // says that the quality works on explicit and implicit modifiers that carry it). Essence of the Breach: "+20% to
 // Maximum Quality".
 //
-// From guides, not from the game's texts: each 1% of quality makes those modifiers' values 1% larger.
+// Each 1% of quality makes the values of those modifiers 1% larger, and each number is rounded down. The item's own text
+// says how much ("— 20% Increased" at the end of the line in braces of a modifier that the quality acts on), and the game's
+// window shows the larger numbers: on four items of patch 1.0.1, +107 shows as +128 and 6% as 7% at 20%; 46% as 64%, +3 as
+// +4, "4 to 68" as "5 to 95" and "18 to 30" as "25 to 42" at 40%. It acts on fractured, crafted and desecrated modifiers
+// like on any other. (The copied text itself has the roll without the quality, in the tier's own range.)
 // Not confirmed, and how the planner takes it: how much quality one catalyst adds (guides say 1 to 2%, more on
-// low-level items; counted as 1%, the least, so the plan never buys too few); how the game rounds a value (rounded
-// down); whether crafting leaves quality on the item (the plan applies it last, so nothing rests on that).
+// low-level items; counted as 1%, the least, so the plan never buys too few); whether crafting leaves quality on the
+// item (the plan applies it last, so nothing rests on that).
 const CATALYSTS={life:"Flesh Catalyst",mana:"Neural Catalyst",defences:"Carapace Catalyst",physical:"Uul-Netol's Catalyst",
   fire:"Xoph's Catalyst",cold:"Tul's Catalyst",lightning:"Esh's Catalyst",chaos:"Chayula's Catalyst",attack:"Reaver Catalyst",
   caster:"Sibilant Catalyst",speed:"Skittering Catalyst",attribute:"Adaptive Catalyst",minion:"Necrotic Catalyst"};
@@ -772,6 +803,16 @@ const DES_UNREVEALED="desecrated:unrevealed", DES_OTHER="desecrated:other";
 const desStandIn=(id,side,extra)=>Object.assign({id,type:side,ti:0,tierIdx:0,groups:[],tags:[],des:true,crafted:false,fractured:false,faction:null,source:null},extra);
 function desUnrevealed(side,lord,minLvl){ return desStandIn(DES_UNREVEALED,side,{unrevealed:true,lord:lord||null,minLvl:minLvl||0,name:"Unrevealed Desecrated modifier"}); }
 function desOther(side){ return desStandIn(DES_OTHER,side,{unknown:true,name:"a desecrated modifier that was not asked for"}); }
+// A third one: a modifier of an item in the player's hand that the planner does not know, a line of the item's text that is in
+// no list of this base. It holds a slot on its side and is fractured, crafted or desecrated as the text says. Its level, its group
+// and its tags are not known: Omen of Whittling is refused while one that can go is on the item (craftSpec, as for the two above),
+// and it is taken to be in no other modifier's way. (flags: {fractured, crafted, des, name: the line}; n keeps two of them apart.)
+const UNKNOWN_MOD="unknown:";
+function unknownMod(side,flags,n){
+  const f=flags||{};
+  return {id:UNKNOWN_MOD+(n||0),type:side,ti:0,tierIdx:0,groups:[],tags:[],des:!!(f.des||f.desecrated),crafted:!!f.crafted,fractured:!!f.fractured,faction:null,source:null,
+    unknown:true,name:f.name||"a modifier that the planner does not know"};
+}
 // ---------- the Mark of the Abyssal Lord ----------
 // Essence of the Abyss puts "Bears the Mark of the Abyssal Lord" on a Rare item, as a prefix or a suffix (the client's
 // table of outcomes has the same weight for both: CLIENT_FACTS.weightedEssences). Glossary: "Desecrating an item with the Mark of the Abyssal Lord modifier always
@@ -1137,7 +1178,7 @@ const CRAFT_REFUSAL_TEXT={
   omen_not_for_this_bone:"The lich omens are for the desecration of weapons and jewellery, and are not planned with a Gnawed bone.",
   nothing_to_reveal:"There is no Unrevealed Desecrated modifier on the item.",
   reveal_needs_a_chance:"The planner reveals only when the craft names the desecrated modifier it wants and the chance that a reveal offers it.",
-  unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of this desecrated modifier is not known.",
+  unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of one modifier on this item is not known: a desecrated one that is not revealed or was not asked for, or one that the planner does not know.",
   rune_already_socketed:"This rune is in the item already, and an item takes one of it.",
   no_room_for_a_socket:"Artificer's Orbs give body armour and two-handed weapons two Augment Sockets and every other weapon or armour one.",
   no_start_price:"Buying the starting item again needs its price.",
@@ -1279,7 +1320,7 @@ function legalCraftActions(C,st,keep){
 // The runes in the starting item: those the caller names, and any it must have to hold what it holds (four suffixes, or
 // two crafted modifiers).
 function startRunesOf(C){
-  const plain=limitsWith(C.base,false,false), room=craftLimits(plain,C.start.rarity), has=C.start.mods;
+  const plain=limitsWith(C.base,false,false,C.kind), room=craftLimits(plain,C.start.rarity), has=C.start.mods;
   return runeKeysOf([...(C.startRunes||[]),has.filter(m=>m.type==="suffix").length>room.suffix?"serles":"",has.filter(m=>m.crafted).length>1?"astrids":""]);
 }
 // The item a craft starts from, as its own copy.
@@ -1891,7 +1932,9 @@ function buildPolicyPlan(C, result){
 // Compatibility entry points also use the shared simulator/policy; no separate analytic recipe exists.
 function planContext(base, keepers, junk, targets, itemLvl, rarity, mode, opts){
   const ordinary=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(m=>Object.assign({},m,{isKeeper:true})));
-  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx))},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode,opts);
+  // opts.others: modifiers of the starting item that the planner does not know (unknownMod), [{type, fractured, crafted, des, name}].
+  const others=(opts&&opts.others||[]).map((o,n)=>unknownMod(o.type||o.side,o,n));
+  const C=simCtx(base,itemLvl||DEFAULT_ILVL,{rarity,mods:keepers.concat(junk).map(m=>sMod(m,m.tierIdx)).concat(others)},ordinary,keepers.filter(m=>m.des).map(m=>({id:m.id,keeper:true,state:sMod(m,m.tierIdx)})),mode,opts);
   C.plan={keepers,junk,targets,itemLvl:C.itemLvl,rarity}; C.desTargets=keepers.concat(targets).filter(m=>m.des);
   return C;
 }
@@ -1936,7 +1979,8 @@ function desState(presentOrState, itemLvl, rarity){
 // is fabricated, no modifier is silently removed, and the supplied item state is never changed.
 function desAttempt(base, des, presentOrState, itemLvl, rarity){
   const targets=Array.isArray(des)?des:des?[des]:[], state=desState(presentOrState,itemLvl,rarity);
-  const m=targets[0]||null, pcap=base.jewel?2:3, scap=pcap+(state.extraSuffix&&canSocketAugment(base)?1:0), caps={prefix:pcap,suffix:scap}, cap=pcap;
+  // (state.kind: a base that holds another number of modifiers than its class, baseType.)
+  const m=targets[0]||null, held=limitsWith(base,!!state.extraSuffix&&canSocketAugment(base),false,state.kind), caps=craftLimits(held,"rare"), magic=craftLimits(held,"magic"), pcap=caps.prefix, scap=caps.suffix, cap=pcap;
   const counts={prefix:state.mods.filter(x=>x.type==="prefix").length,suffix:state.mods.filter(x=>x.type==="suffix").length};
   const r={status:"blocked",code:"",reason:"",target:m,state,cap,caps,counts,ledger:{},successProbability:null};
   const block=(code,reason)=>Object.assign(r,{code,reason});
@@ -1947,7 +1991,8 @@ function desAttempt(base, des, presentOrState, itemLvl, rarity){
   if(state.mods.some(x=>!["prefix","suffix"].includes(x.type))) return block("unknown_modifier","The recorded item has a modifier with an unknown prefix/suffix type. Resolve its occupied side before scheduling desecration.");
   if(counts.prefix>pcap || counts.suffix>scap) return block("invalid_capacity",`The supplied item exceeds its ${pcap}-prefix/${scap}-suffix capacity. Correct its recorded modifiers first.`);
   if(state.rarity==="normal" && state.mods.length) return block("invalid_normal","A Normal item cannot already have explicit modifiers. Correct the recorded rarity or modifiers first.");
-  if(state.rarity==="magic" && (counts.prefix>1 || counts.suffix>1+(scap-pcap))) return block("invalid_magic",`A Magic item can have at most one prefix and ${scap>pcap?"two suffixes (with Serle's Triumph)":"one suffix"}. Correct its recorded rarity or modifiers first.`);
+  if(state.rarity==="magic" && (counts.prefix>magic.prefix || counts.suffix>magic.suffix)) return block("invalid_magic",state.kind?`A Magic ${state.kind.name} can have at most ${magic.prefix} prefix${magic.prefix===1?"":"es"} and ${magic.suffix} suffix${magic.suffix===1?"":"es"}. Correct its recorded rarity or modifiers first.`
+    :`A Magic item can have at most one prefix and ${scap>pcap?"two suffixes (with Serle's Triumph)":"one suffix"}. Correct its recorded rarity or modifiers first.`);
   const existing=state.mods.filter(x=>x.des || x.unrevealedDesecrated);
   if(existing.length>1) return block("multiple_existing","The supplied item already lists more than one desecrated modifier. Correct its recorded state first.");
   const tier=x=>x.tierIdx??x.ti??0;
