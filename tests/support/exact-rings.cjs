@@ -1,0 +1,43 @@
+'use strict';
+// A made-up ring on which the averages of the search are exact: all other modifiers of a side have the same tiers and weights and groups of their own, so it
+// does not matter which of them are there. R: random numbers; with: what the ring has besides (essences, marks, fracture, desecrate, tiers, start, block).
+const {createEngine} = require('../../engine.cjs'), {setPrices} = require('./fixed-prices.cjs'), {madeUpBase} = require('./solver-kit.cjs'), {pick} = require('./random-crafts.cjs');
+const GRADES = ['Perfect Essence of Haste', 'Perfect Essence of the Body', 'Perfect Essence of the Mind'], UP = ['Essence of Haste', 'Essence of the Body', 'Essence of the Mind'];
+function exactRing(R, has = {}) {
+  const E = createEngine(), some = (p, v) => R() < p ? v : undefined, ilvl = has.marks ? pick(R, [35, 60, 80]) : pick(R, [60, 82, 82]), top = ilvl - 1, level = () => 1 + Math.floor(R() * top), tiersOf = n => Array.from({length: n}, () => [level(), pick(R, [40, 100, 250])]).sort((a, b) => b[0] - a[0]).filter((t, i, all) => !i || t[0] < all[i - 1][0]);
+  const mods = []; for (const [x, side] of [['p', 'prefix'], ['s', 'suffix']]) { const tiers = tiersOf(pick(R, has.tiny ? [1] : has.small ? [1, 2] : [1, 2, 3])), n = pick(R, has.tiny ? [2] : has.small ? [2, 3] : [2, 3, 4]); for (let i = 0; i < n; i++) mods.push([x + i, side, tiers]); }
+  const wants = pick(R, has.small || has.tiny ? [1, 2] : [1, 2, 2, 3]), tier = [];
+  for (let i = 0; i < wants; i++) { const tiers = tiersOf(pick(R, has.tiny ? [1, 1, 2] : [1, 2, 3])); if (R() < 0.4) tiers[0][0] = pick(R, mods.map(m => m[2][0][0]).concat(tiers[0][0])); tiers.sort((a, b) => b[0] - a[0]); for (let k = tiers.length - 1; k > 0; k--) if (tiers[k][0] === tiers[k - 1][0]) tiers.splice(k, 1);
+    tier.push(has.tiers ? Math.floor(R() * tiers.length) : 0); mods.push(['W' + i, pick(R, ['prefix', 'suffix']), tiers, has.essences && R() < 0.7 ? {ess: [{n: (R() < 0.6 ? GRADES : UP)[i], lvl: R() < 0.7 ? tiers[0][0] : level(), kind: 'r', alt: false, ti: 0}]} : {}]); }
+  for (const m of mods) if (m[3] && m[3].ess && UP.includes(m[3].ess[0].n)) m[3].ess[0].kind = 'u';
+  if (has.block && R() < 0.8) mods.push(['B', pick(R, ['prefix', 'suffix']), tiersOf(pick(R, [1, 2])), {groups: ['gW0']}]);
+  if (has.desecrate) mods.push(['D', pick(R, ['prefix', 'suffix']), [[Math.min(65, ilvl), 1]], {des: true, faction: null}]);
+  if (has.unwanted) mods.push(['X', pick(R, ['prefix', 'suffix']), [[level(), 0]], {essOnly: true, ess: [{n: 'Essence of the Infinite', lvl: 1, kind: 'u', alt: false, ti: 0}]}]);
+  const price = {'Exalted Orb': 1, 'Omen of Whittling': pick(R, [0.2, 1, 3, 8]), 'Orb of Annulment': pick(R, [1, 4, 12]), 'Chaos Orb': pick(R, [0.5, 1, 4]), 'Greater Chaos Orb': some(0.4, pick(R, [1, 3])), 'Greater Exalted Orb': some(0.3, 2), 'Orb of Transmutation': 0.1, 'Orb of Augmentation': 0.1, 'Regal Orb': 0.4, 'Orb of Alchemy': some(0.6, 0.6),
+    'Omen of Dextral Annulment': some(0.3, 4), 'Omen of Sinistral Annulment': some(0.3, 4), 'Omen of Sinistral Erasure': some(0.3, 3), 'Omen of Dextral Erasure': some(0.3, 3), 'Omen of Greater Exaltation': some(0.3, 1.5), 'Omen of Dextral Exaltation': some(0.3, 2),
+    'Fracturing Orb': has.fracture ? pick(R, [1, 5, 25]) : undefined, ...(has.essences ? Object.fromEntries(GRADES.map(n => [n, pick(R, [1, 5, 20])]).concat(UP.map(n => [n, pick(R, [0.5, 3])]))) : {}), ...(has.unwanted ? {'Essence of the Infinite': pick(R, [0.05, 0.3])} : {}),
+    ...(has.marks ? {'Vermilion Gold': pick(R, [0.5, 3]), 'Auric Gold': some(0.7, pick(R, [1, 6])), 'Sanguar Oil': some(0.7, pick(R, [1, 6]))} : {}), ...(has.desecrate ? {'Preserved Collarbone': 3, 'Omen of Dextral Necromancy': 2, 'Omen of Sinistral Necromancy': 2, 'Omen of Light': 5} : {})}; for (const k in price) if (price[k] === undefined) delete price[k];
+  setPrices(E, price, {}); const base = madeUpBase('Ring', mods), flat = (id, t = 0, more = {}) => Object.assign(E.flatten(base.mods.find(m => m.id === id), t), more), league = {league: 'challenge'};
+  const setting = {leftovers: R() < 0.6, basePrice: pick(R, [0.5, 3, 20]), ...(has.desecrate ? {desChance: pick(R, [0.2, 0.5])} : {}), ...(wants > 1 && R() < 0.25 ? {atLeast: wants - 1} : {})}, targets = tier.map((t, i) => flat('W' + i, t)); if (has.desecrate) targets.push(flat('D'));
+  if (['prefix', 'suffix'].some(x => targets.filter(m => m.type === x).length > 3)) return null; let C;
+  if (has.start) {
+    const keep = [], junk = [], side = x => keep.concat(junk).filter(m => m.type === x).length; for (let i = 0; i < wants; i++) if (R() < 0.5 && side(targets[i].type) < 3) keep.push(flat('W' + i, tier[i], has.fracture && !keep.length && R() < 0.4 ? {fractured: true} : {})); for (const m of base.mods) if (/^[ps]/.test(m.id) && R() < 0.4 && side(m.type) < 3) junk.push(flat(m.id, Math.floor(R() * m.tiers.length)));
+    if (!junk.length) return null; const {basePrice, ...rest} = setting; C = E.planContext(base, keep, junk, targets.filter(t => !keep.some(k => k.id === t.id)), ilvl, 'rare', 'finish', {...rest, startPrice: pick(R, [5, 30, 200])});
+  } else C = E.planContext(base, [], [], targets, ilvl, 'normal', 'custom', setting);
+  Object.assign(C, league); if (E.craftGoalError(C)) return null; const named = new Set(C.start.mods.map(m => m.id));
+  return {E, C, alike: id => /^[ps]\d/.test(id) && !named.has(id) ? id[0] : id, what: `${JSON.stringify(has)} level ${ilvl} ${mods.map(([id, x, t, m]) => `${id}${x[0]}:${t.map(v => v.join('x')).join('/')}${m && m.ess ? '(' + m.ess[0].kind + m.ess[0].lvl + ')' : ''}`).join(' ')} | wants ${tier} ${JSON.stringify(setting)} | starts ${C.start.mods.map(m => m.id + '.' + m.ti + (m.fractured ? 'f' : '')).join(' ')} | ${Object.entries(price).map(x => x.join(' ')).join(', ')}`};
+}
+// A ring to finish that holds a modifier which cannot be put back (K: crafted with no essence for it, or desecrated with no chance for the reveal), with no price for another ring like it: once K is
+// lost the craft is over. The others are mostly of a low level, so that the omen spares K. (Without the omen many of its items cannot be finished for certain, with it they can.)
+function lastRing(R) {
+  const E = createEngine(), low = () => 1 + Math.floor(R() * 40), some = (p, v) => R() < p ? v : undefined, des = R() < 0.5, side = pick(R, ['prefix', 'suffix']), mods = [];
+  for (const [x, at] of [['p', 'prefix'], ['s', 'suffix']]) { const tiers = R() < 0.3 ? [[pick(R, [30, 50, 81]), 100], [low() / 2 + 1 | 0, 100]] : [[low(), 100]]; for (let i = 0, n = pick(R, [2, 2, 3]); i < n; i++) mods.push([x + i, at, tiers]); }
+  mods.push(['K', side, [[pick(R, [45, 65, 80]), des ? 1 : 0]], des ? {des: true, faction: null} : {}]); const wants = pick(R, [1, 1, 2]); for (let i = 0; i < wants; i++) mods.push(['W' + i, pick(R, ['prefix', 'suffix']), [[pick(R, [20, 50, 75]), pick(R, [50, 100, 200])]]]);
+  const price = {'Exalted Orb': 1, 'Chaos Orb': pick(R, [1, 4]), 'Omen of Whittling': pick(R, [1, 4]), 'Orb of Annulment': pick(R, [4, 20]), 'Omen of Dextral Annulment': some(0.8, pick(R, [5, 40])), 'Omen of Sinistral Annulment': some(0.8, pick(R, [5, 40])), 'Omen of Dextral Exaltation': some(0.8, pick(R, [5, 30])), 'Omen of Sinistral Exaltation': some(0.8, pick(R, [5, 30])),
+    'Omen of Dextral Erasure': some(0.4, 10), 'Omen of Sinistral Erasure': some(0.4, 10)}; for (const k in price) if (price[k] === undefined) delete price[k];
+  setPrices(E, price, {}); const base = madeUpBase('Ring', mods), flat = (id, more = {}) => Object.assign(E.flatten(base.mods.find(m => m.id === id), 0), more), keep = [flat('K', des ? {} : {crafted: true})], junk = [], adds = []; for (let i = 0; i < wants; i++) (i && R() < 0.5 ? keep : adds).push(flat('W' + i));
+  for (const m of base.mods) if (/^[ps]\d/.test(m.id) && R() < 0.35 && keep.concat(junk).filter(x => x.type === m.type).length < 3) junk.push(flat(m.id)); if (['prefix', 'suffix'].some(x => keep.concat(adds).filter(m => m.type === x).length > 3)) return null;
+  const leftovers = R() < 0.4, C = Object.assign(E.planContext(base, keep, junk, adds, 82, 'rare', 'finish', {leftovers}), {league: 'challenge'}); if (E.craftGoalError(C)) return null; const named = new Set(C.start.mods.map(m => m.id));
+  return {E, C, alike: id => /^[ps]\d/.test(id) && !named.has(id) ? id[0] : id, what: `${mods.map(([id, x, t]) => `${id}${x[0]}:${t.map(v => v.join('x')).join('/')}`).join(' ')} | K ${des ? 'desecrated' : 'crafted'} | leftovers ${leftovers} | starts ${C.start.mods.map(m => m.id).join(' ')} | ${Object.entries(price).map(x => x.join(' ')).join(', ')}`};
+}
+module.exports = {exactRing, lastRing};

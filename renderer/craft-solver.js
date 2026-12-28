@@ -1254,14 +1254,14 @@ function* solverListWork(C,opts){
 }
 // From which places can the craft be finished for certain? Shrink the set until every place in it has a
 // step that stays inside it and can make progress. (A graph computation; no numbers.) given: only these count; gone: entries of the menu that are not used; down: the places from the last to
-// the first. first: for each such place the step that was found.
-function* solverSafeWork(flat,done,given,gone,down){
+// the first. more: further steps of the places, {from, count} (solverBoundWork). first: for each such place the step that was found.
+function* solverSafeWork(flat,done,given,gone,down,more){
   const N=flat.places, {from,count}=flat, first=new Uint32Array(N).fill(SOLVER_NONE); let safe=given||new Uint8Array(N).fill(1), looks=0;
   for(;;){
     const reach=new Uint8Array(N); for(let i=0;i<N;i++) if(done[i] && safe[i]) reach[i]=1; first.fill(SOLVER_NONE);
     for(let grew=true;grew;){ grew=false;
       for(let n=0;n<N;n++){ const i=down?N-1-n:n; if((++looks&131071)===0) yield {what:"solve"}; if(reach[i]||!safe[i]) continue;
-        for(let u=from[i],end=u+count[i];u<end;u++) if(!(gone && gone[flat.entry(u)]) && flat.some(u,reach) && flat.all(u,safe)){ reach[i]=1; first[i]=u; grew=true; break; } } }
+        for(let part=0;part<(more?2:1) && !reach[i];part++) for(let u=part?more.from[i]:from[i],end=u+(part?more.count[i]:count[i]);u<end;u++) if(!(gone && gone[flat.entry(u)]) && flat.some(u,reach) && flat.all(u,safe)){ reach[i]=1; first[i]=u; grew=true; break; } } }
     let same=true; for(let i=0;i<N;i++) if(safe[i]!==reach[i]){ same=false; break; }
     if(same) return {safe:reach,first}; safe=reach;
   }
@@ -1948,13 +1948,13 @@ function solveCraft(C,opts){ return solverSolve(solverGraph(C,opts),null,opts); 
 function solverWhittleBound(G,R,opts){ return solverRun(solverBoundWork(G,R,opts)); }
 function* solverBoundWork(G,R,opts){
   if(!R.converged) return null;
-  const M=G.M, C=G.C, {parts,flat}=G, B=G.keys.length, priceOf=opts&&opts.priceOf||C.p, price=solverApart(()=>G.whittles.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0))); let better=false;
+  const M=G.M, C=G.C, {parts,flat}=G, B=G.keys.length, priceOf=opts&&opts.priceOf||C.p, price=solverApart(()=>G.whittles.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0))); let better=false, lost=false;
   // (The omen's steps come behind those of the graph, in the same arrays, and are taken away again: more, their places.)
   const {steps,results,held}=flat, blocks=flat.blocks.length, lists=flat.to.length, from=new Uint32Array(B), count=new Uint16Array(B), own=[], mark=flat.room.used;
   const undo=()=>{ flat.steps=steps; flat.results=results; flat.held=held; flat.blocks.length=blocks; flat.to.length=lists; flat.close(); flat.room.back(mark); };
   try{
     for(let i=0;i<B;i++){
-      if((i&16383)===16383) yield {what:"solve"}; if(G.done[i] || !G.safe[i] || G.through[i] || G.seen && !G.seen[i]) continue; const s=solverOfKey(M,G.keys[i]);
+      if((i&16383)===16383) yield {what:"solve"}; if(G.done[i] || G.through[i] || G.seen && !G.seen[i]) continue; if(!G.safe[i]) lost=true; const s=solverOfKey(M,G.keys[i]);
       if(s===SOLVER_DEAD || s.r!=="rare" || s.u || solverMarked(s) || s.q) continue; const less=solverRemove(M,s,M.sides); if(!less) continue;
       G.whittles.forEach((a,q)=>{
         if(!(price[q]<R.V[i]) || C.itemLvl<a.minLvl) return;
@@ -1966,9 +1966,13 @@ function* solverBoundWork(G,R,opts){
       });
       if(own.length){ const places=flat.places, was=[flat.from[i],flat.count[i]]; flat.open(i,own.length); from[i]=flat.from[i]; count[i]=own.length; flat.from[i]=was[0]; flat.count[i]=was[1]; flat.places=places; for(const [m,to,p,again] of own) flat.add(m,to,p,0,to.length,again); own.length=0; }
     }
+    const wide=Object.assign(Object.create(SolverGraph.prototype),G,{menu:G.menu.concat(G.whittles),gone:G.gone?Uint8Array.from([...G.gone,...G.whittles.map(()=>0)]):null,more:{from,count}});
+    // (An item from which the craft may never be finished without the omen can be one from which it is with it: the omen spares a modifier that could not be put back. So which items count is
+    // worked out again with the omen's steps.)
+    if(lost){ const {safe,first}=yield* solverSafeWork(flat,G.done,G.seen?G.seen.slice():null,wide.gone,false,wide.more); if(safe.some((x,i)=>x && !G.safe[i])){ Object.assign(wide,{safe,first}); better=true; } }
     // (Better nowhere: then the plan in hand is the best with the omen too.)
     if(!better) return {least:R.expected,V:R.V};
-    const S=yield* solverSolveWork(Object.assign(Object.create(SolverGraph.prototype),G,{menu:G.menu.concat(G.whittles),gone:G.gone?Uint8Array.from([...G.gone,...G.whittles.map(()=>0)]):null,more:{from,count}}),priceOf,Object.assign({},opts,{from:{flat,taken:R.taken},upper:R.V})); return S.converged?{least:S.expected,V:S.V}:null;
+    const S=yield* solverSolveWork(wide,priceOf,Object.assign({},opts,{from:{flat,taken:R.taken},upper:R.V})); return S.converged?{least:S.expected,V:S.V}:null;
   } catch(e){ if(e!==SOLVER_FULL) throw e; return null; } finally{ undo(); }
 }
 // Does a craft that follows S, a plan of a graph with levels, come to an end from every item it can come to? By the chances of
