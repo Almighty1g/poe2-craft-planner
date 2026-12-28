@@ -122,6 +122,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.equal(await page.locator('#rarity').inputValue(), 'magic');
       assert.equal(await page.locator(flag('5042', 'crafted')).isChecked(), true);
       assert.equal(await page.locator(flag('5034', 'fractured')).isChecked(), true);
+      await page.locator('#saves').evaluate(d => { d.open = true; });      // (saved crafts and codes are folded)
       await page.locator('#craftname').fill('browser-provenance');
       await page.locator('#savecraft').click();
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(LS))['browser-provenance']);
@@ -214,11 +215,11 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#out .typeprices').first().click();
       const oil = page.locator('#pricerows .pricerow[data-name="Sanguar Oil"]');
       assert.match(await oil.innerText(), /no live price/);
-      await oil.locator('input').fill('5'); await oil.locator('input').press('Tab');
+      await oil.locator('input').fill('5'); await oil.locator('input').press('Tab'); await page.locator('#closeprices').click();
       await page.waitForFunction(() => activeSimulation === null && document.querySelector('.planview .step'), null, {timeout: 30000});
       assert.equal(await page.locator('.planview .step .unsure').count(), 2);
       assert.match(await page.locator('.planview').innerText(), /Use Sanguar Oil on the tier just below/);
-      assert.match(await page.locator('#out > .shoplist').last().innerText(), /Sanguar Oil/);
+      assert.match(await page.locator('.planside .shoplist').last().innerText(), /Sanguar Oil/);
       await screenshot('upgrading-forgemark.png', '.planview');
       // The text of a marked item does not say which mod the Forgemark is on. The one question about it is answered with the keyboard.
       assert.match(await pasteUnderPlan(copied(30, [{mark: 'upgrading', type: 'prefix'}], [ringMod('+# to maximum Mana'), 8])), /^One question first Which prefix did you put the Upgrading Forgemark on\?/);
@@ -248,10 +249,10 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
       for (const [m, ti] of [[life, 4], [cold, 3]]) { await page.locator(`#cb_${m.id}`).check(); await page.locator(tier(m.id)).selectOption(String(ti)); }
       await generated(); await page.evaluate(() => { window.__claims = []; const show = showProved; window.showProved = async solved => { window.__claims.push([document.querySelector('#plantitle')?.textContent, document.querySelector('#planclaim')?.textContent]); return show(solved); }; });
-      await page.locator('#out .typeprices').first().click(); const gold = page.locator('#pricerows .pricerow[data-name="Auric Gold"]'); await gold.locator('input').fill('300'); await gold.locator('input').press('Tab');
+      await page.locator('#out .typeprices').first().click(); const gold = page.locator('#pricerows .pricerow[data-name="Auric Gold"]'); await gold.locator('input').fill('300'); await gold.locator('input').press('Tab'); await page.locator('#closeprices').click();
       await page.waitForFunction(() => activeSimulation === null && /The check in the background has finished/.test(document.querySelector('#planclaim')?.textContent || ''), null, {timeout: 120000});
       const [[before, why]] = await page.evaluate(() => window.__claims.slice(-1)); assert.equal(before, 'Best plan found for this craft'); assert.match(why, /The planner doesn't yet try putting a Forgemark on a mod you want to keep/); assert.doesNotMatch(why, /has finished/);
-      assert.match(await claim(), /^(The check in the background has finished: no plan is cheaper, with a Forgemark on a mod you want or without\.|⚠ Not proven to be the cheapest\. .*(At most \d+% could be saved|It can't save much|No plan costs less than).* The check in the background has finished\.$)/); await screenshot('limit.png', '.planview');
+      assert.match(await claim(), /^(The check in the background has finished: no plan is cheaper, with a Forgemark on a mod you want or without\.|⚠ Not proven to be the cheapest\. .*(At most \d+% could be saved|It can't save much|No plan costs less than).* The check in the background has finished\.( Why it isn't proven)?$)/); await screenshot('limit.png', '.planview');
     });
 
     await check('while a big craft is searched the page says how far it is, and Stop shows the best plan so far, marked as that', async () => {
@@ -272,6 +273,41 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.match(await page.locator('#out').innerText(), /Inputs changed/);
       assert.equal(await page.locator('#ilvl').inputValue(), '80');
       assert.equal(await page.evaluate(() => activeSimulation === null), true);
+    });
+    await check('Ctrl+V anywhere: without a plan the item is filled in, with one the plan answers, never in a field; what was there can be brought back', async () => {
+      const [life, cold, fire] = ['+# to maximum Life', '+#% to Cold Resistance', '+#% to Fire Resistance'].map(ringMod);
+      const press = (text, target) => page.evaluate(([text, target]) => { const data = new DataTransfer(); data.setData('text/plain', text); document.querySelector(target).dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, [text, target]);
+      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      await page.locator(`#cb_${cold.id}`).check(); await page.locator(tier(cold.id)).selectOption('3'); assert.match(await page.locator('#picks').innerText(), /0 of 3 prefixes, 1 of 3 suffixes[^]*to Cold Resistance \(T4\)/);
+      await press(copied(80, [life, 2], [fire, 6]), '#modsearch'); assert.equal(await page.evaluate(() => mode), 'custom', 'a field keeps its paste');
+      await press(copied(80, [life, 2], [fire, 6]), 'body'); assert.deepEqual(await page.evaluate(() => [mode, document.querySelector('#ilvl').value]), ['finish', '80']); assert.match(await page.locator('#pastemsg').innerText(), /^Read 2 mods, set to “keep”\./);
+      await page.locator('#note .linkish').first().click(); assert.deepEqual(await page.evaluate(id => [mode, document.querySelector('#ilvl').value, document.querySelector('#cb_' + id).checked], cold.id), ['custom', '82', true]);
+      // With a plan on the page it is the plan that answers, and the plan stays.
+      await page.locator(`#cb_${life.id}`).check(); await page.locator(tier(life.id)).selectOption('4'); await generated();
+      assert.match(await pasteUnderPlan(copied(82, [life, 2], [fire, 6]), 'body'), /^(Use|Start over) /); assert.match(await page.locator('#note').innerText(), /^Your item went to the plan/); assert.equal(await page.evaluate(() => mode), 'custom');
+      // An item that does not fit it: a new plan from there, and the way back to the old one as it was.
+      await pasteUnderPlan(copied(70, [life, 2], [fire, 6]), 'body'); const cost = await page.locator('#plancost').innerText(); await page.locator('.askfinish').click(); assert.equal(await page.evaluate(() => mode), 'finish');
+      await page.locator('#note .linkish').first().click(); assert.equal(await page.evaluate(() => mode), 'custom'); assert.equal(await page.locator('#plancost').innerText(), cost); assert.equal(await page.locator('#out').isVisible(), true);
+    });
+
+    await check('a cost that is corrected after the plan is shown is marked as changed, and what the player is reading stays where it is', async () => {
+      const seen = await page.evaluate(async () => {
+        const wait = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); document.querySelector('.planview .step .card').scrollIntoView({block: 'center', behavior: 'instant'}); await wait();
+        const at = () => document.querySelector('.planview .step .card').getBoundingClientRect().top, was = at(), solved = SOLVED; solved.checked = Promise.resolve({tries: 8000, margin: 0.002, cost: 1.2 * solved.plan.expected}); await showChecked(solved); await wait();
+        return {moved: Math.abs(at() - was), news: document.querySelector('#plannews').textContent, marked: document.querySelector('#plancost').classList.contains('changed'), cost: document.querySelector('#plancost').textContent, list: document.querySelector('#listsays').textContent};
+      });
+      assert.ok(seen.moved < 2, JSON.stringify(seen)); assert.match(seen.news, /^Changed after the check: the cost was /); assert.equal(seen.marked, true); assert.ok(seen.list.endsWith(`corrected the plan's cost to ${seen.cost}`), seen.list); assert.ok(!seen.news.includes(`was ${seen.cost}.`)); await screenshot('corrected.png', '#plancost');
+    });
+
+    await check('the look-up shows the cards of one kind of item, the keyboard reaches everything, and no width scrolls sideways', async () => {
+      const cards = () => page.locator('.planview .step:not(.away) > .card').count(), every = await cards(); assert.ok(every >= 5, String(every));
+      await page.locator('.lookup input[value="magic"]').check(); const magic = await page.evaluate(() => [...document.querySelectorAll('.planview .step:not(.away) > .card')].map(c => [c.dataset.rarity, c.dataset.on])); assert.ok(magic.length && magic.every(([r, on]) => r === 'dead' || r === 'magic' && on === ''), JSON.stringify(magic));
+      await page.locator('#lookupall').click(); assert.equal(await cards(), every);
+      await page.locator('.typeprices').first().focus(); await page.keyboard.press('Enter'); assert.equal(await page.locator('#pricebook').isVisible(), true); assert.equal(await page.evaluate(() => document.querySelector('#pricerows').contains(document.activeElement)), true);
+      await page.keyboard.press('Escape'); assert.equal(await page.locator('#pricebook').isVisible(), false); assert.equal(await page.evaluate(() => document.activeElement.classList.contains('typeprices')), true);
+      await page.locator('#tab-custom').focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); assert.equal(await page.evaluate(() => mode), 'perfect'); await page.locator('#tab-custom').click();
+      for (const width of [1920, 1440, 1180, 900, 720, 390]) { await page.setViewportSize({width, height: 900}); for (const tab of ['custom', 'perfect', 'finish', 'jewel', 'ref']) { await page.locator('#tab-' + tab).click(); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tab} at ${width}`); } }
+      await page.setViewportSize({width: 1440, height: 1100});
     });
     console.log(`Browser smoke complete: ${completed.length} scenarios passed.`);
   } catch (error) {
