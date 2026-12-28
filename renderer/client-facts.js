@@ -1312,6 +1312,43 @@ const CLIENT_FACTS = {
   "OfferingDuration4": "belt: suffix 68 OfferingDuration: 36 to 45 [minion]",
   "OfferingDuration5": "belt: suffix 79 OfferingDuration: 46 to 55 [minion]"
  },
+ "essenceStats": {
+  "Celestial Alloy": {
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "accuracy_rating, local_critical_strike_chance_+%"
+  },
+  "Essence of Battle": {
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "local_accuracy_rating"
+  },
+  "Essence of Hysteria": {
+   "Helmets": "minion_skill_gem_level_+",
+   "Gloves": "base_critical_strike_multiplier_+"
+  },
+  "Lesser Essence of Battle": {
+   "One Hand Swords, One Hand Axes, One Hand Maces, Two Hand Swords, Two Hand Axes, Two Hand Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps": "local_accuracy_rating"
+  },
+  "Perfect Essence of Abrasion": {
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "non_skill_base_all_damage_%_to_gain_as_physical",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "non_skill_base_all_damage_%_to_gain_as_physical"
+  },
+  "Perfect Essence of Battle": {
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "attack_skill_gem_level_+"
+  },
+  "Perfect Essence of Electricity": {
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "non_skill_base_all_damage_%_to_gain_as_lightning",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "non_skill_base_all_damage_%_to_gain_as_lightning"
+  },
+  "Perfect Essence of Flames": {
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "non_skill_base_all_damage_%_to_gain_as_fire",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "non_skill_base_all_damage_%_to_gain_as_fire"
+  },
+  "Perfect Essence of Ice": {
+   "One Hand Swords, One Hand Axes, One Hand Maces, Spears, Daggers, Bows, Flails": "non_skill_base_all_damage_%_to_gain_as_cold",
+   "Two Hand Swords, Two Hand Axes, Two Hand Maces, Quarterstaves, Crossbows, Talismans, Traps": "non_skill_base_all_damage_%_to_gain_as_cold"
+  }
+ },
+ "lowers": {
+  "ReadyStanceMovementPenalty": "-30 to -20"
+ },
  "fluxes": {
   "Blazing Flux": "fire",
   "Chilling Flux": "cold",
