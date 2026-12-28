@@ -3454,10 +3454,11 @@ function* solverPlanWork(asked,opts){
   try{
     const small=ways.length<2 || sized(ways[0]).items<=SOLVER_AT_ONCE; if(!small){ floor=yield* solverTold(search(smallest,true),{first:true}); if(floor.G.limited) failed=floor; else searched.push(floor); }
     if(!failed){
-      const fits=w=>room.holds(sized(w).items*SOLVER_ITEM/SOLVER_SIZE_OFF) && (!timed || !floor || sized(w).work*floor.rate<=SOLVER_FITS*left().maxMs), larger=small?ways:ways.slice(0,-1);
+      // (tooMany: the smallest search, by the items it was taken to have, that was given up for want of memory. One that is taken to have as many or more is not begun: listing it would take a minute or more for nothing.)
+      let tooMany=Infinity; const fits=w=>sized(w).items<tooMany && room.holds(sized(w).items*SOLVER_ITEM/SOLVER_SIZE_OFF) && (!timed || !floor || sized(w).work*floor.rate<=SOLVER_FITS*left().maxMs), larger=small?ways:ways.slice(0,-1);
       // (With little time the omen can promise more than anything that a larger search has: then it goes first.)
       if(timed && floor && floor.R.converged && floor.R.certain){ const next=larger.find(fits), least=yield* limit(floor); if(least && SOLVER_OMEN*Math.log(floor.R.expected/Math.max(1e-9,least.least))>floor.way.lost-(next?next.lost:floor.way.lost)) yield* withOmen(floor); }
-      let late=0, top=floor; for(const w of larger){ const least=small && w===smallest; if(!least && !fits(w)) continue; const run=yield* search(w,least); if(!run.G.limited){ searched.push(top=run); break; } failed=run; if(run.G.limited==="time" && ++late>1) break; }
+      let late=0, top=floor; for(const w of larger){ const least=small && w===smallest; if(!least && !fits(w)) continue; const run=yield* search(w,least); if(!run.G.limited){ searched.push(top=run); break; } failed=run; if(run.G.limited==="memory") tooMany=Math.min(tooMany,sized(w).items); if(run.G.limited==="time" && ++late>1) break; }
       if(top) yield* withOmen(top);
       if(timed){ if(floor && top!==floor && open(top)) yield* withOmen(floor); }
       // Without a limit of time only the room can keep the omen's search from having everything. Then the smaller searches have their turn, with more room for the levels, and the cheapest plan of
@@ -3466,7 +3467,7 @@ function* solverPlanWork(asked,opts){
       else if(top){
         const whole=[], done=run=>{ if(!wanting(run)) whole.push(run); }, part=(w,v)=>w.most<=v.most && uses(v.flux)>=uses(w.flux) && (v.has || !w.has) && stepsOf(w.craft)<=stepsOf(v.craft); done(top);
         for(const w of larger.slice(larger.indexOf(top.way)+1).concat(floor && top!==floor?[smallest]:[])){
-          if(whole.some(v=>part(w,v.way))) continue; lighten(searched[searched.length-1]); let run=w===smallest && floor; if(!run){ if(!fits(w)) continue; run=yield* search(w,w===smallest); if(run.G.limited) continue; searched.push(run); }
+          if(whole.some(v=>part(w,v.way))) continue; lighten(searched[searched.length-1]); let run=w===smallest && floor; if(!run){ if(!fits(w)) continue; run=yield* search(w,w===smallest); if(run.G.limited){ if(run.G.limited==="memory") tooMany=Math.min(tooMany,sized(w).items); continue; } searched.push(run); }
           if(whole.some(v=>v.plain.expected<=run.plain.expected*(1+1e-9))) continue; const least=yield* limit(run); if(least && least.least>=(1-SOLVER_WHITTLE_LEAST)*Math.min(...searched.filter(x=>x.R.certain).map(x=>x.R.expected))) continue; yield* withOmen(run); done(run);
         }
       }
