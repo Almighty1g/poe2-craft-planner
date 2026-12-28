@@ -23,12 +23,16 @@ const LIMIT = /none below|not below/;
 // The same armour without a price for any Forgemark currency: no mark is a step of its search.
 const NO_MARKS = {'Scarlet Hide': undefined, 'Incurable Hide': undefined, 'Undying Hide': undefined, 'Sanguar Thread': undefined};
 
-test('a lower limit is stated only where the search had every tool and no limit of its own: none where something was left out for size, and none with Forgemarks, of which the search places two per item', () => {
-  const {E, C, size} = armour(), full = E.solvePlan(C), none = size({maxMarks: 0}), one = size({maxMarks: 1}); assert.ok(full.ok && full.converged && full.marksPerItem === 2 && none < one && one < size({}));
-  // With Forgemarks as steps the search places two per item at most. The game sets no such limit, so a plan with more could cost less than
-  // any limit this search can give: none is stated, and the plan is not called the cheapest.
-  assert.deepEqual([full.marksLimited, full.provenCheapest, full.whittling.atBest], [2, false, null]); assert.equal([...full.caveats].filter(c => LIMIT.test(c)).length, 1, 'only the sentence that says what such a claim rests on');
-  assert.ok([...full.caveats].some(c => /The game sets no limit on Forgemarks\. The planner places two marks per item at most, to keep its search small\. A plan with more marks on one item can be cheaper, so this one is not called the cheapest\./.test(c)));
+test('a lower limit is stated only where the search had every tool and no limit of its own: none where something was left out for size, and none where the search placed fewer Forgemarks than an item can carry', () => {
+  const {E, C, size} = armour(), full = E.solvePlan(C), none = size({maxMarks: 0}), one = size({maxMarks: 1}); assert.ok(full.ok && full.converged && full.marksPerItem === 7 && none < one && one < size({maxMarks: 2}) && size({maxMarks: 2}) < size({}));
+  // With Forgemarks as steps the search places as many per item as is cheapest (seven: what this armour holds with a rune's suffix). No
+  // limit of its own is in force, so the lower limit is stated.
+  assert.deepEqual([full.marksLimited, full.whittling.atBest != null && full.whittling.atBest <= full.expected * (1 + 1e-9), full.least === full.whittling.atBest], [undefined, true, true]); assert.equal([...full.caveats].filter(c => LIMIT.test(c)).length, 2, 'the sentence on the omen, and the one that says what the claim rests on');
+  assert.ok([...full.caveats].some(c => /The game sets no limit on Forgemarks, and neither does the planner: a plan puts as many on one item as is cheapest\./.test(c)));
+  // Where the search placed two per item at most (here on request; else for want of room), a plan with more could cost less than any limit
+  // that search can give: none is stated, and the plan is not called the cheapest.
+  { const two = E.solvePlan(C, {maxMarks: 2}); assert.deepEqual([two.marksPerItem, two.marksLimited, two.provenCheapest, two.least, two.whittling.atBest], [2, 2, false, null, null]); assert.ok(two.expected >= full.expected * (1 - 1e-9)); assert.equal([...two.caveats].filter(c => LIMIT.test(c)).length, 1, 'only the sentence that says what such a claim rests on');
+    assert.ok([...two.caveats].some(c => /The game sets no limit on Forgemarks\. This search placed two Forgemarks per item at most\. A plan with more of them on one item can be cheaper, so this one is not called the cheapest\./.test(c))); }
   // Without a price for them no mark is a step: the limit is stated.
   const priceless = armour({prices: NO_MARKS}), bare = priceless.E.solvePlan(priceless.C);
   assert.ok(bare.whittling.atBest != null && bare.whittling.atBest < bare.expected && bare.marksPerItem === null && bare.marksLimited === undefined); assert.equal([...bare.caveats].filter(c => LIMIT.test(c)).length, 2, 'the sentence on the omen, and the one that says what the claim rests on');
@@ -42,14 +46,20 @@ test('a lower limit is stated only where the search had every tool and no limit 
   const more = ring.F.solverGraph(ring.C).positions, less = ring.F.solvePlan(ring.C, {maxStates: more - 1}), all = ring.F.solvePlan(ring.C); assert.deepEqual([all.abyss, less.abyss, less.whittling && less.whittling.atBest, less.provenCheapest], [true, false, null, false]);
 });
 
-test('what goes first when the search grows too large: a rune that is not needed, then the second Forgemark, then the last one', () => {
-  const off = {prices: {[OMEN]: undefined}}, {E, C, size} = armour({runes: true, ...off}), bare = armour(off), full = E.solvePlan(C), said = plan => [plan.marksPerItem, !!plan.runesDropped]; assert.deepEqual(said(full), [2, false]);
-  const all = size({}), one = size({maxMarks: 1}), two = bare.size({}), noRune = bare.size({maxMarks: 1}), nothing = bare.size({maxMarks: 0}); assert.ok(all > one && one > 2 * two && two > noRune && noRune > nothing);
-  // The mark is worth more than the runes: without them the armour costs the same, without a mark twice as much. (With one mark there is room for the runes at first. But two marks are worth more than one and the runes.)
-  const at = (maxStates, more) => E.solvePlan(C, {maxStates, ...more}), b = at(one), c = at(two - 1), d = at(noRune - 1); assert.deepEqual([said(at(all)), said(at(all - 1)), said(b), said(at(two)), said(c), said(at(noRune)), said(d), said(at(nothing))], [[2, false], [2, true], [2, true], [2, true], [1, true], [1, true], [0, true], [0, true]]); for (const plan of [b, c]) near(plan.expected, full.expected); assert.ok(d.expected > 2 * full.expected);
+test('what goes first when the search grows too large: a rune that is not needed, then the Forgemarks beyond two per item, then the second, then the last one', () => {
+  const off = {prices: {[OMEN]: undefined}}, {E, C, size} = armour({runes: true, ...off}), bare = armour(off), full = E.solvePlan(C), said = plan => [plan.marksPerItem, !!plan.runesDropped]; assert.deepEqual(said(full), [7, false]);
+  const all = size({}), pair = size({maxMarks: 2}), plainAll = bare.size({}), plainPair = bare.size({maxMarks: 2}), noRune = bare.size({maxMarks: 1}), nothing = bare.size({maxMarks: 0}); assert.ok(all > pair && pair > plainAll && plainAll > plainPair && plainPair > noRune && noRune > nothing);
+  // First the Forgemarks beyond two per item go, with the runes still in; then the runes, with every mark again (a third mark is taken to be worth less than the runes, and
+  // both together more); then the marks beyond two, the second, and the last. On this armour two marks are all that the plan has a use for, and the runes none: only
+  // without any mark does it cost more, three times as much.
+  const at = (maxStates, more) => E.solvePlan(C, {maxStates, ...more}), a = at(all - 1), b = at(pair - 1), c = at(plainAll - 1), d = at(plainPair - 1), e = at(noRune - 1);
+  assert.deepEqual([said(at(all)), said(a), said(at(pair)), said(b), said(at(plainAll)), said(c), said(at(plainPair)), said(d), said(at(noRune)), said(e), said(at(nothing))], [[7, false], [2, false], [2, false], [7, true], [7, true], [2, true], [2, true], [1, true], [1, true], [0, true], [0, true]]);
+  for (const plan of [a, b, c, d]) near(plan.expected, full.expected); assert.ok(e.expected > 2 * full.expected);
+  // Which limit was in force is said, and such a plan is not called the cheapest; with every mark and no rune it is the runes that are named.
+  assert.deepEqual([full, a, b, c, d].map(plan => plan.marksLimited), [undefined, 2, undefined, 2, 1]); for (const plan of [a, c, d]) { assert.equal(plan.provenCheapest, false); assert.ok([...plan.caveats].some(x => new RegExp(`This search placed ${plan.marksLimited === 1 ? 'one Forgemark' : 'two Forgemarks'} per item at most`).test(x))); }
   assert.equal([...b.caveats].filter(x => /^Socketing a rune was not considered/.test(x)).length, 1); assert.equal(at(nothing - 1).reason, 'search-limited');
   // The same with a limit of time that is far away.
-  for (const [maxStates, plan] of [[all, full], [all - 1, b], [two, b], [two - 1, c], [noRune - 1, d]]) { const timed = at(maxStates, {maxMs: 1e9}); assert.deepEqual(said(timed), said(plan), `${maxStates} items`); near(timed.expected, plan.expected); }
+  for (const [maxStates, plan] of [[all, full], [all - 1, a], [pair - 1, b], [plainAll - 1, c], [plainPair - 1, d], [noRune - 1, e]]) { const timed = at(maxStates, {maxMs: 1e9}); assert.deepEqual(said(timed), said(plan), `${maxStates} items`); near(timed.expected, plan.expected); }
 });
 
 // The searches that a plan is made from, on a clock that moves on by one every time that somebody looks at it (the listing does after every 128 items).
@@ -63,17 +73,18 @@ function watched({E, C}, options, size) {
 test('the smallest search comes first, and no plan costs more than its plan: whatever the time, and also where a larger search does not get done', () => {
   const off = {prices: {[OMEN]: undefined}}, make = () => armour({runes: true, ...off}), {E, C} = make(), best = E.solvePlan(C), least = watched(make(), {}).log.find(x => x.what === 'solve').expected; assert.ok(least > 2 * best.expected);
   // No limit: the smallest, then everything at once. The second search begins with the plan of the first.
-  { const {lists, log, plan} = watched(make(), {}); assert.deepEqual(lists.map(x => [x.limited, x.runes, x.marks]), [[false, 0, 0], [false, 2, 2]]); assert.deepEqual(log.filter(x => x.what === 'solve').map(x => x.begun), [false, true]); near(plan.expected, best.expected); }
+  { const {lists, log, plan} = watched(make(), {}); assert.deepEqual(lists.map(x => [x.limited, x.runes, x.marks]), [[false, 0, 0], [false, 2, 7]]); assert.deepEqual(log.filter(x => x.what === 'solve').map(x => x.begun), [false, true]); near(plan.expected, best.expected); }
   // A limit of time: whatever is begun after the smallest one is a search that its count and pace say there is time for, so nearly all of them get done. The more time, the more is in it.
   const seen = new Set(), at = {}; let plans = 0, none = 0, given = 0; for (let maxMs = 4; maxMs <= 400; maxMs += maxMs < 60 ? 4 : 20) {
     const {plan, lists, log, end} = watched(make(), {maxMs}); if (!plan.ok) { none++; assert.deepEqual([plan.reason, plan.detail], ['search-limited', 'time']); continue; } plans++;
     assert.deepEqual([lists[0].runes, lists[0].marks], [0, 0], `${maxMs}`); assert.ok(plan.solution.certain && plan.expected <= log.find(x => x.what === 'solve').expected * (1 + 1e-9) && plan.expected >= best.expected * (1 - 1e-9), `${maxMs}: ${plan.expected}`); assert.ok(end <= 1.6 * maxMs + 14, `${maxMs}: ${end}`); given += lists.filter(x => x.limited).length; const what = `${plan.marksPerItem} ${!!plan.runesDropped}`; seen.add(what); at[maxMs] = what; }
-  assert.ok(plans > 20 && none > 0 && given <= 3, `${plans} plans, ${none} without one, ${given} given up`); assert.equal(at[400], '2 false'); assert.ok(seen.has('0 true') && seen.has('2 true'), [...seen].join());
+  assert.ok(plans > 20 && none > 0 && given <= 3, `${plans} plans, ${none} without one, ${given} given up`); assert.equal(at[400], '7 false'); assert.ok(seen.has('0 true') && seen.has('7 true'), [...seen].join());
   // One that was thought to fit and does not (here every count says that there is next to nothing in a search): it costs its time, but the plan of the smallest stays.
-  let lost = 0, got = 0; for (let maxMs = 26; maxMs <= 90; maxMs += 4) { const {plan, lists, log} = watched(make(), {maxMs}, () => ({items: 3000, work: 1})), own = log.find(x => x.what === 'solve').expected, late = lists.slice(1).filter(x => x.limited); assert.ok(plan.ok && plan.expected <= own * (1 + 1e-9), `${maxMs}`); assert.ok(late.length <= 2 && late.every(x => x.limited === 'time')); if (late.length && late.length === lists.length - 1) { lost++; near(plan.expected, own); assert.deepEqual([plan.marksPerItem, plan.runesDropped], [0, true]); } else if (late.length) got++; }
-  assert.ok(lost > 0 && got > 0, `${lost} with nothing but the smallest, ${got} with another one after that`);
+  let lost = 0, got = 0; for (let maxMs = 26; maxMs <= 290; maxMs += 8) { const {plan, lists, log} = watched(make(), {maxMs}, () => ({items: 3000, work: 1})), own = log.find(x => x.what === 'solve').expected, late = lists.slice(1).filter(x => x.limited); assert.ok(plan.ok && plan.expected <= own * (1 + 1e-9), `${maxMs}`); assert.ok(late.length <= 2 && late.every(x => x.limited === 'time')); if (late.length && late.length === lists.length - 1) { lost++; near(plan.expected, own); assert.deepEqual([plan.marksPerItem, plan.runesDropped], [0, true]); } else if (lists.length > 1) { got++; assert.deepEqual([plan.marksPerItem, !!plan.runesDropped], [lists[lists.length - 1].marks, false]); near(plan.expected, best.expected); } }
+  // (lost: the search with every mark was begun and not done, and then the one with two per item; got: with more time the largest was done.)
+  assert.ok(lost > 5 && got > 0, `${lost} with nothing but the smallest, ${got} with a larger one that was done`);
   // And where the smallest itself is too large there is no plan. A small craft is searched with everything at once.
-  assert.deepEqual([E.solvePlan(C, {maxStates: 50}).reason, watched(make(), {maxMs: 3}).lists.length], ['search-limited', 1]); { const x = armour(off), few = watched(x, {}, () => ({items: 2000, work: 2000})); assert.deepEqual(few.lists.map(x => x.marks), [2]); }
+  assert.deepEqual([E.solvePlan(C, {maxStates: 50}).reason, watched(make(), {maxMs: 3}).lists.length], ['search-limited', 1]); { const x = armour(off), few = watched(x, {}, () => ({items: 2000, work: 2000})); assert.deepEqual(few.lists.map(x => x.marks), [7]); }
 });
 
 test('the rounds after the first plan are quick, and it gets some of them when the time is over', () => {

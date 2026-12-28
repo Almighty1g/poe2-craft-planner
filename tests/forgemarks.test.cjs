@@ -344,7 +344,7 @@ test('a plan that uses a Forgemark: the unwanted modifier is marked and reforged
   assert.equal(tight.ok, true); assert.ok(!tight.tools.some(n => / Gold$/.test(n)), tight.tools.join(', '));
 });
 
-test('the limit of marks per item is the planner\'s own: the rules take any number, a plan with more can be cheaper, and a plan under the limit is not called the cheapest', () => {
+test('no limit of marks per item: the rules take any number and so does the search; a plan made with fewer costs more, says so, and is not called the cheapest', () => {
   // The game: "There is no limit to the number of Forgemarks an item can have" (glossary). The rule functions and the checker take
   // four on one ring, in one Reforge after another, and the ring then has four fractured modifiers.
   const ring = baseNamed('Ring'), C = context(ring, 82, {basePrice: 5}), {prefixes: [p1, p2], suffixes: [s1, s2]} = apart(ring, 2);
@@ -354,16 +354,23 @@ test('the limit of marks per item is the planner\'s own: the rules take any numb
   for (let turn = 0; turn < 4; turn++) { assert.equal(bridge.compareAction(E, C, cur, REFORGE(C)).agree, true); cur = afterStep(C, cur, REFORGE(C)); }
   assert.equal(cur.mods.filter(m => m.fractured).length, 4); assert.equal(cur.mods.some(m => m.mark), false); assert.equal(E.simStateError(cur, C.cap), null); assert.deepEqual(checker.problems(bridge.itemOf(E, C, cur)), []);
   // The search: a ring that wants Life, Fire and Cold Resistance at their third tiers, other modifiers may stay, the Greater and the
-  // Perfect Forgemark's currencies at 3 and 4 ex. With the planner's two marks per item, and with as many as a ring holds modifiers.
+  // Perfect Forgemark's currencies at 3 and 4 ex. As the search is, with as many marks as a ring holds modifiers (six), and with two
+  // per item on request, which is what a search does that has no room for more.
   const P = createEngine(); setPrices(P, {'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1, 'Exalted Orb': 1, 'Chaos Orb': 5, 'Orb of Annulment': 100, 'Orb of Alchemy': 1, 'Greater Exalted Orb': 5, 'Auric Gold': 3, 'Eternal Gold': 4}, {});
   const band = Object.values(P.BASES).find(b => b.name === 'Ring'), at = name => P.flatten(band.mods.find(m => m.name === name && !m.des), 2);
   const K = Object.assign(P.planContext(band, [], [], [at(LIFE), at(FIRE), at(COLD)], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'});
-  const two = P.solvePlan(K), all = P.solvePlan(K, {maxMarks: 7});
-  assert.equal(two.ok && all.ok, true); assert.equal(two.marksPerItem, 2); assert.ok(all.expected < 0.8 * two.expected, `${all.expected} ex with every mark allowed, ${two.expected} ex with two`);
-  // The plan under the limit says how many marks it allowed and is the cheapest among such plans only; it is not called the cheapest.
-  assert.deepEqual([two.converged, two.provenCheapest, two.marksLimited, two.cheapestWithinMarks], [true, false, 2, true]);
-  // With no limit in force (a ring holds seven modifiers at most, with Serle's Triumph) nothing stands against the plan.
-  assert.deepEqual([all.converged, all.provenCheapest, all.marksLimited], [true, true, undefined]);
+  const two = P.solvePlan(K, {maxMarks: 2}), all = P.solvePlan(K);
+  assert.equal(two.ok && all.ok, true); assert.deepEqual([all.marksPerItem, two.marksPerItem], [6, 2]); assert.ok(all.expected < 0.8 * two.expected, `${all.expected} ex with every mark allowed, ${two.expected} ex with two`);
+  // (Measured: 364 ex, and 512 ex with two. Asking for more marks than the item holds modifiers changes nothing.)
+  assert.ok(Math.abs(all.expected - 364) < 1 && Math.abs(two.expected - 512) < 1, `${all.expected}, ${two.expected}`); assert.ok(Math.abs(P.solvePlan(K, {maxMarks: 9}).expected - all.expected) < 1e-9);
+  // The plan under a limit says how many marks it allowed, and is not called the cheapest: not even among such plans, which nobody worked out.
+  assert.deepEqual([two.converged, two.provenCheapest, two.marksLimited, two.cheapestWithinMarks, two.marksAsked, two.least], [true, false, 2, false, true, null]);
+  assert.ok(two.caveats.some(c => /The game sets no limit on Forgemarks\. This search placed two Forgemarks per item at most\. A plan with more of them on one item can be cheaper, so this one is not called the cheapest\./.test(c)));
+  // With no limit in force nothing stands against the plan, and its note states none.
+  assert.deepEqual([all.converged, all.provenCheapest, all.marksLimited, all.marksAsked], [true, true, undefined, undefined]);
+  assert.ok(all.caveats.some(c => /The game sets no limit on Forgemarks, and neither does the planner: a plan puts as many on one item as is cheapest\./.test(c))); assert.ok(!all.caveats.some(c => /per item at most/.test(c)));
+  // The cheaper plan does put more than two marks on an item.
+  assert.ok(all.steps.some(x => x.position.marks && ['prefix', 'suffix'].reduce((n, side) => n + Object.values(x.position.marks[side]).reduce((a, b) => a + b, 0), 0) > 2), 'an item with three marks or more');
   // Both numbers are what the plans cost when they are played out.
   for (const plan of [two, all]) { const sim = P.solverSimulate(K, plan.solution, 3000, SHIFT + 21, GUARD); assert.equal(agreesWithPlan(P, plan, sim).ok, true, `${sim.mean} ± ${sim.standardError} played out, ${plan.expected} expected`); }
   // A craft without a priced Forgemark currency has no such limit in force, and can be the cheapest.
@@ -385,24 +392,29 @@ test('a crafted modifier in a wanted one\'s way is not a class the search marks;
   assert.equal(P.craftRefusal(C, start, Object.assign({}, marks[0], {modId: start.mods.find(m => m.crafted).id})), 'mark_not_planned_on_this_modifier');
 });
 
-test('the search places two marks per item at most; where that makes it too large it tries one, then none, and says so', () => {
+test('the search places every mark; where that makes it too large it tries two per item, then one, then none, and says which', () => {
   // A ring with two modifiers to remove and one to add, so that two marks have something to do.
   const more = P => { const ring = Object.values(P.BASES).find(x => x.name === 'Ring'), flat = (name, tier) => P.flatten(ring.mods.find(m => m.name === name && !m.des), tier);
     return {keep: [flat(LIFE, 2)], junk: [flat(COLD, 6), flat('+# to Strength', 6)], targets: [flat(FIRE, 2)]}; };
   const probe = createEngine(), {P, C} = markedRing({}, {}, more(probe));
   const marksOn = s => s === 'dead' ? 0 : s.mk.prefix.concat(s.mk.suffix).reduce((n, x) => n + x, 0);
-  const size = n => P.solverGraph(C, {maxMarks: n}), [two, one, none] = [2, 1, 0].map(size);
-  assert.ok(two.positions > one.positions && one.positions > none.positions, `${two.positions}, ${one.positions}, ${none.positions} items to work out`);
+  const size = n => P.solverGraph(C, n == null ? {} : {maxMarks: n}), [all, two, one, none] = [null, 2, 1, 0].map(size);
+  assert.ok(all.positions > two.positions && two.positions > one.positions && one.positions > none.positions, `${all.positions}, ${two.positions}, ${one.positions}, ${none.positions} items to work out`);
+  assert.ok(Math.max(...[...all.states].map(marksOn)) > 2); assert.equal(all.marksPerItem, 6, 'as many as a ring holds modifiers');
   assert.equal(Math.max(...[...two.states].map(marksOn)), 2); assert.equal(Math.max(...[...one.states].map(marksOn)), 1); assert.equal(Math.max(...[...none.states].map(marksOn)), 0);
   assert.deepEqual([two.marksPerItem, one.marksPerItem, none.marksPerItem], [2, 1, 0]);
-  // With room for everything: two marks per item, and the plan says so.
+  // With room for everything: no limit, and the plan states none.
   const full = P.solvePlan(C);
-  assert.equal(full.ok, true, full.reason); assert.equal(full.marksPerItem, 2);
-  assert.ok(full.caveats.some(c => /The game sets no limit on Forgemarks\. The planner places two marks per item at most, to keep its search small\. A plan with more marks on one item can be cheaper, so this one is not called the cheapest\./.test(c)));
+  assert.equal(full.ok, true, full.reason); assert.deepEqual([full.marksPerItem, full.marksLimited], [6, undefined]);
+  assert.ok(full.caveats.some(c => /The game sets no limit on Forgemarks, and neither does the planner: a plan puts as many on one item as is cheapest\./.test(c)));
+  // With room for the search with two marks per item only: the plan says which limit was in force, and that it is not the cheapest for it.
+  const pair = P.solvePlan(C, {maxStates: two.positions});
+  assert.equal(pair.ok, true, pair.reason); assert.deepEqual([pair.marksPerItem, pair.marksLimited, pair.provenCheapest, pair.marksAsked], [2, 2, false, undefined]); assert.ok(pair.expected >= full.expected - 1e-9);
+  assert.ok(pair.caveats.some(c => /The game sets no limit on Forgemarks\. This search placed two Forgemarks per item at most\. A plan with more of them on one item can be cheaper, so this one is not called the cheapest\./.test(c)));
   // With room for the search with one mark only.
   const tight = P.solvePlan(C, {maxStates: one.positions});
-  assert.equal(tight.ok, true, tight.reason); assert.equal(tight.marksPerItem, 1); assert.ok(tight.expected >= full.expected - 1e-9);
-  assert.ok(tight.caveats.some(c => /The game sets no limit on Forgemarks\. For this craft the planner places one mark per item at most: with two the search grows past its limit\. A plan with more marks on one item can be cheaper/.test(c)));
+  assert.equal(tight.ok, true, tight.reason); assert.deepEqual([tight.marksPerItem, tight.marksLimited, tight.provenCheapest], [1, 1, false]); assert.ok(tight.expected >= pair.expected - 1e-9);
+  assert.ok(tight.caveats.some(c => /The game sets no limit on Forgemarks\. This search placed one Forgemark per item at most\. A plan with more of them on one item can be cheaper/.test(c)));
   // With room for the search without marks only: the plan is the one without marks, and says that marks were not considered.
   const without = P.solvePlan(C, {maxStates: none.positions});
   assert.equal(without.ok, true, without.reason); assert.equal(without.marksPerItem, 0); assert.ok(without.expected >= tight.expected - 1e-9);

@@ -1,6 +1,6 @@
 'use strict';
 // The table of what was measured: node table.cjs [a new file of run.cjs]. results.json has a line for every run, and in it for every craft of crafts.json [price, seconds, MB of memory, MB in the search's
-// own arrays, 1 when the plan is proven the cheapest (with Forgemarks: of all plans with two marks per item at most), below which price there is none], or a reason in place of the price. With a file of new measurements each of its runs is held against the best price that is known.
+// own arrays, 1 when the plan is proven the cheapest (in runs from before the search placed every Forgemark: of all plans with two marks per item at most), below which price there is none], or a reason in place of the price. With a file of new measurements each of its runs is held against the best price that is known.
 // add: node table.cjs add <name of the run> <file> <flow> <ms> <MB> puts one into results.json.
 // changed, since: the crafts whose bases have other data since the run of that name (patch 1.0.1). Their prices of before are held against nothing.
 const fs = require('node:fs'), path = require('node:path'), FILE = path.join(__dirname, 'results.json'), all = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {columns: ['price', 'seconds', 'memory', 'arrays', 'proven', 'least'], runs: {}}, args = process.argv.slice(2);

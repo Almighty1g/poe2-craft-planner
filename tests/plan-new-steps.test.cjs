@@ -165,7 +165,12 @@ test('the heading claims the cheapest plan only where that is proven; else the a
   starts(say({whittling: {searched: false, atBest: 86889, tooLarge: true}}), `Omen of Whittling wasn't tried: the search had no room for it\\. ${most}`);
   starts(say({whittling: omen({lines: 3, linesOf: 5})}), `For Omen of Whittling the plan only tells 3 of the 5 levels of your mods apart, so it uses the omen less than it could\\. ${most}`);
   starts(say({whittling: omen({without: ['Forgemarks', 'runes']})}), `With Omen of Whittling the search had no room for Forgemarks and runes\\. ${most}`);
-  for (const [plan, name] of [[{marksPerItem: 0}, 'Forgemarks'], [{marksPerItem: 1}, 'a second Forgemark on the same item'], [{abyss: false}, 'Essence of the Abyss'], [{runesDropped: true}, 'runes']]) starts(say({...plan, least: null}), `The search had no room for ${name}\\. How much a better plan could save isn't known\\.`);
+  for (const [plan, name] of [[{marksPerItem: 0}, 'Forgemarks'], [{abyss: false}, 'Essence of the Abyss'], [{runesDropped: true}, 'runes']]) starts(say({...plan, least: null}), `The search had no room for ${name}\\. How much a better plan could save isn't known\\.`);
+  // No room for every Forgemark: which limit was in force, and that more could cost less. (Asked for by a caller: said so.)
+  const LIMIT = n => `The game sets no limit on the Forgemarks an item can carry\\. The search had no room for more than ${n} on one item, and a craft with more of them on one item could cost less\\. How much a better plan could save isn't known\\.`;
+  starts(say({marksPerItem: 2, marksLimited: 2, cheapestWithinMarks: true, least: null}), LIMIT('two Forgemarks')); starts(say({marksPerItem: 1, marksLimited: 1, cheapestWithinMarks: true, least: null}), LIMIT('one Forgemark'));
+  starts(say({marksPerItem: 2, marksLimited: 2, cheapestWithinMarks: true, marksAsked: true, least: null}), 'The game sets no limit on the Forgemarks an item can carry\\. This search was asked to put two Forgemarks on an item at most, and a craft with more of them on one item could cost less\\.');
+  starts(say({stopped: true, converged: false, marksPerItem: 2, marksLimited: 2, least: null, whittling: null}), 'You stopped the search before it was done\\. This is the best plan it had found\\. The game sets no limit on the Forgemarks an item can carry\\. The search had no time for more than two Forgemarks on one item');
   // (A mod that can come two ways, where the search was too large for both: solverSmallest.)
   for (const [ways, names] of [[{either: ['+2 to Level of all Spell Skills']}, '\\+2 to Level of all Spell Skills'], [{either: ['A <b>'], oneWay: ['B']}, 'A <b> and B'], [{oneWay: ['B']}, 'B']]) starts(say({whittling: null, least: null, ...ways}), `${names} can roll or come from an essence\\. The search had no room to look at both in full\\. How much`);
   // The search with the omen came to no plan that can be used; so little to gain that it is not worth a number; and a limit of time, which only other callers give.
@@ -241,18 +246,21 @@ test('a plain, Greater or Perfect Forgemark is named by its grade, and its Refor
   const E = priced({'Vermilion Gold': 2, 'Auric Gold': 3, 'Eternal Gold': 4, 'Orb of Transmutation': 0.3, 'Regal Orb': 1}), ring = baseNamed(E, 'Ring');
   const x = {E, C: craft(E, ring, {want: [E.flatten(modNamed(ring, '+# to maximum Life'), 2)], basePrice: 5, leftovers: true}), basePrice: 5}, view = answer(E, x.C), cards = checkAnswer(x, view, 'Forgemarks');
   const reforge = cards.find(c => /Reforge at the Reforging Bench/.test(c));
-  assert.match(reforge, /2 Greater Forgemarks in place of suffixes/); assert.match(reforge, /Each Forgemark turns into a new random mod that is fractured: it stays for good\./);
+  // (All three suffixes are marked: fractured, they are out of the way of whatever takes a modifier off afterwards. With two marks per item it was two.)
+  assert.match(reforge, /3 Greater Forgemarks in place of suffixes/); assert.match(reforge, /Each Forgemark turns into a new random mod that is fractured: it stays for good\./);
   assert.match(reforge, /⚠ Not confirmed in game: that the new mod comes on the side of the mod you marked, and with the usual odds\./);
-  // The game sets no limit on Forgemarks and the planner places two per item: such a plan is not headed "Cheapest", and a line says why.
-  // (No other reason is given for it: the search came to its end, and nothing was left out.)
+  // The game sets no limit on Forgemarks and neither does the search: nothing about marks stands against the plan.
   const top = text(E.context.V.planViewHTML(view, {basePrice: 5})).split('After every step')[0];
-  assert.deepEqual([view.plan.converged, view.plan.provenCheapest, view.plan.marksLimited, view.plan.cheapestWithinMarks], [true, false, 2, true]);
-  assert.match(top, /^Best plan found for this craft /); assert.match(top, /⚠ Not proven to be the cheapest\. The game sets no limit on the Forgemarks an item can carry\. This plan puts two marks on an item at most: that limit is the planner's own, and a craft with more marks on one item could cost less\. How much a better plan could save isn't known\./);
-  assert.doesNotMatch(top, /could save a little more|Cheapest goes by|Left out|You can see more of the mod levels|Some tools were left out/);
-  // The check in the background changes the cost and nothing else: whatever it comes to, the plan stays one that is not proven, for the same reason.
-  for (const cost of [0.9, 1, 1.1]) { const plan = {...view.plan, expected: cost * view.plan.expected}, open = E.context.V.planOpen(plan); assert.equal(plan.least, null); assert.match(open.why.join(' '), /^The game sets no limit on the Forgemarks/); assert.equal(open.most, "How much a better plan could save isn't known."); assert.match(E.context.V.planViewHTML({...view, plan}, {basePrice: 5}), /Best plan found for this craft/); }
+  assert.deepEqual([view.plan.converged, view.plan.marksPerItem, view.plan.marksLimited, view.plan.cheapestWithinMarks], [true, 6, undefined, undefined]);
+  assert.doesNotMatch(top, /The game sets no limit on the Forgemarks|marks? on an item at most/);
+  // A plan from a search that had to place fewer is not headed "Cheapest", and a line says why. No other reason is given for it where
+  // the search came to its end and nothing was left out. The check in the background changes the cost and nothing else.
+  const under = {...view.plan, provenCheapest: false, least: null, marksPerItem: 2, marksLimited: 2, cheapestWithinMarks: true}, low = text(E.context.V.planViewHTML({...view, plan: under}, {basePrice: 5})).split('After every step')[0];
+  assert.match(low, /^Best plan found for this craft /); assert.match(low, /⚠ Not proven to be the cheapest\. The game sets no limit on the Forgemarks an item can carry\. The search had no room for more than two Forgemarks on one item, and a craft with more of them on one item could cost less\. How much a better plan could save isn't known\./);
+  assert.doesNotMatch(low, /could save a little more|Cheapest goes by|Left out|You can see more of the mod levels|Some tools were left out/);
+  for (const cost of [0.9, 1, 1.1]) { const plan = {...under, expected: cost * under.expected}, open = E.context.V.planOpen(plan); assert.match(open.why.join(' '), /^The game sets no limit on the Forgemarks/); assert.equal(open.most, "How much a better plan could save isn't known."); assert.match(E.context.V.planViewHTML({...view, plan}, {basePrice: 5}), /Best plan found for this craft/); }
   // With another reason beside it both are given.
-  assert.match(E.context.V.planOpen({...view.plan, cheapestWithinMarks: false, whittling: {searched: true, atBest: null}}).why.join(' '), /^You can see more of the mod levels on your item than this plan goes by\. The game sets no limit on the Forgemarks/);
+  assert.match(E.context.V.planOpen({...under, cheapestWithinMarks: false, whittling: {searched: true, atBest: null}}).why.join(' '), /^You can see more of the mod levels on your item than this plan goes by\. The game sets no limit on the Forgemarks/);
   // Which of several: only a plan that goes by mod levels cares, and it counts on the highest.
   const V = E.context.V, step = plain(view.plan.steps.find(s => s.kind === 'mark')), side = /another (prefix|suffix)/.exec(step.step)[1], none = {plain: 0, crafted: 0, desecrated: 0, fractured: 0}, levels = {of: 1, lowest: [{what: `another ${side}`}], range: {from: null, below: 40}};
   const why = (n, more) => V.pvWhy(V.planCards({...view.plan, steps: [{...step, position: {...step.position, others: {prefix: none, suffix: none, [side]: {...none, plain: n}}, ...more}}]})[0]); assert.equal(why(2, {levels}), 'If there is more than one, mark the one with the highest mod level.'); assert.equal(why(1, {levels}), ''); assert.equal(why(2), '');

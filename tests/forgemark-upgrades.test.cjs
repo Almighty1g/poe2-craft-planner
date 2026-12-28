@@ -193,7 +193,7 @@ test('two wanted modifiers marked before the one Reforge; a tier that nothing el
   // Both Life and Fire Resistance one tier too low, nothing else on the ring: two oils and one Reforge, at exactly their price.
   const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, [OIL]: 5}); const ring = baseNamed(E, 'Ring'), flat = (name, tier) => E.flatten(ordinary(ring, name), tier);
   const both = Object.assign(E.planContext(ring, [], [flat(LIFE, 5), flat(FIRE, 6)], [flat(LIFE, 4), flat(FIRE, 5)], 30, 'rare', 'finish', {leftovers: false, startPrice: 20}), {league: 'challenge'}), plan = E.solvePlan(both);
-  near(plan.expected, 10); assert.deepEqual([...plan.steps].map(s => s.kind || 'done'), ['mark', 'mark', 'reforge', 'reforge', 'done']); assert.equal(plan.marksPerItem, 2);
+  near(plan.expected, 10); assert.deepEqual([...plan.steps].map(s => s.kind || 'done'), ['mark', 'mark', 'reforge', 'reforge', 'done']); assert.deepEqual([plan.marksPerItem, plan.marksLimited], [6, undefined]);      // (as many as a ring holds modifiers: no limit)
   // Within the item's level (24 and 24): no step is marked as unconfirmed, and the note says only what the texts say.
   assert.ok(plan.steps.every(s => !s.unconfirmed)); assert.ok(plan.caveats.some(c => /^An Upgrading Forgemark comes only/.test(c) && !/Not confirmed/.test(c)));
   // With one mark per item the second modifier has to be found some other way.

@@ -261,7 +261,7 @@ Action kind: `mark` with `grade: "upgrading"` (no new kind). Price and tool keys
 - **Two uses, not one.** The obvious use is to lift a tier that is one short. The other one follows from the same text and is worth more: marking a modifier that is good enough locks it for the price of one currency, without the odds of a Fracturing Orb. In the example ring of the test the locking is what brings the plan from 405 ex down to 28 ex.
 - **Lock only where the highest tier cannot roll.** The game refuses the mark on a highest tier, and a position does not say which of the good tiers is on the item. On nearly every modifier the highest tier is far above level 35, so little is lost.
 - **One bit per wanted modifier** instead of a count per grade: which modifier comes back is the whole point. Both uses set the same bit, because the Reforge gives the same position. The price is that the Reforge step cannot tell which use it follows; its code is given when the plan locks that modifier anywhere.
-- **Included in the limit of two marks per item** from #30. Marking three wanted modifiers for one Reforge would sometimes be better still; the note says that the plan places two at most. (Since section 10: that limit is the planner's own, the game has none, and a plan under it is not called the cheapest where more marks could be used. See 10.8.)
+- **Included in the limit of two marks per item** from #30. Marking three wanted modifiers for one Reforge would sometimes be better still; the note says that the plan places two at most. (Since 14.8: the search has no such limit any more; it places fewer only where a craft with every mark has no room, and says so.)
 - **No option to turn it off.** The currencies are in no saved price list, so they are only used when someone types a price.
 - **The split of the low tiers costs positions**, so it is only made where the mark has a price. Without that a ring of item level 30 with three wanted modifiers went from 1,615 to 2,900 positions for nothing.
 - **Dropped:** marks on modifiers that are not wanted (nothing is gained by keeping one for good), and a mark that ends one tier short of the wanted one (it would be fractured there).
@@ -1264,7 +1264,7 @@ Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
 2. **The chance is for the set.** With several asked for, the typed chance is that the Reforge gives any of them, as the player would estimate it from a trade site. Inside the set and outside it the shares are even.
 3. **A miss ends the item where the modifier is needed.** The item takes no second Bloodmark and no mark at all, so the plan starts over (or buys the found item again). Where the craft can do without it ("at least N of my picks") and other modifiers may stay, the miss is a suffix that stays for good.
 4. **No built-in order.** The search places the vial where it is cheapest. On a fresh base that is the first Rare item, before anything is worked for (14.4). On a found item with the other modifiers on it, it is that item.
-5. **Two marks per item, the Bloodmark among them.** The owner's ring needs two. This limit is the planner's own, in the search only, and costs something: 14.8. (The paste box works the Reforge of any number of marks out on the very item: 14.8.)
+5. **The Bloodmark beside any number of Forgemarks.** The owner's ring needs a Forgemark and the Bloodmark. The game's limit is one Bloodmark; it takes no Forgemark's place, and the search has no limit of its own on Forgemarks: 14.8. (The paste box works the Reforge of any number of marks out on the very item: 14.8.)
 6. **What the search only counts.** A suffix that it only counts may be one that keeps a member of the vial out. Its chance for the Reforge is the average over what those suffixes can be, by the same clusters and weights that it uses for a roll. With one such suffix that is exact (a test compares it with the rule functions on every suffix of amulets). A crafted or desecrated modifier that is only counted, and one that the planner does not know, is taken to be in no member's way.
 7. **Answers without a plan** name the reason: `needs_a_bloodvial_without_a_price` (with the vials), `bloodvial_needs_item_level`, `bloodvial_not_on_a_fractured_item`, `one_bloodforged_modifier_per_item`.
 
@@ -1315,41 +1315,44 @@ In other files: the reader (`tests/item-reader.test.cjs`), the page (`tests/inpu
 4. **One helmet modifier** has a range across zero: "Curse Skills have (-50–30)% reduced Skill Effect Duration". The reader knows the "reduced" wording; what the game writes for a roll on the other side of zero is not known.
 5. **The mark's line in a copied item** (14.1). If it reads otherwise, a pasted item with a Bloodmark is not recognised and its line is taken for a modifier that the planner does not know.
 6. **A kept fractured modifier and a wanted Bloodforged one.** The item takes no vial, and the search never makes a modifier again that has to be fractured, so there is no plan; the answer says so and points to the Custom tab, where the same modifiers are a goal like the owner's ring.
-7. **Three marks.** Two Forgemarks beside the Bloodmark could be cheaper still (two fractured suffixes leave only prefixes for the orbs that follow). The search stops at two marks per item: 14.8 has what that costs.
+7. **Three marks.** Two Forgemarks beside the Bloodmark could be cheaper still (two fractured suffixes leave only prefixes for the orbs that follow). The search places them since 14.8: the second craft of its table went from 1,946 to 1,305 ex.
 8. **A Bloodforged modifier of the wanted one's family** (four of the amulet's are "Grants Skill: ..."). As a miss it is taken to end the item even where the craft could do without the Bloodforged modifier; that is the cautious side.
 
-### 14.8 The limit of two marks per item is the planner's own
+### 14.8 No limit of marks per item
 
 | | Limit | Source |
 |---|---|---|
 | The game | none for Forgemarks; one Bloodmark | Glossary: "There is no limit to the number of Forgemarks an item can have", "An item may only have a single Bloodmark." |
 | The rule functions, the checker | none; one Bloodmark | A test puts four Forgemarks on one ring and reforges them; the checker agrees with every step. |
-| The search | two marks per item, a Bloodmark among them; one or none where the craft is too large | `SOLVER_MAX_MARKS` in `craft-solver.js`, from #30. For the size of the search. |
+| The search | none; one Bloodmark, which takes no Forgemark's place | `M.maxMarks` is the number of modifiers the item holds (`solverSlots`). It used to be two, a Bloodmark among them (`SOLVER_MAX_MARKS`, from #30). |
 | The paste box | none | `planDraw` in `plan-view.js` works the Reforge of every mark on the pasted item out, exactly; where it cannot, the card says so and gives no chance. |
 
-What it costs. The same craft with the search's limit and with every mark allowed (`solvePlan(C, {maxMarks: 6})`); rings of item level 82, other modifiers may stay, a fresh ring 5 ex:
+**Before and after.** Rings of item level 82, other modifiers may stay, a fresh ring 5 ex; Transmutation and Augmentation 0.3, Regal, Exalted and Alchemy 1, Chaos and Greater Exalted 5, Annulment 100, a vial 50 ex; the last row at the tests' `LIVE_LIKE` prices. "Two marks" is the search as it was (two per item, the Bloodmark among them), "every mark" the search as it is. Time and memory are those of one Node process for the whole plan.
 
-| Craft | Forgemark currencies | Two marks | Every mark | Dearer by |
-|---|---|---|---|---|
-| Bloodforged suffix and the prefix Rarity at tier 1 | Auric Gold 0.1 ex | 686 ex | 559 ex | 23% |
-| Bloodforged suffix, Life at tier 3, the suffix Rarity at tier 2 | Auric Gold 0.1 ex | 1,946 ex | 1,305 ex | 49% |
-| Life, Fire and Cold Resistance at tier 3, no vial | Auric Gold 3 ex, Eternal Gold 4 ex | 512 ex | 364 ex | 40% |
-| Life at tier 2, the prefix Rarity at tier 1, Fire Resistance at tier 2, no vial | Auric Gold 30 ex, Eternal Gold 120 ex | 2,796 ex | 2,723 ex | 3% |
+| Craft | Forgemark currencies | Two marks | Every mark | Items | Time | Memory of the process |
+|---|---|---|---|---|---|---|
+| Bloodforged suffix and the prefix Rarity at tier 1 | Auric Gold 0.1 ex | 685.97 ex | 558.81 ex | 366, now 810 | 38, now 62 ms | 90, now 101 MB |
+| Bloodforged suffix, Life at tier 3, the suffix Rarity at tier 2 | Auric Gold 0.1 ex | 1,945.63 ex | 1,304.67 ex | 876, now 1,802 | 66, now 97 ms | 97, now 103 MB |
+| Life, Fire and Cold Resistance at tier 3, no vial | Auric Gold 3 ex, Eternal Gold 4 ex | 511.48 ex | 364.13 ex | 3,746, now 8,690 | 170, now 251 ms | 106, now 111 MB |
+| Life at tier 2, the prefix Rarity at tier 1, Fire Resistance at tier 2, no vial | Auric Gold 30 ex, Eternal Gold 120 ex | 2,796.13 ex | 2,722.88 ex | 3,852, now 9,699 | 313, now 393 ms | 141, now 153 MB |
 
-With every mark allowed these searches have about two and a half times the positions. The comment at the constant used to say that most of what marks save comes with the first; the third row has 1,308 ex without a mark, 702 with one, 512 with two and 364 with six.
+The same four crafts without a price for any Forgemark currency cost what they did, to the last digit (782.76, 2,054.09, 1,307.88 and 4,058.87 ex), with the same items: no mark is a step there.
 
-It cannot make a real craft impossible: no goal needs a Forgemark, and the Bloodmark goes on alone where the search allows no Forgemark.
+**How the new costs were checked.** [assumed: the planner's own averages, as for every plan]
+- Played out on full items by the rule functions, 20,000 times each: 558.05 ± 2.85, 1,291.78 ± 7.81, 361.41 ± 2.10 and 2,706.90 ± 18.81 ex. Each is within two standard errors of the plan's number.
+- The search before the one of section 15, another piece of code, gave 559, 1,305, 364 and 2,723 ex for these crafts when it was asked for six marks.
+- Asked for two Forgemarks per item (`{maxMarks: 2}`), the search as it is gives the old 511.48 and 2,796.13 ex on the two crafts without a vial.
+- Why they are cheaper: a fractured modifier is out of the way of whatever takes a modifier off afterwards. With every mark the plan can fracture all the modifiers of one side that it has no use for (three Forgemarks on the suffixes where a prefix is still to come), so a Chaos Orb or an Orb of Annulment can only hit the other side. No by-hand sum was made for these four.
 
-What the plan says since this section. A plan whose search had Forgemarks as steps and a limit in force:
+**Where a craft with every mark has no room** the search is made again with two Forgemarks per item, then one, then none (`SOLVER_FEWER_MARKS`, among the other things that a search can do without: 10.3), and a caller can ask for fewer (`maxMarks`). A plan from such a search:
 
-- has `marksLimited` (2 or 1) and `cheapestWithinMarks`;
-- is never `provenCheapest`, so the page heads it "Best plan found" and adds "A cheaper plan may exist. The game sets no limit on the Forgemarks an item can carry. This plan puts two marks on an item at most ...";
-- states no lower limit from the omen's search, which would be one for plans with two marks only;
-- says in its note that the game sets no limit and that the limit is the planner's.
+- has `marksLimited` (2 or 1), and `marksAsked` where a caller asked;
+- is never `provenCheapest` and states no lower limit: its search says nothing about plans with more marks. The page heads it "Best plan found" and says "The game sets no limit on the Forgemarks an item can carry. The search had no room for more than two Forgemarks on one item, and a craft with more of them on one item could cost less.";
+- says in its note which limit was in force: "This search placed two Forgemarks per item at most."
 
-A search with Upgrading Forgemarks alone is limited only where more wanted modifiers can take one than the limit. A craft with a vial and no Forgemark currency priced has no limit in force: one Bloodmark is the game's own.
+A plan from a search with every mark says "The game sets no limit on Forgemarks, and neither does the planner", can be proven the cheapest, and states its lower limit like any other. A search with Upgrading Forgemarks alone is limited only where more wanted modifiers can take one than it was allowed. It cannot make a real craft impossible: no goal needs a Forgemark, and the Bloodmark goes on where the search allows no Forgemark at all.
 
-Still open: to lift the limit in the search. The search copes, and the tests that pin costs at two marks get new values.
+**What it costs in size.** On the body armour of `tests/search-limits.test.cjs`: 13,947 items with every mark and its runes, 8,549 with two marks per item, 4,573 with one, 1,657 with none.
 
 **The paste box and any number of marks (done).** `planDraw` takes the marks one after another, as the rule functions do, each draw from what the last one left. After each draw it puts together the items whose new modifiers are the same to the goal (the position that each alone brings the item to) and keep the same modifiers out of the draws still to come (of a new modifier's groups, only those that a mark still on the item could give). Both are all that the rest of the Reforge and the result depend on, so the chances are exact; the work stays small because prefixes and suffixes share next to nothing (a belt: Thorns). A ring with three marks on each side takes about 50 ms, a Time-Lost Diamond with two on each side (76 prefixes, 82 suffixes to draw from) about 100 ms. Over `PV_DRAW_WORK` single results (600,000), or where a later mark could become nothing on some item (no text says what the game then does), it gives up: the card then reads "The planner can't work out what comes of them all together on this very item, so it gives no chances here", with no result of the plan's own. Checked in `tests/plan-ask.test.cjs`: nine items (three marks on one side; two and two; three and three; with the Bloodmark; a belt; two jewels; one where nothing else may stay) against the rules played out 30,000 times each, and seven of them against every item the rules can give, counted without that merging, to nine decimal places; and a plan made with four marks allowed is pasted along, where `tests/support/paste-along.cjs` counts each wanted modifier's chance and the chance to lose the item its own way.
 
@@ -1390,7 +1393,7 @@ Asked: the smallest search first, so that a plan is always in hand; no early pla
 - **The limit is weak where the omen is in the plan.** "At most 40% could be saved" is true and says little. The search with levels has come to its end then; what is left is that a player sees the very levels and the planner notes only how they compare. A better limit is possible (15.5).
 - **Two searches that tell different numbers of levels apart do not measure with the same ruler** (18.3).
 - Stop during the last checks can take a few seconds on the largest crafts.
-- **With Forgemarks as steps no limit is stated** (`marksLimited`, 14.8). `least` is null then, with the omen or without, and `cheapestWithinMarks` says whether the plan is proven among those with two marks per item at most.
+- **Where the search placed fewer Forgemarks than an item can carry no limit is stated** (`marksLimited`, 14.8). `least` is null then, with the omen or without. (Until 14.8 was done that was every search with Forgemarks as steps.)
 
 ### 15.5 A better limit, tried and not built
 
@@ -1486,7 +1489,7 @@ The 217 crafts of `tests/bench/crafts.json`: the heavy ones of the review (a cro
 
 - All 217 were measured again on the last code, with beta 3's data, bones and vials in it, one craft at a time: 212 cost the same to the last digit, and the other 5 are on bases whose data beta 3 changed (three Grasping Mails, an amulet and a ring; their prices were the same before the bones and vials came in). 151 are proven. Half of them took 0.5 s, nine of ten under 6.5, 3 over a minute, the longest 150; the most memory was 4,087 MB.
 - **Every craft has a plan, and every search came to its end.** None needed more than 3 GB of room.
-- **151 plans are proven the cheapest.** (Where Forgemarks have a price that means among plans with two marks per item at most, and the page does not call them the cheapest, 14.8.) The 66 others: 52 use the omen, 14 could at most gain by it. The search was finished there too; what cannot be told is what a player gains who sees the very levels (15.4). At most to be saved, by the limit: under 1 per cent on 11 of them, under 20 on 31, over 50 on 16, 29 in the middle.
+- **151 plans are proven the cheapest.** (Measured before 14.8: where Forgemarks have a price that meant among plans with two marks per item at most.) The 66 others: 52 use the omen, 14 could at most gain by it. The search was finished there too; what cannot be told is what a player gains who sees the very levels (15.4). At most to be saved, by the limit: under 1 per cent on 11 of them, under 20 on 31, over 50 on 16, 29 in the middle.
 - The heavy ones, price and time to the end:
 
 | | before, 6 s | before, 60 s | now | none below | items, with the levels for the omen | time | arrays |

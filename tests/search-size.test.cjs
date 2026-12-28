@@ -30,7 +30,7 @@ test('the count of what a search will have in it is close to what it then has', 
 test('a finished graph without some of its tools is the graph that is listed without them: the same items, the same cost from each', t => {
   const E = createEngine(), X = E.context, tally = {Forgemarks: 0, runes: 0, [ABYSS]: 0, all: 0, items: 0}; const listed = {Forgemarks: D => X.solverGraph(D, {maxMarks: 0}), runes: D => X.solverGraph(Object.assign({}, D, {runes: false, runeSteps: null, runeCaps: null, menu: null}), {}), [ABYSS]: D => X.solverGraph(D, {abyss: false})};
   // (Item level 36 and up: an Upgrading Forgemark splits a kind of modifier in two, which a graph listed without it does not know.)
-  for (const {G, D} of graphs(E, 2900, 26, {maxStates: 9000}, {level: 75, most: 2})) {
+  for (const {G, D} of graphs(E, 2900, 26, {maxStates: 22000}, {level: 75, most: 2})) {
     const large = [['Forgemarks', a => a.kind === 'mark'], ['runes', a => a.kind === 'socket'], [ABYSS, a => a.abyss]].filter(([, is]) => G.menu.some(is)).map(([n]) => n), R = X.solverSolve(G, null, {});
     for (const n of large) {
       const Q = X.solverWithout(G, [n]), own = listed[n](D), keys = H => H.states.map((s, i) => [s, i]).filter(([s, i]) => s !== 'dead' && !H.through[i] && (!H.seen || H.seen[i])); assert.equal(own.limited, false); assert.equal(Q.positions, own.positions, n); assert.deepEqual([Q.whole === G, [...Q.without]], [true, [n]]);
@@ -74,7 +74,7 @@ test('the count of the notes says how large the search with levels will be', t =
 
 test('with little time the omen\'s search has fewer levels, but first it does without the tools that the plan has no use for; Forgemarks that it uses are tried without only after that', t => {
   const E = createEngine(), tally = {idle: 0, used: 0, fewer: 0, without: 0, marksGone: 0, asked: 0}; let worst = 1;
-  for (const {C} of graphs(E, 6100, 200, {maxStates: 1500}, {omen: 2, runes: false, level: 82, most: 2})) {
+  for (const {C} of graphs(E, 6100, 200, {maxStates: 3800}, {omen: 2, runes: false, level: 82, most: 2})) {
     const {X, G, R, ask} = heavy(E, C), all = X.solverLines(G.M, 4).wanted; if (!R.certain || !R.converged || !G.whittles.length || all < 2) continue; const free = ask(0).whittling; if (!free.searched || free.atBest > 0.99 * R.expected) continue;      // (with a limit of time the omen has to be worth one part in a hundred)
     const marks = G.menu.some(a => a.kind === 'mark'), uses = X.solverUses(G, R), large = ['Forgemarks', ABYSS].filter(n => G.menu.some(a => n === ABYSS ? a.abyss : a.kind === 'mark')), idle = large.filter(n => !uses.has(n)), small = names => { const Q = X.solverWithout(G, names); return Q.positions <= 0.75 * G.positions ? X.solverLevelGroups(Q) : null; };
     const whole = X.solverLevelGroups(G), lean = idle.length ? small(idle) : null, kind = uses.has('Forgemarks') ? 'used' : 'idle'; if (tally.idle >= 3 && tally.used >= 3) break; if (tally[kind] >= 3 || kind === 'idle' && !lean) continue; tally[kind]++;

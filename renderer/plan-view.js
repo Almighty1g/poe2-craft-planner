@@ -456,7 +456,7 @@ const pvBytes=n=>n>=2**30?`${(n/2**30).toFixed(1).replace(/\.0$/,"")} GB`:`${Mat
 // Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one}, or null where the plan is proven the cheapest.
 function planOpen(plan){
   if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
-  const large=[plan.marksPerItem===0?"Forgemarks":plan.marksPerItem===1?"a second Forgemark on the same item":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean);
+  const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean);
   if(plan.stopped) why.push("You stopped the search before it was done. This is the best plan it had found.");
   if(large.length) why.push(`The search had no ${short} for ${pvJoin(large)}.`);
   if(w.tooLarge) why.push(`${omen} wasn't tried: the search had no ${short} for it.`);
@@ -465,10 +465,11 @@ function planOpen(plan){
   if(ways.length) why.push(`${pvJoin(ways)} can roll or come from an essence. The search had no ${short} to look at both in full.`);
   if(!plan.converged && !plan.stopped) why.push(plan.memory && plan.memory.short?"The search ran out of memory before it was done.":"The search ran out of time.");
   if(plan.memory && plan.memory.short && !plan.stopped) why.push(`It could use ${pvBytes(plan.memory.most)} of memory on this PC. Close other programs and try again to let it look further.`);
-  // (marksLimited: the search had Forgemarks as steps and placed two per item at most, or one. The game sets no limit, so a plan with more could cost less; cheapestWithinMarks: nothing else
-  // stands against this plan.)
-  if(!why.length && !(plan.marksLimited>1 && plan.cheapestWithinMarks)) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
-  if(plan.marksLimited>1) why.push(`The game sets no limit on the Forgemarks an item can carry. This plan puts two marks on an item at most${plan.tools.some(t=>Object.prototype.hasOwnProperty.call(CLIENT_FACTS.bloodvials||{},t))?", the Bloodmark among them":""}: that limit is the planner's own, and a craft with more marks on one item could cost less.`);
+  // (marksLimited: the search had Forgemarks as steps and placed that many per item at most, because it had no room for more or was asked to, marksAsked. The game sets no limit,
+  // so a plan with more could cost less; cheapestWithinMarks: nothing else stands against this plan.)
+  if(!why.length && !(plan.marksLimited && (plan.cheapestWithinMarks || !(w.refused || w.searched)))) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
+  if(plan.marksLimited){ const n=plan.marksLimited===1?"one Forgemark":`${["","one","two","three","four","five"][plan.marksLimited]||plan.marksLimited} Forgemarks`;
+    why.push(`The game sets no limit on the Forgemarks an item can carry. ${plan.marksAsked?`This search was asked to put ${n} on an item at most`:`The search had no ${short} for more than ${n} on one item`}, and a craft with more of them on one item could cost less.`); }
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
   const save=least>0?1-least/expected:null, most=save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
   return {why,most};

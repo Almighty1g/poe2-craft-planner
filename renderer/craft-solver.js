@@ -543,15 +543,18 @@ function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,hd:0,am:"",
 function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,hd:s.hd,am:s.am,rn:s.rn,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
   mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,bm:s.bm||0,nq:s.nq,q:s.q}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
-// How many marks a plan places on one item: Forgemarks, and a Bloodmark among them. The game sets no limit on Forgemarks
-// (glossary: "There is no limit to the number of Forgemarks an item can have"), and neither do the rule functions. This limit is
-// the search's own: each further mark multiplies the items it has to work out, and the paste box works a Reforge out on the very
-// item for two marks. The search tries two; when that makes it too large it tries one, and then none (solverPlanOf).
-// It can keep a cheaper plan out. Measured on four rings where other modifiers may stay, with this limit and with every mark
+// How many Forgemarks a plan places on one item: as many as is cheapest. The game sets no limit on Forgemarks (glossary: "There is
+// no limit to the number of Forgemarks an item can have"), and neither do the rule functions, the checker or the search. An item
+// holds no more marks than it holds modifiers (solverSlots), so that many is no limit. The Bloodmark is not one of them: an item
+// takes one (the game's own limit), beside any number of Forgemarks.
+// Each further mark multiplies the items that the search has to work out. Where a craft with every mark has no room, the search
+// is made again with two per item, then one, then none (solverPlanWork), and a caller can ask for fewer (opts.maxMarks). Such a
+// limit can keep a cheaper plan out. Measured on four rings where other modifiers may stay, with two per item and with every mark
 // allowed: 686 against 559 ex and 1,946 against 1,305 ex (each with a Bloodvial, the Greater Forgemark's currency at 0.1 ex), 512
 // against 364 ex (no vial, the currencies at 3 and 4 ex), 2,796 against 2,723 ex (no vial, the currencies at 30 and 120 ex). So a
-// plan whose search had Forgemarks as steps is never called the cheapest (marksLimited, solverPlanOf), and its note says why.
-const SOLVER_MAX_MARKS=2;
+// plan under such a limit says which one it was and is never called the cheapest (marksLimited, solverPlanWork).
+const SOLVER_FEWER_MARKS=[2,1,0];
+const solverSlots=C=>{ const holds=craftLimits(limitsWith(C.base,canSocketAugment(C.base),false,C.kind),"rare"); return holds.prefix+holds.suffix; };
 const solverMarks=(s,side)=>s.mk[side][0]+s.mk[side][1]+s.mk[side][2];
 const solverMarked=s=>s.up>0 || s.bm>0 || solverMarks(s,"prefix")+solverMarks(s,"suffix")>0;
 // The two steps that go with the Mark of the Abyssal Lord: the essence that gives it, and the bone that replaces it.
@@ -768,12 +771,10 @@ function solverOutcomesOf(M,s,a){
   // a locked wanted modifier; one that has to go ends the craft; any other stays where other modifiers may stay and
   // ends the craft where none may. With a mark on the item nothing else is a step.
   // A Bloodvial (grade "blood"): one Bloodmark per item, in place of a suffix that is not wanted, on a Rare item without a fractured
-  // modifier. It is one of the marks that the search allows per item (M.maxMarks, Forgemarks and the Bloodmark together); where it
-  // allows no Forgemark at all the Bloodmark still goes on, alone: the craft has no other way to its modifier.
+  // modifier. It takes no Forgemark's place: whatever the search allows of those (M.maxMarks), the Bloodmark goes on beside them.
   if(s!==SOLVER_DEAD && a.kind==="mark" && a.grade===BLOOD){
     const B=M.blood, v=B?B.vials.findIndex(x=>x.tool===a.tool):-1;
     if(v<0 || !a.cls || solverLifts(a) || s.bm || s.t[B.i] || s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
-    if(solverMarkCount(s)>=Math.max(1,M.maxMarks)) return null;
     const u=solverClone(s); u.bm=v+1;
     if(a.cls.j){ if(a.cls.j!=="suffix" || !s.j.suffix) return null; u.j.suffix--; return [[1,u,"a Bloodmark in place of another suffix",M.track?{o:1,best:true}:null]]; }
     const k=a.cls.b, b=M.btypes[k]; if(!b || b.side!=="suffix" || !s.b[k] || SOLVER_NO_LEVEL.includes(b.flag)) return null;
@@ -782,7 +783,7 @@ function solverOutcomesOf(M,s,a){
   }
   if(s!==SOLVER_DEAD && a.kind==="mark"){
     if(!a.cls || solverLifts(a)!==(a.grade==="upgrading") || s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
-    if(solverMarkCount(s)+(s.bm?1:0)>=M.maxMarks) return null;      // (a Bloodmark on the item is one of its marks)
+    if(solverMarkCount(s)>=M.maxMarks) return null;      // (only where a limit is in force: an item never holds more marks than modifiers. A Bloodmark is not counted.)
     const g=SOLVER_GRADES.indexOf(a.grade), grade=MARK_GRADES[a.grade], u=solverClone(s);
     if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>grade.maxItemLvl || M.ilvl<grade.minLvl) return null;
     // An Upgrading Forgemark goes on a wanted modifier, one tier too low or good enough, and keeps it there.
@@ -1118,7 +1119,7 @@ class SolverList{
   push(x){ if(this.n===this.of.length){ const had=this.of, wide=new had.constructor(2*had.length); this.room.take(had.byteLength); wide.set(had); this.of=wide; } this.of[this.n]=x; return this.n++; }
 }
 function* solverListWork(C,opts){
-  const league=C.league||"challenge", maxStates=opts.maxStates||Infinity, maxMarks=opts.maxMarks==null?SOLVER_MAX_MARKS:opts.maxMarks;
+  const league=C.league||"challenge", maxStates=opts.maxStates||Infinity, maxMarks=Math.min(solverSlots(C),opts.maxMarks==null?Infinity:opts.maxMarks);      // (as many as the item holds modifiers: no limit)
   // A tool with no price at all is left out: the engine would count it at a rough guess (2 ex for an omen that may
   // cost a thousand, nothing for an orb), and a plan cannot be ranked on that. opts.guessed: true keeps such tools
   // in; the plan then says that it is not reliable. leftOut names what was left out, so the user can enter a price.
@@ -1169,7 +1170,7 @@ function* solverListWork(C,opts){
   const menu=offered.filter(a=>(a.kind!=="reforge"||marks||bled) && (!forge(a)||marks)).flatMap(a=>a.kind!=="mark"?[a]:vial(a)?classes.filter(onSuffix).map(c=>Object.assign({},a,c)):classes.filter(c=>solverLifts(c)===(a.grade==="upgrading")).map(c=>Object.assign({},a,c)));
   // (made: a wanted modifier can come from an essence in this craft, or is there as one: see solverLines.)
   M.T.forEach(t=>{ t.made=!t.des && (menu.some(a=>(a.kind==="essence_upgrade"||a.kind==="essence_replace") && !a.abyss && a.targetId===t.id) || C.start.mods.some(m=>m.crafted && simSatisfies(m,t.flat))); });
-  // (marks: how many Forgemarks per item this search allows, or null when no mark is a step of it.)
+  // (marks: how many Forgemarks per item this search allows, or null when no mark is a step of it. As many as the item holds modifiers, solverSlots: no limit.)
   const marksPerItem=marks?M.maxMarks:offered.some(forge)?0:null;
   // (abyss: whether Essence of the Abyss is a step of this search; false when it was left out for size.)
   const abyss=menu.some(a=>a.abyss)?true:opts.abyss===false?false:null;
@@ -1339,9 +1340,10 @@ function solverSize(M,menu){
   let plain=0, marked=0; for(const cap of M.capOf) if(cap){ const slots=craftLimits(cap,"rare"), crafted=craftedCap(cap);
     const items=(most,put)=>{ const [a,b]=sides.map(x=>fill(x,slots[x],most,crafted)); let n=0; for(const u of a) for(const v of b) if(u[1]+v[1]<=most && u[2]+v[2]<=crafted && u[3]+v[3]<=1) n+=u[4]*v[4]*put(slots.prefix-u[0],slots.suffix-v[0]); return n; };
     plain+=items(Math.max(orb?1:0,locked,marks,vials?1:0),()=>1);
-    // (With Forgemarks on it: no fractured modifier, and a mark of one of the grades in one slot that is free, or two.)
-    // A Bloodmark in the place of a suffix, alone or, where two marks may be on it, beside a Forgemark.
-    if((marks>0 || vials) && (!locked || fresh)) marked+=items(0,(p,s)=>(marks>0?grades*((p>0)+(s>0)):0)+(marks>1?grades*(grades+1)/2*((p>1)+(s>1))+grades*grades*(p>0 && s>0):0)+vials*((s>0)+(marks>1?grades*((p>0 && s>0)+(s>1)):0))); }
+    // (With Forgemarks on it: no fractured modifier, and marks in the slots that are free, as many as the search allows: on each side
+    // any number of each grade. A Bloodmark in the place of a suffix, alone or beside Forgemarks.)
+    const some=k=>{ let n=1; for(let i=1;i<=k;i++) n=n*(grades+i-1)/i; return n; }, ways=(p,s)=>{ let n=0; for(let i=0;i<=p;i++) for(let j=0;j<=s;j++) if(i+j>0 && i+j<=marks) n+=some(i)*some(j); return n; };
+    if((marks>0 || vials) && (!locked || fresh)) marked+=items(0,(p,s)=>ways(p,s)+(s>0?vials*(1+ways(p,s-1)):0)); }
   return {items:plain+marked,work:plain+SOLVER_SIZE_MARKED*marked};
 }
 // ---------- the search with levels ----------
@@ -2665,9 +2667,9 @@ function solverCaveats(C,R,G=R){
   if(menu.some(a=>a.emotion)) out.push(EMOTION_NOTE);
   const above=menu.filter(a=>essenceAboveLevel(C,a)); if(above.length) out.push(essenceLevelNote(C,above));
   const lifts=menu.filter(a=>a.kind==="mark" && a.grade==="upgrading"), vials=[...new Set(menu.filter(a=>a.kind==="mark" && a.grade===BLOOD).map(a=>a.tool))],
-    // (The limit is the planner's: SOLVER_MAX_MARKS.)
-    perItem=" The game sets no limit on Forgemarks. "+(R.marksPerItem===1?`For this craft the planner places one mark per item at most${vials.length?", a Forgemark or the Bloodmark":""}: with two the search grows past its limit.`
-      :`The planner places two marks per item at most${vials.length?", the Bloodmark among them":""}, to keep its search small.`)+" A plan with more marks on one item can be cheaper, so this one is not called the cheapest.";
+    // (A limit is in force only where the search with every mark had no room, or the caller asked for one: SOLVER_FEWER_MARKS, opts.maxMarks.)
+    perItem=" The game sets no limit on Forgemarks"+(G.marksPerItem>0 && G.marksPerItem<solverSlots(C)?`. This search placed ${G.marksPerItem===1?"one Forgemark":(["","one","two","three","four","five"][G.marksPerItem]||G.marksPerItem)+" Forgemarks"} per item at most${vials.length?" (the Bloodmark is not counted)":""}. A plan with more of them on one item can be cheaper, so this one is not called the cheapest.`
+      :", and neither does the planner: a plan puts as many on one item as is cheapest.");
   // (Which of several like modifiers a mark goes on matters to a plan that follows their levels, see solverMarkTarget.)
   if(vials.length) out.push(bloodNote(R.M,vials));
   if(menu.some(a=>a.kind==="mark" && a.grade!=="upgrading" && a.grade!==BLOOD)) out.push(FORGEMARK_NOTE+perItem+(R.M.lines?" Where a mark can go on one of several modifiers alike to the plan, it goes on the one with the highest modifier level.":""));
@@ -2859,7 +2861,7 @@ function solverSmallest(C,opts){
 // when it takes no more than this part of what is left, by its count and the pace of the smallest one. SOLVER_LAST: the part of the whole time that the smallest one
 // gets at least. SOLVER_GRACE: see solverSolve. SOLVER_MORE: where it still makes the plan cheaper the solving can have so many times the whole time, or so
 // many milliseconds more than that, whichever is less, counted from the start of it all.
-const SOLVER_AT_ONCE=2500, SOLVER_COSTS={runes:0.1,second:0.11,first:0.17,abyss:0.4,essence:0.05,either:0.03}, SOLVER_OMEN=0.6;
+const SOLVER_AT_ONCE=2500, SOLVER_COSTS={runes:0.1,every:0.06,second:0.11,first:0.17,abyss:0.4,essence:0.05,either:0.03}, SOLVER_OMEN=0.6;
 const SOLVER_LISTING=0.45, SOLVER_FITS=0.9, SOLVER_LAST=0.3, SOLVER_GRACE=0.3, SOLVER_MORE=[1.3,2000];
 // The craft as its goal is checked. A wanted modifier that is asked for by value counts at the worst tier that has the value with the
 // quality of the craft's catalysts, where those are a step of the search (they have a price); else at the tier that has it by itself.
@@ -2923,9 +2925,9 @@ function* solverPlanWork(asked,opts){
   const bare=fewer(full), barest=fewer(bare,{runesForEssences:false}), slim=solverSmallest(bare,opts), last=barest===bare?slim:solverSmallest(barest,opts);
   // The ways to search it, each a craft and options, from the one with everything (nothing lost) to the smallest. lost: what a plan costs more without what is missing.
   const all=solverGraph(full,Object.assign({},opts,{count:true})), marks=opts.maxMarks==null && all.marksPerItem>0, two=marks && all.marksPerItem>1, abyss=opts.abyss==null && all.abyss===true, ways=[];
-  const add=(craft,most,has)=>{ const lost=(stepsOf(craft)<stepsOf(bare)?SOLVER_COSTS.essence:0)+(stepsOf(bare)<stepsOf(full) && craft!==full?SOLVER_COSTS.runes:0)+(craft.either?SOLVER_COSTS.either:0)+(marks && most<2 && two?SOLVER_COSTS.second:0)+(marks && !most?SOLVER_COSTS.first:0)+(abyss && !has?SOLVER_COSTS.abyss:0);
+  const add=(craft,most,has)=>{ const lost=(stepsOf(craft)<stepsOf(bare)?SOLVER_COSTS.essence:0)+(stepsOf(bare)<stepsOf(full) && craft!==full?SOLVER_COSTS.runes:0)+(craft.either?SOLVER_COSTS.either:0)+(marks && most<all.marksPerItem?SOLVER_COSTS.every:0)+(marks && most<2 && two?SOLVER_COSTS.second:0)+(marks && !most?SOLVER_COSTS.first:0)+(abyss && !has?SOLVER_COSTS.abyss:0);
     if(!ways.some(w=>w.craft===craft && w.most===most && w.has===has)) ways.push({craft,most,has,lost,less:Object.assign({},marks && most<all.marksPerItem?{maxMarks:most}:{},abyss && !has?{abyss:false}:{})}); };
-  const most=marks?all.marksPerItem:0, some=two?1:most, crafts=[...new Set([full,bare])]; for(const n of [...new Set([most,some,0])]) for(const X of crafts) for(const has of new Set([abyss,false])) add(X,n,has); if(abyss) add(slim,0,true); for(const X of [bare,slim,barest,last]) add(X,0,false); ways.sort((a,b)=>a.lost-b.lost); ways[0].size=all.size;
+  const most=marks?all.marksPerItem:0, crafts=[...new Set([full,bare])]; for(const n of [...new Set([most,...SOLVER_FEWER_MARKS.filter(n=>n<most)])]) for(const X of crafts) for(const has of new Set([abyss,false])) add(X,n,has); if(abyss) add(slim,0,true); for(const X of [bare,slim,barest,last]) add(X,0,false); ways.sort((a,b)=>a.lost-b.lost); ways[0].size=all.size;
   // Every plan of a smaller search is one of the larger ones too, so the largest that fits has the cheapest plan. But whether it fits is only known when it is done, and how
   // long it takes when a part of it is. So the smallest is worked out first: its plan is in hand whatever becomes of the others, they begin with it, and its pace says what
   // they will take. Then comes the largest that there is room for, and time. (A small craft is searched with everything at once.)
@@ -2947,7 +2949,7 @@ function* solverPlanWork(asked,opts){
     room.back(run.mark); run.R=run.plain=run.G=solverSlim(plain,true); room.take(solverSlimSize(run.R)); run.G.again=()=>solverGraph(way.craft,Object.assign({},opts,way.less,{maxMs:0,room:new SolverRoom(room.most)}));
   };
   // (whole: it has everything in it, and nothing was left out on request either.)
-  const whole=run=>run.way===ways[0] && !run.way.craft.either && run.G.abyss!==false && (run.G.marksPerItem==null || run.G.marksPerItem>=SOLVER_MAX_MARKS), open=run=>!!run.whittling && !!(run.whittling.tooLarge || run.whittling.linesOf || run.whittling.without || run.whittling.refused);
+  const whole=run=>run.way===ways[0] && !run.way.craft.either && run.G.abyss!==false && (run.G.marksPerItem==null || run.G.marksPerItem>=solverSlots(C)), open=run=>!!run.whittling && !!(run.whittling.tooLarge || run.whittling.linesOf || run.whittling.without || run.whittling.refused);
   try{
     const small=ways.length<2 || sized(ways[0]).items<=SOLVER_AT_ONCE; if(!small){ floor=yield* solverTold(search(smallest,true),{first:true}); if(floor.G.limited) failed=floor; else searched.push(floor); }
     if(!failed){
@@ -3000,14 +3002,14 @@ function* solverPlanWork(asked,opts){
   // the omen it is what the craft would cost if the omen always took what the plan would like to lose. The search with levels goes by what the planner notes
   // of the levels of the unwanted modifiers, which is not all a player can see. So a plan is only proven the cheapest where it costs no more than that limit.
   const bound=!every?null:every.G.whittles.length?every.whittling?every.whittling.atBest:null:every.plain.converged?every.plain.expected:null, within=more===1 && bound!=null && R.expected<=bound*(1+1e-9);
-  // The marks per item are limited by the search, not by the game (SOLVER_MAX_MARKS): a plan with more of them on an item can cost
-  // less. marksLimited: how many this search allowed, where that can keep a cheaper plan out: a Forgemark that takes a modifier's
+  // Where the marks per item were limited by the search (no room for all of them, or on request: opts.maxMarks), a plan with more of
+  // them on an item can cost less. marksLimited: how many this search allowed, where that can keep a cheaper plan out: a Forgemark that takes a modifier's
   // place is a step of it (any number of those fit on an item), or more wanted modifiers can take an Upgrading Forgemark than the
   // limit. Such a plan is the cheapest among those with that many marks at most (within), and is not called the cheapest; the
   // lower limit is one for those plans only, so there is none (least: null), with the omen or without.
   // (An item holds no more marks than it holds modifiers: a search that allows that many has no limit in force.)
   const marked=G.menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD), lifted=new Set(marked.filter(a=>a.grade==="upgrading").map(a=>a.cls.up!=null?a.cls.up:a.cls.lock));
-  const holds=craftLimits(limitsWith(C.base,canSocketAugment(C.base),false,C.kind),"rare"), slots=holds.prefix+holds.suffix;
+  const slots=solverSlots(C);
   const marksLimited=G.marksPerItem>0 && G.marksPerItem<slots && (marked.some(a=>a.grade!=="upgrading") || lifted.size>G.marksPerItem)?G.marksPerItem:null;
   const provenCheapest=within && !marksLimited, least=marksLimited?null:bound;
   // (Of a plan from a smaller search: what the omen's search did without, against the largest one that was made.)
@@ -3033,7 +3035,7 @@ function* solverPlanWork(asked,opts){
     // where nobody knows (see above). stopped: somebody has ended the search before it was done.
     // marksLimited: the marks per item that the search allowed, where more of them could make a cheaper plan (absent where that cannot be).
     // cheapestWithinMarks: the plan is proven the cheapest among those with that many marks at most.
-    converged:R.converged && !stopped,provenCheapest,least,...(marksLimited?{marksLimited,cheapestWithinMarks:within}:{}),...(stopped?{stopped:true}:{}),
+    converged:R.converged && !stopped,provenCheapest,least,...(marksLimited?{marksLimited,cheapestWithinMarks:within,...(opts.maxMarks!=null?{marksAsked:true}:{})}:{}),...(stopped?{stopped:true}:{}),
     // memory: how many bytes the search could keep, how many it did at most, and short: whether that was too little for something it would have looked at.
     memory:{most:room.most,used:room.peak,short:room.short},
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
