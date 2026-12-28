@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const {spawnSync} = require('node:child_process');
+const {python, noPython} = require('./support/python.cjs');
 const {createEngine, planItem} = require('../engine.cjs');
 const repo = path.resolve(__dirname, '..');
 const factsFile = path.join(repo, 'renderer/client-facts.js');
@@ -176,10 +176,10 @@ test('and base by base: what an essence or alloy gives a class of items it gives
   assert.deepEqual(sorted(mail.mods.filter(m => (m.ess || []).some(e => /Essence of the Infinite$/.test(e.n))).map(m => `${m.name} ${m.ess.filter(e => /Infinite/.test(e.n)).map(e => e.alt).join()}`)), ['+# to Dexterity true,true,true', '+# to Intelligence true,true,true', '+# to Strength true,true,true']);
 });
 
-test('build_data.py holds those modifiers against the client facts itself, so a refresh keeps them right', {skip: spawnSync('python3', ['--version']).status !== 0 && 'no Python here'}, () => {
+test('build_data.py holds those modifiers against the client facts itself, so a refresh keeps them right', {skip: noPython()}, () => {
   // (The script's own functions on a text given to it; nothing is written.)
   const code = 'import sys, build_data as B\nsys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")\ntext = sys.stdin.read()\nprint("=====" + B.render(B.hold(B.bases_of(text)), text.split("downloaded on ")[1][:10]), end="")';
-  const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8'), again = text => { const r = spawnSync('python3', ['-B', '-c', code], {cwd: repo, encoding: 'utf8', input: text, maxBuffer: 1 << 26}); assert.equal(r.status, 0, r.stderr); const [out, made] = r.stdout.split('====='); return {out, text: made}; };
+  const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8'), again = text => { const r = python(['-B', '-c', code], {cwd: repo, input: text}); assert.equal(r.status, 0, r.stderr); const [out, made] = r.stdout.split('====='); return {out, text: made}; };
   assert.ok(again(data).text === data, 'the data in the repository is what the script makes of it');
   // What Craft of Exile's file has wrong, put back as it is there.
   const at = data.indexOf('const BASES = ') + 14, B = JSON.parse(data.slice(at, data.lastIndexOf(';'))), wand = Object.values(B).find(b => b.name === 'Wand'), ring = Object.values(B).find(b => b.name === 'Ring'), belt = Object.values(B).find(b => b.name === 'Belt');
@@ -228,6 +228,6 @@ test('a Forgemark is a modifier of its own in the client, a prefix or a suffix w
 });
 
 test('the committed facts file is exactly what the generator makes from a client export', {skip: !process.env.POE2_CLIENT_EXPORT && 'POE2_CLIENT_EXPORT is not set'}, () => {
-  const r = spawnSync('python3', [path.join(repo, 'build_client_facts.py'), '--export', process.env.POE2_CLIENT_EXPORT, '--check'], {encoding: 'utf8'});
+  const r = python([path.join(repo, 'build_client_facts.py'), '--export', process.env.POE2_CLIENT_EXPORT, '--check']);
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });
