@@ -10,7 +10,8 @@ const repo = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(repo, 'renderer/index.html'), 'utf8');
 const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8');
 const facts = fs.readFileSync(path.join(repo, 'renderer/client-facts.js'), 'utf8');   // the page loads it before the engine
-const engineSource = fs.readFileSync(path.join(repo, 'renderer/craft-engine.js'), 'utf8') + fs.readFileSync(path.join(repo, 'renderer/item-reader.js'), 'utf8');
+// (The solver and the plan's view: the page judges a value that is asked for as the search does, valueProblem.)
+const engineSource = ['craft-engine.js', 'craft-solver.js', 'item-reader.js', 'plan-view.js', 'price-book.js'].map(f => fs.readFileSync(path.join(repo, 'renderer', f), 'utf8')).join('\n');
 function cut(start, end) {
   const a = html.indexOf(start), b = a < 0 ? -1 : html.indexOf(end, a + start.length);
   assert(a >= 0 && b > a, `Source markers changed: ${start} / ${end}`);
@@ -48,6 +49,8 @@ function loadUI() {
       tier: {value: '0', dataset: {id: m.id}, classList: {contains: c => c === 'tiersel'}},
       up: {value: '0', dataset: {id: m.id}},
       pick: {checked: false, dataset: {id: m.id}},
+      // (The field for a value in place of a tier, on a mod that can be asked for by value. Not on the Perfect tab.)
+      ...(engine.valueAskable(m) ? {min: {value: '', dataset: {id: m.id}, classList: {contains: c => c === 'minval'}, closest: () => ({classList: {toggle(c, on) { rows[m.id].byValue = on; }}, querySelector: () => (rows[m.id].hint ||= {textContent: ''})})}} : {}),
       crafted: {checked: false, dataset: {id: m.id, flag: 'crafted'}},
       fractured: {checked: false, dataset: {id: m.id, flag: 'fractured'}},
       // (The box of an ordinary mod that is a desecrated one, or is to come through a bone. A mod that only desecration, an essence or a Bloodvial gives has none.)
@@ -60,6 +63,7 @@ function loadUI() {
       const id = /data-id="([^"]+)"/.exec(selector)?.[1];
       const row = rows[id]; if (!row) return null;
       if (selector.includes('modflag')) { const flag = /data-flag="([^"]+)"/.exec(selector)[1]; return flag === 'desecrated' ? row.desecrated || null : ctx.mode === 'finish' ? row[flag] : null; }
+      if (selector.includes('minval')) return ctx.mode === 'perfect' ? null : row.min || null;
       if (selector.includes('rolesel')) return ctx.mode === 'finish' ? row.role : null;
       if (selector.includes('tiersel')) return ctx.mode === 'perfect' ? null : row.tier;
       if (selector.includes('uptier')) return ctx.mode === 'finish' ? row.up : null;
@@ -69,6 +73,7 @@ function loadUI() {
     querySelectorAll(selector) {
       if (selector === 'select.rolesel') return ctx.mode === 'finish' ? Object.values(rows).map(r => r.role) : [];
       if (selector === 'select.tiersel') return ctx.mode === 'perfect' ? [] : Object.values(rows).map(r => r.tier);
+      if (selector === 'input.minval') return ctx.mode === 'perfect' ? [] : Object.values(rows).map(r => r.min).filter(Boolean);
       if (selector === 'input[type=checkbox]') return Object.values(rows).flatMap(r => [r.pick, r.crafted, r.fractured, ...(r.desecrated ? [r.desecrated] : [])]);
       if (selector.startsWith('input[type=checkbox]:checked')) return Object.values(rows).map(r => r.pick).filter(x => x.checked);
       throw new Error(`Unimplemented selector list: ${selector}`);
@@ -589,4 +594,183 @@ test('Bloodforged mods on the page: several can be picked and are one pick, the 
   assert.match(html, /🩸 only from \$\{escapeHTML\(m\.blood\.join\(" or "\)\)\}<\/span>/); assert.match(html, /A Bloodforged mod\. It never rolls: \$\{escapeHTML\(m\.blood\.join\(" or "\)\)\} puts a Bloodmark on a suffix, and the Reforge turns that into one of the vial's mods\. Pick every one you'd be happy with: an item gets one\. No price list has the vials, so type what yours costs under My prices\./);
   assert.match(html, /<label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: [^"]+">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n"/);
   assert.match(html, /r\.kind==="mark"\?` — a \$\{\/\^Bloodmark\/i\.test\(r\.line\)\?"Bloodmark":"Forgemark"\}: reforge the item first`/);
+});
+
+// ---------- a value in place of a tier ("96 or more", craft-engine.js: wantValue) ----------
+const {MARKETS} = require('./support/markets.cjs'), {setPrices} = require('./support/fixed-prices.cjs');
+const FLESH = 'Flesh Catalyst', BREACH_ESSENCE = 'Essence of the Breach', LIFE = '+# to maximum Life', RING1 = '1';
+const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003, near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(a), Math.abs(b));
+const inPage = (h, code) => vm.runInContext(code, h.context);
+// The live-like market of the solver's tests on the page, with a price for a fresh base and whatever a test names.
+function market(h, extra = {}, basePrice = 1) {
+  const X = inPage(h, '({ORBS,OMENS,BONES,BONE_TIERS,BASES,AUGMENT_RUNES,MARK_TOOLS,CATALYSTS,CLIENT_FACTS,PRICES})'); setPrices(X, MARKETS.LIVE_LIKE);
+  for (const [n, p] of Object.entries(extra)) { X.PRICES.byName[n] = p; X.PRICES.meta[n] = {source: 'manual', ts: 0}; }
+  X.PRICES.basePrice = basePrice;
+}
+// A new ring on the Custom tab: mods by name with [tier] or {min: what is typed}; extra mods may stay. Returns the page after Generate.
+function valueRing(picks, {kind = '', prices = {[FLESH]: 0.05}, level = '82', base = RING1, before} = {}) {
+  const h = loadUI(); h.element('#base').value = base; h.context.setMode('custom'); h.element('#basekind').value = kind; h.element('#ilvl').value = level; h.element('#leftovers').checked = true; market(h, prices);
+  for (const [name, how] of Object.entries(picks)) { const row = h.row(typeof name === 'string' && engine.BASES[base].mods.some(m => m.id === name) ? name : byName(base, name)); row.pick.checked = true; if (how.min != null) row.min.value = how.min; else row.tier.value = String(how.tier); }
+  if (before) before(h);
+  h.generate(); return {h, warn: h.element('#warn').textContent, C: h.calls[0]};
+}
+const solved = (h, C) => { const plan = inPage(h, 'solvePlan')(C, {maxMs: 0}); assert.ok(plan.ok, JSON.stringify([plan.reason, plan.detail])); return plan; };
+const playedOut = (h, C, plan, seed) => { const sim = inPage(h, 'solverSimulate')(C, plan.solution, 600, SHIFT + seed, {maxMs: 60000});
+  assert.ok(sim.allFinished, JSON.stringify(sim.reasons)); assert.ok(Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 1e-9, `played out ${sim.mean} +- ${sim.standardError}, the plan says ${plan.expected}`); return sim; };
+
+test('a value typed next to a mod on a new ring: the plan is for that value with quality, and costs what the tier costs plus the catalysts', () => {
+  // Life on a ring: T1 starts at 120, T2 at 100, T3 at 80. "135 or more" is no tier's lowest roll; 120 x 1.2 = 144 is, so the plan is T1 and twenty catalysts.
+  const life = engine.BASES[RING1].mods.find(m => m.name === LIFE); assert.deepEqual([0, 1, 2].map(k => engine.tierFloor(life, k)), [120, 100, 80]);
+  const high = valueRing({[LIFE]: {min: '135'}}); assert.equal(high.warn, ''); assert.equal(high.h.calls.length, 1);
+  const t = high.C.targets[0]; assert.deepEqual([t.name, t.minValue, t.tierIdx, t.valueNeedsQuality], ['+135 or more to maximum Life', 135, 0, true]);
+  const plan = solved(high.h, high.C); assert.deepEqual(JSON.parse(JSON.stringify(plan.quality)), {tag: 'life', tool: FLESH, percent: 20, count: 20, used: true});
+  const tier1 = valueRing({[LIFE]: {tier: 0}}), byTier = solved(tier1.h, tier1.C); assert.equal(tier1.C.targets[0].minValue, undefined); assert.equal(byTier.quality, null);
+  assert.ok(near(plan.expected, byTier.expected + 20 * 0.05), `${plan.expected} against ${byTier.expected} + 1`);
+  assert.ok(near(playedOut(high.h, high.C, plan, 31).counts['cat:' + FLESH], 20));
+  // The tested recipes know no catalysts: they would stop at T1 without the value. They give none, and say why.
+  const old = inPage(high.h, 'autoSimulate')(high.C, {screenMs: 50, finalMs: 50}); assert.deepEqual([old.best, old.bestConditional, old.tried], [null, null, 0]); assert.match(old.reason, /know no catalysts/);
+  // "96 or more": T2 has it by itself, T3 (80 x 1.2 = 96) with the catalysts. The plan is never dearer than T2 by tier, or than T3 by tier with
+  // the catalysts on every item, and never cheaper than T3 by tier.
+  const low = valueRing({[LIFE]: {min: '96'}}), p96 = solved(low.h, low.C), cost = k => { const x = valueRing({[LIFE]: {tier: k}}); return solved(x.h, x.C).expected; }, t2 = cost(1), t3 = cost(2);
+  assert.deepEqual([low.C.targets[0].tierIdx, !!low.C.targets[0].valueNeedsQuality], [1, false]);
+  assert.ok(p96.expected <= Math.min(t2, t3 + 1) + 1e-6 && p96.expected >= t3 - 1e-6, `${p96.expected} against T2 ${t2} and T3 ${t3}`); playedOut(low.h, low.C, p96, 32);
+  assert.ok(inPage(low.h, 'autoSimulate')(low.C, {screenMs: 50, finalMs: 50}).reason === undefined, 'a value that a tier has by itself is the recipes\' to try');
+  // Nothing typed: the tier decides, as before. With a tier chosen too, the value decides.
+  const none = valueRing({[LIFE]: {tier: 4}}, {before: h => { h.row(life.id).min.value = '   '; }}); assert.deepEqual([none.C.targets[0].tierIdx, none.C.targets[0].minValue], [4, undefined]);
+  const both = valueRing({[LIFE]: {tier: 7}}, {before: h => { h.row(life.id).min.value = '+101'; }}); assert.deepEqual([both.C.targets[0].tierIdx, both.C.targets[0].minValue], [0, 101]);
+  // The Perfect tab has no such field.
+  const perfect = loadUI(); perfect.element('#base').value = RING1; perfect.context.setMode('perfect'); perfect.row(life.id).pick.checked = true; perfect.row(life.id).min.value = '135'; perfect.generate(); assert.equal(perfect.calls[0].targets[0].minValue, undefined);
+});
+
+test('a value on a Breach Ring with Essence of the Breach picked: the plan counts on 60% quality, also where nothing is marked a must', () => {
+  const ring = engine.BASES[RING1], max = ring.mods.find(m => (m.groups || []).includes('LocalMaximumQuality')), prices = {[FLESH]: 0.05, [BREACH_ESSENCE]: 30};
+  // 100 x 1.6 = 160: the second tier with sixty catalysts. By hand: what "T2 Life and the essence's mod" costs, and 60 x 0.05.
+  const got = valueRing({[LIFE]: {min: '160'}, [max.id]: {tier: 0}}, {kind: 'Breach Ring', prices}); assert.equal(got.warn, ''); assert.equal(got.C.baseType, 'Breach Ring');
+  assert.ok(got.C.targets.every(t => t.must === undefined)); assert.equal(inPage(got.h, 'craftQuality')(got.C).percent, 60);
+  const plan = solved(got.h, got.C), byTier = valueRing({[LIFE]: {tier: 1}, [max.id]: {tier: 0}}, {kind: 'Breach Ring', prices}), tier2 = solved(byTier.h, byTier.C).expected;
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.quality)), {tag: 'life', tool: FLESH, percent: 60, count: 60, used: true}); assert.ok(near(plan.expected, tier2 + 60 * 0.05), `${plan.expected} against ${tier2} + 3`);
+  assert.ok(near(playedOut(got.h, got.C, plan, 33).counts['cat:' + FLESH], 60));
+  // 120 x 1.6 = 192 is the most. One more, and the page says so before any search, with that number.
+  const most = valueRing({[LIFE]: {min: '192'}, [max.id]: {tier: 0}}, {kind: 'Breach Ring', prices}); assert.equal(most.warn, ''); assert.equal(solved(most.h, most.C).quality.percent, 60);
+  const over = valueRing({[LIFE]: {min: '193'}, [max.id]: {tier: 0}}, {kind: 'Breach Ring', prices}); assert.equal(over.h.calls.length, 0);
+  assert.equal(over.warn, '“+193 or more to maximum Life” is out of reach here. No plan can promise more than “+192 to maximum Life”: that is T1 (+120–139 to maximum Life) at its lowest roll, with 60% quality from Flesh Catalysts. A roll can come out higher, but a plan can\'t count on that.');
+  // Without the essence's mod a Breach Ring takes 40% (168), a plain ring 20% (144); with it a plain ring 40%. With "I need 1 of 2" the essence's mod
+  // does not have to be on the item, so it is not counted on.
+  const mostOf = (kind, more = {}, before) => /No plan can promise more than “\+(\d+) to maximum Life”.*with (\d+)% quality/.exec(valueRing({[LIFE]: {min: '999'}, ...more}, {kind, prices, before}).warn).slice(1).map(Number);
+  assert.deepEqual([mostOf('Breach Ring'), mostOf(''), mostOf('', {[max.id]: {tier: 0}}), mostOf('Refined Breach Ring'), mostOf('Refined Breach Ring', {[max.id]: {tier: 0}})], [[168, 40], [144, 20], [168, 40], [174, 45], [198, 65]]);
+  assert.deepEqual(mostOf('Breach Ring', {[max.id]: {tier: 0}}, h => { h.element('#atleast').value = '1'; }), [168, 40]);
+});
+
+test('the most a plan can promise is where the search itself draws the line: at that value there is a plan, one above there is none', () => {
+  const ring = engine.BASES[RING1], life = ring.mods.find(m => m.name === LIFE);
+  for (const [level, essences] of [['82', true], ['30', false], ['30', true], ['12', false]]) {
+    const before = h => { h.element('#esslevel').checked = essences; }, over = valueRing({[LIFE]: {min: '5000'}}, {level, before}), said = /No plan can promise more than “\+(\d+) to maximum Life”: that is (T\d) /.exec(over.warn);
+    assert.ok(said, over.warn); assert.equal(over.h.calls.length, 0); const most = +said[1];
+    const at = valueRing({[LIFE]: {min: String(most)}}, {level, before}); assert.equal(at.warn, '', `${level}: ${most}`);
+    // (At the limit the search does not refuse the craft. Where the tier is one that only an Upgrading Forgemark reaches, it may still find no plan from a fresh base, and says that.)
+    const there = inPage(at.h, 'solvePlan')(at.C, {maxMs: 0}); assert.ok(there.ok || there.reason === 'no-certain-plan', JSON.stringify([level, there.reason, there.detail])); if (level === '82' || essences) assert.ok(there.ok);
+    const above = valueRing({[LIFE]: {min: String(most + 1)}}, {level, before}); assert.match(above.warn, new RegExp(`No plan can promise more than “\\+${most} to maximum Life”`)); assert.equal(above.h.calls.length, 0);
+    // The search's own answer for one above, asked without the page's check.
+    const C = Object.assign({}, at.C, {targets: [inPage(at.h, 'wantValue')(life, most + 1)], qualityPlan: undefined, menu: undefined}), no = inPage(at.h, 'solvePlan')(C, {maxMs: 0});
+    assert.equal(no.ok, false, `${level}: ${most + 1} has a plan`); assert.equal(no.reason, 'impossible-goal');
+    if (level === '82') assert.equal(most, 144);
+    // (Below the level of a better tier the answer names it.)
+    if (level !== '82') assert.match(over.warn, new RegExp(` T\\d needs item level \\d+\\.`));
+  }
+  // No catalysts on a belt, and none for a mod of no catalyst's kind.
+  const BELT = Object.keys(engine.BASES).find(k => engine.BASES[k].name === 'Belt'), beltLife = engine.BASES[BELT].mods.find(m => m.name === LIFE && !m.des), top = engine.tierFloor(beltLife, 0);
+  const belt = valueRing({[LIFE]: {min: String(top + 1)}}, {base: BELT}); assert.equal(belt.h.calls.length, 0);
+  assert.equal(belt.warn, `“+${top + 1} or more to maximum Life” is out of reach here. No plan can promise more than “+${top} to maximum Life”: that is T1 (${beltLife.tiers[0].val}) at its lowest roll. Catalysts only work on rings and amulets. A roll can come out higher, but a plan can't count on that.`);
+  assert.equal(valueRing({[LIFE]: {min: String(top)}}, {base: BELT}).warn, '');
+  const kinds = Object.keys(inPage(loadUI(), 'CATALYSTS')), plainMod = ring.mods.find(m => engine.valueAskable(m) && !m.essOnly && !m.tags.some(g => kinds.includes(g)));
+  if (plainMod) { const f = engine.tierFloor(plainMod, 0), no = valueRing({[plainMod.id]: {min: String(f + 1)}}); assert.match(no.warn, / at its lowest roll\. No catalyst makes this mod larger\. /); assert.equal(valueRing({[plainMod.id]: {min: String(f)}}).warn, ''); }
+});
+
+test('a value that is typed wrongly never makes a plan: the page says what to type', () => {
+  const life = byName(RING1, LIFE);
+  for (const bad of ['abc', '-5', '1.5', '0', '1e3', '96 or more', '12,5', '００９６', '9999999999999'])
+    { const got = valueRing({[LIFE]: {min: bad}}); assert.equal(got.h.calls.length, 0, bad); assert.equal(got.warn, '“+# to maximum Life”: type the value as a whole number above 0, like 100. Or clear it to go by the tier.', bad); }
+  // Far too large: no plan, and the most that one can promise.
+  const huge = valueRing({[LIFE]: {min: '999999999999'}}); assert.equal(huge.h.calls.length, 0); assert.match(huge.warn, /^“\+999999999999 or more to maximum Life” is out of reach here\. No plan can promise more than “\+144 to maximum Life”/);
+  // Two values that each need another catalyst: an item takes one kind of quality, so both can't be had, and the page says that.
+  const mana = engine.BASES[RING1].mods.find(m => m.name === '+# to maximum Mana' && !m.des), manaTop = engine.tierFloor(mana, 0); assert.ok(mana.tags.includes('mana') && !mana.tags.includes('life'));
+  const two = valueRing({[LIFE]: {min: '135'}, '+# to maximum Mana': {min: String(manaTop + 1)}}, {prices: {[FLESH]: 0.05, 'Neural Catalyst': 0.05}}); assert.equal(two.h.calls.length, 0);
+  assert.equal(two.warn, 'Your values can\'t all be had on one item: an item takes one kind of catalyst, and it makes only the mods of its own kind larger. Lower one of the values.');
+  assert.equal(valueRing({[LIFE]: {min: '135'}, '+# to maximum Mana': {min: String(manaTop)}}, {prices: {[FLESH]: 0.05, 'Neural Catalyst': 0.05}}).warn, '');
+  // Through a bone the planner can't ask for a value.
+  const bone = valueRing({[LIFE]: {min: '96'}}, {before: h => { h.row(life).desecrated.checked = true; }}); assert.equal(bone.h.calls.length, 0); assert.match(bone.warn, /a value can't be asked for on a desecrated mod/);
+  // A field that does not count says nothing: the mod is not picked.
+  const off = valueRing({'+#% to Cold Resistance': {tier: 5}}, {before: h => { h.row(life).min.value = 'abc'; }}); assert.equal(off.warn, ''); assert.equal(off.C.targets.length, 1);
+  // What is under the field while typing.
+  const hint = (base, name, v) => inPage(off.h, 'valueHint')(engine.BASES[base], engine.BASES[base].mods.find(m => m.name === name && !m.des), v), BELT = Object.keys(engine.BASES).find(k => engine.BASES[k].name === 'Belt');
+  assert.deepEqual([hint(RING1, LIFE, null), hint(RING1, LIFE, NaN), hint(RING1, LIFE, 96), hint(RING1, LIFE, 135), hint(RING1, LIFE, 5), hint(BELT, LIFE, 96), hint(BELT, LIFE, 5000)],
+    ['', 'Type a whole number above 0.', 'T2 or better, or a worse tier with catalysts.', 'No tier has that alone: only catalysts can get there.', 'T8 or better.', `${engine.wantValue(engine.BASES[BELT].mods.find(m => m.name === LIFE && !m.des), 96).tierLabel} or better.`, 'No tier starts that high.']);
+  // Only mods with one whole number per tier have the field.
+  const all = Object.values(engine.BASES).flatMap(b => b.mods); assert.ok(all.filter(engine.valueAskable).length > 1500);
+  for (const m of all) if (engine.valueAskable(m)) { const f = m.tiers.map((t, k) => engine.tierFloor(m, k)); assert.ok(!m.des && !m.blood && f.every((x, k) => Number.isInteger(x) && x > 0 && (!k || x <= f[k - 1])), m.name); }
+  assert.equal(engine.valueAskable(all.find(m => m.name === '# Life Regeneration per second' && !m.des)), false); assert.equal(engine.valueAskable(all.find(m => m.des)), false);
+});
+
+test('Finish My Item with a value: a mod to add, and one that is there and is to get better; catalysts alone where they do', () => {
+  const life = byName(RING1, LIFE), mana = byName(RING1, '+# to maximum Mana');
+  const finish = (have, min, role = 'up') => { const h = loadUI(); h.element('#base').value = RING1; h.context.setMode('finish'); h.element('#leftovers').checked = true; market(h, {[FLESH]: 0.05}); h.element('#startprice').value = '50';
+    if (role === 'up') h.tag(life, 'up', have); else { h.tag(life, 'add', 0); h.tag(mana, 'junk', 8); } h.row(life).min.value = min; h.generate(); return {h, warn: h.element('#warn').textContent, C: h.calls[0]}; };
+  // T3 on the item (80 to 99) and "96 or more": twenty catalysts are the whole plan. 20 x 0.05 = 1.
+  const three = finish(2, '96'); assert.equal(three.warn, ''); assert.equal(three.C.start.mods.find(m => m.id === life).ti, 2); assert.deepEqual([three.C.targets[0].minValue, three.C.targets[0].role], [96, 'add']);
+  const p3 = solved(three.h, three.C); assert.ok(near(p3.expected, 1), String(p3.expected)); assert.ok(near(p3.expectedCounts[FLESH], 20)); playedOut(three.h, three.C, p3, 34);
+  // T1 on the item and "135 or more": the same.
+  const one = finish(0, '135'), p1 = solved(one.h, one.C); assert.equal(one.warn, ''); assert.ok(near(p1.expected, 1), String(p1.expected));
+  // T2 on the item has 100 at its lowest roll: "96 or more" is there already, and the page says so.
+  const two = finish(1, '96'); assert.equal(two.h.calls.length, 0); assert.match(two.warn, /the tier on your item already has the value you typed\. Ask for more, or tag it “keep”\./);
+  // Out of reach on a found item too.
+  assert.match(finish(2, '145').warn, /No plan can promise more than “\+144 to maximum Life”/);
+  // The tier of the mod that is there is still asked for.
+  const open = finish(-1, '135'); assert.equal(open.h.calls.length, 0); assert.match(open.warn, /Choose an actual tier/);
+  // A mod to add by value, on an item with a Mana to remove.
+  const add = finish(null, '135', 'add'); assert.equal(add.warn, ''); assert.deepEqual([add.C.targets[0].minValue, add.C.targets[0].valueNeedsQuality], [135, true]); assert.equal(solved(add.h, add.C).quality.used, true);
+  assert.equal(finish(null, 'x', 'add').h.calls.length, 0);
+  // On a mod that is kept or removed the field does not count.
+  const kept = loadUI(); kept.element('#base').value = RING1; kept.context.setMode('finish'); kept.tag(life, 'keep', 3); kept.tag(mana, 'junk', 8); kept.row(life).min.value = 'abc'; kept.generate(); assert.equal(kept.element('#warn').textContent, ''); assert.equal(kept.calls[0].targets.find(t => t.id === life).minValue, undefined);
+});
+
+test('saved crafts and craft codes keep a value; older ones load as they were; a saved value that is no number is said, not planned', () => {
+  const life = byName(RING1, LIFE), cold = byName(RING1, '+#% to Cold Resistance');
+  const made = valueRing({[LIFE]: {min: '135'}, '+#% to Cold Resistance': {tier: 5}}), saved = made.h.UI.captureCraft();
+  // (ti: the tier a planner that knows no values takes: the best one here, the worst one that has the value where a tier has it.)
+  assert.deepEqual(Array.from(saved.picks, p => `${p.id} ${p.ti} ${p.min}`).sort(), [`${life} 0 135`, `${cold} 5 undefined`].sort());
+  { const low = valueRing({[LIFE]: {min: '96'}}); assert.deepEqual(Array.from(low.h.UI.captureCraft().picks, p => `${p.ti} ${p.min}`), ['1 96']); }
+  made.h.shareReload(); assert.equal(made.h.row(life).min.value, '135'); assert.equal(made.h.calls.length, 2);
+  assert.deepEqual(made.h.calls[1].targets.map(t => [t.id, t.tierIdx, t.minValue]), made.h.calls[0].targets.map(t => [t.id, t.tierIdx, t.minValue]));
+  // In another page, from the saved object.
+  const again = loadUI(); market(again, {[FLESH]: 0.05}); assert.equal(again.UI.applyCraft(JSON.parse(JSON.stringify(saved))), true); assert.deepEqual([again.row(life).min.value, again.row(cold).min.value, again.row(life).byValue], ['135', '', true]);
+  assert.equal(again.row(life).hint.textContent, 'No tier has that alone: only catalysts can get there.');
+  // An older craft has no value: the tier it names is the wish.
+  const old = loadUI(); assert.equal(old.UI.applyCraft({version: 2, base: RING1, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 2}]}), true); assert.deepEqual([old.row(life).min.value, old.row(life).tier.value], ['', '2']);
+  old.generate(); assert.deepEqual([old.calls[0].targets[0].tierIdx, old.calls[0].targets[0].minValue], [2, undefined]);
+  // A code with something else for a value: it is shown as it is, and Generate says so.
+  for (const min of ['abc', -5, 1.5, 0, '1e9']) { const w = loadUI(); assert.equal(w.UI.applyCraft({version: 2, base: RING1, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 2, min}]}), true); assert.equal(w.row(life).min.value, String(min));
+    w.generate(); assert.equal(w.calls.length, 0, String(min)); assert.match(w.element('#warn').textContent, /type the value as a whole number above 0/); }
+  for (const min of [{}, [96], true]) { const w = loadUI(); w.UI.applyCraft({version: 2, base: RING1, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 2, min}]}); w.generate(); assert.equal(w.calls.length, 0); assert.match(w.element('#warn').textContent, /Say which mod each line below is/); }
+  // A value saved for a mod that has no such field: the line is there to settle, and nothing is planned from a guess.
+  const BODY = Object.keys(engine.BASES).find(k => engine.BASES[k].mods.some(m => m.name === '# Life Regeneration per second' && !m.des)), regen = byName(BODY, '# Life Regeneration per second');
+  const odd = loadUI(); odd.UI.applyCraft({version: 2, base: BODY, mode: 'custom', ilvl: 82, picks: [{id: regen, ti: 2, min: 9}]}); assert.match(odd.UI.state().importIssues.map(x => x.line).join(), /The saved value for # Life Regeneration per second can't be used here/); odd.generate(); assert.equal(odd.calls.length, 0);
+  // Have it, want it better: the tier that is there, and the value.
+  const f = loadUI(); f.element('#base').value = RING1; f.context.setMode('finish'); f.tag(life, 'up', 2); f.row(life).min.value = '135'; const pick = f.UI.captureCraft().picks[0]; assert.deepEqual([pick.role, pick.ti, pick.want, pick.min], ['up', 2, 0, 135]);
+  f.shareReload(); assert.deepEqual([f.row(life).role.value, f.row(life).tier.value, f.row(life).min.value], ['up', '2', '135']); assert.equal(f.calls[0].targets[0].minValue, 135);
+  // A field that does not count is not saved.
+  const k = loadUI(); k.element('#base').value = RING1; k.context.setMode('finish'); k.tag(life, 'keep', 2); k.row(life).min.value = '135'; assert.equal(k.UI.captureCraft().picks[0].min, undefined);
+});
+
+test('"Plan from this item" with a value in the last plan: the value goes along, and a mod that has it at its lowest roll stays', () => {
+  const life = byName(RING1, LIFE), cold = byName(RING1, '+#% to Cold Resistance'), mana = byName(RING1, '+# to maximum Mana');
+  const item = (...mods) => itemText(engine.BASES[RING1], {rarity: 'rare', runes: [], mods: mods.map(([id, ti]) => ({id, type: engine.BASES[RING1].mods.find(m => m.id === id).type, ti}))}, 82, prng(1));
+  const from = (min, ...mods) => { const h = loadUI(); market(h, {[FLESH]: 0.05}); h.UI.applyCraft({version: 2, base: RING1, mode: 'custom', ilvl: 82, leftovers: true, picks: [{id: life, ti: 0, min}, {id: cold, ti: 5}]}); h.UI.planned(JSON.parse(JSON.stringify(h.UI.captureCraft()))); h.UI.askFinish(item(...mods)); return h; };
+  const state = h => [h.row(life).role.value, h.row(life).tier.value, h.row(life).min.value];
+  // Not on the item: to add, by the value. On it at T3: to get better, by the value. At T2, which starts at 100: it stays.
+  assert.deepEqual(state(from(96, [cold, 5], [mana, 4])).filter((x, i) => i !== 1), ['add', '96']);
+  const worse = from(96, [life, 2], [cold, 5]); assert.deepEqual(state(worse), ['up', '2', '96']); assert.equal(worse.row(life).up.value, '1');
+  assert.deepEqual(state(from(96, [life, 1], [cold, 5])), ['keep', '1', '']);
+  // A value that only quality makes: even T1 is to get better, and the plan is the catalysts.
+  const top = from(135, [life, 0], [cold, 5]); assert.deepEqual(state(top), ['up', '0', '135']); top.element('#startprice').value = '50'; top.generate(); assert.equal(top.element('#warn').textContent, '');
+  const plan = solved(top, top.calls[0]); assert.ok(near(plan.expected, 1), String(plan.expected));
 });

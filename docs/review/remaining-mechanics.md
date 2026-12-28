@@ -20,7 +20,7 @@ A pull request cannot contain its own last commit hash. The table and the sectio
 
 **The numbers of the worked examples are those of the data with patch 1.0.1 in it** (23 December 2026). That patch made three kinds of modifier on rings and amulets appear more or less often, so every pool on a ring or an amulet weighs something else than when the sections were written, and the examples in 1.5, 3.5, 4.5 and 6.5 were worked out again: the steps and the reasoning are the same, the weights and so the costs differ by up to 2%. The example in 4.5 picks the first modifiers of the ring's list, which is ordered by weight, so its ring has other suffixes than before.
 
-Catalysts and quality are not part of this work; they stay with their branch.
+Catalysts and quality are part of this branch: `feat/quality-catalysts` is merged (README, "Quality"; section 19 for the rings that take more of it; section 20 for a value typed on the page).
 
 ## The ranking, and why
 
@@ -1573,6 +1573,8 @@ Not covered: a computer with 8 GB, and Windows. The app was tried on a Mac only:
 | The most an item may have (`qualityMax`; the checker's `mostQuality`) | 20%, 40% with the essence's modifier | 40%, 60% | 45%, 65% |
 | What a plan's catalysts bring it to (`craftQuality().percent`) | 20%, 40% with the modifier as a must | 40%, 60% with it as a must [items] | 45%, 65% with it as a must [assumed: inferred from the Breach Ring] |
 
+"As a must" is also: one of the wanted modifiers where every one of them is needed (no "at least N"), and it does not say `must: false`. It is on every finished item then, so the catalysts can count on it. The page marks nothing a must when all picks are needed, and a Breach Ring with the essence's modifier picked would otherwise have been planned to 40%.
+
 For a Refined Breach Ring no real item has been seen. Its line is the same stat with 25, so the planner counts on 65% and says that this is inferred: in the plan's note (`kindQualityNote`), and as the code `breach_on_breach` on the essence's steps. If it were wrong, such a plan's item would not reach its value; nothing else changes. The checker has its own table of the two rings (`OWN_QUALITY`, `SUM_SEEN` in `tests/checker/rules.cjs`) and names the assumption on a step that takes a Refined ring above 45%.
 
 Neither real ring can be planned as it is: their modifiers of minions come from a source that the planner does not have, and are in none of its lists.
@@ -1582,3 +1584,15 @@ Neither real ring can be planned as it is: their modifiers of minions come from 
 **Checked.** `tests/quality.test.cjs`: engine against checker on the three kinds of ring, with and without the essence's modifier, for fifteen amounts around each limit; `craftQuality` by hand (Life's tiers begin at 120, 100, 80, 60; at 40% that is 168, 140, 112, 84, at 45% 174, 145, 116, 87); the plan for "150 or more Life" on a Breach Ring costs what "Life of the best tier" costs on a ring plus forty catalysts, to six decimal places, and played out 600 times; on a plain ring the same goal has no plan (`value_out_of_reach`). The two real rings: such an item is legal with 60%, engine and checker allow catalysts to 60% without naming an assumption and refuse 61%. With the essence's modifier as a must: at 60% Life's tiers begin at 192, 160, 128, 96 and at 65% at 198, 165, 132, 99; "150 or more Life" on a Breach Ring costs what the second tier of Life with the essence's modifier costs on a ring plus sixty catalysts, to six decimal places, and played out 600 times; 193 is out of reach; on a Refined ring "165 or more" is the second tier and sixty-five catalysts, with the note and the code. `tests/base-types.test.cjs`: the paste box, each way round.
 
 **Question for the owner.** A Refined Breach Ring with Essence of the Breach on it, and the quality it shows.
+
+## 20. A value typed on the page
+
+**What it is.** Next to a picked modifier's tier: "or at least [96]", for a modifier whose text has one number and whose tiers all start at a whole number above 0 (`valueAskable`; the few modifiers with values like 0.57 or 13.1 keep the tier only, and so do desecrated and Bloodforged ones). The page makes the wanted modifier with `wantValue`, as `engine.cjs` does for `minValue`.
+
+**With or without quality.** With. `minValue` is the number the finished item shows: `craftQuality` takes a tier as good enough when its lowest roll with the plan's quality is at least the value (`withQuality`, 1% per 1%, rounded down). The field says "with quality" on a ring or amulet for a modifier of a catalyst's kind, and nothing on any other base or modifier, where quality changes nothing.
+
+**Refused before the search**, in the player's words (`valueProblem`): a value above what the search itself would accept, with that limit (`valueMost`: the largest of the tiers' lowest rolls, with and without the plan's quality, at which `craftGoalError(solverGoalContext(…))` and the search's check of the catalysts pass, and the item's level allows the tier); two values that need two kinds of catalyst. The limit is a limit, not a promise of a plan: at item level 30 without essences the tier that only an Upgrading Forgemark reaches is within it, and the search finds no certain plan from a fresh base. The search then says that.
+
+**Never a silent plan.** Text, a negative number, a decimal, 0: the page says what to type. A value on a row whose mod is kept or removed does not count and is not saved. Where no tier has the value by itself the older fixed recipes give nothing.
+
+**Checked** (`tests/input-state.test.cjs`, on the page's own code): "135 or more" Life on a ring costs what the best tier costs plus 20 catalysts at 0.05, to six decimal places, and played out 600 times; "160 or more" on a Breach Ring with the essence's modifier picked, nothing marked a must, costs what the second tier with the essence costs plus 60 catalysts, played out; on a found ring with the third tier, "96 or more" costs the 20 catalysts and nothing else (1 Exalted Orb); the limits by hand (144, 168, 174, 192, 198); at four item levels the limit named is accepted and one above is refused by the page and, asked directly, by the search (`impossible-goal`).

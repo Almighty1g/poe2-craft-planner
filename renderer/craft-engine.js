@@ -750,6 +750,14 @@ function tierFloor(raw,ti){
   const found=new RegExp("^"+pattern+"$").exec(raw.tiers[ti].val);
   return found?parseFloat(found[1]):null;
 }
+// Can this modifier be asked for by value on the page? Its text has one number, every tier's lowest roll is a whole number above 0,
+// and no tier starts higher than a better one. (A few modifiers have values like 0.57 or 13.1: quality is counted in whole numbers
+// here, so those are asked for by tier.) Not one that only desecration or a Bloodvial gives.
+function valueAskable(raw){
+  if(!raw || raw.des || raw.blood || !raw.tiers.length) return false;
+  const f=raw.tiers.map((t,k)=>tierFloor(raw,k));
+  return f.every((x,k)=>x!=null && Number.isInteger(x) && x>0 && (!k || x<=f[k-1]));
+}
 // A value as it is with quality: 1% larger per 1% of quality, rounded down.
 function withQuality(value,percent){ return Math.floor(value*(100+percent)/100+1e-9); }
 // A wanted modifier that is asked for by value ("+4 or more to Level of all Spell Skills"): the wanted modifier for
@@ -761,7 +769,7 @@ function wantValue(raw,minValue,extra){
 }
 // What quality can do for this craft, or null when no wanted modifier is asked for by value.
 //   tag, tool    the catalyst the plan uses (null: none helps), percent: the quality it brings the item to (its
-//                maximum: 20%, or 40% when "+20% to Maximum Quality" is a must of the craft; on a base that takes more quality
+//                maximum: 20%, or 40% when "+20% to Maximum Quality" is a must of the craft, or every wanted modifier is needed; on a base that takes more quality
 //                by itself, 20% and what the base adds, or 40% if that is more: see qualityMax), count: how many
 //                catalysts that is counted as
 //   tiers        per wanted modifier asked for by value (key: id and side): strict, the lowest tier that has the
@@ -773,7 +781,8 @@ function craftQuality(C){
   const asked=(C.targets||[]).filter(t=>!t.des && typeof t.minValue==="number").map(t=>({t,raw:C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type)}))
     .filter(x=>x.raw && tierFloor(x.raw,0)!=null);
   if(!asked.length) return C.qualityPlan=null;
-  const isMust=t=>t.must!=null?!!t.must:!!t.isKeeper;
+  // (Where every wanted modifier is needed, one that says nothing of it is on every finished item, as a must is.)
+  const goal=craftGoal(C), isMust=t=>t.must!=null?!!t.must:!!t.isKeeper || goal.atLeast>=goal.wanted;
   const percent=QUALITY_MAX+kindQuality(C.base,C.kind)+((C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP) && isMust(t))?20:0);      // (the base's own and the essence's add up: qualityMax)
   const lowest=(raw,ok)=>{ let k=-1; raw.tiers.forEach((t,i)=>{ if(ok(tierFloor(raw,i))) k=i; }); return k; };
   const strictOf=x=>lowest(x.raw,f=>f>=x.t.minValue);
@@ -1884,6 +1893,10 @@ function* searchCraftStrategies(C,opts){
   const screenN=opts.screenN==null?400:opts.screenN,finalN=opts.finalN==null?4000:opts.finalN,seed=opts.seed==null?12345:opts.seed;
   const screenMs=opts.screenMs==null?1200:opts.screenMs,finalMs=opts.finalMs==null?1500:opts.finalMs;
   const minN=opts.minTrials==null?SIM_MIN_COMPLETIONS:opts.minTrials,now=opts.now||Date.now;
+  // A value that no tier has without quality (wantValue): the tested strategies know no catalysts, so they would stop at an item that
+  // does not have the value. They have no plan for it; the order worked out per craft stands alone (engine.cjs: value-needs-quality).
+  if((C.targets||[]).some(t=>t.valueNeedsQuality)) return {best:null,bestConditional:null,finals:[],screened:[],tried:0,candidates:0,screenN,finalN,minTrials:minN,cancelled:false,
+    reason:"The fixed recipes know no catalysts, so they have none for a value that only quality makes."};
   const cands=candidateStrategies(C,opts),screened=[],finals=[]; const t0=now(),per=screenMs/Math.max(1,cands.length);
   for(let i=0;i<cands.length;i++){
     if(opts.signal&&opts.signal.aborted) break;

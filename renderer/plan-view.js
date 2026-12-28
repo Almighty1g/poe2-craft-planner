@@ -516,6 +516,58 @@ function planViewHTML(view,options){
     <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
     <ul class="legend notes">${plan.caveats.map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul></div>`;
 }
+// ---------- a value asked for on the page ("96 or more", craft-engine.js: wantValue) ----------
+// The wanted modifiers as the checks before a search see them: one that is asked for by value at the worst tier that has the value
+// with the quality of the craft's catalysts. (The item's level may allow that tier and not the one that has the value by itself.)
+function valueLoose(C){
+  const q=craftQuality(C);
+  return m=>{ const x=q && q.tag && !m.des && m.minValue!=null?q.tiers.get(m.id+"|"+m.type):null, raw=x && x.loose>x.strict?C.base.mods.find(r=>!r.des && r.id===m.id && r.type===m.type):null;
+    return raw?Object.assign({},m,flatten(raw,x.loose),{name:m.name}):m; };
+}
+// Is a craft refused before any search, as the search itself would refuse it (craft-solver.js, solverPlanWork)? null, or the code.
+// Runes and catalysts count as if they had a price: where one is missing, the answer to the craft names it.
+function valueRefusal(C){
+  const R=runeContext(C,()=>true), goal=craftGoalError(solverGoalContext(R,{guessed:true})); if(goal) return goal;
+  const wish=craftQuality(R), short=wish?[...wish.tiers.values()].filter(q=>q.strict<0):[]; if(!short.length) return null;
+  const step=craftMenu(R).find(a=>a.kind==="quality");
+  return !step || short.some(q=>q.loose<0) || !Object.keys(step.ledger).every(k=>toolAvailable(k,R.league||"challenge"))?"value_out_of_reach":null;
+}
+// The largest value that a plan of this craft could promise for a wanted modifier that is asked for by value: {most, tier, quality}, or
+// null where no value of it makes the craft one that can be planned (then something else is in the way). A plan counts on the lowest
+// roll of a tier, and on the quality that its catalysts bring. It is a limit: above it the search refuses the craft outright. Whether
+// there is a plan at it is the search's to say (a tier that only an Upgrading Forgemark reaches may have none from a fresh base). The other values asked for stand at their lowest meanwhile, so each
+// is judged by itself. fits(craft): a check of the caller's own (the item's level), true where it passes.
+function valueMost(C,t,fits){
+  const rawOf=x=>C.base.mods.find(m=>!m.des && m.id===x.id && m.type===x.type), raw=rawOf(t), valued=x=>!x.des && !x.isKeeper && typeof x.minValue==="number";
+  const ask=(x,v)=>{ const w=wantValue(rawOf(x),v); return Object.assign({},x,w,{valueNeedsQuality:!!w.valueNeedsQuality}); };
+  const low=x=>{ const r=rawOf(x); return ask(x,tierFloor(r,r.tiers.length-1)); };
+  const withValue=v=>Object.assign({},C,{targets:C.targets.map(x=>x===t?ask(x,v):valued(x)?low(x):x),qualityPlan:undefined,menu:undefined});      // (what the craft keeps of its quality and its steps is worked out anew)
+  const ok=X=>!valueRefusal(X) && (!fits || fits(X));
+  const percent=(craftQuality(withValue(t.minValue))||{percent:0}).percent, grows=takesCatalysts(C.base) && (raw.tags||[]).some(g=>CATALYSTS[g]);
+  const values=[...new Set(raw.tiers.flatMap((x,k)=>{ const f=tierFloor(raw,k); return grows?[f,withQuality(f,percent)]:[f]; }))].sort((a,b)=>b-a);
+  for(const v of values){ const X=withValue(v); if(!ok(X)) continue;
+    const q=craftQuality(X), x=q.tiers.get(t.id+"|"+t.type), tier=Math.max(x.strict,x.loose);
+    return {most:v,tier,quality:x.loose>x.strict && q.tag?{percent:q.percent,tool:q.tool}:null}; }
+  return null;
+}
+// A value that is asked for and that no plan of this craft can promise: the words for the page, with the most that one can. null where
+// the values are not what is in the way.
+function valueProblem(C,fits){
+  if(!valueRefusal(C) && (!fits || fits(C))) return null;
+  const asked=C.targets.filter(t=>!t.des && !t.isKeeper && typeof t.minValue==="number"), said=[];
+  for(const t of asked){
+    const got=valueMost(C,t,fits); if(!got || got.most>=t.minValue) continue;
+    const raw=C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type), at=raw.tiers[got.tier], better=got.tier>0?raw.tiers[got.tier-1]:null;
+    const grows=(raw.tags||[]).some(g=>CATALYSTS[g]);
+    said.push(`“${t.name}” is out of reach here. No plan can promise more than “${raw.name.replace("#",got.most)}”: that is ${at.t} (${at.val}) at its lowest roll${got.quality?`, with ${got.quality.percent}% quality from ${got.quality.tool}s`:""}.`
+      +(better && better.ilvl>C.itemLvl?` ${better.t} needs item level ${better.ilvl}.`:"")
+      +(got.quality?"":!takesCatalysts(C.base)?" Catalysts only work on rings and amulets.":!grows?" No catalyst makes this mod larger.":"")
+      +" A roll can come out higher, but a plan can't count on that.");
+  }
+  if(said.length) return said.join(" ");
+  // (Each value by itself can be had, and still not all of them on one item.)
+  return valueRefusal(C)==="value_out_of_reach"?"Your values can't all be had on one item: an item takes one kind of catalyst, and it makes only the mods of its own kind larger. Lower one of the values.":null;
+}
 // No plan. Where a price is all that is missing the page says which one. A craft that was too much for the search is said to be that, with
 // what the player can do about it (recipe: a tested one follows below), and so is a search that was stopped before it had a plan. For the rest it has the engine's words.
 function planNoneHTML(view,recipe){

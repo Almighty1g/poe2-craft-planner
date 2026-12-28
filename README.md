@@ -409,7 +409,8 @@ item to that much, and its first note says so: Life of 120 is "168 or more" on a
 A plan that counts on catalysts is for a ring that takes that much quality: the paste box says so of a ring that takes more or
 less. **With Essence of the Breach** ("+20% to Maximum Quality", a prefix) on it as well, the ring's own line and the essence's add
 up: a Breach Ring takes 60%. Two real Breach Rings of patch 1.0.1 show "Quality: +60%" (`tests/quality.test.cjs`). A plan that
-has the essence's modifier as a must counts on 60%: Life of 120 is then "192 or more". For a Refined Breach Ring the planner
+has the essence's modifier as a must counts on 60%: Life of 120 is then "192 or more". (As a must, or as one of the wanted
+modifiers where all of them are needed: either way it is on every finished item. One that says `must: false` is never counted on.) For a Refined Breach Ring the planner
 counts on 65% as well, **inferred, not seen in game**: its line is the same stat, but no such ring with the essence has been
 seen. The plan's note says so, and the essence's steps on a Refined ring carry the code `breach_on_breach`.
 Each 1% of quality makes a value 1% larger, rounded down: an item's own text says how much the quality acts on a modifier ("— 20%
@@ -436,6 +437,28 @@ In Node the same pieces are `E.solvePlan(C)`, `E.solverSimulate(C, plan.solution
 
 `E.wantValue(modifier, value)` makes the wanted modifier for a value, and `E.craftQuality(C)` says what the craft's catalysts do
 for it (the kind, the percentage, and per wanted modifier the lowest tier that is good enough without the quality and with it).
+
+**A value on the page.** Next to the tier of a picked modifier there is a field "or at least", for a modifier whose text has one
+number and whose tiers all start at a whole number (`E.valueAskable`): 96 is "+96 or more to maximum Life". It is on the Custom
+and Jewel tabs, and under Finish My Item on a modifier to add or to make better, so also on a pasted item. The number is the one
+the finished item shows. On a ring or amulet, for a modifier that a catalyst makes larger, that is **with the quality**, as
+`minValue` is for the engine: the field says "with quality", and the plan adds the catalysts where a tier needs them. A plan
+counts on the lowest roll of a tier, so "135 or more" Life on a ring is the best tier (from 120) with 20% quality, never a lucky
+roll. With a value typed, the tier chosen beside it does not count.
+
+- A value that is out of reach is refused before any search, with the limit: "No plan can promise more than +144 to maximum
+  Life: that is T1 (+120–139 to maximum Life) at its lowest roll, with 20% quality from Flesh Catalysts", and what is in the way
+  (a better tier's item level, no catalysts on this base, no catalyst for this modifier). The limit is where the search itself
+  refuses the craft (`valueMost` and `valueProblem` in `plan-view.js` make the checks of `solverPlanWork`); whether there is a
+  plan at the limit is the search's to say.
+- Anything that is no whole number above 0 (text, a negative number, a decimal, nothing but spaces counts as empty) makes no
+  plan: the page says what to type. A value with "through a bone" ticked is refused as well.
+- Where no tier has the value by itself, the older fixed recipes give nothing (`autoSimulate` returns no strategy and the
+  reason): they know no catalysts and would stop at an item without the value. That is the page's `value-needs-quality`.
+- A saved craft and a craft code keep the value (`picks[].min`, with `ti` set to the tier a planner without values would take).
+  Older ones have none and load as before. A saved value that is no number is put in the field as it is, and Generate says so.
+- "Plan from this item" carries the value along: a modifier on the item at a tier that has the value at its lowest roll stays,
+  a worse one is set to "want it better" with the value.
 
 A method of your own can be priced against the plan: `E.solverFollow(plan.solution, rule)` asks
 `rule(item, steps, id)` for a step on every item the method can come to and returns its expected cost, or says that

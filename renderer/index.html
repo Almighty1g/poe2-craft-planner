@@ -39,6 +39,10 @@
     padding:3px 6px;font-size:11.5px;max-width:100%}
   .finishrow{display:flex;gap:6px;flex-wrap:wrap} .finishrow select.tiersel:has(option[value="-1"]:checked){border-color:var(--gold)}
   .uplab{display:none;font-size:12px;color:var(--gold2)} .finishrow:has(option[value="up"]:checked) .uplab{display:inline-block}
+  /* A value in place of a tier ("96 or more"): on a picked mod, or one to add or to make better. */
+  .vallab{display:none;font-size:12px;color:var(--gold2)} .mod:has(>input:checked) .vallab,.finishrow:has(select.rolesel option[value="add"]:checked) .vallab,.finishrow:has(select.rolesel option[value="up"]:checked) .vallab{display:inline-block}
+  input.minval{width:5.5em;background:#120d07;color:var(--gold2);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-size:11.5px}
+  .valhint{color:var(--muted)} .mod.byvalue:not(:has(.finishrow)) select.tiersel,.mod.byvalue .finishrow:has(select.rolesel option[value="add"]:checked) select.tiersel,.mod.byvalue select.uptier{opacity:.45}
   select.rolesel,select.uptier{width:auto;background:#120d07;color:var(--txt);border:1px solid var(--line);border-radius:6px;
     padding:3px 6px;font-size:11.5px}
   .badge-keep{color:var(--green)} .badge-junk{color:var(--red)}
@@ -208,6 +212,7 @@
       </div>
     </div>
     <div id="importreview" class="legend" style="display:none" aria-live="polite"></div>
+    <p id="valuehelp" class="legend" style="display:none">Want a number and not a tier? Pick the mod and type the number next to it: 96 means “96 or more”. It is the number the finished item shows. <span id="valuehelpq">On a ring or amulet that is with its quality: the plan adds catalysts when they are needed or cheaper. </span>A plan counts on the lowest roll of a tier, so your item can come out higher.</p>
     <div class="cols" id="modcols"></div>
     <div class="warn" id="warn"></div>
     <div style="margin-top:16px"><button class="btn" id="go">Generate crafting plan →</button></div>
@@ -332,6 +337,12 @@ function tierSelHtml(m,title){
   return `<select class="tiersel" data-id="${m.id}" title="${title}"><option value="-1">Choose the actual tier…</option>${m.tiers.map((t,i)=>`<option value="${i}"${i===0?' selected':''}>${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select>`;
 }
 
+// (The field for a value in place of a tier: see "A value in place of a tier" below.)
+function valLab(m,b){
+  if(!valueAskable(m)) return "";
+  const q=valueByQuality(b,m), tip=(q?"The number the finished item shows, with its quality counted. The plan may use catalysts to get there, so a worse tier can be enough.":"The number the finished item shows.")+" Leave it empty to go by the tier.";
+  return `<label class="vallab" title="${tip}">or at least <input type="text" inputmode="numeric" class="minval" data-id="${m.id}" maxlength="12" autocomplete="off" placeholder="${tierFloor(m,Math.min(1,m.tiers.length-1))}">${q?" with quality":""} <span class="valhint"></span></label>`;
+}
 function renderMods(){
   resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
@@ -340,7 +351,7 @@ function renderMods(){
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
   if(refMode) $("#pastebox").style.display="none";
-  if(refMode){ modcols.innerHTML=renderReference(); warn.textContent=""; out.style.display="none"; return; }
+  if(refMode){ $("#valuehelp").style.display="none"; modcols.innerHTML=renderReference(); warn.textContent=""; out.style.display="none"; return; }
 
   const b=BASES[baseSel.value];
   const shown=(row,yes)=>{ $(row).style.display=yes?"":"none"; };
@@ -372,6 +383,7 @@ function renderMods(){
             <option value="add">＋ want to add</option>
           </select>${tierSelHtml(m,"actual tier for existing mods, minimum accepted tier for targets")}
           <label class="uplab">I want <select class="uptier" data-id="${m.id}" title="the lowest tier you'll accept">${m.tiers.map((t,i)=>`<option value="${i}">${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select></label>
+          ${valLab(m,b)}
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="crafted"> Crafted</label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="fractured"> Fractured</label>
           ${boneBox(m,"Desecrated","On your item: the game calls this mod a Desecrated modifier (it came from a bone). On a mod to add: get it through a bone, as a desecrated mod, with your chance for the reveal. An item holds one desecrated mod.")}
@@ -383,11 +395,12 @@ function renderMods(){
         <label for="cb_${m.id}" class="mt">${m.name}${pills}</label>
         ${perfect
           ? `<span class="t1tag">🎯 ${m.tiers[0].t} · ${m.tiers[0].val} · ilvl ${m.tiers[0].ilvl}</span>`
-          : tierSelHtml(m,"the lowest tier you'll accept")}
+          : tierSelHtml(m,"the lowest tier you'll accept")+valLab(m,b)}
         ${mustBox(m)}${boneBox(m,"🦴 through a bone","Get this mod from a bone, as a desecrated mod, and not by rolling it. Type your chance for the reveal below. An item holds one desecrated mod.")}
       </div></div>`;
   };
-  const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each mod, then pick the tier it has)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier)";
+  const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each mod, then pick the tier it has)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier or type a value)";
+  shown("#valuehelp",!perfect&&b.mods.some(valueAskable)); shown("#valuehelpq",takesCatalysts(b));
   const sufHint=canSocketAugment(b)?hint.replace("max 3","max 3, or 4 with Serle's Triumph"):hint;
   const col=(title,arr,h=hint)=>`<div class="modcol"><h3>${title} <span style="color:var(--muted);font-weight:400">${h}</span></h3>`+
     arr.map(row).join("")+`</div>`;
@@ -469,8 +482,58 @@ function updateConflicts(){
   });
 }
 modcols.addEventListener("change",updateConflicts);
+modcols.addEventListener("input",e=>{ if(e.target&&e.target.classList&&e.target.classList.contains("minval")){ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); showValueHints(); } });
 
 // Item imports preserve uncertainty and provenance instead of turning missing information into T1.
+// A value in place of a tier, for a mod whose text has one number: "96 or more" (craft-engine.js, wantValue). The number is the one
+// the finished item shows. On a ring or amulet a catalyst makes the mods of its kind larger, so there the number is with the quality.
+const valueByQuality=(b,m)=>takesCatalysts(b)&&(m.tags||[]).some(g=>CATALYSTS[g]);
+// What is typed for a mod's value: null (nothing), the number, or NaN (something that is no whole number above 0).
+function readMin(id){
+  const el=modcols.querySelector(`input.minval[data-id="${id}"]`), raw=el?String(el.value).trim():"";
+  if(raw==="") return null;
+  return /^\+?\d{1,12}%?$/.test(raw)&&parseInt(raw.replace("+",""),10)>0?parseInt(raw.replace("+",""),10):NaN;
+}
+// Does the value of this row count? On a picked mod, or on one to add or to make better. (The Perfect tab asks for T1 of everything.)
+function minCounts(id){
+  if(mode==="perfect") return false;
+  const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`); if(rs) return rs.value==="add"||rs.value==="up";
+  const cb=modcols.querySelector(`input[type=checkbox][data-id="${id}"]`); return !!(cb&&cb.checked);
+}
+// The value a row asks for: a number, or null where it goes by its tier.
+function rowMin(id){ const v=minCounts(id)?readMin(id):null; return v!=null&&!Number.isNaN(v)?v:null; }
+// A value that counts, for a saved craft: min, the number (or what was typed, where that is none), and ti, the tier a planner
+// that knows no values takes in its place: the worst one that has the value by itself, or the best one.
+function minPick(id){
+  const v=minCounts(id)?readMin(id):null; if(v==null) return null;
+  const m=BASES[baseSel.value].mods.find(x=>x.id===id), el=modcols.querySelector(`input.minval[data-id="${id}"]`);
+  return Number.isNaN(v)?{min:String(el.value).trim().slice(0,12),ti:0}:{min:v,ti:wantValue(m,v).tierIdx};
+}
+// A value that was typed and can't be used, in the player's words. null: every value that counts is a number the planner can ask for.
+function valueInputProblem(){
+  const b=BASES[baseSel.value];
+  for(const el of modcols.querySelectorAll("input.minval")){
+    const id=el.dataset.id, v=minCounts(id)?readMin(id):null, m=b.mods.find(x=>x.id===id); if(v==null||!m) continue;
+    if(Number.isNaN(v)) return `“${m.name}”: type the value as a whole number above 0, like ${tierFloor(m,Math.min(1,m.tiers.length-1))}. Or clear it to go by the tier.`;
+    if(readModFlags(id).desecrated) return `“${m.name}”: a value can't be asked for on a desecrated mod. Clear the value and pick a tier, or untick the 🦴 box.`;
+  }
+  return null;
+}
+// Under the field: which tier the value is, so a slip of the finger shows.
+function valueHint(b,m,v){
+  if(v==null) return "";
+  if(Number.isNaN(v)) return "Type a whole number above 0.";
+  const w=wantValue(m,v), q=valueByQuality(b,m);
+  return w.valueNeedsQuality?(q?"No tier has that alone: only catalysts can get there.":"No tier starts that high.")
+    :`${w.tierLabel} or better${q&&w.tierIdx<m.tiers.length-1?", or a worse tier with catalysts":""}.`;
+}
+function showValueHints(){
+  const b=BASES[baseSel.value];
+  for(const el of modcols.querySelectorAll("input.minval")){
+    const row=el.closest(".mod"), m=b.mods.find(x=>x.id===el.dataset.id), v=readMin(el.dataset.id); if(!row||!m) continue;
+    row.classList.toggle("byvalue",v!=null); row.querySelector(".valhint").textContent=valueHint(b,m,v);
+  }
+}
 // The one tier of a modifier that a line (or a number) can be, -1 when that is open.
 function bestTierFor(m,value){
   const entry=typeof value==="number"?null:readLine(value), found=entry?readMatches({mods:[m]},entry,entry.told):[], tiers=entry?found.length?found[0].tiers:[]:m.tiers.map((t,i)=>i).filter(i=>{ const [r,...more]=readVal(m.tiers[i].val).nums; return r&&!more.length&&value>=r.lo&&value<=r.hi; });
@@ -491,13 +554,20 @@ function readDesChance(){
 }
 // Can the picks be on one item at all, and can the planner get each of them? In the player's words, or null.
 // (Both runes count as ones that can be had here. That one is needed and has no price is for the plan to say.)
-function goalProblem(ctx){
-  const never=ctx.targets.find(t=>!t.isKeeper&&!targetReachable(ctx,t));
+// A mod that is asked for by value (wantValue) is judged as the search judges it: at the worst tier that has the value with the
+// quality of the craft's catalysts (plan-view.js, valueProblem). fits: the page's own check of such a craft against the item's level.
+function goalProblem(ctx,fits){
+  if(ctx.targets.some(t=>!t.isKeeper&&!t.des&&t.minValue!=null)){
+    const high=valueProblem(ctx,fits); if(high) return high;
+    if(fits&&!fits(ctx)) return "A value you typed needs a tier above this item's level. Raise the item level, or type a lower value.";
+  }
+  const never=ctx.targets.find(t=>!t.isKeeper&&t.minValue==null&&!targetReachable(ctx,t));
   if(never) return isAbyssMark(never)?"The Mark of the Abyssal Lord is only a step on the way to a desecrated mod. Pick the 🦴 mod you want instead."
     :`The only essence that gives “${never.name}” adds one of several mods at random, and the planner can't plan with that. Drop it.`;
-  const code=craftGoalError(runeContext(ctx,()=>true)), rune=canSocketAugment(ctx.base);
+  const judged=C=>solverGoalContext(C,{guessed:true});
+  const code=craftGoalError(judged(runeContext(ctx,()=>true))), rune=canSocketAugment(ctx.base);
   if(!code) return null;
-  if(rune&&!craftGoalError(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true,ctx.kind)}))) return "Your picks need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune. Drop one of your picks.";
+  if(rune&&!craftGoalError(judged(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true,ctx.kind)})))) return "Your picks need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune. Drop one of your picks.";
   // Without a number the checks before this one speak, but for what only this one knows.
   if(ctx.atLeast==null && !["more_crafted_only_modifiers_than_one_item_holds","abyssal_mark_next_to_a_desecrated_modifier"].includes(code)) return null;
   // (With every pick a must-have, "at least" asks for all of them.)
@@ -575,7 +645,9 @@ function rowIsSelected(id){
   return !!(cb&&cb.checked);
 }
 function unresolvedTierIds(){
-  return [...modcols.querySelectorAll("select.tiersel")].filter(ts=>rowIsSelected(ts.dataset.id) &&
+  // (A mod that is asked for by value goes by no tier of its own, but for the tier that a mod to make better has now.)
+  const byValue=id=>{ const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`); return rowMin(id)!=null && !(rs&&rs.value==="up"); };
+  return [...modcols.querySelectorAll("select.tiersel")].filter(ts=>rowIsSelected(ts.dataset.id) && !byValue(ts.dataset.id) &&
     (ts.value==="" || !Number.isInteger(+ts.value) || +ts.value<0 || !BASES[baseSel.value].mods.find(m=>m.id===ts.dataset.id)?.tiers[+ts.value]))
     .map(ts=>ts.dataset.id);
 }
@@ -646,6 +718,7 @@ function importItemText(text){
   modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{cb.checked=false;});
   modcols.querySelectorAll('select.rolesel').forEach(rs=>{rs.value="none";});
   modcols.querySelectorAll('select.tiersel').forEach(ts=>{ts.value="0"; delete ts.dataset.chosen;});
+  modcols.querySelectorAll('input.minval').forEach(el=>{el.value="";}); showValueHints();
   let matched=0; const ambiguous=[],noTier=[];
   for(const entry of item.mods){
     const line=entry.text, flags=Object.fromEntries(["crafted","fractured","desecrated"].filter(k=>entry[k]).map(k=>[k,true])), found=entry.unrevealed||entry.mark?[]:readMatches(b,entry,item.told);
@@ -761,7 +834,8 @@ function selected(){
     const id=cb.dataset.id, mod=b.mods.find(m=>m.id===id);
     let ti=0;
     if(mode!=="perfect"){ const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`); ti=ts&&ts.value!==""?+ts.value:-1; }
-    return Object.assign(flatRow(mod,ti,readModFlags(id)),readMust(id));   // perfect mode forces T1 (index 0)
+    const min=rowMin(id);      // (a value in place of the tier: "96 or more")
+    return Object.assign(min!=null?wantValue(mod,min):flatRow(mod,ti,readModFlags(id)),readMust(id));   // perfect mode forces T1 (index 0)
   });
 }
 
@@ -772,10 +846,11 @@ function selectedFinish(){
     const id=rs.dataset.id, mod=b.mods.find(m=>m.id===id);
     const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
     const flags=readModFlags(id); if(mod.blood && rs.value!=="add") flags.fractured=true;      // (a Bloodforged mod on an item is always fractured)
-    const f=flatRow(mod, ts&&ts.value!==""?+ts.value:-1, flags); f.role=rs.value;
+    const min=rowMin(id), wanted=ti=>min!=null?wantValue(mod,min):flatRow(mod,ti,flags);      // (a mod to add or to make better can be asked for by value)
+    const f=rs.value==="add"?wanted(ts&&ts.value!==""?+ts.value:-1):flatRow(mod, ts&&ts.value!==""?+ts.value:-1, flags); f.role=rs.value;
     // "Have it, want it better" is a mod to remove and the better tier to add, for the planner as for the item.
     if(rs.value==="up"){
-      const better=flatRow(mod,+modcols.querySelector(`select.uptier[data-id="${id}"]`).value,flags);
+      const better=wanted(+modcols.querySelector(`select.uptier[data-id="${id}"]`).value);
       rows.push(Object.assign(f,flags,{role:"junk",up:true}),Object.assign(better,readMust(id),{role:"add"})); return;
     }
     Object.assign(f,flags,rs.value==="add"?readMust(id):{});   // a kept mod is always a must
@@ -805,6 +880,8 @@ $("#go").addEventListener("click",()=>{
   out.style.display="none";
   if(importIssues.some(x=>!x.resolution)){warn.textContent="Say which mod each line below is before Generate; none has been guessed.";return;}
   if(unresolvedTierIds().length){warn.textContent="Choose an actual tier for every selected modifier before Generate.";return;}
+  const typed=valueInputProblem();
+  if(typed){warn.textContent=typed;return;}
   const reveal=readDesChance();
   if(reveal.why){warn.textContent=reveal.why;return;}
   const vial=readBloodChance();
@@ -813,6 +890,10 @@ $("#go").addEventListener("click",()=>{
   if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100){warn.textContent="Enter an item level from 1 to 100; a found item needs its actual level.";return;}
   // Above the item's level: a desecrated mod by its tier's level (e.g. 65); any other only when nothing the engine knows gets it there.
   const essences=$("#esslevel").checked, tooHigh=list=>list.find(m=>m.des?m.ilvl>itemLvl:aboveItemLevel(m,itemLvl,essences));
+  // A mod that is asked for by value: the item's level is held against the worst tier that has the value with the craft's quality
+  // (valueLoose), when the craft is there. Before that it stands in the other checks at its lowest tier, which every level allows.
+  const levelFits=X=>!X.targets.map(valueLoose(X)).some(m=>!m.isKeeper&&!m.des&&m.minValue!=null&&aboveItemLevel(m,itemLvl,essences));
+  const lowTier=m=>{ const raw=m.minValue==null?null:b.mods.find(x=>!x.des&&x.id===m.id&&x.type===m.type); return raw?Object.assign({},m,flatten(raw,raw.tiers.length-1),{name:m.name}):m; };
 
   if(mode==="finish"){
     const rows=oneBloodPick(b,selectedFinish());
@@ -824,14 +905,17 @@ $("#go").addEventListener("click",()=>{
       keepers=keepers.concat(stuck); junk=junk.filter(m=>!stuck.includes(m)); importMeta.stays=[...new Set([...(importMeta.stays||[]),...stuck.map(m=>m.name)])]; importMeta.source=importMeta.source||"rows"; renderImportReview();
     }
     if(!junk.length && !targets.length){warn.textContent=keepers.length||importOthers.length?"Nothing is left to do: every mod on your item is set to “keep” and no other is asked for. To go on, set a mod to “remove” or “have it, want it better”, or pick a mod to add.":"Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
-    const same=junk.find(j=>j.up&&targets.some(t=>t.id===j.id&&t.tierIdx>=j.tierIdx));
+    const same=junk.find(j=>j.up&&targets.some(t=>t.id===j.id&&t.minValue==null&&t.tierIdx>=j.tierIdx));
     if(same){warn.textContent=`“${same.name}” (${same.tierLabel}): pick a better tier than the one you have, or tag it “keep”.`;return;}
+    // (By value: a tier that has the value at its lowest roll is there already. One that has it only with quality is for the plan to say.)
+    const has=junk.find(j=>j.up&&targets.some(t=>t.id===j.id&&t.minValue!=null&&!t.valueNeedsQuality&&t.tierIdx>=j.tierIdx));
+    if(has){warn.textContent=`“${has.name}” (${has.tierLabel}): the tier on your item already has the value you typed. Ask for more, or tag it “keep”.`;return;}
     const rarity=$("#rarity").value;
     const goal=goalOptions(keepers.length-stuck.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
     if(goal.atLeast!=null) goal.atLeast+=stuck.length;      // (a mod that stays whatever happens is none of the picks that "I need N of" counts)
     // A fractured mod that the planner doesn't know is an extra mod that stays for good: the plan allows extra mods for it, as the review box says.
     if(importOthers.some(o=>o.fractured)) goal.leftovers=true;
-    const invalid=finishInputError(keepers,junk,targets,rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast,others:importOthers,kind:kindNow()}));
+    const invalid=finishInputError(keepers,junk,targets.map(lowTier),rarity,itemLvl,Object.assign({},importMeta,{canSocket:canSocketAugment(b),essencesBelowLevel:essences,jewel:!!b.jewel,atLeast:goal.atLeast,others:importOthers,kind:kindNow()}));
     // (The engine's hints to socket a rune are left only for items that take none.)
     if(invalid){warn.textContent=invalid.replace(/, or socket Serle's Triumph for a 4th suffix| \(two with Astrid's Creativity\)/,"");return;}
     const again=readStartPrice();
@@ -846,7 +930,7 @@ $("#go").addEventListener("click",()=>{
     const strange=list=>importOthers.filter(o=>o.type==="suffix" && (!list||o.fractured)).length;
     const ctx=craftCtx(itemLvl,start,simTargets,simDes,"finish",{...runeOptions(goal.atLeast==null?Math.max(suffixes([...keepers,...junk])+strange(),suffixes([...keepers,...targets])+strange(true)):0),...goal,startPrice:again.ex,...kindOption()});
     ctx.plan={keepers,junk,targets,rarity,itemLvl}; ctx.desTargets=[...keepers,...targets].filter(m=>m.des);
-    const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
+    const no=goalProblem(ctx,levelFits); if(no){warn.textContent=no;return;}
     planWithSim(ctx); return;
   }
 
@@ -862,13 +946,13 @@ $("#go").addEventListener("click",()=>{
   if(sel.filter(m=>m.des).length>1){warn.textContent="An item can hold only 1 desecrated mod — pick just one desecrated target.";return;}
   const cf=findConflict(sel);
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
-  const th=tooHigh(sel);
+  const th=tooHigh(sel.filter(m=>m.minValue==null));
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.${!essences&&!th.des&&(th.essence||th.replEssence)?` Or tick “Allow essences above my item's level”: ${th.essence||th.replEssence} gives it.`:""}`;return;}
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
   const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal,...kindOption()});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
-  const no=goalProblem(ctx); if(no){warn.textContent=no;return;}
+  const no=goalProblem(ctx,levelFits); if(no){warn.textContent=no;return;}
   planWithSim(ctx);
 });
 
@@ -883,12 +967,14 @@ function captureCraft(){
     modcols.querySelectorAll("select.rolesel").forEach(rs=>{
       if(rs.value==="none")return;
       const id=rs.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-      picks.push({id,role:rs.value,ti:ts&&ts.value!==""?+ts.value:-1,...(rs.value==="up"?{want:+modcols.querySelector(`select.uptier[data-id="${id}"]`).value}:{}),...readModFlags(id),...readMust(id)});
+      const min=minPick(id), have=ts&&ts.value!==""?+ts.value:-1, up=rs.value==="up";
+      picks.push({id,role:rs.value,ti:min&&!up?min.ti:have,...(up?{want:min?min.ti:+modcols.querySelector(`select.uptier[data-id="${id}"]`).value}:{}),...(min?{min:min.min}:{}),...readModFlags(id),...readMust(id)});
     });
   } else {
     modcols.querySelectorAll("input[type=checkbox]:checked:not(.modflag)").forEach(cb=>{
       const id=cb.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-      picks.push({id,ti:mode==="perfect"?0:ts&&ts.value!==""?+ts.value:-1,...readModFlags(id),...readMust(id)});
+      const min=minPick(id);
+      picks.push({id,ti:mode==="perfect"?0:min?min.ti:ts&&ts.value!==""?+ts.value:-1,...(min?{min:min.min}:{}),...readModFlags(id),...readMust(id)});
     });
   }
   return {version:2,base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
@@ -952,8 +1038,14 @@ function applyCraft(c){
     const ts=modcols.querySelector(`select.tiersel[data-id="${p.id}"]`);
     if(ts){ ts.value=Number.isInteger(p.ti)&&m.tiers[p.ti]?String(p.ti):"-1"; ts.dataset.chosen="1"; }
     setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true,desecrated:p.desecrated===true&&!m.des&&!m.essOnly});
+    // A value in place of the tier. What was saved goes into the field as it is: Generate says so if it is no number.
+    if(p.min!=null&&p.min!==""){
+      const field=modcols.querySelector(`input.minval[data-id="${p.id}"]`), text=String(p.min).slice(0,12);
+      if(field&&["string","number"].includes(typeof p.min)) field.value=text;
+      else importIssues.push({key:importIssues.length,line:`The saved value for ${m.name} can't be used here. Pick the mod again.`,candidates:[m.id],flags:{},resolution:null});
+    }
   });
-  updateConflicts(); renderImportReview();
+  showValueHints(); updateConflicts(); renderImportReview();
   return true;
 }
 
@@ -1032,7 +1124,7 @@ function rareName(){ return RARE_PRE[Math.random()*RARE_PRE.length|0]+" "+RARE_S
 function itemPreviewHTML(base, mods, any){
   if(!base || !mods || !mods.length) return "";
   const hl=s=>String(s).replace(/(\d+(?:\.\d+)?)/g,'<span class="ip-val">$1</span>');
-  const line=m=>`<div class="ip-mod${m.des?" ip-des":""}"><span class="ip-text">${hl(m.name)}${m.des?` <span class="ip-tag">${m.faction||"desecrated"}</span>`:""}</span>${m.tierLabel?`<span class="ip-tier">${m.tierLabel}</span>`:""}</div>`;
+  const line=m=>`<div class="ip-mod${m.des?" ip-des":""}"><span class="ip-text">${hl(m.name)}${m.des?` <span class="ip-tag">${m.faction||"desecrated"}</span>`:""}</span>${m.tierLabel&&m.minValue==null?`<span class="ip-tier">${m.tierLabel}</span>`:""}</div>`;
   const pre=mods.filter(m=>m.type==="prefix"), suf=mods.filter(m=>m.type==="suffix");
   const rows=(any?`<div class="ip-corrupt">Any ${any} of these:</div>`:"")+[...pre,...suf].map(line).join("");
   const jewelNote = base.jewel ? `<div class="ip-corrupt">+1 more possible via Vaal corruption</div>` : "";
@@ -1347,18 +1439,22 @@ function askFinish(source){
   if(!applyCraft(Object.assign({},goal,{base:ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
   // (Which base of its class the item is, a Penumbra Ring or a plain one, is the item's to say and not the old plan's.)
   { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
-  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true,bone:p.desecrated===true}));
+  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true,bone:p.desecrated===true,min:Number.isInteger(p.min)&&p.min>0?p.min:null}));
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
   modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
   for(const w of wanted){
     const rs=role(w.id), ts=tier(w.id); if(!rs) continue;
-    if(rs.value!=="keep"){ rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; if(w.bone) setModFlags(w.id,Object.assign(readModFlags(w.id),{desecrated:true})); }      // (a mod that was asked for through a bone is still to come that way)
+    // (Asked for by value: the value goes with it. A mod on the item at a tier that has the value at its lowest roll stays as it is; at a
+    // worse one it is to get better, and the plan says whether catalysts alone do that.)
+    const field=modcols.querySelector(`input.minval[data-id="${w.id}"]`), raw=w.min!=null&&field?BASES[baseSel.value].mods.find(m=>m.id===w.id):null, by=raw?wantValue(raw,w.min):null;
+    if(by && rs.value==="keep"){ if(by.valueNeedsQuality || +ts.value>by.tierIdx){ rs.value="up"; const up=modcols.querySelector(`select.uptier[data-id="${w.id}"]`); if(up) up.value=String(by.tierIdx); field.value=String(w.min); } }
+    else if(rs.value!=="keep"){ if(by) field.value=String(w.min); rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; if(w.bone) setModFlags(w.id,Object.assign(readModFlags(w.id),{desecrated:true})); }      // (a mod that was asked for through a bone is still to come that way)
     else if(+ts.value>w.ti){ rs.value="up"; const up=modcols.querySelector(`select.uptier[data-id="${w.id}"]`); if(up) up.value=String(w.ti); }
     const must=flag(w.id,"must"); if(must) must.checked=w.must;
   }
   const never=wanted.filter(w=>!role(w.id)).length, goes=[...modcols.querySelectorAll("select.rolesel")].some(rs=>rs.value==="junk");
   importMeta.note=`This is the item you pasted, with the goal of your last plan. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}${sure?"":" <b>Check the base above:</b> the planner doesn't know the name of yours."}`;
-  updateConflicts(); renderImportReview(); $("#importreview").scrollIntoView({behavior:"smooth",block:"center"}); $("#go").focus({preventScroll:true});
+  showValueHints(); updateConflicts(); renderImportReview(); $("#importreview").scrollIntoView({behavior:"smooth",block:"center"}); $("#go").focus({preventScroll:true});
 }
 $("#getprices").addEventListener("click",()=>getPrices(true));
 $("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; replan(); });

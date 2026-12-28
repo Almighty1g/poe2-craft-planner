@@ -20,7 +20,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck','solverSpread',
   'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext',
   // quality (catalysts)
-  'CATALYSTS','wantValue','tierFloor','withQuality','craftQuality','takesCatalysts','unknownMod','qualityMax','kindQuality','kindQualityNote',
+  'CATALYSTS','wantValue','valueAskable','tierFloor','withQuality','craftQuality','takesCatalysts','unknownMod','qualityMax','kindQuality','kindQualityNote',
   // Bloodvials
   'bloodVials','bloodPool','bloodTarget','craftBloodWanted'];
 
