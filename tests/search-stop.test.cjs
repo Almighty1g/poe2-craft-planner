@@ -5,9 +5,10 @@ const test = require('node:test'), assert = require('node:assert/strict'), vm = 
 const {createEngine} = require('../engine.cjs'), {setPrices} = require('./support/fixed-prices.cjs'), {MARKETS} = require('./support/markets.cjs'), {plain, page, priced, baseNamed, modNamed, craft, lowest, CRAFTS, text} = require('./support/page-kit.cjs');
 const OMEN = 'Omen of Whittling', near = (a, b, why) => assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`);
 // A Rare body armour of item level 12 with two modifiers to remove and two to add. With the runes as steps it has some 9,000 items, and 350 in the smallest search. The omen pays.
-function armour({omen = 5, runes = true, extra} = {}) {
+// (marks: whether the Forgemark currencies have a price. With them as steps the search states no lower limit: the planner places two per item, and the game sets no such limit.)
+function armour({omen = 5, runes = true, marks = true} = {}) {
   const E = page(), base = baseNamed(E, 'Body Armour (DEX)'), tools = E.markToolsFor(base), flat = (name, level) => { const m = base.mods.find(x => x.name === name && !x.des && !x.essOnly); return E.flatten(m, m.tiers.findIndex(t => t.ilvl === level)); };
-  setPrices(E, {...MARKETS.CHEAP_OMENS, [OMEN]: omen, [tools.plain]: 2, [tools.greater]: 2, [tools.perfect]: 10, [tools.upgrading]: 10, "Serle's Triumph": 60, "Astrid's Creativity": 60, "Artificer's Orb": 1});
+  setPrices(E, {...MARKETS.CHEAP_OMENS, [OMEN]: omen, [tools.plain]: marks ? 2 : undefined, [tools.greater]: marks ? 2 : undefined, [tools.perfect]: marks ? 10 : undefined, [tools.upgrading]: marks ? 10 : undefined, "Serle's Triumph": 60, "Astrid's Creativity": 60, "Artificer's Orb": 1});
   return {E, C: Object.assign(E.planContext(base, [], [flat('+# to Evasion Rating', 8), flat('# to # Physical Thorns damage', 1)], [flat('# Life Regeneration per second', 11), flat('Gain Deflection Rating equal to #% of Evasion Rating', 1)], 12, 'rare', 'finish', {leftovers: false, startPrice: 500, runeSteps: runes}), {league: 'challenge'})};
 }
 // Everything of an answer that a player can see.
@@ -44,7 +45,9 @@ test('stopped at any time it gives the best plan that it had in hand, and says s
     assert.match(text(got.E.context.V.planViewHTML(got, {startPrice: 500, finish: true})), /^Best plan found for this craft .*⚠ Not proven to be the cheapest\. You stopped the search before it was done\. This is the best plan it had found\. .*(At most \d+% could be saved|How much a better plan could save isn't known|It can't save much)/); }
   assert.ok(plans > 8 && better > 1, `${plans} plans, ${better} times a better one`);
   // What is there of the limit by then is told: after the search with everything, before the omen is worked out.
-  const known = [0.35, 0.6, 0.8, 0.95].map(x => stopAt(armour, Math.floor(all * x))).filter(x => x && x.plan.ok && x.plan.least != null); assert.ok(known.length > 0); for (const {plan} of known) assert.ok(plan.least <= best.expected * (1 + 1e-9));
+  const bare = () => armour({marks: false}), lowest = (() => { const {E, C} = bare(); return E.solvePlan(C).expected; })(); let looks = 0; { const {E, C} = bare(), work = E.context.V.planForPageWork(C, {trials: 0}); while (!work.next().done) looks++; }
+  const known = [0.35, 0.6, 0.8, 0.95].map(x => stopAt(bare, Math.floor(looks * x))).filter(x => x && x.plan.ok && x.plan.least != null); assert.ok(known.length > 0); for (const {plan} of known) assert.ok(plan.least <= lowest * (1 + 1e-9));
+  assert.deepEqual([0.6, 0.95].map(x => stopAt(armour, Math.floor(all * x)).plan.least), [null, null], 'none with Forgemarks as steps');
 });
 
 test('stopped while the finished plan is played out: the plan is the finished one, checked by the tries that there were', () => {
