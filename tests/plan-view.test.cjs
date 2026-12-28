@@ -204,7 +204,7 @@ test('the reveal chance is a percentage the user types: checked, sent, saved, an
   for (const bad of ['0', '-5', '101', 'abc']) assert.match(read(bad).why, /above 0 and up to 100/, bad);
   field.validity.badInput = true; assert.match(read('').why, /above 0/);
   assert.match(html, /desChance:\$\("#deschance"\)\.value\.trim\(\)===""\?null/);
-  assert.match(html, /clearStartPrice\(\); forgetBones\(\); \$\("#deschance"\)\.value=""; \$\("#bloodchance"\)\.value=""; showDesRow\(\); showBloodRow\(\); applyBasePrice\(\);/);
+  assert.match(html, /clearStartPrice\(\); forgetBones\(\); \$\("#deschance"\)\.value=""; \$\("#desfor"\)\.value=""; \$\("#bloodchance"\)\.value=""; showDesRow\(\); showBloodRow\(\); applyBasePrice\(\);/);
   // The chance for a Bloodvial's Reforge is typed, checked and forgotten in the same way; it is shown on a base that has Bloodforged mods.
   field.validity.badInput = false; const vial = v => { field.value = v; return plain(new Function('$', cut('function readBloodChance', '// Bloodforged mods that are picked to add') + '; return readBloodChance();')(() => field)); };
   assert.deepEqual(vial(''), {chance: null}); assert.deepEqual(vial('20'), {chance: 0.2}); assert.deepEqual(vial('100'), {chance: 1});
@@ -438,7 +438,7 @@ test('a mod that only desecration gives has no yardstick: the note, the line und
 
 test('the typed chance is for another mod than in the last plan: the Bones note says so. The page hands over what it remembers (pvBoneMemo) as options.boneWas', () => {
   const x = boneRing(['W0', 'W1'], {desChance: 0.25}), {V, view, plan} = x, P = x.E.context, now = plan.desecration.easiest.suffix, top = boneWas => text(V.planViewHTML(view, {finish: true, boneWas}).split('<div class="step">')[0]);
-  assert.deepEqual(plain(P.pvBoneMemo(plan)), {chance: 0.25, easiest: plain(plan.desecration.easiest)}); assert.notEqual(P.pvBoneMemo(plan).easiest, plan.desecration.easiest);
+  assert.deepEqual(plain(P.pvBoneMemo(plan)), {chance: 0.25, chanceFor: null, easiest: plain(plan.desecration.easiest)}); assert.notEqual(P.pvBoneMemo(plan).easiest, plan.desecration.easiest);
   assert.equal(P.pvBoneMemo(boneRing(['W0'], {}, {'Chaos Orb': 1}).plan), null); assert.equal(P.pvBoneMemo(boneRing(['W0', 'D'], {desChance: 0.25}).plan), null); assert.equal(P.pvBoneMemo(null), null);
   assert.ok(top({chance: 0.25, easiest: {suffix: 'Old Mod T2'}}).includes(`Your typed 25% was for “Old Mod T2” in the last plan. Now it is for “${now}”, because your list of mods changed. Check that the number still fits. If reveals follow`));
   for (const was of [undefined, null, P.pvBoneMemo(plan), {chance: 0.3, easiest: {suffix: 'Old Mod T2'}}, {chance: 0.25, easiest: {prefix: 'Old Mod T2'}}, {chance: 0.25, easiest: {}}]) assert.doesNotMatch(top(was), /in the last plan/);
@@ -450,7 +450,27 @@ test('the typed chance is for another mod than in the last plan: the Bones note 
 test('a search that used up its set amount of work says so, in those words, and never speaks of time', () => {
   const x = boneRing(['W0'], {desChance: 0.25}), {E, C, V, plan} = x; assert.equal(plan.spent, undefined);
   // (An amount of work so small that the first solving uses it up.)
-  const cut = E.solvePlan(C, {maxWork: 1}); if (cut.ok) assert.equal(cut.spent, true); else { assert.equal(cut.reason, 'search-limited'); assert.match(text(V.planNoneHTML({plan: {...cut, detail: 'time'}}, false)), /The planner gave up after a set amount of work, the same on every computer, before it had a plan\./); }
+  const cut = E.solvePlan(C, {maxWork: 1}); if (cut.ok) assert.deepEqual([cut.spent, cut.provenCheapest], [true, false]); else { assert.equal(cut.reason, 'search-limited'); assert.match(text(V.planNoneHTML({plan: {...cut, detail: 'time'}}, false)), /The planner gave up after a set amount of work, the same on every computer, before it had a plan\./); }
   const why = plain(V.planOpen({...plan, provenCheapest: false, converged: false, spent: true}).why).join(' '); assert.match(why, /The search gave up after a set amount of work, the same on every computer, before it was done\./); assert.doesNotMatch(why, /out of time/);
+  // A craft on which a plan is proven the cheapest with all the work it wants (a suffix that only rolls, no bone): with an amount of work that ends the search early it is not called that.
+  { const y = boneRing(['W0'], {}, {'Chaos Orb': 1, 'Preserved Collarbone': null}), whole = y.E.solvePlan(y.C, {maxWork: false}); for (const most of [1, 1e3, 1e5, 1e7]) { const p = y.E.solvePlan(y.C, {maxWork: most}); if (p.ok && p.spent) { assert.equal(p.provenCheapest, false, `work ${most}`); assert.match(text(y.V.planViewHTML({...y.view, plan: p}, {finish: true})), /^Best plan found for this craft /); } else if (p.ok) assert.equal(p.provenCheapest, whole.provenCheapest); } }
   assert.match(plain(V.planOpen({...plan, provenCheapest: false, spent: true}).why).join(' '), /The search used up its set amount of work, the same on every computer, so it may have left something out\./);
+});
+
+test('the typed chance is for an Ancient bone (the choice beside the field, desFor): the notes say which bone, and the line of the yardstick says "with an Ancient bone"', () => {
+  const x = boneRing(['W0'], {desChance: 0.25, desFor: 'ancient'}, {'Ancient Collarbone': 30}), {plan, V, view} = x, P = x.E.context, des = plan.desecration;
+  assert.equal(des.chanceFor, 'ancient'); assert.equal(Math.round(plan.expected), 155); assert.ok(plan.steps.some(s => s.kind === 'desecrate'));
+  assert.match(x.top(), /🦴 Bones: a bone is in this plan, at the chance you typed for an Ancient bone: 25% that one reveal offers the mod you want\. That number is yours, not the game's\. The bone can give “W0 T1”\./);
+  assert.match(x.top(), /You typed 25% for “W0 T1”\. That is \d+ times what the roll weights suggest with an Ancient bone\. If reveals follow the roll weights, “W0 T1” would come up in/);
+  const none = text(x.all({steps: plan.steps.map(s => s.kind === 'desecrate' ? {...s, kind: 'reveal'} : s)})); assert.match(none, /🦴 Bones: this plan uses no bone\. At your chance of 25% for a reveal with an Ancient bone, the other ways cost less/);
+  // (The default says nothing of the bone, as before.)
+  const usual = boneRing(['W0'], {desChance: 0.25}); assert.equal(usual.plan.desecration.chanceFor, undefined); assert.doesNotMatch(usual.top(), /for an Ancient bone:|suggest with an Ancient bone|reveal with an Ancient bone/);
+  // (A mod that only desecration gives.)
+  const only = boneRing(['W0', 'D'], {desChance: 0.25}); assert.match(text(only.all({desecration: {...only.plan.desecration, chanceFor: 'ancient'}})), /🦴 Desecration: your desecrated mod is in this plan, at the chance you typed for an Ancient bone: 25% that one reveal offers it\./);
+  // (What the page remembers has the bone too. Another bone with the same number is another number: no word of a mod that changed.)
+  assert.deepEqual(plain(P.pvBoneMemo(plan)), {chance: 0.25, chanceFor: 'ancient', easiest: plain(des.easiest)});
+  const top = boneWas => text(V.planViewHTML(view, {finish: true, boneWas}).split('<div class="step">')[0]);
+  assert.match(top({chance: 0.25, chanceFor: 'ancient', easiest: {suffix: 'Old Mod T2'}}), /Your typed 25% was for “Old Mod T2” in the last plan\. Now it is for “W0 T1”/);
+  for (const was of [{chance: 0.25, chanceFor: null, easiest: {suffix: 'Old Mod T2'}}, {chance: 0.25, easiest: {suffix: 'Old Mod T2'}}]) assert.doesNotMatch(top(was), /in the last plan/);
+  assert.doesNotMatch(text(usual.V.planViewHTML(usual.view, {finish: true, boneWas: {chance: 0.25, chanceFor: 'ancient', easiest: {suffix: 'Old Mod T2'}}})), /in the last plan/);
 });

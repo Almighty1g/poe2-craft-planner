@@ -55,6 +55,22 @@ test('by hand: the yardstick. What the chance would be if a reveal drew its thre
   const only = ring(['W0', 'D'], {desChance: 0.25}), p1 = only.E.solvePlan(only.C); assert.equal(p1.ok, true, p1.reason); assert.equal(p1.boneYard, undefined); assert.equal(only.E.context.boneYardstick(only.C, only.C.desTargets[0], 0), null);
 });
 
+test('by hand: the typed chance can be for an Ancient bone. Then the plan uses that bone, and a bone that nothing was typed for offers nothing', () => {
+  // Preserved Collarbone 10 ex, Ancient Collarbone 30 ex, the omen 5, a miss 5. The wanted suffix has level 40, so an Ancient bone can offer it.
+  const PRICES = {'Ancient Collarbone': 30}, usual = ring(['W0'], {desChance: 0.25}, PRICES), p0 = usual.E.solvePlan(usual.C); near(p0.expected, 75); assert.ok(p0.tools.includes('Preserved Collarbone') && !p0.tools.includes('Ancient Collarbone'));
+  // For an Ancient bone: V = 35 + 0.75 (5 + V) = 155. The plan says which bone the number is for, and the try that is priced is the Ancient one.
+  const {E, C} = ring(['W0'], {desChance: 0.25, desFor: 'ancient'}, PRICES), plan = E.solvePlan(C); assert.equal(C.desFor, 'ancient'); near(plan.expected, 155); assert.ok(plan.tools.includes('Ancient Collarbone') && !plan.tools.includes('Preserved Collarbone'));
+  assert.equal(plan.desecration.chanceFor, 'ancient'); near(plan.desecration.perTry, 35); assert.ok([...plan.caveats].some(c => /^The chance you typed is for an Ancient bone, which only offers modifiers of level 40 and above\. Nothing was typed for another bone, so the plan uses none\./.test(c)));
+  // The rules: after a Preserved bone the reveal offers nothing that is wanted; after an Ancient one it does, with the typed chance. The cheapest craft there is costs the same.
+  const X = E.context, step = (kind, ok) => E.craftMenu(C).find(a => a.kind === kind && ok(a)), hidden = bone => E.craftResultState(E.craftStart(C), E.craftOutcomes(C, E.craftStart(C), step('desecrate', a => a.bone === bone && a.side === 'suffix' && !a.lord))[0]), reveal = step('reveal', a => !a.echoes);
+  assert.deepEqual(plain(E.craftOutcomes(C, hidden('Preserved Collarbone'), reveal).map(o => [o.p, o.added.id])), [[1, 'desecrated:other']]); assert.deepEqual(plain(E.craftOutcomes(C, hidden('Ancient Collarbone'), reveal).map(o => o.p).sort()), [0.25, 0.75]);
+  const T = exactCraft(E, C, {most: 4000, alike: id => /^s\d/.test(id) ? 's' : id}); near(solveExact(E, T).cost, 155);
+  // Without a price for the Ancient bone there is no bone to plan with, and the plan has none.
+  const none = ring(['W0'], {desChance: 0.25, desFor: 'ancient'}, {'Chaos Orb': 1}), p2 = none.E.solvePlan(none.C); assert.equal(p2.ok, true, p2.reason); assert.ok(!p2.tools.some(n => /Collarbone/.test(n)));
+  // No typed chance: the choice means nothing.
+  assert.equal(ring(['W0'], {desFor: 'ancient'}).C.desFor, null);
+});
+
 test('by hand: one wanted suffix from the bone; what the plan costs, and the limit with the bone alone', () => {
   // The bone with the Necromancy omen 15 ex, the reveal offers the suffix one time in four, and a miss costs an Annulment with Omen of Light, 5 ex: V = 15 + 0.75 (5 + V) = 75.
   const {E, C} = ring(['W0'], {desChance: 0.25}), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason); near(plan.expected, 75); assert.deepEqual([...plan.steps].slice(0, 2).map(s => s.kind), ['desecrate', 'reveal']);

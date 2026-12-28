@@ -312,7 +312,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
 
     await check('the bone: the reveal chance is asked for on a base that takes bones; "Desecrated" shows on a mod that is on the item and "keep the bone" on one to come; a pasted desecrated line is a fact of the item, and an ordinary wish on a wish list', async () => {
       await finish('1');
-      assert.ok(await page.locator('#desrow').isVisible()); assert.match((await page.locator('#desrow').innerText()).replace(/\s+/g, ' '), /🦴 Chance that one reveal offers a mod I want % How often one reveal offers the mod you want: one look, with a bone that has no minimum modifier level \(Gnawed or Preserved\), without Omen of Abyssal Echoes\. .* If a bone could give several of your mods, type the chance for the one that rolls most often/);
+      assert.ok(await page.locator('#desrow').isVisible()); assert.match((await page.locator('#desrow').innerText()).replace(/\s+/g, ' '), /🦴 Chance that one reveal offers a mod I want % .*How often one reveal offers the mod you want: one look, without Omen of Abyssal Echoes, with the kind of bone you pick here\. .* If a bone could give several of your mods, type the chance for the one that rolls most often/);
       const life = ringMod('+# to maximum Life').id, by = {};
       for (const r of ['keep', 'junk', 'up', 'add']) { await page.locator(role(life)).selectOption(r); by[r] = [await page.locator(flag(life, 'desecrated')).isVisible(), await page.locator(flag(life, 'bone')).isVisible()]; }
       assert.deepEqual(by, {keep: [true, false], junk: [true, false], up: [true, true], add: [false, true]});

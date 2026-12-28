@@ -517,11 +517,14 @@ function pvYardText(plan){
 // The hint beside the field for the chance (index.html, #desyard): the same words, for the plan that is shown. Empty where the plan has no yardstick.
 function pvYardHint(plan){ return plan&&plan.ok!==false?escapeHTML((pvYardText(plan)+pvOnlyBones(plan)).trim()):""; }
 // What the page remembers of a plan for the next one (index.html, BONE_LAST): the typed chance, and per side the mod that the typed number is for. null: no typed chance for an ordinary mod.
-function pvBoneMemo(plan){ const d=plan&&plan.desecration; return d&&d.inPlan&&d.easiest?{chance:d.chance,easiest:Object.assign({},d.easiest)}:null; }
+function pvBoneMemo(plan){ const d=plan&&plan.desecration; return d&&d.inPlan&&d.easiest?{chance:d.chance,chanceFor:d.chanceFor||null,easiest:Object.assign({},d.easiest)}:null; }
+// Which bone the typed chance is for (des.chanceFor; the choice beside the field, index.html #desfor): said only of an Ancient one, the other is the default.
+const pvForBone=des=>des&&des.chanceFor==="ancient"?" for an Ancient bone":"";
 // The typed chance beside the yardstick, where it is more than three times that: one line per side (des.suggest; craft-solver.js, solverBoneSuggest).
-const pvBoneHigh=des=>(des.suggest||[]).filter(s=>s.times>3).map(s=>` You typed ${+(100*des.chance).toFixed(2)}% for “${s.name}”. That is ${pvTimes(s.times)} times what the roll weights suggest.`).join("");
+const pvBoneHigh=des=>(des.suggest||[]).filter(s=>s.times>3).map(s=>` You typed ${+(100*des.chance).toFixed(2)}% for “${s.name}”. That is ${pvTimes(s.times)} times what the roll weights suggest${des.chanceFor==="ancient"?" with an Ancient bone":""}.`).join("");
 // The typed number is the same as in the last plan, and it is now for another mod (was: pvBoneMemo of the last plan): one line per side where that is so.
-const pvBoneMoved=(des,was)=>!was||!was.easiest||!des.easiest||Math.abs(was.chance-des.chance)>1e-9?"":["prefix","suffix"].filter(side=>was.easiest[side]&&des.easiest[side]&&was.easiest[side]!==des.easiest[side])
+// (Not where the bone that the number is for was changed: then it is another number.)
+const pvBoneMoved=(des,was)=>!was||!was.easiest||!des.easiest||Math.abs(was.chance-des.chance)>1e-9||(was.chanceFor||null)!==(des.chanceFor||null)?"":["prefix","suffix"].filter(side=>was.easiest[side]&&des.easiest[side]&&was.easiest[side]!==des.easiest[side])
   .map(side=>` Your typed ${+(100*des.chance).toFixed(2)}% was for “${was.easiest[side]}” in the last plan. Now it is for “${des.easiest[side]}”, because your list of mods changed. Check that the number still fits.`).join("");
 // A mod that only desecration gives has no roll weights, so no yardstick.
 const pvOnlyBones=plan=>plan.desecration&&plan.desecration.target&&!plan.desecration.any?` Only bones give “${plan.desecration.target}”, so there are no roll weights to go by.`:"";
@@ -608,8 +611,8 @@ function planViewHTML(view,options){
   // (des.any: the bone may give any of these ordinary wanted mods, craft-engine.js, boneCandidates. The plan uses it where that is cheaper, so it can do without.)
   // (Named: the ones still to get. One that is on the item from the start and stays could come back from a bone if it were lost, and is not named.)
   const boned=plan.steps.some(s=>s.kind==="desecrate"), pct=des&&des.inPlan?+(100*des.chance).toFixed(2):0, had=((plan.steps[0]||{}).position||{}).on||[], toGet=des&&des.any?des.any.filter(n=>!had.includes(n)):[], gives=toGet.length?toGet:des&&des.any||[], many=gives.length>1;
-  if(des&&des.inPlan&&des.any) warn.push(`<b>🦴 Bones:</b> ${escapeHTML(!boned?`this plan uses no bone. At your chance of ${pct}% for a reveal, the other ways cost less by the planner's averages.`+pvBoneHigh(des)+pvBoneMoved(des,o.boneWas)+(pvYardText(plan)&&" "+pvYardText(plan))
-    :`a bone is in this plan, at the chance you typed: ${pct}% that one reveal offers ${many?"the mod you want that rolls most often":"the mod you want"}. That number is yours, not the game's. The bone can give ${gives.map(n=>`“${n}”`).join(" or ")}.`
+  if(des&&des.inPlan&&des.any) warn.push(`<b>🦴 Bones:</b> ${escapeHTML(!boned?`this plan uses no bone. At your chance of ${pct}% for a reveal${des.chanceFor==="ancient"?" with an Ancient bone":""}, the other ways cost less by the planner's averages.`+pvBoneHigh(des)+pvBoneMoved(des,o.boneWas)+(pvYardText(plan)&&" "+pvYardText(plan))
+    :`a bone is in this plan, at the chance you typed${pvForBone(des)}: ${pct}% that one reveal offers ${many?"the mod you want that rolls most often":"the mod you want"}. That number is yours, not the game's. The bone can give ${gives.map(n=>`“${n}”`).join(" or ")}.`
     // (What the plan counts on for one that rolls less often than the easiest one: craft-solver.js, solverBoneCounts.)
     +solverBoneCounts(des)
     +(many?" With two or more of them missing the plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.":"")
@@ -617,7 +620,7 @@ function planViewHTML(view,options){
     +(des.any.length===1&&des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:"")
     // (The typed number beside the yardstick, and whether it is still for the same mod as in the last plan. o.boneWas: pvBoneMemo of the last plan shown.)
     +pvBoneHigh(des)+pvBoneMoved(des,o.boneWas)+(pvYardText(plan)&&" "+pvYardText(plan)))}`);
-  else if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note+(plan.conditional?"":pvOnlyBones(plan)):`your desecrated mod is in this plan, at the chance you typed: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
+  else if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note+(plan.conditional?"":pvOnlyBones(plan)):`your desecrated mod is in this plan, at the chance you typed${pvForBone(des)}: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
     +pvOnlyBones(plan)+(des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
   const levels=cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))?'<p class="legend planwarn"><b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.</p>':"";
   if(o.finish){ if(!bought) tips.push('<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typestart">Type that price</button>'); }

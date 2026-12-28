@@ -771,7 +771,7 @@ function solverBloodless(M,s){ return !!M.blood && M.blood.needed && !s.t[M.bloo
 // Which of the wanted modifiers that a bone may give an Unrevealed Desecrated modifier can become: on its side, of the lord that a lich omen named, of the minimum
 // level of an Ancient bone, of the item's level or below. One bit each (0: none). real: of an item, where the lord counts whether or not the item takes that lord's omen.
 function solverHiddenCan(M,side,lord,minLvl,real){
-  const D=M.des; let bits=0; if(D) D.cands.forEach((c,k)=>{ const of=real?M.T[c.i].flat.faction||null:c.lord; if(c.side===side && (real?!lord || lord===of:lord===of) && c.level>=minLvl && c.level<=M.C.itemLvl) bits|=1<<k; }); return bits;
+  const D=M.des; let bits=0; if(D) D.cands.forEach((c,k)=>{ const of=real?M.T[c.i].flat.faction||null:c.lord; if(c.side===side && (real?!lord || lord===of:lord===of) && c.level>=minLvl && c.level<=M.C.itemLvl && !(M.C.desFor==="ancient" && !(minLvl>0))) bits|=1<<k; }); return bits;      // (desFor: the typed chance is for an Ancient bone, and none was typed for another, craft-engine.js)
 }
 // The side of the hidden modifier that can still become a wanted one.
 const solverUSide=(M,s)=>s.u?M.des.cands[31-Math.clz32(s.u&-s.u)].side:null;
@@ -3088,10 +3088,10 @@ const pctText=x=>(Math.round(x*1000)/10)+"%";
 // What the plan counts on for a wanted modifier that rolls less often than the easiest one a bone may give on its side (craft-engine.js, boneShare), as sentences. des: solverDesecration's. The page uses the same words.
 const boneTimes=x=>x>=9.95?String(Math.round(x)):String(Math.round(x*10)/10), bonePct=x=>(x>=0.0995?Math.round(x*1000)/10:+(100*x).toPrecision(3))+"%";
 // The typed chance held against the yardstick (craft-engine.js, boneYardstick), side by side: of the modifier that the typed number is for, the easiest one of the side, with a bone
-// that has no minimum modifier level and one look, which is what the typed number means. A side where nothing is to get has no entry. [{side, name, yardstick, times (typed over yardstick)}]; none on a base without real weights.
+// that has no minimum modifier level, or with an Ancient one where the typed chance is for that (C.desFor), and one look: what the typed number means. A side where nothing is to get has no entry. [{side, name, yardstick, times (typed over yardstick)}]; none on a base without real weights.
 function solverBoneSuggest(C){
   const cands=boneCandidates(C).filter(t=>!t.des), out=[];
-  for(const side of ["prefix","suffix"]){ const on=cands.filter(t=>t.type===side), top=on.some(t=>!t.isKeeper)?on.find(t=>t.name===boneShare(C,t).easiest):null, y=top?boneYardstick(C,top,0):null; if(y) out.push({side,name:top.name,yardstick:y.chance,times:C.desChance/y.chance}); }
+  for(const side of ["prefix","suffix"]){ const on=cands.filter(t=>t.type===side), top=on.some(t=>!t.isKeeper)?on.find(t=>t.name===boneShare(C,t).easiest):null, y=top?boneYardstick(C,top,C.desFor==="ancient"?boneAncientLevel():0):null; if(y) out.push({side,name:top.name,yardstick:y.chance,times:C.desChance/y.chance}); }
   return out;
 }
 function solverBoneCounts(des){
@@ -3112,21 +3112,21 @@ function solverDesecration(C){
   // The steps the craft's league has and that have a price (a plan with a chance may leave unpriced ones out too).
   const league=C.league||"challenge", usable=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league) && priceSource(keyName(k).name)!=="guess"));
   // The bones that can give it, as the search uses them; the cheapest is the try.
-  const bones=usable.filter(a=>{ const b=CLIENT_FACTS.bones[a.bone]; return a.kind==="desecrate" && (a.lord||null)===lord && b && !(b.maxItemLevel!=null && C.itemLvl>b.maxItemLevel) && b.minModLevel<=C.itemLvl
+  const bones=usable.filter(a=>{ const b=CLIENT_FACTS.bones[a.bone]; return a.kind==="desecrate" && (a.lord||null)===lord && b && !(b.maxItemLevel!=null && C.itemLvl>b.maxItemLevel) && b.minModLevel<=C.itemLvl && !(C.desFor==="ancient" && !(b.minModLevel>0))
     && list.some(w=>{ const level=desWantedLevel(C,w); return a.side===w.type && b.minModLevel<=level && level<=C.itemLvl; }); }).sort((x,y)=>cost(x)-cost(y));
   const light=usable.find(a=>a.kind==="annul"&&a.side==="des"), echoes=usable.find(a=>a.kind==="reveal"&&a.echoes);
   const tryStep=bones[0]||null, perTry=tryStep?cost(tryStep):null, undo=light?cost(light):null;
   // (counts: what the plan counts on for each of them, where a bone may give several: the typed chance, or its share for one that rolls less often than the easiest on its side,
   // craft-engine.js boneShare. flat: the base has no real weights, so every one has the typed number. sides: they are on both sides, and each side has an easiest one.)
   const shares=any.map(w=>Object.assign({name:w.name,side:w.type},boneShare(C,w))), counts=C.desChance!=null && any.length?shares.map(x=>({name:x.name,side:x.side,chance:C.desChance*x.share,times:x.times,easiest:x.easiest})):null;
-  const out={target:list.map(w=>w.name).join(" or "),side:wanted.type,chance:C.desChance,inPlan:C.desChance!=null,...(any.length?{any:any.map(w=>w.name)}:{}),
+  const out={target:list.map(w=>w.name).join(" or "),side:wanted.type,chance:C.desChance,inPlan:C.desChance!=null,...(C.desFor?{chanceFor:C.desFor}:{}),...(any.length?{any:any.map(w=>w.name)}:{}),
     ...(counts?{counts,easiest:Object.fromEntries(shares.map(x=>[x.side,x.easiest])),suggest:solverBoneSuggest(C),...(shares.some(x=>x.flat)?{flat:true}:{}),...(new Set(any.map(w=>w.type)).size>1?{sides:true}:{})}:{}),
     perTry,tryWith:tryStep?solverStepText(tryStep):null,undo,undoWith:light?solverStepText(light):null,echoes:echoes?cost(echoes):null};
   const each=perTry==null?"No bone for this item has a price, so a try cannot be priced."
     :`Each try costs ${costDisp(perTry)} (${out.tryWith})`+(undo==null?"; clearing a reveal that does not offer it cannot be priced (Omen of Light or the Orb of Annulment has no price).":`; a reveal that does not offer it costs ${costDisp(undo)} more to clear (${out.undoWith}).`);
   out.note=out.inPlan
-    ?any.length?`A bone is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers ${any.length>1?"the mod you want that rolls most often":"the mod you want"}. That number is yours, not the game's.${solverBoneCounts(out)} ${each}`
-    :`The desecrated modifier is part of this plan, at the chance you typed: ${pctText(C.desChance)} that one reveal offers it. That number is yours, not the game's. ${each}`
+    ?any.length?`A bone is part of this plan, at the chance you typed${C.desFor?" for an Ancient bone":""}: ${pctText(C.desChance)} that one reveal offers ${any.length>1?"the mod you want that rolls most often":"the mod you want"}. That number is yours, not the game's.${solverBoneCounts(out)} ${each}`
+    :`The desecrated modifier is part of this plan, at the chance you typed${C.desFor?" for an Ancient bone":""}: ${pctText(C.desChance)} that one reveal offers it. That number is yours, not the game's. ${each}`
     :`The desecrated modifier (${wanted.name}) is not part of the cost above: what the Well of Souls offers is not published, so the planner has no chance for it. The plan ends with a ${wanted.type} slot left open for it. ${each}`
       +(perTry!=null&&undo!=null?` If one try in N succeeds, that is about N × ${costDisp(perTry)} + (N − 1) × ${costDisp(undo)}.`:"")+" Type the chance you expect and the planner works the bone into the order of steps.";
   return out;
@@ -3221,7 +3221,7 @@ function solverCaveats(C,R,G=R){
   if(kinds.has("desecrate")){
     // (Named: the ones still to get, as in solverDesecration. One that is on the item from the start and stays is not what the bone is for.)
     const D=R.M.des, ord=D?D.cands.filter(c=>!R.M.T[c.i].des):[], toGet=ord.filter(c=>!R.M.T[c.i].flat.isKeeper), any=(toGet.length?toGet:ord).map(c=>R.M.T[c.i].name), kept=(C.targets||[]).some(t=>t.bone && !t.isKeeper), desOf=any.length?solverDesecration(C):null;
-    out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed: ${pctText(C.desChance)} that one reveal offers ${R.M.des&&(R.M.des.cands||[]).some(c=>!R.M.T[c.i].des)?(any.length>1?"the mod you want that rolls most often on its side":"the mod you want"):"the desecrated modifier you asked for"}`
+    out.push(`What the Well of Souls offers is not published. The plan uses the chance you typed${C.desFor?" for an Ancient bone":""}: ${pctText(C.desChance)} that one reveal offers ${R.M.des&&(R.M.des.cands||[]).some(c=>!R.M.T[c.i].des)?(any.length>1?"the mod you want that rolls most often on its side":"the mod you want"):"the desecrated modifier you asked for"}`
       +(R.M.des&&R.M.des.lord?", with the lich omen the plan uses":"")+". Every cost that follows a bone rests on that number.");
     const onMark=menu.filter(a=>a.kind==="desecrate" && a.side==="mark");
     if(menu.some(a=>a.kind==="desecrate" && a.side!=="mark")) out.push((onMark.length?"On an item without the Mark of the Abyssal Lord the plan":"The plan")+" names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented.");
@@ -3234,7 +3234,7 @@ function solverCaveats(C,R,G=R){
     // (Only the ones still to get are named: one that is on the item and stays is not.)
     const out_=boneLeftOut(C).filter(x=>!(C.targets||[]).some(t=>t.isKeeper && t.name===x.name)); if(out_.length) out.push(`Not taken from a bone in this plan: ${out_.map(x=>`“${x.name}” (${x.why==="value"?"asked for by value: which tier a reveal gives is not known":"you kept the bone for another mod"})`).join("; ")}. A craft that takes ${out_.length>1?"one of them":"it"} from a bone could cost less, so this plan is not called the cheapest.`);
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
-    if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance the plan counts on for a mod is the same for it as for any other bone.");
+    if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push(C.desFor==="ancient"?"The chance you typed is for an Ancient bone, which only offers modifiers of level 40 and above. Nothing was typed for another bone, so the plan uses none.":"An Ancient bone only offers modifiers of level 40 and above; the chance the plan counts on for a mod is the same for it as for any other bone. That is the careful side: you typed it for a bone without a minimum modifier level.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
     const belt=menu.some(a=>a.kind==="desecrate"&&a.lord)?desOmenFor(C.base,craftDesWanted(C)).omenNote:null;
     if(belt) out.push(belt);
@@ -3598,7 +3598,7 @@ function* solverPlanWork(asked,opts){
   const marked=G.menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD), lifted=new Set(marked.filter(a=>a.grade==="upgrading").map(a=>a.cls.up!=null?a.cls.up:a.cls.lock));
   const slots=solverSlots(C);
   const marksLimited=G.marksPerItem>0 && G.marksPerItem<slots && (marked.some(a=>a.grade!=="upgrading") || lifted.size>G.marksPerItem)?G.marksPerItem:null;
-  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length && !boneOut.length, least=marksLimited || untried.length || boneOut.length?null:bound;
+  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length && !boneOut.length && work.done<work.most, least=marksLimited || untried.length || boneOut.length?null:bound;
   // (Of a plan from a smaller search: what the omen's search did without, against the largest one that was made.)
   const {way}=largest, runesDropped=stepsOf(way.craft)<stepsOf(full), lacks=best===largest?[]:[best.way.most<way.most?"Forgemarks":"",stepsOf(C)<stepsOf(way.craft)?"runes":"",way.has && !best.way.has?ABYSS_ESSENCE:"",uses(way.flux)>uses(best.way.flux)?"Fluxes":""].filter(Boolean);
   let whittling=best.whittling||largest.whittling; if(whittling){ const without=best.whittling && best.whittling.searched?[...new Set((best.whittling.without||[]).concat(lacks))]:[]; whittling=Object.assign({},whittling,{atBest:least}); delete whittling.without; if(without.length) whittling.without=without; }

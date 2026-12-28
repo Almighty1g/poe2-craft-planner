@@ -1225,6 +1225,66 @@ A Rare amulet with three prefixes and two suffixes to keep and one suffix slot o
 
 V = 15 + 0.75 x (5 + V), so V = 18.75 / 0.25 = **75 ex**. Solver: 75. Played out 20,000 times: 75.43, standard error 0.50.
 
+
+### 13.6 The full version: the bone for any wanted modifier (built)
+
+Asked by the owner: "players don't care that that is the exact desecration. They just care that all the T1 mods show up." So 13.2 to 13.4 are history. What holds now:
+
+- **The goal is the set of modifiers on the finished item, not how each came.** A wanted ordinary modifier is satisfied by its desecrated self as well (`simSatisfies`). `t.des` on a target only means "desecration alone gives it". A pasted desecrated line that can also roll is an ordinary wish.
+- **With a typed reveal chance the one bone may give any wanted modifier that a reveal could offer** (`boneCandidates`, `boneCould`: it rolls on the base, need not be crafted or fractured, at a tier of the item's level or below, not asked for by value). The search decides which one a reveal goes for, and when. Where a modifier is wanted or kept that only desecration gives, the bone is that one's. "Keep the bone for this one" (`bone: true` on a modifier to add) is a choice, not the default after a paste.
+- **A position says which wanted modifier is on as the desecrated one** (`dz`), and which candidates an unrevealed modifier could still become (`u`, a bit per candidate). An item holds one desecrated modifier; Omen of Light takes exactly it; the Fracturing Orb passes over it; no second bone goes on.
+- **Without a typed chance no bone is planned.** The plan is whole, for every wanted modifier, and names what a bone could give (`plan.boneUntyped`, also where no bone has a price: `plan.boneUnpriced`). Its heading is the one for skipped tools. Only a modifier that desecration alone gives still makes a plan that stops before the bone, and every cost then says "+ the bone for NAME".
+- **A plan that uses a bone is in practice never "Cheapest"**: the lower limit has the bone without a Necromancy omen and the offers of several modifiers in the best way for the player (21.8), and the plan has neither.
+- Wanted modifiers that a bone might give and that the plan does not take from one are named (`plan.boneOut`: asked for by value, or the bone was kept for another), and such a plan is not called the cheapest.
+
+### 13.7 What the typed chance means: the careful reading
+
+**The fault it answers.** The search aims the bone at whatever is hardest to roll. With one flat chance for every wanted modifier a crossbow's "Loads 2 additional bolts" came from a bone at 20% (133,331 ex down to 4,510). Right by the rules as they stood, and a dream.
+
+**The reading.** The typed number is the chance that one reveal offers the *easiest* candidate on its side: the one with the highest roll weight at the wanted tier or better (`boneShare`). For another candidate the plan counts the typed number times its weight over the easiest one's, so never more than was typed. With one candidate on a side, with the modifier that only desecration gives, or with "keep the bone for this one", the number is that modifier's own.
+
+| Settled | Why |
+|---|---|
+| The easiest one is found per side | A reveal draws on one side, and the weights of two sides share no total: comparing across sides would be a second guess. |
+| It is fixed for the craft, not found anew for each bone or each item on the way | An Ancient bone cannot offer a modifier below level 40. Were the easiest one found per bone, the rarer ones would become likelier by the planner's own choice of bone. |
+| Kept modifiers that are candidates count for it | The numbers then hang on the goal alone, not on what the item has at the start. |
+| Bases without real weights (`weightsKnown`) | The flat number for every candidate, and the plan says so. |
+| The lower limits keep the typed number for every candidate (`solverRevealReadings`), also where only one can still come | A limit has to hold if reveals do not go by the weights at all. |
+| The exact check scales for the plan's side and not for the limit's | `craftOutcomes` is the plan's rule; `exactCraft(..., {offers: 'apart'})` has the typed number for each. |
+
+**It is an assumption.** That a reveal follows the roll weights is not confirmed in game. It was chosen because it is the careful side: every chance is at most the flat one. The plan and the page name the modifier and the chance: "The plan counts on the bone offering NAME 2% of the time: you typed 20% for your most common mod (REF), and NAME rolls 10 times less often."
+
+**One consequence that is no fault.** A lower tier on the most common candidate, or one more common modifier on the list, raises that one's weight, and then the same typed number stands for smaller chances of the others: the cost can rise though the craft got easier. The typed number means "for my most common modifier", and that modifier changed. The page says so when it happens between two plans with the same typed number. `tests/monotone.test.cjs` compares such crafts only where no share changes.
+
+Checked after the change, on made-up rings where the averages are exact: the search equals the cheapest craft on 800 rings (193 with a scaled candidate); neither limit is above the best case on 600. By hand: `tests/bone-any.test.cjs` (two suffixes, one four times as common: plan 315 ex, limit 55).
+
+### 13.8 A yardstick for the typed chance
+
+Nobody knows the chance, and 10 to 50% were figures out of the air. So the page shows what the chance *would* be if a reveal drew its three offers like ordinary rolls (`boneYardstick`, `boneYard`): three different modifiers of the side, one after the other by weight, from all that roll on the base at the item's level, each at a tier by its weights; the wanted one counts at its tier or better. With Omen of Abyssal Echoes a second look. With an Ancient bone the pool of level 40 and above, as an orb with a minimum modifier level draws.
+
+| Not in it | So the figure is |
+|---|---|
+| Modifiers that only desecration gives (whether they share the pool, and with what weight, is not known) | too high, if they do |
+| What is on the item (a group that is taken cannot be offered) | a little too low on a full item |
+| Whether reveals go by the weights at all | a yardstick, not a rule |
+
+It is shown and never used: the typed number rules. Where the typed number is over three times the yardstick of the modifier it is for, with the same bone and one look, the plan says so in one line. A modifier that only bones give has no yardstick, and the page says that.
+
+**What speaks for weights.** [game text] patch notes 0.3.0: "choose to transform it by selecting one of three different options"; the lords' omens "guarantee a random ... modifier"; Abyssal Echoes: "reroll the options once". And Ancient bones carry a Minimum Modifier Level, the property that Greater and Perfect orbs carry, which cuts low tiers out of a weighted draw: a reveal that always gave the top tier would have no use for it. **What speaks against:** nothing found. No text names a guaranteed tier. Three real items with a tier 1 modifier from a bone prove little: nobody shows the misses.
+
+On four real items the yardstick is 0.3 to 4.6% for a tier 1 modifier with a plain bone, and under 10% with an Ancient one.
+
+**Which bone the typed number is for** (`desFor`). A plan that gives both kinds of bone the same number never pays 17 times the price for an Ancient one, though by the yardstick an Ancient bone about doubles the chance, and a miss costs far more than the bone. No guess is needed: the player says which bone the number is for.
+
+| The number is for | A bone without a minimum modifier level | An Ancient bone |
+|---|---|---|
+| a Gnawed or Preserved bone (the default) | the typed chance | the same chance. The careful side: the minimum level of 40 only cuts low tiers out, and a wanted tier below it is not offered at all |
+| an Ancient bone | nothing was typed for it: a reveal after it offers no wanted modifier in a plan, so the plan uses none | the typed chance |
+
+The comparison with the yardstick ("N times what the roll weights suggest") is made with the same bone and one look.
+
+**A guess in the plan's favour that hardly matters.** A revealed modifier that was not asked for is taken not to be in any other modifier's way. It could be: a desecrated modifier with a resistance would block one. But a plan clears a miss with Omen of Light before anything else is added on that side, in every plan looked at, so the blocked rolls never happen; where extras may stay and a miss is kept, the note stands in the plan.
+
 ## 14. Bloodvials
 
 Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
@@ -1721,6 +1781,17 @@ The three largest, whose plans have marks in them: `mace` 2,968.48 ex, none belo
 - The averages are not the game. On full items a plan can cost a few per cent more or less than by them, and so can the cheapest craft.
 
 
+### 21.8 Bones: the reveal and the bone alone
+
+The plan counts on the typed chance for the one modifier that a reveal goes for, with a rarer one's share of it (13.7), and names the side with a Necromancy omen every time. A limit has to hold for a player who does neither. Two things more in both limits (`solverRevealReadings`, `solverBareBones`; in `solverBoundWork` and in the graph with levels):
+
+- **The offers.** Each wanted modifier that can still come is offered with the typed chance q, the rarer ones too. How the offers of several hang together nobody knows. The best case for the player: never two of them at once while the chances add up to no more than one, so one of the first j in the player's own order is among the three with chance min(1, jq); with Abyssal Echoes 1 - (1 - min(1, jq))^2. The graph has a step for every order.
+  *Why that is the best case.* Take any way the offers hang together, each with chance q. The chance that at least one of j given modifiers is offered is at most jq and at most 1. A player's use of a reveal is an order of preference: the first of the list that is offered is taken. So for every order and every j, "one of the first j" comes with no more than min(1, jq), and offers that never meet reach that for all j at once. Whatever a player does after a reveal in the true game can be done from the same item here, and a least is never above an average: (H) holds in the weak form of 21.5.
+- **The bone alone.** A bone without a Necromancy omen goes to a side that the game picks, and on a full item it takes a modifier off first (glossary: "If modifiers are full then a random modifier is also removed"). Which side and which modifier, no text says. In the graph: the bone at its own price, on the side of the player's choice, and on a full side in place of any one modifier there that can go. Any draw of the game among sides and modifiers is an average over these.
+
+Where a Necromancy omen has no price the bone alone is not among the search's items, and no limit is given. Checked: neither limit above the exact best case on 600 rings with a bone, 80 more with Fluxes besides (240 checks in the three readings of 23.2); with either of the two left out the check finds a ring where the limit is too high (`tests/bone-any.test.cjs`).
+
+
 ---
 
 ## 22. Rings and belts from the Genesis Tree: read and planned from, the tree itself not planned
@@ -1939,3 +2010,42 @@ The groups that the passes do bring to rest have no such proof. Where a group mo
 ### 25.8 The work of a search
 
 No answer may depend on the clock. So the solving counts what it does (`solverSpend`): about one for every result that is looked at, in JavaScript and in the core the same number. `opts.work` is a count with an end, and at that end a solving stops at once, in the middle of a round too, with the last plan whose costs are known (`spent`). A search has 6 * 10^10 for all its solvings (`SOLVER_BUDGET`, `opts.maxWork`): about seven minutes in JavaScript on an M4, under three in the core. `general-1020` takes 2 * 10^10. Which of the largest crafts take more has not been measured. Listing the items is not counted, nor is the limit that is worked out after the plan.
+
+---
+
+## 26. Size, what ends a search, and that no easier craft costs more
+
+### 26.1 Size, measured
+
+With prices for the Fluxes, as the page searches, on an M4 with 16 GB:
+
+| Craft | Items | Time, memory |
+|---|---|---|
+| A Gold Ring with a Bloodforged and a desecration-only modifier, reveal chance typed | 50 thousand | 4 s, 0.4 GB |
+| A Penumbra Ring, four prefixes that a bone may give | 158 thousand | 13 s, 0.9 GB |
+| A Solar Amulet, five candidates | 228 thousand | 23 s, 1.6 GB |
+| A Gold Amulet, five candidates and a wanted resistance | 1.02 million | 100 to 120 s, 4.9 GB |
+
+No bench craft changed because of the bone: only two have a typed chance, and each wants a desecration-only modifier.
+
+**Four ways to make the state smaller were looked at, and none is exact.** Junk tiers are one class already, and a junk resistance still blocks, is taken by a Flux and holds its Flux off. The three elements have equal weights on all 37 lines of resistances but other levels on 33, and other prices. Candidates of a bone differ in the rest of the model. The unrevealed sets are one bit per candidate already. So nothing was merged.
+
+### 26.2 What ends a search
+
+- **An amount of work, not the clock** (25.8): a search ends the same on every computer. A plan whose search used it up carries `spent`, is not called the cheapest, and the page says "gave up after a set amount of work, the same on every computer".
+- **The program's own memory** (`solverHeapShort`): where listing the items would fill the heap, the search is given up for a smaller one on the ladder (fewer Fluxes, fewer marks), and the plan says what was left out. A rung whose estimate is no smaller than one just given up for memory is not begun.
+
+### 26.3 No easier craft costs more
+
+A plan for a harder craft is a plan for the easier one at no more cost. So a higher number for the easier craft means that the search missed something. `tests/monotone.test.cjs` holds that for five ways to make a craft easier: a higher reveal chance, a lower price of a tool, one more tool with a price, one tier lower on a wanted modifier, one wanted modifier less where extras may stay. On made-up rings (with and without Omen of Whittling, with Fluxes and bones) and on crafts of the bench with real bases. Tolerance: 1e-9 where no search with levels is in play; one part in a thousand where it is, because that search goes by notes that hang on the plan it starts from. Measured: no rise at all in 148 such pairs.
+
+Two traps the test knows: a tool whose price is taken away falls back on a built-in price where it has one (so only tools without one are taken away), and the careful reading of the reveal chance (13.7), where an easier goal can change what the typed number stands for.
+
+A comparison that looked like a breach of it (the Solar Amulet dearer at 50% than at 30%) was two programs: a batch that loaded the engine from a tree that was being edited. Tables are made from a snapshot only.
+
+### 26.4 Looked at and left out
+
+- **Recombinators.** The client of 1.0.1 still has their texts and an "Omen of Recombination". Patch notes 0.5.0: "The Recombinator has been disabled. The Omen of Recombination has been removed." The notes and hotfix notes of 1.0.0 and 1.0.1 do not mention them again, and the price feed has no item of theirs. So they are taken to be gone. No text of 1.0 says so in as many words.
+- **Hinekora's Lock.** "Allows an item to foresee the result of the next Currency item used on it. Modifying the item in any way removes the ability to foresee." A plan with it would choose by results that the search's "one step, its average" cannot express. Not a step, and on a list with that reason (`tests/currency-list.test.cjs`).
+- **Omen of Catalysing Exaltation**: 23.6. It matters where the dear modifier is of a catalyst's kind, as "+3 to Level of all Spell Skills" on an amulet; the plan says that it is not counted.
+

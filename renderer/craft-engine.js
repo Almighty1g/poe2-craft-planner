@@ -564,6 +564,9 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // Desecration. What the Well of Souls offers is not published, so the planner has no chance of its own for a
   // reveal. opts.desChance is the user's: the chance that one reveal (three modifiers to choose from) offers the
   // desecrated modifier asked for, a number above 0 and up to 1. Without it no reveal is planned.
+  // opts.desFor: which bone the typed chance is for. "ancient": a bone with a minimum modifier level (an Ancient one); then nothing was typed for a bone without one, and a reveal
+  // after such a bone offers no wanted modifier in a plan. Else (the default) it is for a bone without a minimum modifier level, Gnawed or Preserved; an Ancient bone then has the
+  // same number, which is the careful side: its minimum level only cuts low tiers out, and a wanted tier below it is not offered at all.
   const typedChance=opts&&opts.desChance, desChance=typeof typedChance==="number"&&typedChance>0&&typedChance<=1?typedChance:null;
   // Essences on an item whose level is below that of their modifier (essenceLevelNote): used unless this is set to false.
   const essencesBelowLevel=!(opts&&opts.essencesBelowLevel===false);
@@ -573,7 +576,7 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const asked=(targets||[]).filter(t=>t.blood && !t.isKeeper), plain=(targets||[]).filter(t=>!(t.blood && !t.isKeeper)), one=asked.length?bloodTarget(base,asked,plain.concat((des||[]).map(d=>d.state||d))):null;
   targets=one?plain.concat([one]):plain;
   const typedBlood=opts&&opts.bloodChance, bloodChance=typeof typedBlood==="number"&&typedBlood>0&&typedBlood<=1?typedBlood:null;
-  const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,bloodChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
+  const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,desFor:desChance!=null && opts && opts.desFor==="ancient"?"ancient":null,bloodChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
   return C;
 }
 // ---------- the runes as steps ----------
@@ -1031,10 +1034,12 @@ function boneUntyped(C){
 // the likeliest first. Empty on a base without real weights. It is shown, never used: the typed number rules.
 function boneYard(C){
   if(craftDesWanted(C) || (C.desTargets||[]).length) return [];      // (the bone is for the modifier that only desecration gives: no roll weights to go by)
-  const ancient=Object.values(CLIENT_FACTS.bones||{}).reduce((n,b)=>Math.max(n,b.minModLevel||0),0);
+  const ancient=boneAncientLevel();
   return (C.targets||[]).filter(t=>!t.isKeeper && boneCould(C,t,true)).map(t=>{ const y=boneYardstick(C,t,0), a=y && ancient>0 && ancient<=C.itemLvl && desWantedLevel(C,t)>=ancient?boneYardstick(C,t,ancient):null;
     return y?{name:t.name,side:t.type,chance:y.chance,echoes:y.echoes,ancient:a?a.chance:null}:null; }).filter(Boolean).sort((a,b)=>b.chance-a.chance);
 }
+// The minimum modifier level of an Ancient bone (40), or 0 where the facts have none.
+function boneAncientLevel(){ return Object.values(CLIENT_FACTS.bones||{}).reduce((n,b)=>Math.max(n,b.minModLevel||0),0); }
 // Has a bone that this item takes a price in the craft's league? (Without one a typed chance alone brings no bone into a plan: the answer then asks for the price as well.)
 function bonePriced(C){
   const league=C.league||"challenge"; return craftMenu(C).some(a=>a.kind==="desecrate" && Object.keys(a.ledger).every(k=>/^omen:/.test(k) || toolAvailable(k,league) && priceSource(keyName(k).name)!=="guess"));
@@ -1138,7 +1143,7 @@ function craftSpec(C,st,a,keep){
       const asked=sMod(wanted,simTier(wanted),{des:true}), others=st.mods.filter(m=>m!==hidden);
       // Can the wanted modifier be among the options at all? Its side, the lord named by a lich omen, the minimum
       // modifier level of an Ancient bone, the item's level, and no modifier of its group on the item.
-      const possible=asked.type===hidden.type && (!hidden.lord || asked.faction===hidden.lord) && desWantedLevel(C,wanted)>=hidden.minLvl
+      const possible=asked.type===hidden.type && (!hidden.lord || asked.faction===hidden.lord) && desWantedLevel(C,wanted)>=hidden.minLvl && !(C.desFor==="ancient" && !(hidden.minLvl>0))
         && desWantedLevel(C,wanted)<=C.itemLvl && legalAdd({rarity:st.rarity,mods:others},asked,itemCap(C,st));
       // With the omen a second set of three is taken to be as likely to hold the modifier as the first.
       // (q: the typed chance, or its share for a modifier that rolls less often than the easiest one, boneShare.)

@@ -633,7 +633,7 @@ test('a new item on the Custom tab: a typed reveal chance goes to the plan for a
 
 test('the reveal chance field: on every base that takes bones, with what the number means; a base without bones never passes a chance on', () => {
   const css = fs.readFileSync(path.join(repo, 'renderer/style.css'), 'utf8');
-  assert.match(html, /<label id="desrow" class="ilvlrow" style="display:none" title="[^"]*Leave it empty and the plan uses no bone\.[^"]*">🦴 Chance that one reveal offers a mod I want <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> % <span class="legend deshelp">How often one reveal offers the mod you want: one look, with a bone that has no minimum modifier level \(Gnawed or Preserved\), without Omen of Abyssal Echoes\. The plan counts Abyssal Echoes as a second look at the same chance, and uses the same number for an Ancient bone\. If a bone could give several of your mods, type the chance for the one that rolls most often: for a rarer one the plan counts on less, and says so\. The plan counts on one mod per reveal, the one the card names\. If the reveal offers another mod you want, take it and paste the item\.<\/span> <span id="desyard" class="legend" role="status"><\/span><\/label>/);
+  assert.match(html, /<label id="desrow" class="ilvlrow" style="display:none" title="[^"]*Leave it empty and the plan uses no bone\.[^"]*">🦴 Chance that one reveal offers a mod I want <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> % <select id="desfor" aria-label="Which bone the chance is for"><option value="">for a Gnawed or Preserved bone<\/option><option value="ancient">for an Ancient bone<\/option><\/select> <span class="legend deshelp">How often one reveal offers the mod you want: one look, without Omen of Abyssal Echoes, with the kind of bone you pick here\. The plan counts Abyssal Echoes as a second look at the same chance\. If the number is for a Gnawed or Preserved bone, the plan uses the same number for an Ancient bone, which is the careful side\. If it is for an Ancient bone, the plan uses only Ancient bones: nothing was typed for the others\. If a bone could give several of your mods, type the chance for the one that rolls most often: for a rarer one the plan counts on less, and says so\. The plan counts on one mod per reveal, the one the card names\. If the reveal offers another mod you want, take it and paste the item\.<\/span> <span id="desyard" class="legend" role="status"><\/span><\/label>/);
   // The hint beside the field (plan-view.js, pvYardHint) is filled when a plan is shown and emptied on a new base, which also forgets what the typed chance was for in the last plan.
   assert.match(html, /function showDesYard\(\)\{ const at=\$\("#desyard"\); if\(at\) at\.innerHTML=SOLVED&&SOLVED\.plan&&SOLVED\.plan\.ok&&typeof pvYardHint==="function"\?pvYardHint\(SOLVED\.plan\):""; \}/); assert.match(html, /function forgetBones\(\)\{ BONE_LAST=null; const at=\$\("#desyard"\); if\(at\) at\.innerHTML=""; \}/);
   assert.match(html, /baseSel\.addEventListener\("change",\(\)=>\{ clearStartPrice\(\); forgetBones\(\);/); assert.match(html, /\n    showDesYard\(\);\n/); assert.match(html, /boneWas:SOLVED\.boneWas,/);
@@ -648,6 +648,22 @@ test('the reveal chance field: on every base that takes bones, with what the num
   h.element('#base').value = '2'; h.element('#deschance').value = '40'; assert.equal(vm.runInContext('goalOptions(2,false).desChance', h.context), 0.4); assert.equal(vm.runInContext('goalOptions(2,false).atLeast', h.context), null);
   // (A mod that only desecration gives counts as a pick once its chance is typed, as before; an ordinary one always did.)
   h.element('#atleast').value = '2'; assert.equal(vm.runInContext('goalOptions(2,false).atLeast', h.context), null); assert.equal(vm.runInContext('goalOptions(2,true).atLeast', h.context), 2); h.element('#deschance').value = ''; assert.equal(vm.runInContext('goalOptions(2,true).atLeast', h.context), null);
+});
+
+test('which bone the typed chance is for: a choice beside the field. It goes to the plan only with a chance, is saved with a craft, drops a plan that is being made, and a new base forgets it', () => {
+  assert.match(html, /% <select id="desfor" aria-label="Which bone the chance is for"><option value="">for a Gnawed or Preserved bone<\/option><option value="ancient">for an Ancient bone<\/option><\/select> <span class="legend deshelp">/);
+  assert.match(html, /e\.target\.matches\("[^"]*#deschance, #desfor, [^"]*"\)/); assert.match(html, /forgetBones\(\); \$\("#deschance"\)\.value=""; \$\("#desfor"\)\.value="";/);
+  const h = loadUI(), opts = () => JSON.parse(JSON.stringify(vm.runInContext('goalOptions(2,false)', h.context))), saved = () => JSON.parse(JSON.stringify(h.UI.captureCraft()));
+  h.element('#base').value = '2'; h.element('#deschance').value = '40'; assert.equal(opts().desChance, 0.4); assert.ok(!('desFor' in opts())); assert.ok(!('desFor' in saved()));
+  h.element('#desfor').value = 'ancient'; assert.equal(opts().desFor, 'ancient'); assert.equal(saved().desFor, 'ancient'); assert.equal(saved().desChance, 40);
+  // (No chance: the choice says nothing.)
+  h.element('#deschance').value = ''; assert.ok(!('desFor' in opts())); assert.ok(!('desFor' in saved()));
+  // (A saved craft brings it back; an older one, or one without a chance, means the default.)
+  const craft = more => ({version: 2, bones: 'any', base: '2', mode: 'finish', rarity: 'rare', ilvl: 82, picks: [], ...more});
+  h.UI.applyCraft(craft({desChance: 30, desFor: 'ancient'})); assert.deepEqual([h.element('#deschance').value, h.element('#desfor').value], ['30', 'ancient']);
+  h.UI.applyCraft(craft({desChance: 30})); assert.deepEqual([h.element('#deschance').value, h.element('#desfor').value], ['30', '']);
+  h.element('#desfor').value = 'ancient'; h.UI.applyCraft(craft({desFor: 'ancient'})); assert.deepEqual([h.element('#deschance').value, h.element('#desfor').value], ['', '']);
+  h.UI.applyCraft(craft({desChance: 30, desFor: 'gnawed'})); assert.equal(h.element('#desfor').value, '');
 });
 
 test('saved crafts and craft codes from before a bone could give any wanted mod: a pick "through a bone" keeps its meaning, and the player is told once on load', () => {

@@ -94,17 +94,19 @@ omen. That is how a full side takes the desecrated modifier. Without a chance th
 bone, ends with a slot open on that side, and `solver.desecration` says what one try costs and what clearing a miss
 costs (`perTry`, `undo`, `note`). The tested strategies price one attempt, as before.
 
-**An ordinary modifier through a bone.** A reveal can offer a modifier of the item's ordinary list, and the item then has it as a
-desecrated one: the game's text calls it "Desecrated Suffix Modifier", with the words and the tiers of the ordinary one. Three
-real items in the tests have one (the plain rarity suffix of an amulet, flat fire damage on a ring, critical damage on an amulet).
-So an ordinary modifier can be asked for through a bone: `{id, tier, bone: true}` among the targets of `planItem`
-(`E.flattenBone(mod, tier)` for `E.planContext`), "🦴 through a bone" on a picked mod on the page, "Desecrated" on a row of the
-Finish tab. It is then the craft's one desecrated modifier, with `desChance` as your estimate that a reveal offers it: no lich omen
-is used for it (those guarantee a lord's modifier), it cannot be fractured, and no essence gives it. A pasted item keeps such a
-modifier as what it is. **The small version:** the plan counts on the bone alone for it. The same modifier rolled by an orb is
-another modifier to the planner, in this one's way, and the plan takes it off again; every such plan says so. Where the bone is far
-the cheaper way, as on the last open slot of a good item, that loses little; `docs/review/remaining-mechanics.md` (section 13) has
-the numbers for one amulet and what the search's state needs to count both.
+**The bone for any wanted modifier.** A reveal can offer a modifier of the item's ordinary list, and the item then has it as a
+desecrated one: the game calls it "Desecrated Suffix Modifier", with the words and tiers of the ordinary one (three real items in
+the tests). The goal is the set of modifiers on the finished item, not how each came: a wanted ordinary modifier counts as well when
+it is on as the desecrated one, and a pasted desecrated line that can also roll is an ordinary wish. With `desChance` typed, the one
+bone may give whichever wanted modifier a reveal could offer, and the search decides which and when; `{id, tier, bone: true}` keeps
+the bone for one modifier. Without a typed chance no bone is planned, the plan is whole, and `boneUntyped` names what a bone could
+give. **What the typed chance means:** the chance that one reveal offers the wanted modifier that rolls most often on its side, with
+a bone that has no minimum modifier level and one look. A rarer one is counted on with its share of it by the roll weights, and the
+plan names the modifier and the chance (`desecration.counts`). That reveals follow the roll weights is an assumption, not confirmed
+in game; it is the careful side. The lower limits keep the typed number for every candidate, and have the bone without a Necromancy
+omen besides, so a plan with a bone is in practice not called the cheapest. **A yardstick, shown and never used:** `boneYard` says
+what the chance would be if a reveal drew its three offers like ordinary rolls (on four real items 0.3 to 4.6% for a tier 1
+modifier). The page shows it beside the field and says when the typed number is more than three times that.
 
 ### The order of steps, worked out per craft
 `planItem` also answers under `solver`. Where the tested strategies above follow a fixed order of stages, the

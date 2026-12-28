@@ -53,7 +53,7 @@
         <p id="nomods" class="legend" role="status" hidden></p>
         <details id="valuehelp" class="legend" style="display:none"><summary>Want a number and not a tier?</summary><p>Pick the mod and type the number next to it: 96 means “96 or more”. It is the number the finished item shows. <span id="valuehelpq">On a ring or amulet that is with its quality: the plan adds catalysts when they are needed or cheaper. </span>A plan counts on the lowest roll of a tier, so your item can come out higher.</p></details>
         <div class="cols" id="modcols"></div>
-        <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess. Leave it empty and the plan uses no bone. If a mod you want only comes from a bone, the plan then stops before the bone and its cost leaves the bone out.">🦴 Chance that one reveal offers a mod I want <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> % <span class="legend deshelp">How often one reveal offers the mod you want: one look, with a bone that has no minimum modifier level (Gnawed or Preserved), without Omen of Abyssal Echoes. The plan counts Abyssal Echoes as a second look at the same chance, and uses the same number for an Ancient bone. If a bone could give several of your mods, type the chance for the one that rolls most often: for a rarer one the plan counts on less, and says so. The plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.</span> <span id="desyard" class="legend" role="status"></span></label>
+        <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess. Leave it empty and the plan uses no bone. If a mod you want only comes from a bone, the plan then stops before the bone and its cost leaves the bone out.">🦴 Chance that one reveal offers a mod I want <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> % <select id="desfor" aria-label="Which bone the chance is for"><option value="">for a Gnawed or Preserved bone</option><option value="ancient">for an Ancient bone</option></select> <span class="legend deshelp">How often one reveal offers the mod you want: one look, without Omen of Abyssal Echoes, with the kind of bone you pick here. The plan counts Abyssal Echoes as a second look at the same chance. If the number is for a Gnawed or Preserved bone, the plan uses the same number for an Ancient bone, which is the careful side. If it is for an Ancient bone, the plan uses only Ancient bones: nothing was typed for the others. If a bone could give several of your mods, type the chance for the one that rolls most often: for a rarer one the plan counts on less, and says so. The plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.</span> <span id="desyard" class="legend" role="status"></span></label>
         <label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: how often the Reforge turns the Bloodmark into a 🩸 mod you picked (any one of them, if you picked several). Leave it empty and the planner takes every mod of the vial as equally likely.">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n"> %</label>
       </div>
       <aside class="side notref">
@@ -478,7 +478,8 @@ function wantsDesecrated(list){ return list.some(m=>m.des); }      // (a mod tha
 // count: the ordinary picks. desToAdd: a mod that only desecration gives is to be added; it counts as a pick once its chance is typed.
 function goalOptions(count,desToAdd){
   const n=$("#atleast").value===""?null:+$("#atleast").value, desChance=takesBones()?readDesChance().chance:null, all=count+(desToAdd&&desChance!=null?1:0);
-  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance,essencesBelowLevel:$("#esslevel").checked,bloodChance:readBloodChance().chance};
+  // (desFor: the typed chance is for an Ancient bone, the choice beside the field. Only with a chance.)
+  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance,...(desChance!=null&&$("#desfor").value==="ancient"?{desFor:"ancient"}:{}),essencesBelowLevel:$("#esslevel").checked,bloodChance:readBloodChance().chance};
 }
 // Bloodforged mods (craft-engine.js, Bloodvials). The row for the player's own chance shows on a base that has some.
 function showBloodRow(){ $("#bloodrow").style.display=(BASES[baseSel.value]||{mods:[]}).mods.some(m=>m.blood)?"":"none"; }
@@ -893,7 +894,7 @@ function captureCraft(){
   // Without the marker "desecrated" on a pick to add, or on a pick for a new item, was the choice "through a bone": applyCraft.)
   return {version:2,bones:"any",base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
-    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value), ...($("#bloodchance").value.trim()===""?{}:{bloodChance:Number($("#bloodchance").value)}),
+    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value), ...($("#deschance").value.trim()!==""&&$("#desfor").value==="ancient"?{desFor:"ancient"}:{}), ...($("#bloodchance").value.trim()===""?{}:{bloodChance:Number($("#bloodchance").value)}),
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))}};
 }
 
@@ -917,6 +918,8 @@ function applyCraft(c){
   $("#anyrune").checked=c.anyRune!==false;
   $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
   $("#deschance").value=typeof c.desChance==="number"&&c.desChance>0&&c.desChance<=100?String(c.desChance):"";
+  // (A craft from before the choice of the bone says nothing of it: the default, a Gnawed or Preserved bone.)
+  $("#desfor").value=$("#deschance").value!==""&&c.desFor==="ancient"?"ancient":"";
   $("#bloodchance").value=typeof c.bloodChance==="number"&&c.bloodChance>0&&c.bloodChance<=100?String(c.bloodChance):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
   { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=ownKind(BASES[c.base],k)?c.kind:""; }      // (a Penumbra Ring, a Breach Ring, or a plain one)
@@ -1262,7 +1265,7 @@ async function showProved(solved){
     if(wide){ const again=line.querySelector("details"); if(again) again.open=true; } },renamed||!!cost);
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
-  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;
+  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, #desfor, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;
   cancelPendingSimulation();
 }));
 
@@ -1302,7 +1305,7 @@ function saveBasePrice(){
 }
 $("#baseprice").addEventListener("change",saveBasePrice);
 $("#baseunit").addEventListener("change",()=>{ if($("#baseprice").value.trim()!=="") saveBasePrice(); });
-baseSel.addEventListener("change",()=>{ clearStartPrice(); forgetBones(); $("#deschance").value=""; $("#bloodchance").value=""; showDesRow(); showBloodRow(); applyBasePrice(); });
+baseSel.addEventListener("change",()=>{ clearStartPrice(); forgetBones(); $("#deschance").value=""; $("#desfor").value=""; $("#bloodchance").value=""; showDesRow(); showBloodRow(); applyBasePrice(); });
 let priceCall=0;
 async function getPrices(force){
   const lg=league(), call=++priceCall;
