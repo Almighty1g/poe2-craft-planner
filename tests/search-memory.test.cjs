@@ -39,6 +39,21 @@ test('with less room the plan has less in it, says what, and is never cheaper fo
   let plans = 0; for (let b = 1e4; b < 1.5e7; b *= 1.35) { const {E, C} = bench('general-1067'), plan = E.solvePlan(C, {maxBytes: Math.round(b)}); if (plan.ok) { plans++; assert.ok(plan.solution.certain && plan.memory.used <= b); } else assert.deepEqual([plan.reason, plan.detail], ['search-limited', 'memory']); } assert.ok(plans > 2 && plans < 20, `${plans} plans`);
 });
 
+// A crossbow after three modifiers that takes runes and Forgemarks: 12,400 items, and a plan with the omen for a sixth of the price. All of it takes 42 MB, without the runes 12 (and costs the same).
+test("where there is no room for all of the omen's search the smaller searches have their turn with it, and nothing stays in the room for those before", () => {
+  const huge = crafts.find(c => c.name === 'crossbow-huge-6'), one = () => load(ROOT).one({...huge, want: huge.want.filter(([id]) => ['5115', '5121', '5354'].includes(id))}), full = (() => { const {E, C} = one(); return E.solvePlan(C); })();
+  assert.ok(!full.memory.short && full.whittling.searched && !full.whittling.linesOf && full.runes.length > 0); const plain = full.solution.plain.expected; assert.ok(plain > 5 * full.expected, `${plain} without the omen`);
+  for (const part of [0.8, 0.45, 0.3]) { const {E, C} = one(), most = Math.round(part * full.memory.used), plan = E.solvePlan(C, {maxBytes: most}); assert.ok(plan.memory.short && plan.memory.used <= most, `${part}`); assert.ok(plan.expected <= 1.001 * full.expected && plan.expected >= full.expected * (1 - 1e-6), `${part} of the room: ${plan.expected} against ${full.expected}`);
+    assert.ok(!plan.whittling.linesOf && !plan.provenCheapest); assert.ok(plan.runesDropped || plan.whittling.without.includes('runes'), 'and it says what it did without'); }
+});
+
+test('a plan whose search was let go for want of room can still be asked what other prices would do: the craft is listed again; and where there is no room for that, it is said which tools were not looked at', () => {
+  const asked = {maxMs: 0, levels: false}, rows = l => [...l].map(x => [x.tool, x.factor, Math.round(x.expectedBestThen * 1e6), plain(x.toolsThen).join()]), kit = bench('general-1215'), other = kit.E.solvePlan(kit.C, {levels: false}), whole = rows(kit.E.solverSensitivity(other.solution, asked)); assert.ok(!other.solution.slim && whole.length > 3, `${whole.length} rows`);
+  const {E, C} = bench('general-1215'), plan = E.solvePlan(C, {maxBytes: 13 * MB}), S = plan.solution; assert.ok(plan.whittling.tooLarge && S.slim && S.flat.steps <= S.flat.places, 'only the steps of the plan are left'); near(S.expected, other.expected, 'the same plan', 1e-6); near(E.context.solverEvaluate(S, C.p), S.expected, 'its cost', 1e-6);
+  const list = E.solverSensitivity(S, asked), had = rows(list); assert.ok(had.length > 0); for (const row of had) assert.ok(whole.some(x => x.join() === row.join()), row.join()); assert.equal(had.length + [...list.left].reduce((n, t) => n + whole.filter(x => x[0] === t).length, 0), whole.length, 'every other one is named');
+  const tables = E.solverCompare(S, {now: {}, dear: {'Chaos Orb': 40}}, {levels: false}); for (const row of tables) if (row.expected != null) near(row.expected, kit.E.solverCompare(other.solution, {[row.market]: row.market === 'dear' ? {'Chaos Orb': 40} : {}}, {levels: false})[0].expected, row.market, 1e-6); assert.ok(tables[0].expected > 0);
+});
+
 test('through the Node API: the room is an option, and the answer says how much of it was used', () => {
   const E = createEngine(), ring = Object.keys(E.BASES).find(k => E.BASES[k].name === 'Ring'), life = E.BASES[ring].mods.find(m => m.name === '+# to maximum Life' && !m.des), ask = solver => planItem(createEngine(), {baseId: ring, targets: [{id: life.id, tier: 2}], basePrice: 5, solver: {trials: 0, ...solver}, search: {screenN: 8, finalN: 20, screenMs: 0, finalMs: 0, minTrials: 5}}).solver;
   const full = ask({}); assert.equal(full.ok, true); assert.ok(full.memory.used > 0 && full.memory.most === 3 * 2 ** 30 && full.memory.short === false); near(full.least, full.expectedExalted, 'proven'); assert.equal(full.provenCheapest, true); assert.equal(ask({maxBytes: 64 * MB}).memory.most, 64 * MB); const none = ask({maxBytes: 1000}); assert.deepEqual([none.ok, none.reason, none.detail], [false, 'search-limited', 'memory']);
@@ -58,6 +73,8 @@ test('the room is counted: what a search gives up is free again, the solving giv
 
 test('a plan is kept for single items without the steps that it does not take: a small part of the search, and the same answers', () => {
   const {E, C} = bench('general-1076'), plan = E.solvePlan(C), S = plan.solution, slim = E.context.solverSlim(S); assert.ok(S.base && S.flat.steps > 1e6, `${S.flat.steps} steps`); assert.ok(slim.flat.steps <= S.flat.places && slim.flat.results < S.flat.results / 2, `${slim.flat.results} of ${S.flat.results} results`);
+  // Nor does it hold on to anything else that is large: the plan without the omen, and what the notes of the levels have worked out on the way.
+  assert.ok(S.plain && !slim.plain); assert.equal([...S.M.notes.lists].reduce((n, l) => n + l.memo.reduce((m, x) => m + x.size, 0), 0), 0);
   let looked = 0; for (let i = 0; i < S.flat.places; i += 97) { const a = S.choice[i], b = slim.choice[i]; assert.equal(!a, !b); if (!a) continue; looked++; assert.deepEqual([b.m, [...b.to], [...b.p], [...b.why]], [a.m, [...a.to], [...a.p], [...a.why]]); } assert.ok(looked > 1000, `${looked}`);
 });
 
