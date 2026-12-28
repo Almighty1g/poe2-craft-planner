@@ -248,7 +248,7 @@ test('a line that is in no list and has no side in the text: the player says whi
 test('an item with an unrevealed desecrated mod or a Forgemark on it is not planned from: the page says what to do first, and nothing can be skipped', () => {
   const ring = Object.values(engine.BASES).find(b => b.name === 'Ring'), life = ring.mods.find(m => m.name === '+# to maximum Life' && !m.des), R = prng(7);
   for (const [mods, said, shown] of [[[engine.sMod(life, 3), {unrevealed: true, type: 'suffix'}], /^Your item has an unrevealed desecrated mod\. Reveal it at the Well of Souls first \(that costs nothing\), then copy the item and paste it again\.$/, /! Desecrated Suffix <span class="legend">\(suffix · Desecrated\)<\/span> — not revealed yet: reveal it at the Well of Souls first, which costs nothing/],
-    [[engine.sMod(life, 3), {mark: 'greater', type: 'suffix'}], /^Your item has a Forgemark on it\. Reforge the item first, then copy it and paste it again: the planner can't plan from an item with a mark on it\.$/, /! Greater Forgemark <span class="legend">\(suffix\)<\/span> — a Forgemark: reforge the item first/]]) {
+    [[engine.sMod(life, 3), {mark: 'greater', type: 'suffix'}], /^Your item has a Forgemark on it\. Reforge the item first, then copy it and paste it again: the planner can't plan from an item with a mark on it\.$/, /! Greater Forgemark <span class="legend">\(suffix · T1 · Fractured\)<\/span> — a Forgemark: reforge the item first/]]) {
     const h = loadUI(); h.paste(itemText(ring, {rarity: 'rare', mods}, 82, R), 'Ring'); h.tag('5037', 'add', 3);
     assert.equal(h.UI.state().importIssues.length, 0); assert.match(h.element('#importreview').innerHTML, shown); assert.doesNotMatch(h.element('#importreview').innerHTML, /importresolve/);
     h.generate(); assert.match(h.element('#warn').textContent, said); assert.equal(h.calls.length, 0);
@@ -413,21 +413,27 @@ test('saved crafts keep the new settings, and older ones load: a rune is used wh
   h.UI.applyCraft({...saved, mode: 'finish', runes: ['astrids', 'nonsense', 3], picks: []}); assert.deepEqual([box('hasserles'), box('hasastrids')], [false, true]);
 });
 
-test('Perfect Essence of Sorcery is a prefix on wands and staves: crafts saved when it stood with the suffixes load there, and so does a pasted item', () => {
-  const WAND = '18', sorcery = '5707', plain = '7094', at = (type, n) => engine.BASES[WAND].mods.filter(m => m.type === type && !m.des && !m.essOnly && !m.blood && !m.groups.some(g => engine.BASES[WAND].mods.find(x => x.id === sorcery).groups.includes(g))).slice(0, n).map(m => m.id);
-  assert.deepEqual([sorcery, plain].map(id => engine.BASES[WAND].mods.find(m => m.id === id).type), ['prefix', 'prefix']);
-  // A saved craft names the mod by its id, not by its side.
-  const h = loadUI(), saved = (mode, ids, more = {}) => ({version: 2, base: WAND, mode, ilvl: 82, rarity: 'rare', picks: ids.map(id => ({id, ti: 0, ...more}))});
-  h.UI.applyCraft(saved('custom', [sorcery, ...at('suffix', 3)])); assert.equal(h.UI.state().importIssues.length, 0); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls[0].targets.find(t => t.id === sorcery).type, 'prefix'); assert.equal(h.calls[0].targets.length, 4);
-  h.shareReload(); assert.equal(h.calls.at(-1).targets.find(t => t.id === sorcery).type, 'prefix');
-  h.UI.applyCraft(saved('finish', [sorcery], {role: 'keep', crafted: true})); h.tag(at('suffix', 1)[0], 'add', 0); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.deepEqual([...h.calls.at(-1).start.mods].map(m => [m.id, m.type, !!m.crafted]), [[sorcery, 'prefix', true]]);
+test('a mod that rolls and that an essence gives stood twice in the list once: a craft saved with the essence\'s entry opens and means the same, and a pasted item has one mod', () => {
+  // On a wand Perfect Essence of Sorcery gives the +2 to Level of all Spell Skills that also rolls, as T2.
+  const WAND = '18', was = '5707', now = '7094', base = engine.BASES[WAND], own = base.mods.find(m => m.id === now), at = (type, n) => base.mods.filter(m => m.type === type && !m.des && !m.essOnly && !m.blood && !m.groups.some(g => own.groups.includes(g))).slice(0, n).map(m => m.id);
+  assert.equal(base.mods.some(m => m.id === was), false); assert.deepEqual([own.type, own.tiers[1].val], ['prefix', '+2 to Level of all Spell Skills']);
+  const h = loadUI(), saved = (mode, picks) => ({version: 2, base: WAND, mode, ilvl: 82, rarity: 'rare', picks: picks.map(p => typeof p === 'string' ? {id: p, ti: 0} : p)}), goal = () => { const c = h.calls.at(-1); return [...c.targets].map(t => [t.id, t.tierIdx, !!t.isKeeper]).sort(); };
+  h.UI.applyCraft(saved('custom', [was, ...at('suffix', 3)])); assert.equal(h.UI.state().importIssues.length, 0); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.deepEqual(goal(), [[now, 1, false], ...at('suffix', 3).map(id => [id, 0, false])].sort());
+  h.shareReload(); assert.deepEqual(goal().find(([id]) => id === now), [now, 1, false]);
+  // The tab for "all T1" has no tier to choose, and T1 is now the +3 that rolls: it opens in the tab that has the tiers, with the same mods.
+  h.UI.applyCraft(saved('perfect', [was, at('suffix', 1)[0]])); assert.equal(h.UI.captureCraft().mode, 'custom'); h.generate(); assert.deepEqual(goal(), [[now, 1, false], [at('suffix', 1)[0], 0, false]].sort());
+  // On the item it is the essence's, so it is crafted, whether that was ticked or not.
+  for (const more of [{crafted: true}, {}]) { h.UI.applyCraft(saved('finish', [{id: was, ti: 0, role: 'keep', ...more}])); h.tag(at('suffix', 1)[0], 'add', 0); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.deepEqual([...h.calls.at(-1).start.mods].map(m => [m.id, m.ti, m.type, !!m.crafted]), [[now, 1, 'prefix', true]]); }
+  // With both entries in it, a low roll to go and the essence's to add: one mod that is there and is wanted better.
+  h.UI.applyCraft(saved('finish', [{id: now, ti: 2, role: 'junk'}, {id: was, ti: 0, role: 'add'}])); assert.deepEqual([h.UI.state().importIssues.length, h.row(now).role.value, [...h.UI.captureCraft().picks].map(p => [p.id, p.role, p.ti, p.want])], [0, 'up', [[now, 'up', 2, 1]]]); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.deepEqual([[...h.calls.at(-1).start.mods].map(m => [m.id, m.ti]), goal()], [[[now, 2]], [[now, 1, false]]]);
+  // A tier that was left open stays open, and an imported line that waited for a decision still does.
+  h.UI.applyCraft(saved('finish', [{id: was, ti: -1, role: 'keep'}])); assert.equal(h.UI.captureCraft().picks[0].ti, -1); h.UI.applyCraft({...saved('finish', []), importState: {meta: {source: 'paste'}, issues: [{line: '+2 to Level of all Spell Skills', candidates: [now, was], resolution: null}, {line: 'x', candidates: [was], resolution: was}]}});
+  assert.deepEqual([...h.UI.state().importIssues].map(x => [[...x.candidates], x.resolution]), [[[now], null], [[now], now]]);
   // One that no longer fits loads all the same and says what is wrong.
-  const before = h.calls.length; h.UI.applyCraft(saved('custom', [sorcery, ...at('prefix', 3)])); assert.equal(h.UI.captureCraft().picks.length, 4); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 3 prefixes/);
-  // The ordinary mod reads the same in an item's text. A line that says "crafted" can only be the essence's; else the player picks, and can tell the two apart.
-  const f = loadUI(); f.element('#base').value = WAND; f.context.setMode('finish'); f.import(['+2 to Level of all Spell Skills (crafted)']); assert.deepEqual([f.row(sorcery).role.value, f.row(plain).role.value, f.UI.state().importIssues.length], ['keep', 'none', 0]);
-  f.import(['+2 to Level of all Spell Skills']); assert.deepEqual([...f.UI.state().importIssues[0].candidates].sort(), [sorcery, plain]); const list = f.element('#importreview').innerHTML; assert.match(list, />prefix: \+# to Level of all Spell Skills \(only from Perfect Essence of Sorcery\)</); assert.match(list, />prefix: \+# to Level of all Spell Skills</);
-  // (On a wand the essence gives +2 since patch 1.0, as the client's table says; it was +3. With +3 it can only be the ordinary one.)
-  f.import(['+3 to Level of all Spell Skills']); assert.deepEqual([f.row(sorcery).role.value, f.row(plain).role.value, f.UI.state().importIssues.length], ['none', 'keep', 0]);
+  const before = h.calls.length; h.UI.applyCraft(saved('custom', [was, ...at('prefix', 3)])); assert.equal(h.UI.captureCraft().picks.length, 4); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 3 prefixes/);
+  // A pasted item: the same mod, crafted or not, and nothing to ask.
+  const f = loadUI(); f.element('#base').value = WAND; f.context.setMode('finish');
+  for (const crafted of [true, false]) { f.import([`+2 to Level of all Spell Skills${crafted ? ' (crafted)' : ''}`]); assert.deepEqual([f.row(now).role.value, f.UI.state().importIssues.length, [...f.UI.captureCraft().picks].map(p => [p.id, p.ti, !!p.crafted])], ['keep', 0, [[now, 1, crafted]]]); }
   // A mod that is gone from the data (Swift Alloy on a belt) comes up for review, and the rest of the craft loads.
   const belt = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Belt'), g = loadUI(); g.UI.applyCraft({...saved('custom', ['7043', byName(belt, '+# to maximum Life')]), base: belt}); assert.deepEqual([...g.UI.state().importIssues].map(x => x.line), ['Saved modifier 7043 needs review.']); assert.equal(g.row(byName(belt, '+# to maximum Life')).pick.checked, true);
 });

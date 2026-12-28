@@ -83,7 +83,9 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     await page.screenshot({path: destination});
     console.log(`SCREENSHOT ${destination}`);
   }
+  // Six T1 mods on an amulet, with a price for Omen of Whittling: some ten seconds of searching. (Without that price it is over before anybody can press Stop.)
   async function expensiveCraft() {
+    await page.evaluate(() => { manualAll = {...manualAll, [league()]: {...manualAll[league()], 'Omen of Whittling': {amount: 5, unit: 'exalted'}}}; applyPrices(); });
     await page.locator('#tab-perfect').click();
     await page.locator('#base').selectOption('2');
     await page.locator('#modsearch').fill('');
@@ -92,7 +94,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator(`#cb_${id}`).check();
     }
     await page.locator('#go').click();
-    await page.locator('#cancelsim').waitFor({state: 'visible', timeout: 3000});
+    await page.locator('#stopsim').waitFor({state: 'visible', timeout: 3000});
   }
   try {
     browser = await chromium.launch({headless: true, executablePath, args: ['--no-sandbox']});
@@ -137,8 +139,8 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#importbtn').click();
       assert.equal(await page.locator(flag('5034', 'fractured')).isChecked(), true);
       assert.equal(await page.locator('#rarity').inputValue(), 'magic');
-      // The fixture has no new target; its expected validation message is not a simulation failure.
-      assert.match(await page.locator('#warn').innerText(), /Tag the mods already on your item/);
+      // The fixture has no new target, and nothing to remove: the page says so.
+      assert.match(await page.locator('#warn').innerText(), /^Nothing is left to do/);
     });
 
     await check('unknown lines and unmatched tiers require visible, explicit resolution', async () => {
@@ -149,7 +151,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.equal(await page.locator(role('5058')).inputValue(), 'none');
       await select('5037', 'add');
       await page.locator('#go').click();
-      assert.match(await page.locator('#warn').innerText(), /Resolve every imported line/);
+      assert.match(await page.locator('#warn').innerText(), /Say which mod each line below is before Generate/);
       await page.locator('#importreview select[data-issue="0"]').selectOption('5058');
       await page.locator('#importreview select[data-issue="1"]').selectOption('ignore');
       await page.locator('#go').click();
@@ -189,13 +191,13 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await screenshot('desecration-conditional.png', '#out');
     });
 
-    await check('fractured removal is rejected before any simulation starts', async () => {
+    await check('a fractured mod that is set to go stays, and the page says so before any simulation starts', async () => {
       await finish();
       await select('5034', 'junk');
       await page.locator(flag('5034', 'fractured')).check();
       const before = await page.evaluate(() => window.__smokeRuns.length);
       await page.locator('#go').click();
-      assert.match(await page.locator('#warn').innerText(), /fractured modifier cannot be removed/);
+      assert.match(await page.locator('#warn').innerText(), /^Nothing is left to do/); assert.match(await page.locator('#importreview').innerText(), /This mod is fractured, so it stays/);
       assert.equal(await page.evaluate(() => window.__smokeRuns.length), before);
     });
 
@@ -241,14 +243,13 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.match(await generated(), /average cost, from the item you have/);
     });
 
-    await check('Cancel stays responsive and the settled old run cannot overwrite the cancellation', async () => {
-      await expensiveCraft();
-      const before = Date.now();
-      await page.locator('#cancelsim').click({timeout: 2000});
-      assert(Date.now() - before < 2000, 'Cancel did not respond within two seconds');
-      await page.waitForFunction(() => window.__smokeRuns.every(run => run.settled), null, {timeout: 10000});
-      assert.match(await page.locator('#out').innerText(), /Simulation cancelled/);
-      assert.equal(await page.evaluate(() => activeSimulation === null), true);
+    await check('while a big craft is searched the page says how far it is, and Stop shows the best plan so far, marked as that', async () => {
+      const working = () => page.waitForFunction(() => /^(First a small search|Listing every item|Finding the cheapest step|Following the mod levels)/.test(document.querySelector('#simprogress')?.textContent || ''), null, {timeout: 20000}), said = async () => (await page.locator('#out').innerText()).replace(/\s+/g, ' ');
+      await expensiveCraft(); await working(); await page.locator('#stopsim').click({timeout: 2000});
+      await page.waitForFunction(() => activeSimulation === null, null, {timeout: 15000}); assert.match(await said(), /Best plan found for this craft .*You stopped the search before it was done\.|Stopped before there was a plan/); await screenshot('stopped.png', '#out');
+      // Left alone it comes to its end. Until then there is no plan on the page.
+      await expensiveCraft(); await working(); await page.waitForFunction(() => /^\d+:0[1-9]$/.test(document.querySelector('#simtime')?.textContent || ''), null, {timeout: 5000}); assert.equal(await page.locator('.planview').count(), 0, 'no plan is shown before the search is done'); await screenshot('searching.png', '#out');
+      await page.waitForFunction(() => activeSimulation === null, null, {timeout: 120000}); assert.match(await said(), /(Cheapest plan|Best plan found) .* average cost/); assert.doesNotMatch(await said(), /You stopped the search/); await screenshot('finished.png', '#out');
     });
 
     await check('editing an input cancels stale work without blocking the page', async () => {

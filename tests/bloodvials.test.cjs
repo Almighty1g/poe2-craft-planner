@@ -84,7 +84,8 @@ test('a vial puts its Bloodmark in place of a suffix on a Rare item of level 65 
   // On a suffix: the suffix goes and the mark holds its place.
   const outs = E.craftOutcomes(C, rare, vialStep(E, C, RITHVA, s1)); assert.equal(outs.length, 1); assert.equal(outs[0].p, 1); assert.equal(outs[0].removed.id, s1.id);
   const marked = E.craftResultState(rare, outs[0]), mark = marked.mods.find(m => m.mark);
-  assert.deepEqual(plain([mark.mark, mark.vial, mark.type, mark.name, mark.fractured, mark.groups]), ['blood', RITHVA, 'suffix', 'Bloodmark', false, []]);
+  // (Fractured, as a Forgemark is on a real item: "Bloodmarks behave identically to Forgemarks".)
+  assert.deepEqual(plain([mark.mark, mark.vial, mark.type, mark.name, mark.fractured, mark.groups]), ['blood', RITHVA, 'suffix', 'Bloodmark', true, []]);
   assert.deepEqual(marked.mods.map(m => m.type).sort(), ['prefix', 'suffix', 'suffix']); assert.equal(E.simStateError(marked, C.cap), null);
   // What it is refused on, each with its reason.
   const refused = (X, K, st, a) => X.craftRefusal(K, st, a);
@@ -215,7 +216,7 @@ test('the checker says the same of every vial, every mark and every Reforge on a
   const ring = named(X, 'Ring'), belt = named(X, 'Belt'), quiver = named(X, 'Quiver'), {prefixes: [p1], suffixes: [s1, s2]} = apart(X, ring, 2), b = apart(X, belt, 1), q = apart(X, quiver, 1);
   const made = (base, rarity, mods, level = 82) => ({base, itemLevel: level, rarity, mods: mods.map(m => m.mark ? m : ({id: m.id, tier: m.ti, crafted: !!m.crafted, fractured: !!m.fractured})), corrupted: false, sanctified: false, mirrored: false, plusSuffix: 0, plusCrafted: 0, pending: 0, owed: null});
   const asked = (base, rarity, mods, tool, chosen, level) => { const it = made(base, rarity, mods, level); return checker.use(it, [tool], {chosen: chosen == null ? null : it.mods[chosen]}); };
-  assert.equal(asked(ring, 'rare', [p1, s1], RITHVA, 1).results.length, 1); assert.deepEqual(plain(asked(ring, 'rare', [p1, s1], RITHVA, 1).results[0].added), {mark: 'blood', side: 'suffix', vial: RITHVA});
+  assert.equal(asked(ring, 'rare', [p1, s1], RITHVA, 1).results.length, 1); assert.deepEqual(plain(asked(ring, 'rare', [p1, s1], RITHVA, 1).results[0].added), {mark: 'blood', side: 'suffix', fractured: true, vial: RITHVA});
   assert.equal(asked(ring, 'rare', [p1, s1], RITHVA, 0).rule, 'bloodmark-on-prefix');
   assert.equal(asked(ring, 'magic', [s1], RITHVA, 0).rule, 'mark-on-other-rarity');
   assert.equal(asked(ring, 'rare', [p1, s1], RITHVA, 1, 64).rule, 'item-level-below-minimum');

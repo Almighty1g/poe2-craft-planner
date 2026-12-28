@@ -12,6 +12,9 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | 6 | Omen of Whittling in the search | #36 | `30703d2` | built, planned when the omen has a price; one part labelled "not confirmed"; the search with levels rebuilt by the fixes below | does a crafted or desecrated modifier count with its own level; is a fractured one passed over; what does the omen do together with an Erasure omen |
 | 4 to 6 | Fixes after the review of #34 to #36 (section 7) | branch `fix/review-of-runes-and-whittling`, on #36 | `078ade8` | sound plans with Forgemarks and the omen, "proven" only where it is, runes and sockets, essence data | what the page has to change (7.7, 8.8) |
 | 4 to 6 | Fixes after the second review (section 8) | the same branch | `8234ebe` | the number of a plan with the omen is held against the rules before it is given out; no impossible costs; the limit of time; values of four essences and alloys | what the page has to change (8.8) |
+| 1 to 6 | One entry for one modifier, what goes first when the time is short, a real item with a Forgemark (sections 9 to 12) | branch `feat/double-entries`, on the page's branch | `312e2b2` | 26 modifiers that stood twice are one; heavy crafts get better plans in the same time | what the page has to change (9.9); 10.7; 11 |
+| more | An ordinary modifier through a bone, Bloodvials (sections 13 and 14) | branch `feat/bones-and-bloodvials`, on beta 3's line | `be75290` | built, planned when the player types a chance or a price; the odds are the player's or equal | the odds of a vial; more than two marks per item (14.8) |
+| 1 to 6 | One finished plan, the search in flat arrays, exact costs group by group, measurements (sections 15 to 18) | branch `feat/accurate-plan`, on `feat/double-entries`, with `feat/quality-catalysts`, beta 3 and `feat/bones-and-bloodvials` merged | `44dd72a` | every search ends, with everything in it: 217 crafts in 0.5 s (half of them), 7 s (nine of ten), two and a half minutes (the longest); the mace goal costs 2,968 ex in place of 6,446 | how far a plan with the omen is from the best at most (15.4, 15.5); less room than 3 GB (18.2) |
 
 A pull request cannot contain its own last commit hash. The table and the sections name the last commit that changes code or tests; the commit after it only touches this file.
 
@@ -814,6 +817,8 @@ What it cannot do: find an error that sits in a rare and very dear turn which no
 
 ### 8.3 Room and time
 
+(Section 10 changed the order and how much time each search gets. This is how it was.)
+
 - **Order.** Too large, a search is made again with one Forgemark per item in place of two, then without a rune that the goal can do without, then without Forgemarks, then without Essence of the Abyss. The runes went last before. They multiply the items by 3.4 to 6.1 and are seldom used. Of 24 crafts that are too large with everything, 8 are too large with one mark and the runes as well. On three of these the runes without a mark are too large too; on three the plan with a mark and no rune costs less (up to 2.2 times); and on two it costs the same.
 - **Time.** All searches share the one limit. One that can still be made smaller gets 45 in 100 of what is left. In a hurry the runes go first and come back when there is time; where the time ran out on one search the next is the smallest, which gets three tenths of the whole at least.
 - **The first plan is a poor one** (132,138 ex on that staff, 41 times the best), and takes nearly all of the solving time. The rounds after it are quick, so it always gets some (`grace`).
@@ -915,11 +920,240 @@ Nothing for the cost: `plan.expected` is the number to give to a person. The res
 8. **The new values** (8.4) in pasted items: Perfect Essence of Sorcery gives a wand +2, no longer +3. One test of the page pastes the old line.
 9. **Time.** At a limit of six seconds the answer can take up to 9.7 s on this machine, and playing it out comes on top.
 
-## 9. An ordinary modifier through a bone
+---
 
-Branch `feat/bones-and-bloodvials`, on `c1aa0e6`. Written for whoever takes the search's state next: 9.4 says what the full version needs there.
+## 9. One entry for one modifier
 
-### 9.1 What the game does, and how sure that is
+Branch `feat/double-entries`, on the page's branch (`feat/plan-page-new-steps`, `0f06ae51`). Last code commit `312e2b2`; the same for sections 10 to 12.
+
+The page's work found modifiers that stand twice in the list of a base: once as one that rolls, once as one that an essence or alloy gives. The player means the same modifier either way. But the two had plans of their own: a wand with +2 to Level of all Spell Skills cost 310 ex by the one and 9 by the other. Now it is one entry, which can come either way.
+
+### 9.1 The rule
+
+| Claim | Mark | Where to check |
+|---|---|---|
+| An essence's modifier is a Crafted modifier, and an item holds one of them (two with Astrid's Creativity). | [game text] | Glossary, *Crafted Modifiers*; the rune's text. |
+| Perfect Essence of Sorcery and Mystic Alloy give a modifier of their own with the words, numbers, side and family of one that rolls, at another level: 72 where the roll has 35 (wand) or 55 (staff), and 45 where it has 65. The three lower Essences of Seeking give staves the very modifiers that roll (levels 21, 28, 41). | [game text] | The client's tables of essences and of modifiers. |
+| Two modifiers of one family are not on one item. So the essence cannot be used while the roll is there, nor can the roll come while the essence's is. | [game text] | Message "This item already has a mod of this type". |
+| Omen of Whittling goes by the level of the very modifier: 72 for the essence's, 35 for the roll's. | [game text] for the level; that a crafted one counts with its own is [assumed] (6.1) | Code `whittle_level`. |
+
+### 9.2 Which are the same
+
+`build_data.py` decides (`join_doubles`): the side, the words, the families, and every tier's numbers have to be those of a tier that rolls. It prints what it joins and what it leaves apart.
+
+- **Joined: 26 entries with 38 tiers on 12 bases.** Perfect Essence of Sorcery (*+# to Level of all Spell Skills*, T2) on all six wands and six staves. Mystic Alloy (*+# to maximum number of Elemental Infusions*, T2) on the wands and staves of no kind, of fire, of ice and of lightning. Lesser Essence of Seeking, Essence of Seeking and Greater Essence of Seeking (*#% increased Critical Hit Chance for Spells*, T5, T4, T3) on the six staves.
+- **Apart: *#% increased Exposure Effect* on eight wands and staves.** Prismatic Alloy gives 40–50 %. The rolls are 25–40 and 41–55 %. That is no tier of the roll.
+- **Apart: *+# to Shade Limit* on daggers.** The words and the number are the same, but the second one comes from the Well of Souls, not from an essence. To the game that is another kind of modifier: it is marked as Desecrated, an item takes one, it cannot be fractured, and Omen of Light takes it and nothing else. It is the 27th of the page's list.
+
+A test walks through all bases: no two entries of one kind have the same words, side, family and numbers.
+
+### 9.3 What changed
+
+- `build_data.py`: `join_doubles` puts the essence on the tier with its numbers: `ess: [{n, lvl, kind, ti, was}]`. `lvl` is the level of what the essence gives, `was` the entry that it had, `[id, number of the tier]`. `part_doubles` takes them apart again before `fix_essences`, so `--again` on the finished file gives the same file.
+- `renderer/data.js`: 3,477 modifiers instead of 3,503. No weight, tier or other entry changed.
+- `craft-engine.js`
+  - `tierLevel(raw, ti, crafted)`, used by `modLevel`: a crafted modifier has the level of what the essence gives. That is what Omen of Whittling sees.
+  - `essLevel` of a flattened modifier, `essenceFits`: with essences kept within the item's level the essence's own level counts. Mystic Alloy fits an item of level 50, the roll does not.
+  - `runeContext`: next to another crafted modifier the essence's way needs Astrid's Creativity. The entry for the essence was given that rune without being asked for, and so is the one entry (`joinedTargets`). With "no runes" (`runeSteps: false`) it is not.
+  - `formerMod(base, id, tier)`: what an old entry is today. `currentCraft(craft, base)`: a saved craft with today's entries.
+- `craft-solver.js`: a wanted modifier that can come either way has two levels for the omen (`level` and `madeLevel`, `line` and `madeLine`). 
+  - `solverSmallest`: the smallest search there is, for a craft that is too large. There one such modifier counts as crafted however it came (`either`). Both ways stay open, on exactly as many items as the entry that rolls had. So there is a plan wherever one of the two entries had one, and it is no dearer than the essence's. Further ones come by rolls only (`oneWay`). The plan says so in a sentence and in two fields, and claims no lower limit then.
+- `engine.cjs`: `planItem` takes an old id. On the starting item it means the essence's, so it is crafted.
+- `index.html`: a saved craft goes through `currentCraft`. `plan-ask.js`: two item levels are not the same to a plan when an essence's level lies between them, and "Yours:" shows the level of what the essence gave. `plan-view.js`: the box above the cards names a modifier whose two ways were too much for the search. Without that it would have put it down to the omen.
+- `tests/checker/rules.cjs`: the level of a crafted modifier, written from the client's table.
+
+**Saved crafts.** The essence's old entry becomes the one entry at the tier with the same numbers; on an item it is marked as crafted. A craft that had both, the roll to remove and the essence's to add, becomes "there, wanted better". One saved in the tab "All T1" opens in the tab with tiers, because the essence's numbers are the second tier now. A tier that was left open stays open.
+
+### 9.4 Design choices
+
+- **One entry with two ways, not two linked entries.** The search already knows modifiers that roll and that an essence gives (Life, resistances). The second entry was an accident of the data's source, which lists what is under an essence's own id by itself.
+- **The old id is kept in the data (`was`), not in a table of its own.** So it cannot get lost, and a refresh makes it again.
+- **The rune comes without being asked for.** The strict reading of "only what the goal cannot do without" would have left it out, since the modifier can roll. Then a craft saved with the essence's entry cost up to 3.7 times as much as before.
+- **In the smallest search the two ways are not told apart, and none is left out.** The first version let the modifier come by rolls only there. Two of 141 random crafts came out 2.9 and 8.5 times as dear as the essence's entry had been. To choose the essence's way in its place would need a guess, and has as many items as both. Counting a rolled one as crafted needs no guess: the plan only thinks that the item can take less than it can.
+- **That is not done from the start.** Then no essence can give another modifier next to one that rolled, and the omen cannot be worked out where the two have different levels. On the 141 random crafts it would have cost 4.5 per cent more on average.
+- **Not joined by hand.** A list of names would have to be looked after. The rule needs none.
+
+### 9.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs one-entry`
+
+A Rare wand with one suffix that may stay, +2 to Level of all Spell Skills or better wanted. Perfect Essence of Sorcery at 60 ex takes the suffix and adds the modifier: **60 ex**. By rolls alone, which is all that the ordinary entry had, 245.09 ex.
+
+### 9.6 How it was compared
+
+Before: the plan for each of the two entries, on the code of `0f06ae51`. Now: the plan for the one.
+
+- **All 38 tiers in 1,900 crafts**: ten kinds of craft (from a base with and without a price, item levels 25 to 82, one to three wanted modifiers, found items with other modifiers on them), three markets, two prices of the omen. Without the omen in the plan (1,140): **none is dearer** than the better of the two, 468 cost the same to the last digit, 672 less, by up to 9 per cent. A wand with the one modifier: 136.7 and 8.0 ex before, 7.8 now.
+- **With the omen** a plan's own number rests on guesses (8.1), and 12 of 760 came out up to 1.5 per cent higher. So 152 crafts were measured by the rules instead: none really costs more (at most 0.4 per cent, within the error), and the best 15 per cent less.
+- **Random crafts with a joined modifier, everything priced, six seconds:** 141 crafts on the twelve bases, against the better of the two old entries. 53 cost the same, 68 less, 7 have a plan where neither entry had one, and none lost its plan. Three came out dearer: by 0.2 and 0.7 per cent, which is the measuring of the omen (8.1), and one by 5.0 per cent, because two ways to the modifier left no time for the runes. On average a plan costs 0.63 times what it did. They take no longer: half were done after 4.4 s (before 5.0 s), nine of ten after 6.8 s (6.9 s), the longest took 8.8 s (9.7 s).
+- **Random crafts on all other bases:** 304 crafts on 53 bases with no such modifier, without a limit of time and with little room. 302 cost the same to the last digit. Two cost less, by the order of section 10: a body armour 2,050 ex in place of 3,516, and gloves 21,589 in place of 22,079.
+
+### 9.7 Tests
+
+`tests/one-entry.test.cjs`:
+
+| Test | Without the change |
+|---|---|
+| no modifier stands twice in the list of a base; two that read alike and are not the same do | 26 stand twice |
+| an essence noted on what rolls adds nothing to the rolls | (guards the change: every pool is the one with two entries) |
+| the level of what an essence gives is its own: the omen, the essence's step and the independent rules | the omen takes the wrong modifier on a wand |
+| an essence can be within an item's level where the roll with the same numbers is not | no plan at item level 50 |
+| every one of them: the plan costs no more than the better of the plans for the two entries | 29 times as much on average for the entry that rolls |
+| next to another crafted modifier the essence's way needs Astrid's Creativity | dearer than the essence's entry |
+| where telling two ways apart is more than the search has room for, both stay open | no plan, or up to 8.5 times as dear |
+| which modifier is taken like that | |
+| a plan that counts it as crafted however it came, on a small made-up base: the cost on full items is the cost it states, to the last digit | |
+| the same on random crafts: every result is one that the plan foresees | |
+| an old entry is found by its id: a saved craft and a request with it mean the same as before | unknown modifier |
+
+In the page's tests: a saved craft with the old entry in every tab, with both entries, with an open tier and with an unfinished import; a pasted item; an item that rolled the modifier by itself.
+
+### 9.8 Weak points
+
+- **A search can be larger.** A modifier that can come two ways adds items (by a tenth to a half). In a craft that just fitted into the time, something else can go now: a rune, or a level for the omen. Section 10 makes up for most of that.
+- **The smallest search can be dearer than the entry that rolls was**, where another wanted modifier comes from an essence as well: that one then has to come first. None of the random crafts showed it.
+- **The tested strategies** (the older, fixed orders of steps) now have both ways as well. For a staff with *Critical Hit Chance for Spells* and nothing else they are up to a fifth dearer than for the essence's entry: when the modifier rolls by itself on the Magic item they go on by a longer way. The search's plan is not affected.
+- **Found on the way, not changed:** the client lets the three lower Essences of Sorcery give *#% more Spell Damage* on wands, staves and foci, and Essence of Hysteria work on gloves. The planner's data has neither (a test names them). They would be two more ways to a modifier that rolls.
+
+### 9.9 What the page has to change
+
+- `readTwin` in `item-reader.js` and the `twin` parts in `plan-ask.js` have nothing left to do.
+- The list shows the level of the roll. Where the essence's is another one (`tiers[].ilvl` against `ess[].lvl`), the page could say so: "level 35, or 72 from Perfect Essence of Sorcery".
+- With the box for the runes off, a plan can still use Astrid's Creativity for a joined modifier. The box says "only when your picks can't do without one". "…or the essence for one of them" would be exact.
+
+---
+
+## 10. What goes first when the time is short
+
+Asked: the engine gives up levels for Omen of Whittling before the last Forgemark. A bow cost 43,056 ex that way and 23,590 without Forgemarks (in a search of a minute). Is there a better order, or a cheap way to choose, without a longer wait?
+
+There is a better one, and most of what a heavy craft lost, it did not lose by the order. But an order alone is not the answer (10.5): the smallest search has to come first. That is section 15. (There the page has no limit of time any more, and most of this section only matters to callers who set one.)
+
+### 10.1 What was wrong
+
+1. **A search that could not end in its time was begun all the same**, and given up when 45 in 100 of the time were gone. Then came the next smaller one. The heaviest crafts spent four of their six seconds on lists that nobody used, and what was left went to the smallest search there is.
+2. **The search with levels was judged by the time that the first one had taken.** How large it is depends on how many levels are told apart and how many modifiers an item has: five to twenty times as many items. So one that took too long was begun, and one that would have fitted was not.
+3. **It took everything along that the first search had**, Forgemarks and runes too, also when the plan had no use for them.
+4. **The solving stopped by the clock**, at times in the middle of rounds of a tenth of a second that each took a half off the cost. The same bow came out at 102,000 or at 600,000 ex.
+
+And a fault: for a few crafts the search with levels came to costs below nothing, or to no plan at all (10.4).
+
+### 10.2 What each thing is worth
+
+73 heavy crafts of three hands (the review's and those of section 8, and the page agent's), each worked out to the end with everything and without one thing at a time.
+
+| | Cost without it, on average | Items with it | |
+|---|---|---|---|
+| the runes | 1.11 times | 3 to 6 times | 40 crafts, two marks in both |
+| two marks in place of one | 1.12 | 2.1 times | 68 crafts |
+| one mark in place of none | 1.18 | 1.8 times | 68 crafts |
+| Essence of the Abyss | 1.5 | 1.6 times | 22 crafts that are after a desecrated modifier |
+| all levels for the omen in place of one | 1.15 | twice | 46 crafts; in place of two 1.04, of three 1.02 |
+
+And the question itself, marks without the omen against the omen without marks:
+
+| The plan with marks, no omen | Without marks, all levels |
+|---|---|
+| uses no mark (18 crafts) | **never dearer, a quarter cheaper on average.** With the same number of levels the cost is the same to the last digit, marks or not |
+| uses a mark (52 crafts) | a seventh dearer on average, but nearly a fifth cheaper, or more, on one in ten |
+
+So "does the plan in hand use a mark?" is the cheap way to choose.
+
+### 10.3 The rule now
+
+- **How large a search will be is counted first** (`solverSize`), in about a millisecond: in how many ways a Rare item can be filled with what the search tells apart. On half of these lists the count is the very number of items, on eight of ten it is 0.8 to 1.3 times that, and twice at most. With the pace of the first few hundred items it says how long the list will take, on eight of ten to a quarter.
+- **A list that takes too long by that is given up** after a twelfth of its time (when it would take 1.6 times as long as it has) or after a fifth (1.25 times). The next ones are passed over without a list as long as the count says the same of them.
+- **The order of the first search in a hurry**: everything; without the runes; one mark; no mark; no Essence of the Abyss. Without a limit of time one mark comes before the runes, as it was. New in both is that the runes can go and both marks stay.
+- **The search with levels is counted too** (`solverLevelSize`). It is made with as many levels as can be listed in three fifths of the time that is left, by the count. First with everything, where that is quick. Else without the tools that the plan has no use for. That needs no new list: `solverWithout` takes them out of the one that is there.
+- **Where the plan uses a mark and not all levels fitted, the search without marks has its turn after that**, if there is time for more levels. The cheaper plan is taken.
+- **What is learned on the way is used.** A list with levels that had too many items shows how many of the counted ones come up, and the next number of levels is judged by that. And when a plan with some of the levels is there and time is left, the search is made once more with as many levels as that time is enough for, by what the last list has taken.
+- **The solving goes on where it pays**: as long as every round makes the plan cheaper by over a hundredth, up to 1.3 times the whole limit of time and two seconds over it at most.
+- `whittling.without` names what the search with levels did without, and the plan says it in a sentence.
+- `keepRunes`: a caller that has the plan without runes already can ask for one with them or none. The page does: its second search is over at once where the runes are too much for it. Before, it worked out the first one's craft again. (Gone again since section 15: everything is in one search.)
+
+### 10.4 Costs that cannot be told
+
+A focus with a fractured resistance to keep: on a fresh base that one would have to be fractured again, next to four wanted ones. The first plan costs 10^18 ex from there. With prices of 1 that is more than the arithmetic can hold, and what came out was −1.3 × 10^18. Every other item was then led to that fresh base, and the search ended without a plan. The omen saves a fifth on that focus; it was never found.
+
+Now such a cost counts as unknown (above 10^12, or below nothing), so no item is led there. And a round that comes out dearer than the one before is taken back: the search goes on from the plan before, with that one's exact costs everywhere (`held`, `strict` in `solverSolve`). That can happen where the costs it began with were not those of a plan in this very graph. On one body armour it took 72 seconds and came to nothing; now 4.5.
+
+### 10.5 The result
+
+219 heavy crafts, each searched for six seconds of processor time before and now, one after the other in the same process. (Before: the one entry of section 9, and the old order.)
+
+| | The search by itself, any rune allowed | The page: without runes, then with them |
+|---|---|---|
+| the same cost | 146 | 174 |
+| cheaper | 60, of them 43 by over 5 per cent | 27, of them 17 by over 5 per cent |
+| dearer | 9, of them 3 by over 5 per cent | 15, of them 7 by over 5 per cent |
+| a plan where there was none, and the other way round | 2 and 0 | 1 and 0 |
+| on average | 0.905 times the cost | 0.985 times |
+| time: half of them, nine of ten, the longest | 4.6, 7.0, 9.7 s (before 4.5, 7.4, 10.3) | 6.7, 12.4, 22.2 s (before 8.2, 14.1, 20.8) |
+
+The search by itself gains most, because it used to lose the omen's levels to Forgemarks and runes. The page gains less: its first search never had runes. The dearer ones sit at the edge of the time (10.7). Run again, most of them come out the same.
+
+The bow of the question, in a search of a minute: 28,246 ex, with two of five levels. Before 43,056. Without Forgemarks from the start it still costs less, 23,590 ex, because the search with them takes a third of the minute first. In six seconds it is a poor plan either way (122,000 to 152,000 ex). **So the order alone does not settle it.** The smallest search has to come first, as a floor. That is the next piece of work.
+
+### 10.6 Tests
+
+| Test | |
+|---|---|
+| *the count of what a search will have in it is close to what it then has* | against finished lists of random crafts |
+| *a finished graph without some of its tools is the graph that is listed without them* | the same items, and the same cost from each of 46,000 |
+| *the count of the notes says how large the search with levels will be* | |
+| *with little time the omen's search has fewer levels, but first it does without the tools that the plan has no use for* | the choice at five amounts of time, against the rule written down again |
+| *what goes first when the search grows too large*, *the time for one craft is shared* | changed: the order, the early end, what is passed over, `keepRunes` |
+| *the rounds after the first plan are quick* | and go on while they pay |
+| *an item from which the craft hardly ever ends has no cost that can be told* | without the change: no plan |
+| *little room or little time* | changed: a clock that ticks in place of one that jumps |
+| *time that is left goes to more levels, and a list that had too many items shows how many the next one will have* | against the rule, on a clock that stands still and on a quick one |
+| *a rune is tried by default* | the page's second search keeps the runes to the end |
+
+### 10.7 Weak points
+
+- **The figures of 10.2 are averages of 73 crafts at made-up prices.** Where marks are dirt cheap or the omen is very dear, the other order can be better. That is why the rule looks at the plan in hand and takes the cheaper of two where it can.
+- **"Costs nothing" is what was measured, not a proof.** Of 130 random crafts one was 4 per cent dearer without the marks that its plan without the omen had no use for.
+- **At the edge chance decides.** Whether a list of 2.6 seconds fits into 2.7 depends on what else the computer does. The heaviest crafts still get one plan or another from one time to the next, up to three times as dear.
+- **The limit of time is still no hard one.** The first plan of a large list is finished whatever the clock says.
+
+---
+
+## 11. A real item with a Forgemark
+
+A copy of a corrupted Rare two-hand mace of item level 83 from patch 1.0 (`REAL.maul` in `tests/support/item-text.cjs`), and with it a look at the client's table of modifiers.
+
+| The item shows | The engine | |
+|---|---|---|
+| "Fractured Suffix Modifier" without a name, tier 1, with the line "Greater Forgemark" | a modifier of its own with that side; now with `fractured: true` as well | was `false` |
+| two more suffixes and three prefixes next to it | the mark fills a slot of its side: three and three are full | as before |
+| nothing of the modifier that it replaced | gone; only an Upgrading mark keeps its modifier | as before |
+| a crafted and a desecrated modifier next to it | an item can be so | as before |
+| "Corrupted" and "Fractured Item" below | a corrupted item takes no step, the Reforge neither | as before |
+
+The client's table has Forgemarks as modifiers without a name, **prefixes and suffixes** (a test reads it where there is an export). So a mark can take the place of a prefix. The checker had that as an assumption (one wiki says suffixes only); it is none any more.
+
+**Does it change what is allowed while a mark is on the item?** For the plans, no: they do nothing but mark and reforge then.
+
+- *Can another modifier be fractured?* By the game's texts a Fracturing Orb refuses an item with a Fractured modifier, and the mark is shown as one. [game text] for the rule, not shown for this case.
+- *Do Chaos, Annulment and essences leave the mark alone?* They should: "A Fractured Modifier … cannot be removed or altered". Not shown.
+- *Does it count for "four modifiers"?* That is a rule of the Fracturing Orb only, and see above.
+- *Can a second mark go on?* "There is no limit to the number of Forgemarks an item can have." The planner goes by that sentence. Two things make it less than certain: the first mark is a Fractured modifier, which otherwise refuses a mark, and in the client's table the marks of a side are of one family.
+
+**What stays "not confirmed"**, in the plans and here: that the new modifier comes on the side of the mark; that the usual weights decide which one it is; that several marks can be turned one after another; what an orb or an essence does to a marked item; a mark on a crafted or desecrated modifier; how an Upgrading mark is shown. One item proves what its text shows. The note in the plans is unchanged.
+
+## 12. An item that is lost, and one with a modifier the plan does not know
+
+`solverPosition(M, st)` says `"dead"` to both. With a list as third argument it tells them apart: a modifier that the plan does not know is put on the list, and the answer is for the item without it. `"dead"` is then only an item that is lost. Without the list nothing has changed, so everything that asks as before gets the same answer. The page works it out by itself today (`planStepFor`); it can use the list, and name the modifier.
+
+Test: *an item that is lost and one with a modifier that the plan does not know are told apart*: by hand, and on 4,000 random rings against the page's own way.
+
+---
+
+## 13. An ordinary modifier through a bone
+
+Branch `feat/bones-and-bloodvials`, on `c1aa0e6`. Written for whoever takes the search's state next: 13.4 says what the full version needs there.
+
+### 13.1 What the game does, and how sure that is
 
 | Claim | Mark | Source |
 |---|---|---|
@@ -930,7 +1164,7 @@ Branch `feat/bones-and-bloodvials`, on `c1aa0e6`. Written for whoever takes the 
 | The bone's minimum modifier level and the item's level bound the tier that can come. | [assumed] | The client's table of the bones has a minimum modifier level for Ancient bones; it is taken to hold for an ordinary modifier as well. All three real ones are of tier 1. |
 | No lich omen brings it. | [game text] | The three omens guarantee a modifier of their lord. |
 
-### 9.2 What was built
+### 13.2 What was built
 
 The small version: the modifier that is asked for through a bone is the craft's one desecrated modifier.
 
@@ -940,7 +1174,7 @@ The small version: the modifier that is asked for through a bone is the craft's 
 - **Page and paste box.** A row of an ordinary modifier has a box: "Desecrated" on the Finish tab, "🦴 through a bone" on a picked modifier elsewhere. A pasted item sets it from the game's own word. `planItem` takes `{id, tier, bone: true}`.
 - **The plan says it** (`caveats`, "Through a bone: ..."): the chance is the player's, and the same modifier rolled by an orb is not counted.
 
-### 9.3 The limit, and what it costs on one amulet
+### 13.3 The limit, and what it costs on one amulet
 
 The same modifier rolled by an orb is another modifier to the planner. It is of the wanted one's group, so the plan takes it off again before the bone, where a player would keep it and be done.
 
@@ -966,7 +1200,7 @@ So on this amulet the bone is the way, by a factor of four to a hundred, and wha
 
 So the full version would save about 1% or less on this amulet. It matters more where the bone is dear against a roll: a low chance, a common modifier, a cheap item.
 
-### 9.4 What the full version needs in the search's state
+### 13.4 What the full version needs in the search's state
 
 The wanted modifier satisfied either way: by the ordinary one, however it came, or by the desecrated one.
 
@@ -978,7 +1212,7 @@ The wanted modifier satisfied either way: by the ordinary one, however it came, 
 6. **The checker needs nothing**: it knows both kinds of item already, and `tests/bone-ordinary.test.cjs` holds the engine against it on both.
 7. **A test by hand**: the last open slot, an Exalted Orb with the side's omen against the bone. With `p` the modifier's share of that side and `q` the chance, each way alone is a geometric sum; the answer has to be the cheaper one, and with a removal that costs something a mix of the two.
 
-### 9.5 Worked example
+### 13.5 Worked example
 
 `node docs/review/reproduce-remaining-mechanics.cjs bone-ordinary`
 
@@ -990,11 +1224,11 @@ A Rare amulet with three prefixes and two suffixes to keep and one suffix slot o
 
 V = 15 + 0.75 x (5 + V), so V = 18.75 / 0.25 = **75 ex**. Solver: 75. Played out 20,000 times: 75.43, standard error 0.50.
 
-## 10. Bloodvials
+## 14. Bloodvials
 
 Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
 
-### 10.1 The rule
+### 14.1 The rule
 
 | Claim | Mark | Source |
 |---|---|---|
@@ -1002,6 +1236,7 @@ Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
 | The item is Rare. | [game text] | The vials' directions for a controller: "on a rare weapon", "on a rare armour or belt", "on a rare amulet or ring", as for every Forgemark currency. |
 | A Bloodmark is a Forgemark in everything else, and an item takes one. | [game text] | Glossary, *Bloodmark*: "Bloodmarks behave identically to Forgemarks, but transform into exclusive Bloodforged Modifiers when the item is Reforged. An item may only have a single Bloodmark." The client's message: "Cannot have more than 1 Bloodmark modifier." |
 | Not on an item with a fractured modifier. Several Forgemarks beside it are allowed. | [game text], by "behave identically" | Glossary, *Forgemark*: "There is no limit to the number of Forgemarks an item can have, but you cannot Forgemark an item that already has a Fractured Modifier." |
+| The Bloodmark on the item counts as a Fractured modifier itself, as a Forgemark does; a mark is not what keeps a further mark off. | [items] for the Forgemark, by "behave identically" for the Bloodmark; no item with a Bloodmark has been seen | A real mace shows its Greater Forgemark as "Fractured Suffix Modifier" (section 11). The glossary sets no limit on Forgemarks, so a mark, though shown as fractured, cannot be what "already has a Fractured Modifier" means. The tests of Bloodvials first had the Bloodmark as not fractured; that was before the mace. On the page, an item with a mark that the plan has no use for is one that the plan has no step for, not a lost one: a Reforge still turns the mark. |
 | The Reforge makes it a fractured modifier. | [game text] | The bench: "Place a Forgemarked item into the slot and Reforge it to Fracture its Forgemarks." |
 | Which modifiers a vial has, and on which kinds of item. | [game text]: the client's tables | `ConquerorsCurrencyTypes` gives each vial a tag; the modifiers of domain 30 that carry the tag are its Bloodforged modifiers, and the tags of their spawn weights are the kinds of item. 71 modifiers: Komaki 28, Eldra 21, Sevira 13, Rithva 11; two amulet modifiers are in both Rithva's and Sevira's list. All are suffixes of modifier level 65. The table also has a jewel's row, "Bloodstone of Sevira", whose tag no modifier carries: nothing to plan. |
 | The item's level has to be 65 or more. | [game text] for the rule, the client's table for the number | The same column of the table holds 35 and 50 for the Greater and Perfect Forgemark currencies, whose item boxes call it "Minimum Modifier Level"; for the four vials it holds 65. Glossary, *Minimum Modifier Level*: such a currency cannot be used on an item below that level. The column has no name in the community's schema, so that it is this property is a reading. |
@@ -1013,27 +1248,27 @@ Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
 | An item can have a Bloodforged modifier and a second fractured one. | [game text], first-hand | The owner's ring (`tests/support/item-text.cjs`, `REAL.ring`): `{ Fractured Suffix Modifier "of Blood" (Tier: 1) }` Enemies in your Storms have -23(-25--15)% to all Elemental Resistances, and `{ Fractured Prefix Modifier "Hoarder's" (Tier: 1) }` 18(16-19)% increased Rarity of Items found. |
 | The vials have no public price. | observed | The price feed that the app uses had none of the four on 27 December 2026 (517 names), and none of the Forgemark currencies. |
 
-### 10.2 What was built
+### 14.2 What was built
 
 - **Facts and data.** `build_client_facts.py` derives `bloodvials`: for each vial its item classes, the name of its mark, the minimum modifier level, and its modifiers by id with the kinds of item, the families and the ranges of the values. No table is in the repository. `build_data.py` (`add_bloodforged`) puts each modifier on the bases it can be on: a suffix of one tier, level 65, weight 0, `blood: [vials]`, id `blood_` and the client's id. 257 entries on 56 bases; the one modifier for traps has no base here.
 - **Rule functions** (`craft-engine.js`, "Bloodvials"). The mark is grade `blood` of the step `mark`, with the vial as its tool; `forgeMark(chosen, "blood", vial)`. Refused on a prefix, on a second Bloodmark, on a Magic item, below level 65, on an item with a fractured modifier, on a crafted or desecrated suffix, and for a vial that has nothing for the base. The Reforge takes the Bloodmark last and gives `add.options`: every modifier of the vial that `legalAdd` lets on the item, each with its chance. `C.bloodChance` is the typed chance for the modifiers that were asked for; they share it, and the others share the rest.
 - **One target for several.** `bloodTarget(base, list, others)` makes the Bloodforged modifiers that were asked for one wanted modifier with `anyOf`, and `simSatisfies` takes any of them. `simCtx` does it for every craft, so no caller has to. One of them that is of a wanted ordinary modifier's family is dropped where another is left. Two asked-for Bloodforged modifiers are no conflict in `findConflict`.
 - **Search** (`craft-solver.js`). A position has `bm`: the vial whose Bloodmark is on the item. The vial is a step for every class of unwanted suffix; the Reforge of a lone Bloodmark has three results: the wanted modifier (fractured), a suffix that stays for good, or an item that cannot be finished. `M.blood` holds the pools, which wanted modifiers keep each member out (`off`), and for the modifiers that are only counted the clusters that would (`by`). `solverBloodless`: an item with a fractured modifier that has neither the needed Bloodforged modifier nor its mark is lost, in `solverPosition` and in every step's results. The Bloodmark is one of the marks the search allows per item.
-- **What the plan says.** The note "Bloodvial: ..." with the odds it used; code `bloodmark` on the vial's step and on every Reforge of an item with a Bloodmark; four answers without a plan (10.3).
+- **What the plan says.** The note "Bloodvial: ..." with the odds it used; code `bloodmark` on the vial's step and on every Reforge of an item with a Bloodmark; four answers without a plan (14.3).
 - **Checker** (`tests/checker/rules.cjs`). Its own table of the four vials from their texts, the same refusals from the glossary, and the Reforge with every modifier that can come and `oddsUnknown`. `problems` knows an item with two Bloodforged modifiers and one that is not fractured.
 - **Reader, paste box, page.** A line "Bloodmarked by ..." is a mark with its vial. A Bloodforged row has the pill "🩸 only from Bloodvial of ..." and no bone box; several can be picked; the chance has its own field; the vials have price boxes. `planItem` takes Bloodforged targets and `bloodChance`.
 
-### 10.3 Design choices
+### 14.3 Design choices
 
 1. **1 in n, said aloud.** With no odds published, the modifiers that can come are taken as equally likely. The plan's note says so and says that the typed chance replaces it. The weights could go into the facts the day somebody measures them.
 2. **The chance is for the set.** With several asked for, the typed chance is that the Reforge gives any of them, as the player would estimate it from a trade site. Inside the set and outside it the shares are even.
 3. **A miss ends the item where the modifier is needed.** The item takes no second Bloodmark and no mark at all, so the plan starts over (or buys the found item again). Where the craft can do without it ("at least N of my picks") and other modifiers may stay, the miss is a suffix that stays for good.
-4. **No built-in order.** The search places the vial where it is cheapest. On a fresh base that is the first Rare item, before anything is worked for (10.4). On a found item with the other modifiers on it, it is that item.
-5. **Two marks per item, the Bloodmark among them.** The owner's ring needs two. This limit is the planner's own, in the search only, and costs something: 10.8. (The paste box works the Reforge of any number of marks out on the very item: 10.8.)
+4. **No built-in order.** The search places the vial where it is cheapest. On a fresh base that is the first Rare item, before anything is worked for (14.4). On a found item with the other modifiers on it, it is that item.
+5. **Two marks per item, the Bloodmark among them.** The owner's ring needs two. This limit is the planner's own, in the search only, and costs something: 14.8. (The paste box works the Reforge of any number of marks out on the very item: 14.8.)
 6. **What the search only counts.** A suffix that it only counts may be one that keeps a member of the vial out. Its chance for the Reforge is the average over what those suffixes can be, by the same clusters and weights that it uses for a roll. With one such suffix that is exact (a test compares it with the rule functions on every suffix of amulets). A crafted or desecrated modifier that is only counted, and one that the planner does not know, is taken to be in no member's way.
 7. **Answers without a plan** name the reason: `needs_a_bloodvial_without_a_price` (with the vials), `bloodvial_needs_item_level`, `bloodvial_not_on_a_fractured_item`, `one_bloodforged_modifier_per_item`.
 
-### 10.4 Order of operations
+### 14.4 Order of operations
 
 The glossary fixes one thing: once an item has a fractured modifier it takes no mark, and a Fracturing Orb is "not for Fractured items". So everything that fractures comes in one Reforge: the Bloodmark and any Forgemark go on first, in either order, and the bench turns them together. Essences, bones and orbs work on the item afterwards as before.
 
@@ -1041,7 +1276,7 @@ When to do that is the search's choice. A ring that wants the Bloodforged suffix
 
 The owner's ring as the goal from a fresh base, with every tool priced in the test: the plan puts a Greater Forgemark on a prefix and the Bloodmark on a suffix and reforges them together, which is how the ring's two fractured modifiers came. The same test makes the ring by seven legal steps that the checker agrees with, and shows that every other order is refused.
 
-### 10.5 Worked example
+### 14.5 Worked example
 
 `node docs/review/reproduce-remaining-mechanics.cjs bloodvial`
 
@@ -1059,7 +1294,7 @@ V = (1 + 50) / p + 5 x (1 / p - 1).
 | a typed chance of 0.25 | 0.25 | 219 ex | 219 | 220.13, standard error 1.39 |
 | two of the five would do: 2 in 5 | 0.4 | 135 ex | 135 | 134.53, standard error 0.76 |
 
-### 10.6 Tests
+### 14.6 Tests
 
 `tests/bloodvials.test.cjs`:
 
@@ -1067,23 +1302,23 @@ V = (1 + 50) / p + 5 x (1 / p - 1).
 - the rule functions: every refusal, the Reforge with 1 in n, with a typed chance, with two asked for, with a chance of 1; the amulet's Warcry modifier beside a level of all Spell Skills; a Forgemark and a Bloodmark in either order of placing, and what is refused afterwards;
 - the checker: more than 3,000 comparisons of marks and Reforges on eleven bases and levels, with and without wanted modifiers and a typed chance; what it refuses, by rule; the items it does not allow;
 - the owner's ring: read from its text; made by seven legal steps; the other orders refused;
-- the search: every vial step and Reforge against the rule functions on hand-made items, with four settings of the goal; the average over counted suffixes against the rule functions; the three costs of 10.5 and one without leftovers, each played out; the answers without a plan and the page's words for them; a Bloodforged modifier beside an essence's crafted one; when the vial is used; a plan with a Forgemark and the Bloodmark in one Reforge; the owner's ring from a fresh base;
+- the search: every vial step and Reforge against the rule functions on hand-made items, with four settings of the goal; the average over counted suffixes against the rule functions; the three costs of 14.5 and one without leftovers, each played out; the answers without a plan and the page's words for them; a Bloodforged modifier beside an essence's crafted one; when the vial is used; a plan with a Forgemark and the Bloodmark in one Reforge; the owner's ring from a fresh base;
 - `planItem`: targets, chance, the answers.
 
 In other files: the reader (`tests/item-reader.test.cjs`), the page (`tests/input-state.test.cjs`, `tests/plan-view.test.cjs`), the cards (`tests/plan-new-steps.test.cjs`), the price boxes (`tests/price-book.test.cjs`). The craft "a Bloodvial beside a Forgemark" is one of the page kit's crafts, so the paste box walks along its plan with every item written as the game's text (`tests/plan-ask.test.cjs`).
 
-### 10.7 Weak points, and what only the game can settle
+### 14.7 Weak points, and what only the game can settle
 
 1. **The odds.** Everything the plan says about cost scales with 1 / p. A player who has used ten vials knows more than the planner.
-2. **Item level 65.** A reading of an unnamed column (10.1). If a vial works on a lower item the planner is too strict, never wrong about what it plans.
+2. **Item level 65.** A reading of an unnamed column (14.1). If a vial works on a lower item the planner is too strict, never wrong about what it plans.
 3. **Three modifiers that go by the kind of defence** ("100% reduced Armour Break taken" on armour, "10–15% of Evasion Rating also grants Elemental Damage reduction" on evasion, "15–20% of Elemental Damage taken Recouped as Life" on energy shield; the client's ids call them "BodyArmour...") are on every armour piece of that defence by the table's tags: gloves, boots, helmets, shields and foci too. Not seen in game.
 4. **One helmet modifier** has a range across zero: "Curse Skills have (-50–30)% reduced Skill Effect Duration". The reader knows the "reduced" wording; what the game writes for a roll on the other side of zero is not known.
-5. **The mark's line in a copied item** (10.1). If it reads otherwise, a pasted item with a Bloodmark is not recognised and its line is taken for a modifier that the planner does not know.
+5. **The mark's line in a copied item** (14.1). If it reads otherwise, a pasted item with a Bloodmark is not recognised and its line is taken for a modifier that the planner does not know.
 6. **A kept fractured modifier and a wanted Bloodforged one.** The item takes no vial, and the search never makes a modifier again that has to be fractured, so there is no plan; the answer says so and points to the Custom tab, where the same modifiers are a goal like the owner's ring.
-7. **Three marks.** Two Forgemarks beside the Bloodmark could be cheaper still (two fractured suffixes leave only prefixes for the orbs that follow). The search stops at two marks per item: 10.8 has what that costs.
+7. **Three marks.** Two Forgemarks beside the Bloodmark could be cheaper still (two fractured suffixes leave only prefixes for the orbs that follow). The search stops at two marks per item: 14.8 has what that costs.
 8. **A Bloodforged modifier of the wanted one's family** (four of the amulet's are "Grants Skill: ..."). As a miss it is taken to end the item even where the craft could do without the Bloodforged modifier; that is the cautious side.
 
-### 10.8 The limit of two marks per item is the planner's own
+### 14.8 The limit of two marks per item is the planner's own
 
 | | Limit | Source |
 |---|---|---|
@@ -1120,7 +1355,211 @@ Still open: to lift the limit in the search. The search copes, and the tests tha
 
 What a result says is the solver's words for the position, as for two marks: an item with no room left for a wanted modifier (say three fractured prefixes that are not the wanted one) reads "3 other prefixes", not as lost; the next paste says what to do with it.
 
-## 11. Breach Ring and Refined Breach Ring: more maximum quality
+---
+
+## 15. One finished plan
+
+Asked: the smallest search first, so that a plan is always in hand; no early plan on the page, only how far the search is, and one plan when it is done; if nothing can prove it the cheapest, say so and say how far off it can be. Branch `feat/accurate-plan`, on `feat/double-entries`, with `feat/quality-catalysts`, beta 3 and `feat/bones-and-bloodvials` (`8d49553`) merged.
+
+### 15.1 The rule now
+
+- **The smallest search comes first** (`solverPlanWork`): no rune that the goal can do without, no Forgemark, no Essence of the Abyss, and one entry for a modifier with two ways (`solverSmallest`). On the heavy crafts it is a twentieth to a third of the whole. Its plan is in hand whatever becomes of the rest. A craft of no more than 2,500 items is searched with everything at once.
+- **Then the search with everything.** It begins with the plan of the smallest one (`solverCarry`: the same steps on the same items), so it can only get cheaper. When it does not fit, the next one that has less in it, by what each thing is worth (10.2).
+- **Then the omen**, on the largest search that was made, whenever it could save anything at all (with a limit of time: one part in a hundred).
+- **Where there is no room for all of that**, every smaller search has its turn with the omen. Passed over are those that are a part of one that had everything, and those that are no cheaper without the omen than such a one. The cheapest plan counts. Of the searches that are done only the plans are kept (`lighten`), so the next one has the rest of the room. Before, the search stopped at the first one that fitted: the crossbow of six cost 41,995 ex with 1 or 2 GB, and now 30,311.
+- **Nothing in the answer goes by the clock** where there is no limit of time. A slow computer takes longer and comes to the same plan.
+- `least`: no plan costs less than this, by the planner's averages. Where the omen is a step it is what the craft would cost if the omen always took what the plan would like to lose. That is a true limit and often a weak one (15.4).
+
+### 15.2 The page
+
+- While it searches: what it works on (the items listed so far, of about how many), the round that the solving is in, the time, and Stop, with what Stop gives written beside it. No plan and no cost.
+- One plan at the end. "Cheapest plan" only when that is proven. Else "Best plan found", why it is not proven, and how much could be saved at most.
+- Stop shows the best plan that was in hand, labelled as that. Before there is one it says so.
+- The tools that were skipped for want of a price stand right under the heading.
+- After the plan is up, it is played on in the background, on full items. When that says that it costs something else (by over half a percent, and surely), the page corrects the number and says so: "⚠ Corrected from 730,360 ex. Played ... times on full items, this plan costs ...". How much could be saved at most goes by the new number.
+- "Search longer", the limit of six seconds, `keepRunes`, `planBoth` and `planCheaper` are gone.
+
+### 15.3 Design choices
+
+- **Generators, not callbacks.** Whatever takes long is a `function*` whose name ends in `Work`; the function without `Work` runs it to its end. The page drives it in slices from a worker, which so can answer in between. To stop it, `SOLVER_STOP` is thrown in at every step until it is done. The input and the output stay plain data, with nothing of the page in them.
+- **Dropped: a search led by the omen's limit** (only the items that the best plans can come to). It needed over half of the items and was slower than all of them. **Dropped: leaving out steps by such limits.** Hardly any item goes.
+- **Dropped: a plan shown early.** It was there for one version (H1) and is not any more.
+
+### 15.4 Weak points
+
+- **The limit is weak where the omen is in the plan.** "At most 40% could be saved" is true and says little. The search with levels has come to its end then; what is left is that a player sees the very levels and the planner notes only how they compare. A better limit is possible (15.5).
+- **Two searches that tell different numbers of levels apart do not measure with the same ruler** (18.3).
+- Stop during the last checks can take a few seconds on the largest crafts.
+- **With Forgemarks as steps no limit is stated** (`marksLimited`, 14.8). `least` is null then, with the omen or without, and `cheapestWithinMarks` says whether the plan is proven among those with two marks per item at most.
+
+### 15.5 A better limit, tried and not built
+
+The search with levels once more, with one change: whatever a note does not say, the player may choose. Such a graph can be cheaper than any real craft and never dearer, so its cost would be a limit. Tried in a scratch copy:
+
+| | the plan | the limit now | the better one | at most to save |
+|---|---|---|---|---|
+| a ring with five prefixes and one suffix, all tier 1 | 730,360 | 324,156 | 652,808 | 11% in place of 56 |
+| an amulet, all six modifiers | 458,101 | 139,527 | 452,163 | 1.3% in place of 70 |
+| `general-1045` | 249.55 | 156.85 | 207.53 | 17% in place of 37 |
+| `general-1048` | 999.66 | 561.95 | 759.11 | 24% in place of 44 |
+| `general-1088` | 188.38 | 74.85 | 133.34 | 29% in place of 60 |
+| `general-1052` | 150.57 | 136.47 | 143.05 | 5% in place of 9 |
+
+It takes one to two times as long as the omen's search. The first draft gave far better numbers still and was wrong: it had the omen only where the plan has it. What it needs to be a limit:
+
+1. **The omen wherever the rules allow it**, also where it would take a wanted modifier, or one whose level nobody knows. What it can take there: every modifier that, by all the note says, can be the lowest.
+2. **Of modifiers with the same level any one goes, by chance.** That chance has to be in the graph, or the limit of every craft after tier 1 modifiers falls back to the old one. For that the notes need a line just above each wanted modifier's level, so that "the same level" is a class of its own.
+3. **Every level that can come**, and not only those that the plan's orbs give (`rolls: null`).
+4. **The same averages on both sides.** What an orb adds goes by averages, and the two searches do not use the same ones: the one with levels also goes by what the notes say of the other modifiers on the item. With those chances the limit lay above the price on 61 of 110 crafts that are proven, by up to 3.4%. With the chances of the search without levels (the table) it lay above none of 105. A plan that goes by levels has its number from the other averages, so it has to be worked out by these before the two are compared.
+
+Before anything shows it, it has to be shown to be one: by an argument for each stage of a step (what goes, what is left, what comes), on made-up rings whose items can all be listed with their levels and solved exactly, and on all crafts that are proven, where it may never be above the price. Where a wanted modifier may have several tiers ("T3 or better") it stays weak: the notes do not say which one is on the item.
+
+## 16. What a search keeps
+
+Asked: flat arrays in place of objects, nothing kept that is not needed, a budget by the memory that the computer really has, and an end that says "too large" in place of a crash.
+
+### 16.1 How it is kept
+
+| | before | now |
+|---|---|---|
+| an item | an object with a dozen lists, and its key | its key only (some 30 characters); read again when it is looked at (`solverOfKey`) |
+| a step | an object with two arrays and a text for every result | 12 bytes: entry of the menu, how many results, where they and their chances stand (`SolverFlat`) |
+| a result | 12 bytes and its text | 4 bytes: which item |
+| the chances of a step | a list of their own | a row that all steps with these chances share; the largest craft has 119 million results and keeps 0.4 million chances for them |
+| what an orb adds to an item | in every step that ends with it | once per item, side and lowest level (a draw); an Exalted Orb and a Chaos Orb lead to it |
+| the results in words | made for every step | made for the steps that somebody reads |
+
+Steps and results are in blocks, so nothing is copied to make room. `states`, `acts` and `choice` look as before and make their objects when they are read.
+
+### 16.2 The room
+
+- `SolverRoom` counts the bytes of everything that belongs to one plan. Where there is no room for something, the search that wanted it is given up and its bytes are free again. A plan in hand is never lost: the solving stops with its last one.
+- How large a search will be is counted before (`solverSize`, `solverLevelSize`); one that surely does not fit is not begun.
+- **The page gives half of what is free, and at most half of all there is** (`searchRoom`, `poeapi.memory`). The process can take up to twice what the search counts (arrays that have been outgrown are only collected now and then, and the heap comes on top), so this is what is free, not half of it. Without a number (an older app, a browser): 3 GB.
+- What was left out for want of room is said in the plan, with the advice to close other programs (`plan.memory.short`).
+- `main.js` sets `--max-old-space-size=4096`. Checked in the packaged app on a Mac: the switch is on the process of the page, and its worker ends at that limit and not before (tried with 700 MB, where it fails, and without). The flat arrays are outside of that heap.
+- When the plan is there, the worker keeps it without the steps it does not take (`solverSlim`), a third of the room or less, and works out what it says of a pasted item when it is asked. What the notes of the levels had worked out on the way goes as well, and so does the plan without the omen.
+
+### 16.3 Limits per side, and modifiers that nobody can name
+
+- **Rings of five and one, four and two, or the other way round.** The search takes the limits of each side from the craft (`cap`); nothing in its keys, notes, counts or arrays is made for three. Tested with made-up rings (`tests/side-limits.test.cjs`). The bases themselves, Penumbra Ring and the others, came with beta 3.
+- **A modifier of the starting item that the planner does not know** is a kind of its own with the flag `x` (beta 3). It fits: no level is followed for it, the omen is closed while one that can go is on the item, a fractured one stays. Its eleven tests pass on this search.
+- **A Bloodmark** (section 14) is one more digit in an item's key, `B` and the number of its vial, and one of the marks when a search is counted beforehand. A search that leaves out Forgemarks keeps the vial and the Reforge: the craft has no other way to its modifier. The Bloodforged modifier has no line among the levels, because it only comes fractured and the omen passes over it. On an item the mark counts as fractured, as a Forgemark does.
+
+### 16.4 Weak points
+
+- The number that Windows gives as free changes while the search runs. There is no margin for a game that is started in the middle of it.
+- One worker, one core. See 18.4.
+
+## 17. Exact costs, group by group
+
+Asked: the same answers, sooner.
+
+**What was slow.** After the items are listed, the plan is made better in rounds: work out what the plan in hand costs from every item, then let every item take its cheapest step by these costs. The costs were worked out exactly for the items on the plan only, because all of them took too long, and so the others went by old numbers. The largest craft took 60 rounds and more.
+
+**What changed.**
+
+- **Most items lead on and never come back.** So the equations fall into groups of items that lead back to each other, and each group is solved by itself after the groups that it leads to (`solverGroupsWork`, Tarjan's way of finding them). One item: a sum. A few: elimination without a single subtraction (`solverFew`, after Grassmann, Taksar and Heyman), so costs of 10^12 lose nothing. More: passes, as before. Now the costs of all items take about as long as two looks at every step.
+- **Every round has the exact costs of every item.** Five to eleven rounds in place of sixty.
+- The rows of the plan are kept from round to round; most items keep their step.
+- **A fault found on the way:** two kinds of modifier in the way of the same wanted one, each by another of its groups, were taken for one when a plan was carried over. The larger search then began without a plan. On the mace goal it never found one that it could tell the cost of.
+- **A fault of the first draft, found by comparing answers:** the search with levels begins with the costs of the plan without them. Those are none of a plan in its own graph, and the first plan made from them can go round for ever between two items that both look cheap. With exact costs for every item both then cost Infinity, and neither saw a way out: on one staff of 445 crafts the omen's savings were lost. Now such items take a step towards an end first (`mend`).
+- Without words for every result, how often a craft passes through its items takes a third of the time.
+
+The Node wrapper gives the engine a global object of its own (`DONT_CONTEXTIFY`, Node 22.8 and later), as a page has one. In the kind of context that it used before, every use of a global name goes through a slow path: the same search took two to three times as long as on the page. **All times from Node in sections 1 to 12 are too high by that.**
+
+## 18. Measured: before and after
+
+The 217 crafts of `tests/bench/crafts.json`: the heavy ones of the review (a crossbow of six wanted modifiers, four bows with the omen, another crossbow), a two-hand mace after a desecrated modifier, and 210 general ones, each with its prices. Every craft in a process of its own, in processor time. Now is `ed269b0`, on the same data. Before is the page as it was at `50b5934`, at six seconds and with "Search longer"; its times are on the global object that a page has (17), so they can be compared. Two crafts at a time on a Mac that was busy with other work: the times are rather too high.
+
+### 18.1 The table
+
+`node tests/bench/table.cjs` prints it from `tests/bench/results.json`; `run.cjs` measures, and `table.cjs <file>` holds new measurements against the best price that is known.
+
+| | proven the cheapest | time: half of them, nine of ten, the longest | memory of the process: nine of ten, the most | at the best price that is known | over 1% dearer | on average |
+|---|---|---|---|---|---|---|
+| before, 6 s | 144 of 217 | 0.6, 6.9, 15.7 s | 1,152, 2,256 MB | 191 | 12 | 1.031 times |
+| before, 60 s | 144 of 217 | 0.6, 17.6, 64.1 s | 1,659, 3,546 MB | 201 | 5 | 1.007 times |
+| **now, to its end** | 151 of 217 | 0.6, 8.7, 251.4 s | 631, 4,367 MB | 206 | 2 | 1.000 times |
+| now, limited to 6 s | 144 of 217 | 0.6, 5.8, 8.8 s | 441, 848 MB | 186 | 18 | 1.035 times |
+| now, limited to 60 s | 151 of 217 | 0.5, 8.6, 65.0 s | 717, 2,811 MB | 206 | 4 | 1.003 times |
+
+- All 217 were measured again on the last code, with beta 3's data, bones and vials in it, one craft at a time: 212 cost the same to the last digit, and the other 5 are on bases whose data beta 3 changed (three Grasping Mails, an amulet and a ring; their prices were the same before the bones and vials came in). 151 are proven. Half of them took 0.5 s, nine of ten under 6.5, 3 over a minute, the longest 150; the most memory was 4,087 MB.
+- **Every craft has a plan, and every search came to its end.** None needed more than 3 GB of room.
+- **151 plans are proven the cheapest.** (Where Forgemarks have a price that means among plans with two marks per item at most, and the page does not call them the cheapest, 14.8.) The 66 others: 52 use the omen, 14 could at most gain by it. The search was finished there too; what cannot be told is what a player gains who sees the very levels (15.4). At most to be saved, by the limit: under 1 per cent on 11 of them, under 20 on 31, over 50 on 16, 29 in the middle.
+- The heavy ones, price and time to the end:
+
+| | before, 6 s | before, 60 s | now | none below | items, with the levels for the omen | time | arrays |
+|---|---|---|---|---|---|---|---|
+| crossbow, six wanted modifiers | 300,555 | 30,243 | **30,304 ex** | 10,848 | 2,858,709 | 251 s | 2,243 MB |
+| two-hand mace, a desecrated one among them | 6,773 | 6,446 | **2,968 ex** | 2,612 | 3,520,741 | 105 s | 2,028 MB |
+| bow 8 | 20,106 | 10,990 | **6,749 ex** | 2,665 | 1,557,527 | 148 s | 1,638 MB |
+| bow 7 | 7,681 | 5,169 | **4,398 ex** | 2,879 | 785,431 | 63 s | 920 MB |
+| bow 4 | 1,544 | 892 | **839 ex** | 509 | 913,815 | 52 s | 917 MB |
+| bow 2 | 14,255 | 13,158 | **13,144 ex** | 4,762 | 928,049 | 36 s | 811 MB |
+| crossbow 9 | 4,292 | 4,286 | **4,286 ex** | 2,982 | 774,805 | 24 s | 578 MB |
+
+- **Where the time goes** (all 217 together): solving 44 per cent, listing the items for the omen 26 per cent, listing all others 15 per cent, checking the number on full items 8 per cent, the smallest search 4 per cent, the rest 2 per cent. On the crossbow of six it is three quarters solving.
+
+### 18.2 With less room
+
+The crafts that use the most, with less room than they want. (The page gives a search half of the free memory: 2 GB with 4 GB free.)
+
+| | with 3 GB | 2 GB | 1 GB | 0.5 GB |
+|---|---|---|---|---|
+| crossbow-huge-6 | 30,304 ex, 2,243 MB | 30,311 (the omen without runes) | 30,311 (the omen without runes) | 30,311 (no runes) |
+| mace | 2,968 ex, 2,028 MB | 2,968 (4 of 5 levels) | 3,034 (2 of 5 levels, the omen without Forgemarks) | 3,865 (no runes) |
+| bow-omen-8 | 6,749 ex, 1,638 MB | the same | 6,689 (2 of 4 levels) | 7,773 (1 of 4 levels, the omen without Forgemarks) |
+| bow-omen-7 | 4,398 ex, 920 MB | the same | the same | 5,036 (the omen without runes) |
+| bow-omen-4 | 839 ex, 917 MB | the same | the same | 892 (the omen without runes) |
+| bow-omen-2 | 13,144 ex, 811 MB | the same | the same | 13,138 (the omen without runes) |
+| crossbow-9 | 4,286 ex, 578 MB | the same | the same | 4,292 (2 of 3 levels) |
+| general-1033 | 335 ex, 565 MB | the same | the same | 335 (4 of 5 levels) |
+| general-1020 | 6,170 ex, 484 MB | the same | the same | the same |
+
+### 18.3 No craft is dearer than the best price that any version found, but for seven
+
+210 cost the same as the best or less. The seven:
+
+- **Two have the same plan and a truer number.** `general-1088` and `general-1155`: the plan's own calculation is what it was, 183.99 and 521.27 ex. The number is held against the rules on full items for longer now, and that says 2.4 and 1.4 per cent more.
+- **Five are up to 0.2 per cent dearer than an answer that told fewer levels apart**, `crossbow-huge-6` the most (30,303.76 against 30,243.14). With fewer levels the planner averages over more, and its number is off a little, either way. That is no cheaper plan. On `general-1076` both plans, played step by step on full items: 814.47 ± 0.65 with three levels, 814.49 ± 0.65 with two, where the numbers are 815.22 and 815.18. On the crossbow the finished plan comes to 30,556 ± 18 on full items and the one with four of five levels to 30,652 ± 18: the finished one is the cheaper of the two, and its number the truer one.
+
+### 18.4 Rust
+
+The question was whether crafts still end well above the best known price for lack of time or room. They don't: the search with everything finishes, so **the answers would be the same in Rust**. What it could give is time. Half of the crafts take half a second and nine of ten under 7 s; three take over a minute, the longest two and a half (four on a computer that is busy with other work). The two parts that take most of it, listing items and solving, can be shared out over cores. My advice: not now. The search has plain data on both ends, so the way stays open.
+
+### 18.5 With a limit of time
+
+Only a caller of the Node API sets one now. At six seconds the new search is dearer than the old page by over 1 per cent on nine crafts (eight by 2 to 14 per cent; `general-1169` costs ten times as much, because the omen's search does not get its turn) and cheaper on four (by 24 to 49), at 60 seconds dearer on two and cheaper on four. The shares of the time in `solverOmenWork` and `solverPlanWork` are still those of the slower search; they are on the safe side.
+
+### 18.6 Same answers
+
+The search as it was before the flat arrays (with sections 9 to 12 and 15) against the one at `ed269b0`, on random crafts with marks, runes, the Abyss, quality and the omen: 1,096 graphs of up to 3,000 items, 603 lower limits and 565 searches with levels. The same items, the same cost from every item, the same limit, the same number of items and cost with the levels. **None differs.** (Before section 17 the same on 1,337 others.)
+
+### 18.7 Tests
+
+| Test | |
+|---|---|
+| `tests/search-stop.test.cjs` | the same answer on a slow clock and on one that jumps; driven in slices; stopped at any time, before there is a plan, and while the plan is played out |
+| `tests/search-memory.test.cjs` | the flat arrays give back what was put in; every item is read from its key as it was; with less and less room a plan with less in it, or none, and never an error; what is given up is free again; where the omen's search has no room the smaller ones have their turn; a plan whose search was let go can still be asked about other prices, and says which tools it had no room for; a plan kept for single items gives the same answers and holds nothing large; what the page asks for |
+| `tests/side-limits.test.cjs` | rings of five and one, four and two, and the other way round: full on both sides and never over, every step by the rules, the cost on full items, notes of the levels |
+| *the costs of a plan group by group are those of all equations at once* | groups of one, a few, many and thousands, some hardly ever left, some never |
+| *a larger search begins with the plan of the smaller one* | fails without the fix of 17, on the first random craft already |
+| *the smallest search comes first, and no plan costs more than its plan* | whatever the time |
+| `tests/plan-ui.test.cjs`, `plan-view`, `browser-smoke` | the page: progress, Stop, one plan, the check behind it, what is said of a plan that is not proven |
+
+Not covered: a computer with 8 GB, and Windows. The app was tried on a Mac only: packaged before beta 3 came in, and started from its files after that (the memory it reports, the flag on the page's process, two crafts in the worker).
+
+### 18.8 For the page and for others
+
+- `solverSolve` does not read a replaced `acts` list any more: the steps are in `flat`. A test that wants fewer steps uses `onlySteps` of `tests/support/solver-kit.cjs`.
+- `readTwin` and the `twin` parts (9.9) are still there.
+- `solverSensitivity` and `solverCompare` list a craft again when its plan was kept without its search. `solverCompare` gives `expected: null` for a table that there is no room for.
+- `solverSmallest` counts one modifier as crafted however it came. A plan that is stopped early can come from it; it says so.
+
+---
+
+## 19. Breach Ring and Refined Breach Ring: more maximum quality
 
 **The facts.** The client's table of base items gives a Breach Ring a modifier of its own with "+20% to Maximum Quality" and a Refined Breach Ring one with "+25% to Maximum Quality" (`CLIENT_FACTS.baseTypes`, `quality: 20` and `25`, made by `build_client_facts.py`). A Greatbow and a Warbow have "+20%" as well; no catalyst works on a bow and the planner plans no quality on weapons, so they stay plain bows. The glossary: quality goes "up to a default maximum of 20%".
 
@@ -1138,4 +1577,3 @@ The first is generous so that no real item and no step on one is refused. The se
 **Checked.** `tests/quality.test.cjs`: engine against checker on the three kinds of ring, with and without the essence's modifier, for fifteen amounts around each limit; `craftQuality` by hand (Life's tiers begin at 120, 100, 80, 60; at 40% that is 168, 140, 112, 84, at 45% 174, 145, 116, 87); the plan for "150 or more Life" on a Breach Ring costs what "Life of the best tier" costs on a ring plus forty catalysts, to six decimal places, and played out 600 times; on a plain ring the same goal has no plan (`value_out_of_reach`). `tests/base-types.test.cjs`: the paste box, each way round.
 
 **Questions for the owner.** Has anyone used Essence of the Breach on a Breach Ring, and what maximum quality did the item then show? A copied item would settle both.
-

@@ -140,6 +140,16 @@ const EXAMPLES = {
     const plan = E.solvePlan(C); show(E, C, plan, (w + h * again) / p, 5000);
     say(`   Without the omen: ${ex(E.solvePlan(C, {levels: false}).expected)}. The lower limit worked out first: however the omen is used, no plan costs less than ${ex(plan.whittling.atBest)}.`);
   },
+  'one-entry'() {
+    // A Rare wand with one suffix that may stay, and +2 to Level of all Spell Skills wanted: a modifier that rolls (T2, modifier level 35) and that Perfect Essence of Sorcery gives (level 72).
+    const orb = 1, essence = 60, again = 20, prices = {'Exalted Orb': orb, 'Perfect Essence of Sorcery': essence, 'Orb of Annulment': undefined}, make = more => { const E = engine({...prices, ...more}), wand = baseNamed(E, 'Wand'), spells = modNamed(wand, '+# to Level of all Spell Skills'), other = wand.mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly);
+      return {E, wand, spells, C: context(E, wand, {remove: [], keep: [Object.assign(E.flatten(other, other.tiers.length - 1), {must: false})], want: [Object.assign(E.flatten(spells, 1), {must: true})], rarity: 'rare', leftovers: true, startPrice: again, atLeast: 1})}; };
+    const {E, wand, spells, C} = make({}), plan = E.solvePlan(C), roll = make({'Perfect Essence of Sorcery': undefined}), only = roll.E.solvePlan(roll.C);
+    say('One entry for a modifier that rolls and that an essence gives: a Rare wand with one suffix, +2 to Level of all Spell Skills (T2) or better wanted, others may stay.',
+      `   Entries for it in the list: ${wand.mods.filter(m => m.name === spells.name && !m.des).length}. It rolls ${spells.tiers.slice(0, 2).map(t => `${t.t} at level ${t.ilvl}, weight ${t.weight}`).join('; ')}; ${spells.ess.map(e => `${e.n} gives T${e.ti + 1}, level ${e.lvl}`).join('; ')}.`,
+      `   The essence takes the one suffix away and adds the modifier for certain: ${essence} ex. An Exalted Orb first costs ${orb} ex and hits too rarely to pay.`);
+    show(E, C, plan, essence, 200); say(`   By rolls alone, as the entry for the roll had it: ${ex(only.expected)}.`);
+  },
   'bone-ordinary'() {
     // An ordinary modifier through a bone: a Rare amulet with three prefixes and two suffixes to keep and one suffix slot open. Wanted:
     // the rarity suffix of amulets as a desecrated modifier, with a typed chance of 0.25 that one reveal offers it.

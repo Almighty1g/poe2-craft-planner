@@ -1,17 +1,24 @@
 /* Works a craft out away from the page, so the window keeps responding while it thinks. It loads the same engine, solver and plan files
- * the page uses. The first message is a craft and gets the plan; after that the worker stays, and answers what this plan does with
+ * the page uses. The first message is a craft. While the search runs it says how far it is ({word}), and ends it when it is told to ({stop}): then what it had in hand
+ * is the answer. After the plan the worker stays. It goes on playing the plan, to check what it costs ({checked}), and answers what this plan does with
  * single items (planStepFor), without any new search. The page ends it when the plan is dropped. */
 importScripts("data.js","client-facts.js","craft-engine.js","craft-solver.js","plan-view.js");
-let kept=null;      // what it takes to answer for single items (planKeep); the page itself draws only the listed steps
+let kept=null, search=null;      // kept: what it takes to answer for single items (planKeep); the page itself draws only the listed steps
 onmessage=e=>{
-  const {id,args,league,prices,options,ask}=e.data;
+  const {id,args,league,prices,options,ask,stop}=e.data;
   try{
+    if(stop){ if(search) search.stop(); return; }
     if(ask){ postMessage({id,answers:ask.map(item=>planStepFor(kept,item))}); return; }
     Object.assign(PRICES,prices);
     const [itemLvl,start,targets,des,mode,opts]=args.rest;
     const C=simCtx(BASES[args.base],itemLvl,start,targets,des,mode,opts);
     C.league=league; if(args.desTargets) C.desTargets=args.desTargets; if(args.plan) C.plan=args.plan;
-    const {plan,sim,check,html}=planForPage(C,options), {solution,...shown}=plan;
-    postMessage({id,solved:{plan:shown,sim,check,html}}); kept=plan.ok?planKeep(plan):null;
+    search=planDrive(planForPageWork(C,options),word=>postMessage({id,word}),100);
+    search.done.then(({plan,sim,check,html})=>{
+      const {solution,...shown}=plan; postMessage({id,solved:{plan:shown,sim,check,html}}); search=null; if(!plan.ok) return;
+      // (From here on only what the plan does is needed, not what it could have done: that frees most of the memory.)
+      plan.solution=solverSlim(solution); kept=planKeep(plan);
+      planDrive(planCheckWork(plan),null,20).done.then(checked=>{ if(checked) postMessage({id,checked}); },()=>{});
+    }).catch(error=>postMessage({id,error:String(error&&error.message||error)}));
   }catch(error){ postMessage({id,error:String(error&&error.message||error)}); }
 };

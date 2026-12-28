@@ -134,9 +134,9 @@ test('every modifier that an essence or alloy gives is on the side, of the level
       const own = client.filter(c => c.side === mine.side && c.level === mine.level && c.families === mine.families).map(c => c.values), text = m.tiers[e.ti].val, numbers = m.name.includes('#') ? numbersIn(m.name, text) : null; if (numbers != null) compared++;
       if (!own.some(v => numbers == null ? v === '1' || v === '0' : v === numbers)) wrong.push(`${e.n} on ${base.name}: ${text}, by the client ${own}`);
     } }
-  assert.deepEqual(wrong, []); assert.ok(outcomes > 1900 && compared > 1800 && only.size > 580, `${outcomes} outcomes, ${compared} with values, ${only.size} modifiers that nothing else gives`);
+  assert.deepEqual(wrong, []); assert.ok(outcomes > 1900 && compared > 1800 && only.size > 560, `${outcomes} outcomes, ${compared} with values, ${only.size} modifiers that nothing else gives`);
   // The four, by their numbers in the client's table.
-  const texts = (essence, on) => [...new Set(Object.values(E.BASES).filter(b => on.test(b.name)).flatMap(b => b.mods.filter(m => (m.ess || []).some(e => e.n === essence)).map(m => m.tiers[0].val)))];
+  const texts = (essence, on) => [...new Set(Object.values(E.BASES).filter(b => on.test(b.name)).flatMap(b => b.mods.flatMap(m => (m.ess || []).filter(e => e.n === essence).map(e => m.tiers[e.ti].val))))];
   assert.deepEqual([texts('Perfect Essence of Sorcery', /Wand$/), texts('Perfect Essence of Sorcery', /Staff$/), texts('Essence of Horror', /^(Gloves|Boots)/), texts("The Runebinder's Alloy", /^Sceptre/)], [['+2 to Level of all Spell Skills'], ['+3 to Level of all Spell Skills'], ['60% increased effect of Socketed Items'], ['+3–4 maximum stacks of Puppet Master']]);
   assert.deepEqual([texts('Transcendent Alloy', /Wand$|^Focus/), texts('Transcendent Alloy', /Staff$/)], [['26–31% increased Cast Speed, Gain 7–11% of Elemental Damage as Extra Cold Damage'], ['39–47% increased Cast Speed, Gain 11–16% of Elemental Damage as Extra Cold Damage']]);
   const sorcery = Object.values(E.BASES).flatMap(b => b.mods.filter(m => (m.ess || []).some(e => e.n === 'Perfect Essence of Sorcery')).map(m => [b.name, m.type])); assert.equal(sorcery.length, 12); assert.ok(sorcery.every(([, side]) => side === 'prefix'));
@@ -156,7 +156,7 @@ test('and base by base: what an essence or alloy gives a class of items it gives
     for (const [name, rows] of Object.entries(F.essences)) for (const [on, adds] of Object.entries(rows)) { if (!on.split(', ').some(c => clientClass(base.name).includes(c))) continue;
       const all = [adds].flat(), several = all.length > 1;
       for (const x of new Set(all)) { const [, side, level, families] = /^(\S+) (\d+) (.*): (.*)$/.exec(x), fams = families.split(' + ').sort().join(' + '); pairs++;
-        if (base.mods.some(m => m.type === side && [...m.groups].sort().join(' + ') === fams && (m.ess || []).some(e => e.n === name && e.lvl === Number(level) && m.tiers[e.ti].ilvl === Number(level)))) continue;
+        if (base.mods.some(m => m.type === side && [...m.groups].sort().join(' + ') === fams && (m.ess || []).some(e => e.n === name && e.lvl === Number(level) && (e.was || m.tiers[e.ti].ilvl === Number(level))))) continue;      // (was: it rolls as well, at another level)
         if (!several || rolls(base, side, Number(level), fams)) missing.push(`${name} on ${base.name}: ${x}`); } } }
   // What is left, and why. Essence of Enhancement has six modifiers in the client's table, one for each kind of armour with one or two
   // defences. Grasping Mail has all three (Armour, Evasion and Energy Shield), and no modifier of the six is for such a base: what the
@@ -178,12 +178,13 @@ test('and base by base: what an essence or alloy gives a class of items it gives
 
 test('build_data.py holds those modifiers against the client facts itself, so a refresh keeps them right', {skip: spawnSync('python3', ['--version']).status !== 0 && 'no Python here'}, () => {
   // (The script's own functions on a text given to it; nothing is written.)
-  const code = 'import sys, build_data as B\nsys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")\ntext = sys.stdin.read()\nprint("=====" + B.render(B.add_bloodforged(B.add_essences(B.fix_essences(B.add_emotions(B.bases_of(text))))), text.split("downloaded on ")[1][:10]), end="")';
+  const code = 'import sys, build_data as B\nsys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")\ntext = sys.stdin.read()\nprint("=====" + B.render(B.hold(B.bases_of(text)), text.split("downloaded on ")[1][:10]), end="")';
   const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8'), again = text => { const r = spawnSync('python3', ['-B', '-c', code], {cwd: repo, encoding: 'utf8', input: text, maxBuffer: 1 << 26}); assert.equal(r.status, 0, r.stderr); const [out, made] = r.stdout.split('====='); return {out, text: made}; };
   assert.ok(again(data).text === data, 'the data in the repository is what the script makes of it');
   // What Craft of Exile's file has wrong, put back as it is there.
   const at = data.indexOf('const BASES = ') + 14, B = JSON.parse(data.slice(at, data.lastIndexOf(';'))), wand = Object.values(B).find(b => b.name === 'Wand'), ring = Object.values(B).find(b => b.name === 'Ring'), belt = Object.values(B).find(b => b.name === 'Belt');
-  const spells = wand.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Perfect Essence of Sorcery')); spells.type = 'suffix'; const swift = ring.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Swift Alloy')); swift.groups = ['IncreasedAttackSpeed']; spells.tiers[0].val = '+3 to Level of all Spell Skills'; const cast = wand.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Transcendent Alloy')); cast.tiers[0].val = '39–47% increased Cast Speed, Gain 11–16% of Elemental Damage as Extra Cold Damage';
+  // (What this essence gives a wand rolls as well, and is one entry with the roll here. The file has it by itself, with its old side and number.)
+  const rolls = wand.mods.find(m => (m.ess || []).some(e => e.n === 'Perfect Essence of Sorcery')), [{was, ...given}] = rolls.ess; delete rolls.ess; wand.mods.push({id: was[0], name: rolls.name, type: 'suffix', groups: rolls.groups, tags: rolls.tags, tiers: [{t: 'T1', ilvl: 72, weight: 0, val: '+3 to Level of all Spell Skills'}], ess: [{...given, ti: was[1]}], essOnly: true}); const swift = ring.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Swift Alloy')); swift.groups = ['IncreasedAttackSpeed']; const cast = wand.mods.find(m => m.essOnly && m.ess.some(e => e.n === 'Transcendent Alloy')); cast.tiers[0].val = '39–47% increased Cast Speed, Gain 11–16% of Elemental Damage as Extra Cold Damage';
   belt.mods.push({id: 'x', name: 'Flasks gain # charges per Second', type: 'suffix', groups: ['FlaskChargeGeneration'], tags: [], tiers: [{t: 'T1', ilvl: 45, weight: 0, val: 'Flasks gain 0.75–1 charges per Second'}], ess: [{n: 'Swift Alloy', lvl: 45, kind: 'r', alt: false, ti: 0}], essOnly: true});
   // What Craft of Exile's file does not have at all, taken away again: the three Essences of Sorcery, Essence of Hysteria on gloves, and every essence on Grasping Mail.
   for (const b of Object.values(B)) { if (b.jewel) continue; const all = b.name === 'Grasping Mail', gone = e => all || /^(Lesser |Greater )?Essence of Sorcery$/.test(e.n) || e.n === 'Essence of Hysteria' && /^Gloves/.test(b.name);
@@ -191,7 +192,7 @@ test('build_data.py holds those modifiers against the client facts itself, so a 
   assert.equal(Object.values(B).filter(b => !b.jewel).flatMap(b => b.mods.flatMap(m => m.ess || [])).filter(e => /Sorcery$/.test(e.n) && !/^Perfect/.test(e.n)).length, 0);
   const fixed = again(data.slice(0, at) + JSON.stringify(B) + ';\n'); const parsed = text => JSON.parse(text.slice(text.indexOf('const BASES = ') + 14, text.lastIndexOf(';'))); assert.deepEqual(parsed(fixed.text), parsed(data));
   assert.match(fixed.out, /added from the client's table: Greater Essence of Sorcery on Wand, #% more Spell Damage \(42–46\)/); assert.match(fixed.out, /added from the client's table: Essence of Hysteria on Gloves \(STR\), #% increased Critical Damage Bonus \(25–29\), a modifier that only it gives/); assert.match(fixed.out, /added from the client's table: Essence of the Body on Grasping Mail/);
-  assert.match(fixed.out, /not added, the client's table has no modifier for such a base: Essence of Enhancement on Grasping Mail/); assert.match(fixed.out, /side from the client: \+# to Level of all Spell Skills on Wand: prefix, not suffix/); assert.match(fixed.out, /families from the client: #% increased Attack Speed on Ring/); assert.match(fixed.out, /left out, not in the client's table: Flasks gain # charges per Second on Belt/); assert.match(fixed.out, /values from the client: \+# to Level of all Spell Skills on Wand: '\+2 to Level of all Spell Skills', not '\+3 /); assert.match(fixed.out, /values from the client: .* on Wand: '26–31% increased Cast Speed, Gain 7–11%/);
+  assert.match(fixed.out, /not added, the client's table has no modifier for such a base: Essence of Enhancement on Grasping Mail/); assert.match(fixed.out, /side from the client: \+# to Level of all Spell Skills on Wand: prefix, not suffix/); assert.match(fixed.out, /families from the client: #% increased Attack Speed on Ring/); assert.match(fixed.out, /left out, not in the client's table: Flasks gain # charges per Second on Belt/); assert.match(fixed.out, /values from the client: \+# to Level of all Spell Skills on Wand: '\+2 to Level of all Spell Skills', not '\+3 /); assert.match(fixed.out, /values from the client: .* on Wand: '26–31% increased Cast Speed, Gain 7–11%/); assert.match(fixed.out, /one entry: \+# to Level of all Spell Skills on Wand, from Perfect Essence of Sorcery/);
 });
 
 test('Orb of Alchemy text: a Normal or Magic item, and a Magic item loses its affixes', () => {
@@ -218,6 +219,14 @@ test('the page and the Node entry point both load the facts between the data and
 });
 
 // Needs a local export of the client tables (not in this repository): set POE2_CLIENT_EXPORT to its folder.
+test('a Forgemark is a modifier of its own in the client, a prefix or a suffix without a name', {skip: !process.env.POE2_CLIENT_EXPORT && 'POE2_CLIENT_EXPORT is not set'}, () => {
+  // What a real item shows as well (REAL.maul in tests/support/item-text.cjs: a suffix). So a mark can take the place of a prefix as of a suffix.
+  const marks = JSON.parse(fs.readFileSync(path.join(process.env.POE2_CLIENT_EXPORT, 'Mods.json'), 'utf8')).filter(m => /^Reforged(Prefix|Suffix)\d+$/.test(m.Id)), kinds = side => marks.filter(m => m.Id.includes(side));
+  for (const [side, type] of [['Prefix', 1], ['Suffix', 2]]) { assert.ok(kinds(side).length >= 3, side); assert.ok(kinds(side).every(m => m.GenerationType === type && m.Name === ''), side); }
+  // (The marks of a side are of one family. Elsewhere that means one to an item; the glossary says that there is no limit to them, and the planner goes by that.)
+  assert.equal(new Set(marks.map(m => m.Families.join())).size, 2);
+});
+
 test('the committed facts file is exactly what the generator makes from a client export', {skip: !process.env.POE2_CLIENT_EXPORT && 'POE2_CLIENT_EXPORT is not set'}, () => {
   const r = spawnSync('python3', [path.join(repo, 'build_client_facts.py'), '--export', process.env.POE2_CLIENT_EXPORT, '--check'], {encoding: 'utf8'});
   assert.equal(r.status, 0, r.stderr || r.stdout);

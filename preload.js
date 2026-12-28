@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("poeapi", {
   fetchLeagues: () => ipcRenderer.invoke("fetch-leagues"),
   fetchPrices: (league, force) => ipcRenderer.invoke("fetch-prices", league, force),
   appVersion: () => ipcRenderer.invoke("app-version"),
+  memory: () => ipcRenderer.invoke("memory"),
   checkUpdate: () => ipcRenderer.invoke("check-update"),
   installUpdate: () => ipcRenderer.invoke("install-update"),
   onUpdate: (tell) => ipcRenderer.on("update-state", (_e, state) => tell(state)),

@@ -9,7 +9,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
   'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML','priceSource','priceSourceNote',
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
-  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor',
+  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor','formerMod','currentCraft',
   // item state and rules
   'CRAFT_KINDS','flattenBone','boneOrdinary','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
@@ -36,7 +36,9 @@ function sources() {
 // extra: more source text run in the same context (the test harness adds UI-only helpers).
 function createEngine({extra = ''} = {}) {
   const src = sources();
-  const ctx = vm.createContext({setTimeout, clearTimeout, console});
+  // (With a global object of its own, as a page has one, where Node offers that. In a context made around an object of ours every look-up of a
+  // global name goes through that object, and a search takes three times as long as on the page.)
+  const own = vm.constants && vm.constants.DONT_CONTEXTIFY, ctx = Object.assign(vm.createContext(own || {}), {setTimeout, clearTimeout, console});
   vm.runInContext([src.data, src.facts, src.engine, src.solver, extra,
     'globalThis.__E={' + EXPORTS.map(k => `${k}:typeof ${k}==="undefined"?undefined:${k}`).join(',') + '};'].join('\n'),
     ctx, {timeout: 10000});
@@ -69,12 +71,13 @@ function createEngine({extra = ''} = {}) {
 //   leftovers: true   modifiers that were not asked for may stay on the finished item. Those in start.remove still go.
 //   atLeast: n        at least n of the wanted modifiers (targets and start.keep together) are enough. A modifier in
 //                     start.keep is a must unless it says must: false; a target is a must when it says must: true.
-// solver: {trials, maxStates, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
+// solver: {trials, maxStates, maxBytes, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
 //   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
 //   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds (default 3000).
 //   maxMs stops the search after that many milliseconds (default 20000): the plan in hand is then valid, only not
 //   proven cheapest (provenCheapest false). Pass simMs: 0 and maxMs: 0 for an answer that repeats exactly for a
-//   fixed seed however long it takes. sensitivity: true adds which prices the plan hangs on (slower). compare: {name: {tool: price}} adds
+//   fixed seed however long it takes. maxBytes: what the search may keep in memory (default 3 GB); with too little it leaves
+//   things out and says so (memory.short, caveats). sensitivity: true adds which prices the plan hangs on (slower). compare: {name: {tool: price}} adds
 //   the best plan under each of those price tables and what each plan would cost under the others. A tool with no
 //   price at all is left out of the plan and named in solver.leftOut; guessed: true keeps such tools in at the
 //   engine's rough guess, and the plan is then marked as not reliable.
@@ -112,8 +115,10 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   // bone: true on a wanted or kept modifier: an ordinary modifier as a desecrated one, from a bone (see README, "An ordinary modifier
   // through a bone"). It is then the craft's one desecrated modifier, and desChance is the chance that a reveal offers it.
   const flat = ({id, tier = 0, crafted = false, fractured = false, must, bone}) => {
-    const raw = base.mods.find(m => m.id === id);
+    // (The id of an entry that is gone, because an essence gives what another entry rolls: that one, at the tier with the same numbers.)
+    const was = base.mods.some(m => m.id === id) ? null : E.formerMod(base, id, tier), raw = was ? was.mod : base.mods.find(m => m.id === id);
     if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
+    if (was) tier = was.ti;
     if (!Number.isInteger(tier) || tier < 0 || tier >= raw.tiers.length) throw Error(`Bad tier ${tier} for ${id}`);
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
     if (bone != null && typeof bone !== 'boolean') throw Error('bone must be a boolean');
@@ -137,7 +142,9 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   // Bloodforged modifiers that are asked for are one target: an item gets one of them, and any will do (E.bloodTarget).
   const vialOnes = asked.filter(m => m.blood), others_ = asked.filter(m => !m.blood), mods = vialOnes.length ? others_.concat([E.bloodTarget(base, vialOnes, others_)]) : asked;
   if (start != null && (typeof start !== 'object' || Array.isArray(start))) throw Error('start must be an object');
-  const keepers = start ? (start.keep || []).map(flat) : [], junk = start ? (start.remove || []).map(flat) : [];
+  // (Such an entry on the starting item: the essence put it there, so it is crafted.)
+  const there = m => flat(!base.mods.some(x => x.id === m.id) && E.formerMod(base, m.id, 0) ? {...m, crafted: true} : m);
+  const keepers = start ? (start.keep || []).map(there) : [], junk = start ? (start.remove || []).map(there) : [];
   // start.unknown: modifiers of the starting item that are in no list of this base, [{side, fractured, crafted, desecrated, text}].
   // Each stays on the item as an unnamed modifier that holds its place (see README, "A modifier that the planner does not know").
   const others = start && start.unknown != null ? start.unknown : [];
@@ -248,8 +255,8 @@ function solverAnswer(E, C, seed, options) {
   catch (error) { return {ok: false, reason: 'error', detail: String(error && error.message || error)}; }
 }
 // The solver's answer for one craft, as plain data.
-function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null} = {}) {
-  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
+function solverSummary(E, C, seed, {trials = 400, maxStates, maxBytes, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null} = {}) {
+  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxBytes > 0 ? {maxBytes} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
   if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut, goal: plan.goal, goalNote: plan.goalNote};
   const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
   // What the played-out average says about the solver's number: the margin (two standard errors), whether the two
@@ -265,6 +272,8 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxMs = 20000, simM
       agrees: check.agrees, verdict: check.verdict, note: check.note},
     tools: plan.tools, priceSources: plan.priceSources, guessedPrices: plan.guessedPrices, reliable: plan.reliable,
     leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, quality: plan.quality, searchFinished: plan.converged, provenCheapest: plan.provenCheapest,
+    // (least: no plan costs less than this, by the planner's averages; null where nobody knows. memory: what the search could keep, what it did, and whether that was too little for something.)
+    least: plan.least, memory: plan.memory,
     // (marksLimited: the marks per item that the search allowed, where the game sets no limit and more could make a cheaper plan.)
     marksLimited: plan.marksLimited, cheapestWithinMarks: plan.cheapestWithinMarks, marksPerItem: plan.marksPerItem,
     oddsBasis: plan.oddsBasis, caveats: plan.caveats, goal: plan.goal, goalNote: plan.goalNote, startOver: plan.startOver, desecration: plan.desecration,

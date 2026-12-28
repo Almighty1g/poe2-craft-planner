@@ -16,7 +16,7 @@ function itemOf(E, C, st) {
 }
 // One modifier. The engine's stand-ins (an Unrevealed Desecrated modifier, a revealed one that was not asked for, a
 // Forgemark) become the checker's.
-const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: false, ...(m.keeps ? {keeps: {id: m.keeps.id, tier: m.keeps.ti}} : {}), ...(m.vial ? {vial: m.vial} : {})} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
+const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: !!m.fractured, ...(m.keeps ? {keeps: {id: m.keeps.id, tier: m.keeps.ti}} : {}), ...(m.vial ? {vial: m.vial} : {})} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
   : m.unknown && /^unknown:/.test(m.id) ? {stranger: true, side: m.type, desecrated: !!m.des, crafted: !!m.crafted, fractured: !!m.fractured, n: m.id}
   // (desecrated: the engine's own flag. The checker needs it for an ordinary modifier that came from a reveal; for a modifier that only
   // desecration gives its list says the same.)

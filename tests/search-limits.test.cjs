@@ -42,37 +42,38 @@ test('a lower limit is stated only where the search had every tool and no limit 
   const more = ring.F.solverGraph(ring.C).positions, less = ring.F.solvePlan(ring.C, {maxStates: more - 1}), all = ring.F.solvePlan(ring.C); assert.deepEqual([all.abyss, less.abyss, less.whittling && less.whittling.atBest, less.provenCheapest], [true, false, null, false]);
 });
 
-test('what goes first when the search grows too large: the second Forgemark, a rune that is not needed, the last Forgemark', () => {
+test('what goes first when the search grows too large: a rune that is not needed, then the second Forgemark, then the last one', () => {
   const off = {prices: {[OMEN]: undefined}}, {E, C, size} = armour({runes: true, ...off}), bare = armour(off), full = E.solvePlan(C), said = plan => [plan.marksPerItem, !!plan.runesDropped]; assert.deepEqual(said(full), [2, false]);
-  const all = size({}), one = size({maxMarks: 1}), noRune = bare.size({maxMarks: 1}), nothing = bare.size({maxMarks: 0}); assert.ok(all > one && one > 3 * noRune && noRune > nothing);
-  // The mark is worth more than the runes: without them the armour costs the same, without a mark twice as much.
-  const at = maxStates => E.solvePlan(C, {maxStates}), a = at(one), b = at(one - 1), c = at(noRune - 1); assert.deepEqual([said(a), said(b), said(c)], [[1, false], [1, true], [0, true]]); near(a.expected, full.expected); near(b.expected, full.expected); assert.ok(c.expected > 2 * full.expected);
+  const all = size({}), one = size({maxMarks: 1}), two = bare.size({}), noRune = bare.size({maxMarks: 1}), nothing = bare.size({maxMarks: 0}); assert.ok(all > one && one > 2 * two && two > noRune && noRune > nothing);
+  // The mark is worth more than the runes: without them the armour costs the same, without a mark twice as much. (With one mark there is room for the runes at first. But two marks are worth more than one and the runes.)
+  const at = (maxStates, more) => E.solvePlan(C, {maxStates, ...more}), b = at(one), c = at(two - 1), d = at(noRune - 1); assert.deepEqual([said(at(all)), said(at(all - 1)), said(b), said(at(two)), said(c), said(at(noRune)), said(d), said(at(nothing))], [[2, false], [2, true], [2, true], [2, true], [1, true], [1, true], [0, true], [0, true]]); for (const plan of [b, c]) near(plan.expected, full.expected); assert.ok(d.expected > 2 * full.expected);
   assert.equal([...b.caveats].filter(x => /^Socketing a rune was not considered/.test(x)).length, 1); assert.equal(at(nothing - 1).reason, 'search-limited');
-  // With a limit of time the order is another one (the runes first, for that is quickest), and the answer the same where there is time.
-  for (const [maxStates, plan] of [[all, full], [one, a], [one - 1, b], [noRune - 1, c]]) { const timed = E.solvePlan(C, {maxStates, maxMs: 1e9}); assert.deepEqual(said(timed), said(plan), `${maxStates} items`); near(timed.expected, plan.expected); }
+  // The same with a limit of time that is far away.
+  for (const [maxStates, plan] of [[all, full], [all - 1, b], [two, b], [two - 1, c], [noRune - 1, d]]) { const timed = at(maxStates, {maxMs: 1e9}); assert.deepEqual(said(timed), said(plan), `${maxStates} items`); near(timed.expected, plan.expected); }
 });
 
-test('the time for one craft is shared: every further search gets a part of what is left, and the solving has some too', () => {
-  // A clock that moves on by one every time that somebody looks at it (the listing does after every 128 items).
-  const run = (maxMs, {E, C} = armour({runes: true, prices: {[OMEN]: undefined}})) => { const X = E.context, graph = X.solverGraph, solve = X.solverSolve, log = []; let t = 0; const now = () => t++;
-    X.solverGraph = (c, opts) => { const from = t, G = graph(c, opts); log.push({what: 'list', from, to: t, limited: G.limited, runes: (c.runeSteps || []).length, marks: G.marksPerItem, abyss: G.abyss}); return G; };
-    X.solverSolve = (G, p, opts) => { const from = t, S = solve(G, p, opts); log.push({what: 'solve', from, to: t, maxMs: opts.maxMs}); return S; };
-    const plan = E.solvePlan(C, {maxMs, now}); return {plan, log, end: t}; };
-  const whole = armour({runes: true, prices: {[OMEN]: undefined}}), best = whole.E.solvePlan(whole.C), looks = whole.E.solverGraph(whole.C).positions / 128; assert.ok(looks > 60);
-  // Not time enough to list everything: that used to be the end of it, with no plan. Now it has 45 in 100 for it, and then comes the search
-  // without the runes, with the same answer.
-  const {plan, log, end} = run(60), lists = log.filter(x => x.what === 'list'), first = log.find(x => x.what === 'solve'); assert.ok(plan.ok, plan.reason); near(plan.expected, best.expected); assert.deepEqual([plan.marksPerItem, plan.runesDropped, plan.converged], [1, true, true]);
-  assert.deepEqual(lists.map(x => [x.limited, x.runes, x.marks]), [['time', 2, 2], [false, 0, 1]]); assert.ok(lists[0].to - lists[0].from <= 0.45 * 60 + 3, JSON.stringify(lists)); assert.ok(first.maxMs >= 0.25 * 60, JSON.stringify(first)); assert.ok(end < 1.1 * 60, `${end} looks at the clock`);
-  // However little there is: no search gets more than is left but for the last one, which has three tenths of the whole; and what comes of
-  // it is a plan that ends, or none.
-  let plans = 0, none = 0; for (let maxMs = 4; maxMs <= 120; maxMs += 4) { const r = run(maxMs), l = r.log.filter(x => x.what === 'list'); l.forEach((x, i) => assert.ok(x.to - x.from <= Math.max(0.3 * maxMs, (i === l.length - 1 ? 1 : 0.45) * (maxMs - x.from)) + 3, `${maxMs}: ${JSON.stringify(l)}`)); if (r.plan.ok) { plans++; assert.ok(r.plan.solution.certain && r.plan.expected >= best.expected * (1 - 1e-9)); assert.ok(r.end <= 1.6 * maxMs + 12, `${maxMs}: ${r.end}`); } else { none++; assert.deepEqual([r.plan.reason, r.plan.detail], ['search-limited', 'time']); } }
-  assert.ok(plans > 15 && none > 0, `${plans} plans, ${none} without one`);
-  // Where the time ran out on a smaller search as well, the next one is the smallest: no mark and no Essence of the Abyss, though the one with
-  // the essence and no mark would come before it.
-  const ring = () => { const E = createEngine(), base = baseNamed(E, 'Ring'), tools = E.markToolsFor(base), of = (name, tier) => E.flatten(base.mods.find(m => m.name === name && !m.des && !m.essOnly && !m.blood), tier), des = base.mods.find(m => m.des && m.type === 'suffix'); setPrices(E, {...MARKETS.CHEAP_OMENS, [OMEN]: undefined, 'Essence of the Abyss': 5, [tools.plain]: 2, [tools.greater]: 2, [tools.perfect]: 10, [tools.upgrading]: 10}); return {E, C: Object.assign(E.planContext(base, [of('+# to maximum Life', 1)], [of('+# to maximum Mana', 8)], [E.flatten(des, 0)], 82, 'rare', 'finish', {leftovers: true, startPrice: 300, desChance: 0.4}), {league: 'challenge'})}; };
-  const short = run(60, ring()).log.filter(x => x.what === 'list'); assert.deepEqual(short.slice(0, 2).map(x => [x.limited, x.marks, x.abyss]), [['time', 2, true], ['time', 1, true]]); assert.deepEqual([short.length, short[2].marks, short[2].abyss], [3, 0, false]);
-  // And three tenths of the whole time are for the smallest, also when less than that is left: here the first search took 90 of 100.
-  { const {E, C} = armour({prices: {[OMEN]: undefined}}), X = E.context, graph = X.solverGraph; let t = 0; const asked = []; X.solverGraph = (c, opts) => { if (!t) { t = 90; return {limited: 'time', positions: 1, marksPerItem: 1, abyss: null}; } asked.push(opts.maxMs({marksPerItem: 0, abyss: null})); return graph(c, {...opts, maxMs: 0}); }; const plan = E.solvePlan(C, {maxMs: 100, now: () => t}); assert.deepEqual([plan.ok, plan.marksPerItem, asked], [true, 0, [30]]); }
+// The searches that a plan is made from, on a clock that moves on by one every time that somebody looks at it (the listing does after every 128 items).
+function watched({E, C}, options, size) {
+  const X = E.context, list = X.solverGraphWork, solve = X.solverSolveWork, log = []; let t = 0; if (size) X.solverSize = size;
+  X.solverGraphWork = function* (c, opts) { if (opts.count) return yield* list(c, opts); const from = t, G = yield* list(c, opts); log.push({what: 'list', from, to: t, limited: G.limited, runes: (c.runeSteps || []).length, marks: G.marksPerItem, abyss: G.abyss, items: G.positions}); return G; };
+  X.solverSolveWork = function* (G, p, opts) { const from = t, S = yield* solve(G, p, opts); log.push({what: 'solve', from, to: t, items: G.positions, expected: S.expected, begun: !!opts.from}); return S; };
+  const plan = E.solvePlan(C, {now: () => t++, ...options}); return {plan, log, lists: log.filter(x => x.what === 'list'), end: t};
+}
+
+test('the smallest search comes first, and no plan costs more than its plan: whatever the time, and also where a larger search does not get done', () => {
+  const off = {prices: {[OMEN]: undefined}}, make = () => armour({runes: true, ...off}), {E, C} = make(), best = E.solvePlan(C), least = watched(make(), {}).log.find(x => x.what === 'solve').expected; assert.ok(least > 2 * best.expected);
+  // No limit: the smallest, then everything at once. The second search begins with the plan of the first.
+  { const {lists, log, plan} = watched(make(), {}); assert.deepEqual(lists.map(x => [x.limited, x.runes, x.marks]), [[false, 0, 0], [false, 2, 2]]); assert.deepEqual(log.filter(x => x.what === 'solve').map(x => x.begun), [false, true]); near(plan.expected, best.expected); }
+  // A limit of time: whatever is begun after the smallest one is a search that its count and pace say there is time for, so nearly all of them get done. The more time, the more is in it.
+  const seen = new Set(), at = {}; let plans = 0, none = 0, given = 0; for (let maxMs = 4; maxMs <= 400; maxMs += maxMs < 60 ? 4 : 20) {
+    const {plan, lists, log, end} = watched(make(), {maxMs}); if (!plan.ok) { none++; assert.deepEqual([plan.reason, plan.detail], ['search-limited', 'time']); continue; } plans++;
+    assert.deepEqual([lists[0].runes, lists[0].marks], [0, 0], `${maxMs}`); assert.ok(plan.solution.certain && plan.expected <= log.find(x => x.what === 'solve').expected * (1 + 1e-9) && plan.expected >= best.expected * (1 - 1e-9), `${maxMs}: ${plan.expected}`); assert.ok(end <= 1.6 * maxMs + 14, `${maxMs}: ${end}`); given += lists.filter(x => x.limited).length; const what = `${plan.marksPerItem} ${!!plan.runesDropped}`; seen.add(what); at[maxMs] = what; }
+  assert.ok(plans > 20 && none > 0 && given <= 3, `${plans} plans, ${none} without one, ${given} given up`); assert.equal(at[400], '2 false'); assert.ok(seen.has('0 true') && seen.has('2 true'), [...seen].join());
+  // One that was thought to fit and does not (here every count says that there is next to nothing in a search): it costs its time, but the plan of the smallest stays.
+  let lost = 0, got = 0; for (let maxMs = 26; maxMs <= 90; maxMs += 4) { const {plan, lists, log} = watched(make(), {maxMs}, () => ({items: 3000, work: 1})), own = log.find(x => x.what === 'solve').expected, late = lists.slice(1).filter(x => x.limited); assert.ok(plan.ok && plan.expected <= own * (1 + 1e-9), `${maxMs}`); assert.ok(late.length <= 2 && late.every(x => x.limited === 'time')); if (late.length && late.length === lists.length - 1) { lost++; near(plan.expected, own); assert.deepEqual([plan.marksPerItem, plan.runesDropped], [0, true]); } else if (late.length) got++; }
+  assert.ok(lost > 0 && got > 0, `${lost} with nothing but the smallest, ${got} with another one after that`);
+  // And where the smallest itself is too large there is no plan. A small craft is searched with everything at once.
+  assert.deepEqual([E.solvePlan(C, {maxStates: 50}).reason, watched(make(), {maxMs: 3}).lists.length], ['search-limited', 1]); { const x = armour(off), few = watched(x, {}, () => ({items: 2000, work: 2000})); assert.deepEqual(few.lists.map(x => x.marks), [2]); }
 });
 
 test('the rounds after the first plan are quick, and it gets some of them when the time is over', () => {
@@ -80,6 +81,8 @@ test('the rounds after the first plan are quick, and it gets some of them when t
   // The first look at the clock is at the start, the second after the first plan, which took 1,000; every round after that takes 10.
   const clock = () => { let n = 0; return () => n++ === 0 ? 0 : 1000 + 10 * (n - 2); }, cut = E.solverSolve(G, null, {maxMs: 1, now: clock()}), more = E.solverSolve(G, null, {maxMs: 1, now: clock(), grace: 0.3}); assert.deepEqual([cut.rounds, cut.converged], [1, false]);
   assert.ok(cut.expected > 1.05 * best.expected, 'the first plan is a poor one'); assert.ok(more.rounds > 4 && more.converged); near(more.expected, best.expected);
+  // And as long as a round still makes the plan cheaper by a hundredth, it goes on for a while (more: so long in all), then not.
+  const longer = E.solverSolve(G, null, {maxMs: 1, now: clock(), more: 1e6}), little = E.solverSolve(G, null, {maxMs: 1, now: clock(), more: 1015}); assert.ok(longer.rounds > 3 && longer.expected < 1.1 * best.expected, `${longer.rounds} rounds, ${longer.expected} and ${best.expected}`); assert.ok(longer.rounds <= best.rounds); assert.deepEqual([little.rounds, little.converged], [3, false]); assert.ok(little.expected <= cut.expected && little.expected >= longer.expected);
   // So in a whole plan: time enough to list the items, and none left after the first plan, which takes 1,000 here.
   const X = E.context, first = X.solverFirstPlan; let t = 0; X.solverFirstPlan = (...a) => { t += 1000; return first(...a); }; try { const plan = E.solvePlan(C, {maxMs: 500, now: () => t, levels: false}); assert.ok(plan.converged); near(plan.expected, best.expected); } finally { X.solverFirstPlan = first; }
 });

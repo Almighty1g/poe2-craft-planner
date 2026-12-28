@@ -46,10 +46,10 @@ test('the data holds the modifiers that only an essence or alloy gives, each wit
     m.ess.forEach(e => { names.add(e.n); assert.ok(Number.isInteger(e.ti) && m.tiers[e.ti].ilvl === e.lvl, `${base.name}: ${e.n} gives a tier the data has`); });
     perBase[base.name] = (perBase[base.name] || 0) + 1;
   }
-  // 19 Perfect Essences, 13 Alloys, five Corrupted Essences (Essence of Hysteria gives ordinary modifiers), and the
-  // few lower essences whose modifier does not roll either.
+  // 18 Perfect Essences (what the one of Sorcery gives rolls as well: tests/one-entry.test.cjs), 13 Alloys, five Corrupted Essences (Essence
+  // of Hysteria gives ordinary modifiers), and the few lower essences whose modifier does not roll either.
   const list = [...names];
-  assert.equal(list.filter(n => n.startsWith('Perfect Essence of ')).length, 19);
+  assert.equal(list.filter(n => n.startsWith('Perfect Essence of ')).length, 18); assert.ok(!names.has('Perfect Essence of Sorcery'));
   assert.equal(list.filter(n => n.endsWith(' Alloy')).length, 13);
   for (const n of ['Essence of Delirium', 'Essence of Horror', 'Essence of Insanity', 'Essence of the Abyss', BREACH]) assert.ok(names.has(n), n);
   // Everything that works on a Rare item is marked so; an alloy is never a Magic-item essence.

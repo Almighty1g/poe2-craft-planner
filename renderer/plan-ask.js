@@ -8,7 +8,7 @@ const askRunes=runes=>pvJoin(runes.map(r=>AUGMENT_RUNES[r])), askSaid=t=>`“${t
 // Two item levels are the same to a plan when no modifier of the base, no orb, mark or bone starts or stops at a level in between. (So a
 // plan for level 82 is good for all that are higher.)
 function askSameLevel(base,a,b){
-  const marks=Object.values(MARK_GRADES), bones=Object.values(CLIENT_FACTS.bones), first=[...base.mods.flatMap(m=>m.tiers.map(t=>t.ilvl)),...Object.values(ORB_MIN_LVL),...marks.map(g=>g.minLvl),...bones.map(b=>b.minModLevel)];
+  const marks=Object.values(MARK_GRADES), bones=Object.values(CLIENT_FACTS.bones), first=[...base.mods.flatMap(m=>[...m.tiers.map(t=>t.ilvl),...(m.ess||[]).map(e=>e.lvl)]),...Object.values(ORB_MIN_LVL),...marks.map(g=>g.minLvl),...bones.map(b=>b.minModLevel)];
   const last=[...marks.map(g=>g.maxItemLvl),...bones.map(b=>b.maxItemLevel)].filter(l=>l!=null); return !first.concat(last.map(l=>l+1)).some(l=>l>Math.min(a,b) && l<=Math.max(a,b));
 }
 // ---------- what the text can mean for this plan ----------
@@ -115,7 +115,7 @@ function askTold(base,{entry,options},about){
   const [o]=options, open=options.length>1; if(o.unrevealed) return `an unrevealed desecrated ${entry.side||"mod"}${open||o.outside||about.conditional?"":", from this plan's bone"}`;
   if(o.unknown) return `${askPlain(entry)} (${[o.side,o.fractured?"fractured":"",o.crafted?"crafted":"",o.desecrated?"desecrated":"","not known to the planner"].filter(Boolean).join(", ")})`;
   if(!o.id) return `${entry.text}${open?"":o.name?` on ${o.name}`:o.other?" on another mod":""}`;
-  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des||o.des?"desecrated":"",open||base.jewel?"":`level ${t.ilvl}`,
+  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des||o.des?"desecrated":"",open||base.jewel?"":`level ${tierLevel(m,o.ti,o.crafted)}`,
     o.old&&!open?`the numbers from before patch 1.0.1; a Divine Orb brings ${(ranges=>ranges.length===1?ranges[0]:t.val)(t.val.match(/[\d.]+(?:–[\d.]+)?/g)||[])}`:"",o.other?"the game shows other numbers than the planner has":""].filter(Boolean).join(", ");
   return askPlain(entry)+(more&&` (${more})`);
 }

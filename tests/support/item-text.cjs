@@ -20,7 +20,9 @@ function modText(base, m, R, quality) {
   const Side = cap(m.type), brace = (kind, name, rest = '') => `{ ${kind}${Side} Modifier "${name}"${rest} }`;
   if (m.unrevealed) return R() < 0.5 ? [brace('Desecrated ', ''), `Desecrated ${Side}`] : [`Desecrated ${Side}`];
   // (A Bloodmark: the name that the client's table gives the mark of its vial, "Bloodmarked by Rithva". No copied item with one has been seen.)
-  if (m.mark) return [brace('', ''), m.mark === 'blood' ? `Bloodmarked by ${m.vial.replace(/^Bloodvial of /, '')}` : `${m.mark === 'plain' ? '' : cap(m.mark) + ' '}Forgemark`];
+  if (m.mark === 'blood') return [brace('Fractured ', '', ' (Tier: 1)'), `Bloodmarked by ${m.vial.replace(/^Bloodvial of /, '')} — Unscalable Value`];
+  // (A mark in place of a modifier reads as in REAL.maul. How one reads that keeps its modifier, an Upgrading one, nobody has shown.)
+  if (m.mark) return m.keeps || m.mark === 'upgrading' ? [brace('', ''), 'Upgrading Forgemark'] : [brace('Fractured ', '', ' (Tier: 1)'), `${m.mark === 'plain' ? '' : cap(m.mark) + ' '}Forgemark — Unscalable Value`];
   // One that the planner does not know (unknownMod): the line it was read from, with what the game's text says of it.
   if (m.unknown && /^unknown:/.test(m.id)) return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (m.des ? 'Desecrated ' : ''), 'of Blood', ' (Tier: 1)'), m.name];
   const {ti} = m, raw = base.mods.find(x => x.id === m.id && x.type === m.type), own = lines(raw.tiers[ti].val, R); if (R() < 0.5) own.reverse();

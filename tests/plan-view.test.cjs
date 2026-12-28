@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {MARKETS} = require('./support/markets.cjs');
-const {read, html, cut, text, plain, page, inPage, answer, CRAFTS} = require('./support/page-kit.cjs');
+const {read, html, cut, text, plain, page, inPage, answer, CRAFTS, priced, baseNamed, modNamed, craft, lowest} = require('./support/page-kit.cjs');
 function ring(E, basePrice) {
   const b = E.BASES['1'], pick = id => E.flatten(b.mods.find(m => m.id === id), 2);
   setPrices(E, MARKETS.LIVE_LIKE); E.PRICES.basePrice = basePrice;
@@ -23,7 +23,8 @@ test('misses that call for the same step become one card, and nothing reachable 
 });
 test('the plan leads with its cost and its check, and asks for a base price only when there is none', () => {
   const E = page(), V = E.context.V, view = E.solverForPage(ring(E, 5)), shown = text(V.planViewHTML(view, {basePrice: 5}));
-  assert.match(shown, /^Cheapest plan for this craft 8\d ex average cost, start to finish/);
+  // (Some tools have no price in this market: they are named at once, and the plan is the cheapest with the others.)
+  assert.ok(view.plan.provenCheapest && view.plan.leftOut.length); assert.match(shown, /^Cheapest plan with the tools that have a price 8\d ex average cost, start to finish \(first base not counted\) Skipped because there's no price: /);
   assert.match(shown, /Checked by playing it 300 times: \d+ ex on average, give or take \d/);
   assert.doesNotMatch(shown, /Tip:/);
   // Where the plan can be asked, the box for the item comes first, and it is for what no card fits, too.
@@ -64,45 +65,12 @@ test('the plan sockets a rune by itself: the old boxes are gone, and what is lef
   assert.equal(html.match(/\{\.\.\.runeOptions\([^\n]*\),\.\.\.goal[,}]/g).length, 2);
   assert.match(html, /canSocket:canSocketAugment\(b\),essencesBelowLevel:essences,jewel:!!b\.jewel,/);
 });
-test('a rune is tried by default, and trying it never costs the player a plan', () => {
-  const E = page(), own = E.solverForPage, C = Object.assign(ring(E, 5), {runes: true}), calls = []; let withRunes = null;
-  E.context.solverForPage = (c, options) => { calls.push([c.runes, options && options.maxMs, options && options.trials]); return c.runes === true && withRunes ? withRunes : own(c, options); };
-  const V = E.context.V, bare = own(ring(E, 5)).plan.expected, solve = (c, options) => { calls.length = 0; return V.planForPage(c, options); };
-  // Not allowed, or no limit of time: one search, as before.
-  solve(ring(E, 5), {maxMs: 4000}); assert.deepEqual(plain(calls), [[null, 4000, null]]); solve(C, {maxMs: 0}); assert.deepEqual(plain(calls), [[true, 0, null]]);
-  // First without a rune, then with one; the cheaper plan is taken.
-  withRunes = {plan: {ok: true, expected: bare / 2, steps: []}}; assert.equal(solve(C).plan.expected, bare / 2); assert.deepEqual([calls[0][0], calls[0][2], calls[1][0]], [null, 0, true]); 
-  // Each has six seconds. Of a longer search the one with the runes gets what is left, and six seconds at least.
-  { const x = page(), asked = []; let now = 0, took = 0; x.context.Date = {now: () => now}; x.context.solverForPage = (c, options) => { asked.push([c.runes, options.maxMs]); now += took; return {plan: {ok: false}}; };
-    const budget = (ms, options) => { asked.length = 0; now = 0; took = ms; x.context.V.planForPage(Object.assign(ring(x, 5), {runes: true}), options); return plain(asked.map(a => a[1])); };
-    assert.deepEqual(budget(5800), [null, 6000]); assert.deepEqual(budget(20000, {maxMs: 60000}), [60000, 40000]); assert.deepEqual(budget(59000, {maxMs: 60000}), [60000, 6000]); assert.deepEqual(budget(3900, {maxMs: 4000}), [4000, 4000]); }
-  for (const worse of [{ok: true, expected: bare * 2, steps: []}, {ok: false, reason: 'search-limited', detail: 'time'}]) {
-    withRunes = {plan: worse}; const got = solve(C); assert.equal(got.plan.expected, bare); assert.deepEqual([got.plan.runesLate, got.plan.provenCheapest], [true, false]); assert.equal(got.sim.completed, 300); assert.equal(got.check.verdict !== 'differs', true);
-    const shown = text(V.planViewHTML(got, {basePrice: 5})); assert.match(shown, /^Best plan found for this craft/); assert.match(shown, /cheaper plan may exist\. A rune wasn't tried to the end, because that takes more time or room than the search had\./);
-  }
-  // A lower limit is one for plans without a rune then: it is not stated, in none of the engine's sentences either.
-  const x = CRAFTS['Omen of Whittling on several mods'](), W = x.E.context.V, omen = () => { const {solution, ...plan} = x.E.solvePlan(x.C, {trials: 0}); return plan; }, number = c => /below [\d,.]+ ex/.test(c), about = p => p.caveats.filter(number), one = omen(); assert.ok(one.whittling.atBest > 0 && about(one).length === 1, one.caveats.join('\n'));
-  const late = W.planCheaper({plan: one}, null).plan; assert.equal(late.whittling.atBest, null); assert.equal(about(late).length, 0); assert.match(late.caveats.join('\n'), /With Omen of Whittling a cheaper plan than this one may exist: the planner goes by/); assert.doesNotMatch(text(W.planViewHTML({plan: late, sim: null, check: null}, {startPrice: 400, finish: true})), /below [\d,.]+ ex/);
-  const cut = x.E.solvePlan(x.C, {trials: 0, maxStates: 1500}); assert.equal(about(cut).length, 1); assert.ok(cut.whittling.linesOf); assert.equal(about(W.planCheaper({plan: cut}, null).plan).length, 0);
-  // (Those are two of the engine's sentences with such a limit. All of them say it in the words that planCheaper takes out.)
-  const said = read('craft-solver.js').match(/[^`]*\$\{least\}[^`]*/g); assert.ok(said.length >= 4); for (const words of said) assert.match(words, /^, but (?:none|not) below \$\{least\}$/); assert.match(read('craft-solver.js'), /least=[^,]*\?`\$\{costDisp\(whittling\.atBest\)\} by the planner's averages`:null/);
-  // Which one is taken: the cheaper; at the same cost the one that had the runes; and the one that is there.
-  const view = (ok, expected, name) => ({name, plan: {ok, expected, caveats: []}}), took = (a, b) => (V.planCheaper(a, b) || {}).name; assert.deepEqual([took(view(true, 5, 'bare'), view(true, 4, 'full')), took(view(true, 5, 'bare'), view(true, 5, 'full')), took(view(true, 5, 'bare'), view(true, 5.00001, 'full')), took(view(true, 5, 'bare'), view(true, 5.01, 'full')), took(view(true, 5, 'bare'), view(false, 0, 'full')), took(view(true, 5, 'bare'), null), took(view(false, 0, 'bare'), view(true, 9, 'full')), took(view(false, 0, 'bare'), view(false, 0, 'full')), took(null, view(true, 9, 'full')), took(view(false, 0, 'bare'), null), took(null, null)], ['full', 'full', 'full', 'bare', 'bare', 'bare', 'full', 'full', 'full', 'bare', undefined]);
-  // Without a rune there is no plan at all: what the search with one says stands.
-  E.context.solverForPage = c => ({plan: {ok: false, detail: c.runes === true ? 'with' : 'without'}}); assert.equal(solve(C).plan.detail, 'with');
-});
-test('a longer search that had to leave something out looks at the craft without Forgemarks as well, where there is time', () => {
-  const E = page(), V = E.context.V, bare = ring(E, 5), runes = Object.assign(ring(E, 5), {runes: true}), real = E.solvePlan(ring(E, 5)), asked = [], omen = more => ({searched: true, atBest: null, lines: 1, ...more}); let now = 0, found, took, second; E.context.Date = {now: () => now};
-  E.context.solverForPage = c => { now += took; return {plan: found(c)}; }; E.context.solvePlan = (c, options) => { asked.push([c.runes, plain(options)]); return second; };
-  const plan = (expected, more) => ({...real, expected, marksPerItem: 1, whittling: null, ...more}), run = (C, make, ms, two, options) => { asked.length = 0; now = 0; found = make; took = ms; second = two; return V.planForPage(C, options); }, minute = {maxMs: 60000, trials: 40};
-  // Two searches of 15 seconds: half a minute is left. The cheaper plan is taken, and played out like any other.
-  let got = run(runes, c => plan(50, c.runes ? {runesDropped: true} : {}), 15000, plan(30, {marksPerItem: 0}), minute); assert.deepEqual(asked, [[true, {maxMs: 30000, maxMarks: 0}]]); assert.equal(got.plan.expected, 30); assert.equal(got.sim.completed, 40); assert.ok(got.check && got.html);
-  for (const other of [plan(60), {ok: false, reason: 'search-limited', detail: 'time'}]) { got = run(runes, c => plan(50, c.runes ? {runesDropped: true} : {}), 15000, other, minute); assert.equal(asked.length, 1); assert.equal(got.plan.expected, 50); }
-  const solve = E.context.solvePlan; E.context.solvePlan = () => { throw Error('x'); }; assert.equal(run(runes, c => plan(50, c.runes ? {runesDropped: true} : {}), 15000, null, minute).plan.expected, 50, 'a plan is not lost to a look at another'); E.context.solvePlan = solve;
-  // Whatever it was that had no room beside the Forgemark, and also for a craft that takes no rune.
-  for (const [C, make] of [[bare, () => plan(50, {whittling: omen({linesOf: 5})})], [bare, () => plan(50, {whittling: omen({searched: false, tooLarge: true})})], [runes, c => plan(c.runes ? 70 : 50)]]) { assert.equal(run(C, make, 10000, plan(30), minute).plan.expected, 30); assert.equal(asked.length, 1); }
-  // Not where nothing was left out, or no Forgemark is in it; not with less than a quarter of the time; and never in the search of six seconds.
-  for (const [C, make, ms, options] of [[bare, () => plan(50), 10000, minute], [bare, () => plan(50, {whittling: omen()}), 10000, minute], [bare, () => plan(50, {marksPerItem: 0, whittling: omen({linesOf: 5})}), 10000, minute], [bare, () => plan(50, {marksPerItem: null, whittling: omen({linesOf: 5})}), 10000, minute], [bare, () => plan(50, {whittling: omen({linesOf: 5})}), 46000, minute], [bare, () => plan(50, {whittling: omen({linesOf: 5})}), 10, undefined], [bare, () => ({ok: false, reason: 'search-limited', detail: 'time'}), 10000, minute]]) { run(C, make, ms, plan(30), options); assert.equal(asked.length, 0); }
+test('a rune is tried by default, in one search with everything else, and trying it never makes the plan dearer', () => {
+  // Body armour has two sockets. With the runes allowed there are several times as many items: the smallest search comes first, and what it found stands whatever becomes of the other.
+  const make = (more, limit) => { const x = priced({'Exalted Orb': 1, 'Chaos Orb': 5, "Serle's Triumph": 60, "Astrid's Creativity": 60, "Artificer's Orb": 1, 'Scarlet Hide': 2, 'Incurable Hide': 5}), vest = baseNamed(x, 'Body Armour (DEX)'), C = craft(x, vest, {want: [lowest(x, modNamed(vest, '+# to maximum Life'))], basePrice: 5, leftovers: true, ...more}), calls = [], solve = x.context.solvePlanWork; x.context.solvePlanWork = function* (c, o) { calls.push(!!c.runes); return yield* solve(c, o); }; return {...x.context.V.planForPage(C, {trials: 0, ...limit}), calls}; };
+  const without = make({}), all = make({runeSteps: true}); assert.deepEqual([without.calls, all.calls], [[false], [true]]); assert.ok(all.plan.ok && all.plan.expected <= without.plan.expected * (1 + 1e-9)); assert.equal(all.plan.runesDropped, undefined);
+  // No room for them: the plan without, and it says what is missing.
+  const little = make({runeSteps: true}, {maxStates: without.plan.positions}); assert.equal(little.plan.runesDropped, true); assert.ok(Math.abs(little.plan.expected - without.plan.expected) < 1e-9 * without.plan.expected); assert.match(text(page().context.V.planViewHTML(little, {basePrice: 5})), /^Best plan found for this craft .*The search had no room for runes\./);
 });
 test('copied steps are the cards of the plan, as plain text', () => {
   const E = page(), V = E.context.V, {plan} = E.solverForPage(ring(E, 5)), copied = V.planText(plan, 'Craft: Ring');
@@ -125,55 +93,59 @@ test('both goal settings and the must-have marks are saved and loaded, and older
   assert.equal(html.match(/input\[type=checkbox\]:checked"\)/g), null);
 });
 test('the craft is worked out in a worker, which stays to be asked, and on the page itself when a worker cannot run', async () => {
-  const E = page(), C = ring(E, 5), code = cut('// Works the order out in a background worker', '// UI runs the same search');
-  const vm = require('node:vm'), run = (Worker, ctx, signal, options) => { Object.assign(E.context, {Worker}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', E.context); return E.context.solveCraft(ctx, signal, options); };
+  const E = page(), C = ring(E, 5), code = cut('// Works the order out in a background worker', '// One search, shown when it is done.');
+  const vm = require('node:vm'), run = (Worker, ctx, signal, told) => { Object.assign(E.context, {Worker, setTimeout}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', E.context); return E.context.solveCraft(ctx, signal, told); };
   const recipe = {base: '1', rest: [82, C.start, C.targets, [], 'custom', {basePrice: 5}]};
-  let sent, ended = 0, found = true;
-  class Good { postMessage(m) { if (!m.ask) sent = m; setTimeout(() => this.onmessage({data: !m.ask ? {id: 1, solved: {plan: {ok: found, expected: 1}}} : m.ask[0] === 'bad' ? {id: m.id, error: 'x'} : {id: m.id, answers: m.ask.map(x => `for ${x}`)}}), m.ask && m.ask.length > 1 ? 5 : 0); } terminate() { ended++; } }
-  const first = await run(Good, Object.assign(C, {recipe})); assert.equal(first.plan.expected, 1); assert.equal(ended, 0, 'it stays');
+  let sent, ended = 0, found = true, stops = 0;
+  class Good { postMessage(m) { if (m.stop) { stops++; return; } if (!m.ask) { sent = m; setTimeout(() => this.onmessage({data: {id: 1, word: {what: 'list', done: 7}}}), 0); } setTimeout(() => this.onmessage({data: !m.ask ? {id: 1, solved: {plan: {ok: found, expected: 1}}} : m.ask[0] === 'bad' ? {id: m.id, error: 'x'} : {id: m.id, answers: m.ask.map(x => `for ${x}`)}}), m.ask && m.ask.length > 1 ? 5 : 1); } terminate() { ended++; } }
+  const words = [], first = await run(Good, Object.assign(C, {recipe}), undefined, w => words.push(w.done)).answer; assert.equal(first.plan.expected, 1); assert.equal(ended, 0, 'it stays'); assert.deepEqual(words, [7], 'how far it is goes to the page');
   // Each question gets its own answer, whichever comes first.
   assert.deepEqual(plain(await Promise.all([first.ask(['a', 'b']), first.ask(['c'])])), [['for a', 'for b'], ['for c']]); await assert.rejects(first.ask(['bad'])); first.close(); assert.equal(ended, 1);
-  found = false; assert.equal((await run(Good, C)).plan.ok, false); assert.equal(ended, 2, 'without a plan there is nothing to ask'); found = true; ended = 1;
-  assert.equal(sent.args.base, '1'); assert.equal(sent.league, 'challenge'); assert.equal(sent.prices.basePrice, 5); assert.ok(sent.prices.byName['Regal Orb'] > 0);
-  // More time for a longer search goes along; only an answer from the worker may offer one, since on the page it would block.
-  assert.equal(sent.options, undefined); assert.equal((await run(Good, C, undefined, {maxMs: 60000})).aside, true); assert.equal(sent.options.maxMs, 60000);
-  // Failing to start, failing to load and answering with an error all give the page's own answer.
+  found = false; assert.equal((await run(Good, C).answer).plan.ok, false); assert.equal(ended, 2, 'without a plan there is nothing to ask'); found = true; ended = 1;
+  assert.equal(sent.args.base, '1'); assert.equal(sent.league, 'challenge'); assert.equal(sent.prices.basePrice, 5); assert.ok(sent.prices.byName['Regal Orb'] > 0); assert.equal(sent.options, undefined, 'no limit of time goes along');
+  // Told to stop, the worker is, and its answer is waited for.
+  { const s = run(Good, C); s.stop(); assert.equal(stops, 1); assert.equal((await s.answer).plan.expected, 1); }
+  // What the plan costs when it is played on comes later, once.
+  { let worker; class Checks extends Good { constructor() { super(); worker = this; } } const got = await run(Checks, C).answer; worker.onmessage({data: {id: 1, checked: {tries: 5, cost: 2}}}); assert.deepEqual(plain(await got.checked), {tries: 5, cost: 2}); }
+  // Failing to start, failing to load and answering with an error all give the page's own answer, a slice at a time.
   class NoStart { constructor() { throw Error('blocked'); } }
   class NoLoad { postMessage() { setTimeout(() => this.onerror({}), 0); } terminate() {} }
   class Broken { postMessage() { setTimeout(() => this.onmessage({data: {id: 1, error: 'x'}}), 0); } terminate() {} }
-  for (const W of [undefined, NoStart, NoLoad, Broken]) { const own = await run(W, C); assert.ok(own.plan.expected > 50); assert.equal(own.aside, undefined); assert.equal(own.plan.solution, undefined); assert.match((await own.ask([{rarity: 'normal', runes: [], mods: []}]))[0].step, /^\S.*Orb of Transmutation/); }
-  // The page's own answer has what only the full table of positions shows, too (steps[].unlike).
-  const x = CRAFTS['Omen of Whittling on several mods'](); Object.assign(x.E.context, {Worker: undefined}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', x.E.context);
-  assert.ok((await x.E.context.solveCraft(x.C, undefined, {maxMs: 0, simMs: 0, trials: 0})).plan.steps.some(s => s.unlike));
+  for (const W of [undefined, NoStart, NoLoad, Broken]) { const own = await run(W, C).answer; assert.ok(own.plan.expected > 50); assert.equal(own.plan.solution, undefined); assert.match((await own.ask([{rarity: 'normal', runes: [], mods: []}]))[0].step, /^\S.*Orb of Transmutation/); own.close(); }
+  // The page's own answer has what only the full table of positions shows, too (steps[].unlike). And it can be stopped as well.
+  const x = CRAFTS['Omen of Whittling on several mods'](); Object.assign(x.E.context, {Worker: undefined, setTimeout}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', x.E.context);
+  const whole = await x.E.context.solveCraft(x.C).answer; whole.close(); assert.ok(whole.plan.steps.some(s => s.unlike)); { const s = x.E.context.solveCraft(x.C); s.stop(); const {plan} = await s.answer; assert.ok(plan.stopped || plan.reason === 'stopped'); }
   const stop = new AbortController(); class Slow { postMessage() {} terminate() { ended++; } }
-  const waiting = run(Slow, C, stop.signal); stop.abort(); assert.equal(await waiting, null); assert.equal(ended, 2);
+  ended = 0; const waiting = run(Slow, C, stop.signal).answer; stop.abort(); assert.equal(await waiting, null); assert.equal(ended, 1);
   // A worker that breaks later on: what was asked is told so.
-  let live; class Later extends Good { constructor() { super(); live = this; } postMessage(m) { if (m.ask) setTimeout(() => this.onerror({}), 0); else super.postMessage(m); } } await assert.rejects((await run(Later, C)).ask(['a']), /the plan is gone/); assert.ok(live);
+  let live; class Later extends Good { constructor() { super(); live = this; } postMessage(m) { if (m.ask) setTimeout(() => this.onerror({}), 0); else super.postMessage(m); } } await assert.rejects((await run(Later, C).answer).ask(['a']), /the plan is gone/); assert.ok(live);
 });
-test('the worker loads the engine files in page order and gives the same answer', () => {
+test('the worker loads the engine files in page order, gives the same answer, checks it on and can be stopped', async () => {
   const vm = require('node:vm'), files = [], out = []; const box = vm.createContext({setTimeout, clearTimeout, console, postMessage: m => out.push(m)});
   box.importScripts = (...names) => { files.push(...names); vm.runInContext(names.map(read).join('\n') + '\nglobalThis.PRICES=PRICES;', box); };
-  vm.runInContext(read('solve-worker.js'), box);
+  vm.runInContext(read('solve-worker.js'), box); const until = async test => { for (let k = 0; k < 6000; k++) { const m = out.find(test); if (m) return m; await new Promise(done => setTimeout(done, 5)); } throw Error('the worker says nothing'); }, sent = async data => { out.length = 0; box.onmessage({data}); return until(m => m.id === data.id && (m.solved || m.error)); };
   const order = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   assert.deepEqual(files, order.filter(f => files.includes(f)));
   const E = page(), C = ring(E, 5), {loaded, byName, meta, rates, display, league, ts, basePrice} = E.PRICES, same = E.solverForPage(C);
-  box.onmessage({data: {id: 7, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}]}, league: 'challenge', prices: plain({loaded, byName, meta, rates, display, league, ts, basePrice})}});
-  assert.equal(out[0].id, 7); assert.equal(out[0].error, undefined); assert.equal(out[0].solved.plan.expected, same.plan.expected); assert.equal(out[0].solved.sim.mean, same.sim.mean);
-  assert.equal(out[0].solved.plan.solution, undefined); structuredClone(out[0].solved);
+  const first = {args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}]}, league: 'challenge', prices: plain({loaded, byName, meta, rates, display, league, ts, basePrice})}, got = await sent({id: 7, ...first});
+  assert.equal(got.error, undefined); assert.equal(got.solved.plan.expected, same.plan.expected); assert.equal(got.solved.sim.mean, same.sim.mean); assert.equal(got.solved.plan.solution, undefined); structuredClone(got.solved);
+  // Then it plays the plan on, to check its cost: that comes once, and holds here to a part in 500.
+  const {checked} = await until(m => m.checked); assert.ok(checked.cost === null && checked.margin < 0.002 && checked.tries >= 150, JSON.stringify(checked));
   // It keeps the plan, and says what that does with single items: the same as on the page.
   const V = E.context.V, kept = V.planKeep(same.plan), items = [{rarity: 'normal', runes: [], mods: []}, {rarity: 'magic', runes: [], mods: [{id: C.targets[0].id, side: C.targets[0].type, ti: 0}]}, {rarity: 'magic', runes: [], mods: [{id: C.targets[0].id, side: C.targets[0].type, ti: 0}, {id: C.targets[0].id, side: C.targets[0].type, ti: 0}]}];
   box.onmessage({data: {id: 11, ask: items}}); const said = out.pop(); assert.equal(said.id, 11); structuredClone(said.answers); assert.deepEqual(plain(said.answers), plain(items.map(x => V.planStepFor(kept, x)))); assert.match(said.answers[0].step, /Orb of Transmutation/); assert.equal(said.answers[2].outside, 'illegal');
   // A desecrated target is not in the number, and the worker has to say so like the page does.
   const des = E.flatten(E.BASES['1'].mods.find(m => m.des), 0);
-  box.onmessage({data: {id: 9, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}], desTargets: [des], plan: {targets: [...C.targets, des]}}, league: 'challenge', prices: {}}});
-  assert.equal(out[1].solved.plan.conditional, true);
-  box.onmessage({data: {id: 8, args: {base: 'nope', rest: []}, prices: {}}}); assert.ok(out[2].error);
+  assert.equal((await sent({id: 9, args: {base: '1', rest: [82, C.start, C.targets, [], 'custom', {}], desTargets: [des], plan: {targets: [...C.targets, des]}}, league: 'challenge', prices: {}})).solved.plan.conditional, true);
+  assert.ok((await sent({id: 8, args: {base: 'nope', rest: []}, prices: {}})).error);
   // Its plan makes the same cards as one that was worked out on the page. What they need of the plan's own tables comes along: at which mod
   // levels an item takes another step (steps[].unlike), and which mod in the way is one that has its name on the card already (blockers[].named).
-  const limits = {maxMs: 0, simMs: 0, trials: 0}; for (const [name, has] of [['Omen of Whittling on several mods', s => s.unlike], ['a mod to remove that is in the way', s => s.position.blockers.some(b => b.named)]]) {
+  for (const [name, has] of [['Omen of Whittling on several mods', s => s.unlike], ['a mod to remove that is in the way', s => s.position.blockers.some(b => b.named)]]) {
     const {E: F, C: D, startPrice} = CRAFTS[name](), base = Object.keys(F.BASES).find(k => F.BASES[k] === D.base), W = F.context.V, own = answer(F, D, 0).plan, cards = plan => plain(W.planCards(plan).map(c => [W.pvItem(c), c.extras, c.step, c.toGo]));
-    box.onmessage({data: {id: 10, args: {base, rest: [D.itemLvl, D.start, D.targets, [], 'finish', {leftovers: true, startPrice}], plan: D.plan}, league: 'challenge', prices: {...plain({...F.PRICES}), basePrice: null}, options: limits}});
-    const aside = structuredClone(out.pop().solved.plan); assert.equal(aside.expected, own.expected); assert.ok(aside.steps.some(s => !s.position.dead && has(s)), name); assert.deepEqual(plain(aside.steps.map(s => s.unlike || null)), plain(own.steps.map(s => s.unlike || null))); assert.deepEqual(cards(aside), cards(own), name);
+    const data = {id: 10, args: {base, rest: [D.itemLvl, D.start, D.targets, [], 'finish', {leftovers: true, startPrice}], plan: D.plan}, league: 'challenge', prices: {...plain({...F.PRICES}), basePrice: null}, options: {trials: 0}};
+    const aside = structuredClone((await sent(data)).solved.plan); assert.equal(aside.expected, own.expected); assert.ok(aside.steps.some(s => !s.position.dead && has(s)), name); assert.deepEqual(plain(aside.steps.map(s => s.unlike || null)), plain(own.steps.map(s => s.unlike || null))); assert.deepEqual(cards(aside), cards(own), name);
+    // While it searches it says how far it is, and it hears when it is told to stop.
+    if (has({unlike: true, position: {blockers: []}})) { out.length = 0; box.onmessage({data: {...data, id: 12}}); const word = await until(m => m.word); assert.equal(word.id, 12); assert.doesNotMatch(V.planWord(word.word), /undefined/); box.onmessage({data: {stop: true}}); const {solved} = await until(m => m.solved && m.id === 12); assert.ok(solved.plan.stopped || solved.plan.reason === 'stopped' || solved.plan.expected === own.expected); }
   }
 });
 

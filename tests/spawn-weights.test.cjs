@@ -26,7 +26,7 @@ test('every modifier tier that can roll has a spawn weight above zero on its bas
     }
     for (const t of m.tiers) { assert.ok(Number.isFinite(t.weight) && t.weight > 0, `${base.name}: ${m.name} ${t.t} has weight ${t.weight}`); tiers++; }
   }
-  assert.equal(bloodforged, 257, '70 modifiers on 56 bases'); assert.ok(tiers > 10000, `${tiers} tiers checked`); assert.equal(essenceOnly, 651, '639 of essences and alloys (40 of them from the client\'s table: Essence of Hysteria on six gloves, nine on Grasping Mail, and the two essences of patch 1.0.1 on 12 wands and staves and 13 martial weapons), 12 of Liquid Emotions');
+  assert.equal(bloodforged, 257, '70 modifiers on 56 bases'); assert.ok(tiers > 10000, `${tiers} tiers checked`); assert.equal(essenceOnly, 625, '613 of essences and alloys (26 more roll as well and are one entry with the roll; 40 of them from the client\'s table: Essence of Hysteria on six gloves, nine on Grasping Mail, and the two essences of patch 1.0.1 on 12 wands and staves and 13 martial weapons), 12 of Liquid Emotions');
 });
 
 test('the two-hand mace offers "increased Critical Hit Chance" and no flat critical chance suffix', () => {

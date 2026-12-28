@@ -12,7 +12,7 @@
 // 8. A base where one group holds most of the weight.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {createEngine, planItem, prng, pick, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, ringCraft, GUARD, agrees, MACE, maceCraft, stepsOf} = require('./support/solver-kit.cjs');
+const {flatOf, createEngine, planItem, prng, pick, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, ringCraft, GUARD, agrees, MACE, maceCraft, stepsOf} = require('./support/solver-kit.cjs');
 
 // ---------- 1. the acceptance example ----------
 
@@ -440,7 +440,7 @@ test('the page works the order out after the tested strategies and shows its blo
   const E = createEngine({extra: view + html.slice(a, b) + '\nglobalThis.PAGE={planWithSim,state:()=>({AUTOSIM,SOLVED})};'});
   market(E, 'BUILTIN_LIKE');
   const shown = [], out = {style: {}, innerHTML: ''};
-  Object.assign(E.context, {out, $: () => null, setTimeout, AbortController,
+  Object.assign(E.context, {out, $: () => null, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
     renderPlan: steps => { const s = E.context.PAGE.state(); shown.push({strategy: !!s.AUTOSIM, solved: s.SOLVED, steps}); }});
   await E.context.PAGE.planWithSim(ringCraft(E, {basePrice: 5}));
   assert.equal(shown.length, 1); assert.equal(shown[0].strategy, true);
@@ -550,6 +550,35 @@ test('the exact cost of a plan satisfies its own equations, whichever way the ro
     assert.ok(apart < 1e-8, `the three stores differ by ${apart}`);
     assert.ok(Math.abs(full[G.start] - S.expected) <= 1e-9 * S.expected);
   }
+});
+
+test('the costs of a plan group by group are those of all equations at once: groups of one, of a few and of thousands that lead back to each other, some hardly ever left, some never', () => {
+  const E = createEngine(), X = E.context, R = prng(2700 + SHIFT), sizes = {one: 0, few: 0, many: 0, large: 0}; let never = 0, rare = 0, looked = 0;
+  for (let t = 0; t < 60; t++) {
+    // A row of groups; every place of a group leads to the next one of it and to others of it, and some of them on to the groups after it or to the end. leave: how likely.
+    const groups = [], place = []; for (const all = t % 6 === 0 ? 3000 : 60 + Math.floor(R() * 400); place.length < all;) { const leave = pick(R, [1, 0.3, 0.3, 0.01, 1e-7, groups.length % 9 === 8 ? 0 : 0.5]), m = leave ? pick(R, t % 6 === 0 ? [1, 5, 1500] : [1, 1, 1, 2, 3, 8, 30, 39, 41, 90]) : pick(R, [2, 5, 50]); groups.push({from: place.length, m, leave}); for (let k = 0; k < m; k++) place.push(groups.length - 1); }
+    const n = place.length, from = [], to = [], p = [], price = [], over = [], end = [], acts = [];
+    for (let i = 0; i < n; i++) {
+      const g = groups[place[i]], list = []; if (g.m > 1) { list.push([g.from + (i - g.from + 1) % g.m, 1]); if (R() < 0.6) list.push([g.from + Math.floor(R() * g.m), R()]); } const after = g.from + g.m; if (g.leave && (i === g.from || R() < 0.3)) list.push([R() < 0.2 || after >= n ? n : after + Math.floor(R() * Math.min(200, n - after)), g.m > 1 ? g.leave : 1]); if (!list.length) list.push([n, 1]);
+      const others = list.filter(([j]) => j !== i), self = list.filter(([j]) => j === i).reduce((a, x) => a + x[1], 0), sum = list.reduce((a, x) => a + x[1], 0), stay = Math.min(self / sum + (R() < 0.3 ? 0.5 * R() : 0), 0.95), rest = others.reduce((a, x) => a + x[1], 0);
+      from.push(to.length); for (const [j, w] of others) { to.push(j); p.push((1 - stay) * w / rest); } end.push(to.length); price.push(0.1 + R() * 10); over.push(1 / (1 - stay)); acts.push({m: i, to: to.slice(from[i]).concat(stay ? [i] : []), p: p.slice(from[i]).concat(stay ? [stay] : [])});
+    }
+    const V = new Float64Array(n + 1), ids = Int32Array.from({length: n}, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } const as = (Kind, list) => Kind.from(ids, i => list[i]);
+    assert.equal(X.solverRun(X.solverGroupsWork(V, ids, as(Uint32Array, from), as(Uint32Array, end), Int32Array.from(to), Float64Array.from(p), as(Float64Array, price), as(Float64Array, over), 0)), true);
+    // Every cost fits its own equation; where the end is hardly ever reached, as far as numbers of that size can.
+    for (let i = 0; i < n; i++) { let sum = price[i]; for (let e = from[i]; e < end[i]; e++) sum += p[e] * V[to[e]]; sum *= over[i]; looked++; if (V[i] === Infinity) { never++; assert.equal(sum, Infinity, `${t}: ${i}`); continue; } assert.ok(V[i] > 0, `${t}: ${i} costs ${V[i]}`); if (V[i] > 1e6) rare++; assert.ok(Math.abs(sum - V[i]) <= 1e-8 * V[i], `${t}: place ${i} of a group of ${groups[place[i]].m}: ${V[i]}, by its equation ${sum}`); }
+    const all = X.solverExactValues(n + 1, i => acts[i] || null, Float64Array.from(price.concat([0]))); for (let i = 0; i < n; i++) if (V[i] < 1e5) assert.ok(Math.abs(V[i] - all[i]) <= 1e-6 * V[i], `${t}: ${i}: ${V[i]} against ${all[i]}`);
+    for (const g of groups) sizes[g.m === 1 ? 'one' : g.m <= 40 ? 'few' : g.m < 1200 ? 'many' : 'large']++;
+  }
+  assert.ok(Object.values(sizes).every(k => k > 5) && never > 50 && rare > 500, `${JSON.stringify(sizes)}, ${never} never end and ${rare} hardly ever, of ${looked}`);
+});
+
+test('a search that begins with costs which are too low is not caught in a plan that goes round for ever', () => {
+  // A and B: a cheap step from each to the other, and a dear one that ends half the time and leads to the other one else. The costs it is given (5 for both) are none of any plan: by them
+  // the cheap steps look best, and then neither place sees an end. Worked out by hand: the dear step in both, V = 10 + V / 2.
+  const E = createEngine(), flat = flatOf(E, [[[0, [[1, 1]]], [1, [[2, 0.5], [1, 0.5]]]], [[0, [[0, 1]]], [1, [[2, 0.5], [0, 0.5]]]], []]), steps = [{kind: 'x', ledger: {cheap: 1}}, {kind: 'x', ledger: {dear: 1}}];
+  const G = {flat, menu: steps, done: Uint8Array.of(0, 0, 1), safe: Uint8Array.of(1, 1, 1), through: new Uint8Array(3), first: null, start: 0, base: Int32Array.of(0, 1, 2), M: {}, C: {p: k => k === 'cheap' ? 1 : 10}, step: () => null};
+  for (const opts of [{upper: Float64Array.of(5, 5, 0)}, {upper: Float64Array.of(Infinity, Infinity, 0)}, {}]) { const S = E.solverSolve(G, null, opts); assert.deepEqual([S.certain, S.converged], [true, true], JSON.stringify(opts)); assert.ok(Math.abs(S.expected - 20) < 1e-9 && Math.abs(S.V[1] - 20) < 1e-9, `${S.expected}`); assert.deepEqual([flat.entry(S.taken[0]), flat.entry(S.taken[1])], [1, 1]); }
 });
 
 test('positions that only pass on can be left out of the equations: on random chains, each step with a price, the costs are the same either way', () => {
@@ -748,4 +777,28 @@ test('the chance that a craft passes through an item, restarts included: a made-
   R.choice[1] = step(1, [3, 2], [0.5, 0.5]); R.choice[2] = step(2, [1, 1, 0], [0.1, 0.2, 0.7]);
   const T = E.context.solverPassing(R);
   near(T.finishes, 1 / 17, 'an attempt finishes'); near(T.chance[T.chain.ids.indexOf(2)], 0.5, 'B'); near(T.counts.third, 2, 'the third tool');
+});
+
+// ---------- an item that is lost, and one with a modifier that the plan does not know ----------
+
+test('an item that is lost and one with a modifier that the plan does not know are told apart, where a caller asks', () => {
+  const E = createEngine(), X = E.context, ring = Object.values(E.BASES).find(b => b.name === 'Ring'), mod = name => ring.mods.find(m => m.name === name && !m.des && !m.essOnly), LIFE = '+# to maximum Life', FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance', MANA = '+# to maximum Mana';
+  const at = (name, tier, more) => E.sMod(mod(name), tier, more), rare = mods => ({rarity: 'rare', mods, corrupted: false, sanctified: false, mirrored: false}), flat = (name, tier, more) => Object.assign(E.flatten(mod(name), tier), more);
+  // Fire Resistance T1, fractured, to keep; Life T1 wanted. Nothing brings the fractured one back.
+  const C = Object.assign(E.planContext(ring, [flat(FIRE, 0, {fractured: true})], [flat(MANA, 8)], [flat(LIFE, 0)], 82, 'rare', 'finish', {leftovers: true, startPrice: 100}), {league: 'challenge'}), M = E.solverModel(C), fire = at(FIRE, 0, {fractured: true}), ask = mods => { const odd = [], s = E.solverPosition(M, rare(mods), odd); return [s === 'dead' ? s : E.solverKey(s), odd]; }, key = mods => { const s = E.solverPosition(M, rare(mods)); return s === 'dead' ? s : E.solverKey(s); };
+  // A Life that an essence gave, too low: in the wanted one's place, and of a kind that no step of this plan makes.
+  const made = at(LIFE, 6, {crafted: true}), des = E.sMod(ring.mods.find(m => m.des && m.type === 'suffix' && !m.groups.some(g => mod(FIRE).groups.includes(g))), 0);
+  assert.equal(key([fire, made]), 'dead'); assert.deepEqual(ask([fire, made]), [key([fire]), [made]]); assert.notEqual(key([fire]), 'dead');
+  assert.equal(key([made]), 'dead'); assert.deepEqual(ask([made]), ['dead', [made]]); assert.deepEqual(ask([at(MANA, 3)]), ['dead', []]);
+  // What the plan knows is as it was, with a list or without.
+  for (const mods of [[fire], [fire, at(LIFE, 0)], [fire, at(LIFE, 6)], [fire, at(COLD, 2), at(MANA, 8)], [fire, des]]) assert.deepEqual(ask(mods), [key(mods), []]);
+  // An Upgrading Forgemark on a modifier that the plan has no use for.
+  const mark = X.forgeMark(at(COLD, 5), 'upgrading'); assert.equal(key([fire, mark]), 'dead'); assert.deepEqual(ask([fire, mark]), [key([fire]), [mark]]);
+  // On random items: lost is what is dead even with everything taken off that is not wanted and can be taken off.
+  const R = prng(515 + SHIFT), pool = ring.mods.filter(m => !m.essOnly), wanted = m => M.T.some(t => E.simSatisfies(m, t.flat)), seen = {lost: 0, odd: 0, known: 0};
+  for (let k = 0; k < 4000; k++) {
+    const mods = R() < 0.8 ? [fire] : []; for (let j = 0, n = Math.floor(R() * 5); j < 12 && mods.length < n; j++) { const m = pick(R, R() < 0.3 ? [mod(LIFE)] : pool), next = [...mods, E.sMod(m, Math.floor(R() * m.tiers.length), {crafted: !m.des && R() < 0.3, fractured: !m.des && R() < 0.05})]; if (!E.simStateError(rare(next), C.cap)) mods.push(next[next.length - 1]); }
+    const [got, odd] = ask(mods), bare = key(mods.filter(m => m.fractured || wanted(m))); assert.equal(got === 'dead', bare === 'dead'); if (got !== 'dead') assert.equal(got, key(mods.filter(m => !odd.includes(m)))); assert.equal(key(mods) === 'dead', got === 'dead' || odd.length > 0); seen[got === 'dead' ? 'lost' : odd.length ? 'odd' : 'known']++;
+  }
+  assert.ok(seen.lost > 100 && seen.odd > 100 && seen.known > 100, JSON.stringify(seen));
 });

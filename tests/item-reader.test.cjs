@@ -58,7 +58,7 @@ test('a range that is not in the planner\'s list: the tier the game names where 
 });
 
 test('two modifiers that read alike are told apart by what the game says of them', () => {
-  const wand = named('Wand'), read = kind => V.readMatches(wand, {lines: ['+2 to Level of all Spell Skills'], side: 'prefix', tier: null, crafted: false, desecrated: false, ...kind}, true).map(f => f.m.id).join(); assert.equal(read({crafted: true}), '5707'); assert.equal(read({}), '7094');
+  const wand = named('Wand'), read = kind => V.readMatches(wand, {lines: ['+2 to Level of all Spell Skills'], side: 'prefix', tier: null, crafted: false, desecrated: false, ...kind}, true).map(f => f.m.id).join(); assert.equal(read({crafted: true}), '7094'); assert.equal(read({}), '7094');      // (what an essence gives and what rolls, with the same words and numbers: one entry)
   // Crafted, but with the numbers of the ordinary one: the numbers count first.
   const odd = V.readMatches(wand, {lines: ['+3 to Level of all Spell Skills'], side: 'prefix', tier: 1, crafted: true, desecrated: false}, true); assert.deepEqual(plain(odd.map(f => [f.m.id, f.tiers, f.fits])).sort(), [['7094', [0], true]]);
   // The range is that of the ordinary one, the kind that of the alloy's, and the roll is in both: neither is right for certain. With any other roll, or the

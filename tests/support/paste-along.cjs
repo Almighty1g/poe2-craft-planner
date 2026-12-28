@@ -22,10 +22,11 @@ function judge(E, plan) {
   const keptOff = (m, x, all) => M.T.filter(t => (all || !t.des) && !on(t, x) && E.context.addRefusal({rarity: 'rare', mods: [m]}, E.sMod(t.flat, t.tier), 3) === 'modifier_group_taken').map(t => t.name);
   // Lost for good: a mod that has to stay is gone and nothing puts it back, or one that has to go is fractured. (Where extra mods may stay that is one
   // in a wanted one's way, one that the player set to go, and to the solver a crafted or a desecrated one.)
+  // (A mark is itself shown as a fractured modifier, as on a real item: it is not one that has to go, and an item with marks only is not half reforged.)
   // (And an item with a fractured mod that has neither the Bloodforged mod which the craft cannot do without nor its Bloodmark: the
   // glossary lets no mark onto an item with a fractured modifier.)
-  const bloodless = x => !!M.blood && M.blood.needed && !on(M.T[M.blood.i], x) && !x.mods.some(m => m.mark === 'blood') && x.mods.some(m => m.fractured);
-  const lost = x => M.T.some(t => t.lost && !on(t, x)) || bloodless(x) || x.mods.some(m => m.fractured && !wanted(m) && (!C.leftovers || m.crafted || m.des || M.mustGo.has(m.id) || keptOff(m, x, true).length > 0));
+  const bloodless = x => !!M.blood && M.blood.needed && !on(M.T[M.blood.i], x) && !x.mods.some(m => m.mark === 'blood') && x.mods.some(m => m.fractured && !m.mark);
+  const lost = x => M.T.some(t => t.lost && !on(t, x)) || bloodless(x) || x.mods.some(m => m.fractured && !m.mark && !wanted(m) && (!C.leftovers || m.crafted || m.des || M.mustGo.has(m.id) || keptOff(m, x, true).length > 0));
   // Some modifiers are in the planner's list twice, as one that rolls and as one that an essence gives. In the game they are the same, so an
   // item that has the other entry has what was asked for: where the plan knows such an item, that is what it has to go by.
   const raw = m => C.base.mods.find(x => x.id === m.id && x.type === m.type), twin = m => {
@@ -108,7 +109,7 @@ async function pasteAlong(E, C, plan, {seed = 1, moves = 300, wrong = 0, what = 
     if (!hole) shown = null; else if (!shown || !fits(shown)) shown = pick(R, desecrated.filter(fits)) || null;
     const real = hole && shown ? as(shown) : item, a = E.solverNextAction(X, J.policy, item);
     // Never in a player's hand: half an Orb of Alchemy, or the inside of a Reforge (the rules take no Forgemark beside a fractured mod).
-    const half = a.kind === 'roll' || item.pending > 0 || item.mods.some(m => m.mark) && item.mods.some(m => m.fractured) || hole && !shown, id = `${J.key(item)} ${real.mods.map(m => `${m.id}.${m.ti}`).sort()} ${bone}`; if (hole && !shown) count('no such mod');
+    const half = a.kind === 'roll' || item.pending > 0 || item.mods.some(m => m.mark) && item.mods.some(m => m.fractured && !m.mark) || hole && !shown, id = `${J.key(item)} ${real.mods.map(m => `${m.id}.${m.ti}`).sort()} ${bone}`; if (hole && !shown) count('no such mod');
     if (!half && !once.has(id)) {
       once.add(id); count('items'); count(listed.has(S.index.get(J.key(item))) ? 'listed' : 'unlisted'); for (const m of item.mods) for (const k of ['mark', 'unrevealed', 'unknown', 'crafted', 'fractured']) if (m[k]) count(k); if (item.mods.filter(m => m.mark).length > 2) count('three or more marks'); if ((item.runes || []).length) count('rune'); if (item.quality) count('quality on it');
       const kind = await pasteOne(E, page, J, {item, real, bone, R, on: what, count}); count(kind); assert.ok(strayed || kind !== 'outside: unknown' && kind !== 'outside: reveal', `${what}: the plan has a step for every item that it comes to`);
