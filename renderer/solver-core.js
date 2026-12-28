@@ -47,35 +47,35 @@
   };
   // Does the work of one call in a module: begin(M) fills it and starts, read(M) takes the answer out. Nothing of it: null, and then the JavaScript has to do it.
   const timed=(what,f)=>{ if(!core.clock) return f(); const t=core.clock(), got=f(); core.spent[what]+=core.clock()-t; return got; };
-  function* work(flat,room,now,begin,read,ask){
+  function* work(flat,room,now,begin,read,ask,count){
     let M=null, stopped=false; try{ M=moduleFor(flat); }catch(e){ core.why=e; } if(!M){ core.failed++; return null; } M.busy=true; M.room=room; M.now=now;
     try{
       timed("over",()=>{ M.fill(flat); begin(M); }); let got=null;
       for(;;){
-        const s=timed("work",()=>M.x.go()); if(s===0){ got=timed("back",()=>read(M)); break; } if(s===3) throw SOLVER_STOP; if(s===4) throw SOLVER_FULL; if(s===2){ ask(M); continue; }
+        const s=timed("work",()=>M.x.go()); if(s===0){ got=timed("back",()=>read(M)); break; } if(s===3) throw SOLVER_STOP; if(s===4) throw SOLVER_FULL; if(s===5) throw SOLVER_SPENT; if(s===2){ ask(M); continue; }
         const round=M.x.round(); M.look(flat); try{ yield round?{what:"solve",round}:{what:"solve"}; }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; M.x.stop(); }
       }
       core.used++; return got;
     }catch(e){
-      if(e===SOLVER_STOP || e===SOLVER_FULL) throw e; if(e!==NO_ROOM && !(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError)){ M.dead=true; throw e; }
+      if(e===SOLVER_STOP || e===SOLVER_FULL || e===SOLVER_SPENT) throw e; if(e!==NO_ROOM && !(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError)){ M.dead=true; throw e; }
       M.dead=true; core.failed++; core.why=e; if(stopped) throw SOLVER_STOP; return null;
     }finally{
-      M.busy=false; M.room=M.now=null; if(!M.dead) try{ M.x.clear(); }catch(e){ M.dead=true; } M.look(flat); if(M===shared && (M.dead || M.memory.buffer.byteLength>KEEP)) shared=null;
+      if(count && !M.dead) count(M.x.worked()); M.busy=false; M.room=M.now=null; if(!M.dead) try{ M.x.clear(); }catch(e){ M.dead=true; } M.look(flat); if(M===shared && (M.dead || M.memory.buffer.byteLength>KEEP)) shared=null;
     }
   }
   function* roundsWork(G,priceOf,opts,take){
     const asked=opts||{}, {flat,done,safe,through,menu,gone,first}=G, N=flat.places, more=G.more||null;
     if(asked.trace) return yield* solverRoundsWork(G,priceOf,opts,take);
-    let mine=0; const {trueCost,floored,cost}=solverStepCosts(menu,priceOf||G.C.p), clock=asked.now||Date.now, began=clock(), number=x=>x==null?NaN:x;
+    let mine=0; const {trueCost,floored,cost}=solverStepCosts(menu,priceOf||G.C.p), clock=asked.now||Date.now, began=clock(), number=x=>x==null?NaN:x, tally=asked.work||{done:0,most:Infinity}, had=tally.done;
     const got=yield* work(flat,n=>{ take(n); mine+=n; },()=>clock(),M=>{
       M.put("from",Uint32Array,flat.from,N); M.put("count",Uint16Array,flat.count,N); if(more){ M.put("moreFrom",Uint32Array,lengthened(more.from,N)); M.put("moreCount",Uint16Array,lengthened(more.count,N)); }
       M.put("p",Float64Array,flat.p,flat.held); M.put("done",Uint8Array,done); M.put("safe",Uint8Array,safe); M.put("through",Uint8Array,through); if(first) M.put("first",Uint32Array,first); M.put("kind",Uint8Array,menu.map((a,m)=>(gone && gone[m]?1:0)|(a.kind==="reveal"?2:0)));
       if(asked.skip && asked.skip.size) M.put("skip",Uint32Array,Uint32Array.from(asked.skip).sort()); if(asked.from && asked.from.flat===flat) M.put("had",Uint32Array,asked.from.taken); if(asked.upper) M.put("upper",Float64Array,asked.upper); M.put("cost",Float64Array,cost); M.put("real",Float64Array,trueCost);
-      M.x.begin_rounds(N,flat.blocks.length,G.start,G.base?1:0,floored?1:0,G.M.des?1:0,began,asked.maxMs>0?asked.maxMs:0,number(asked.grace),number(asked.more),asked.passes==null?1:asked.passes,asked.maxRounds||200);
+      M.x.begin_rounds(N,flat.blocks.length,G.start,G.base?1:0,floored?1:0,G.M.des?1:0,began,asked.maxMs>0?asked.maxMs:0,number(asked.grace),number(asked.more),asked.passes==null?1:asked.passes,asked.maxRounds||200,had,tally.most);
     },M=>{ const {got}=M.x, end=got(5); return {V:M.view(Float64Array,got(0)>>>0,N).slice(),taken:M.view(Uint32Array,got(1)>>>0,N).slice(),rounds:got(2),converged:got(3)===1,found:got(4)===1,end}; },
-    M=>{ const pairs=M.view(Uint32Array,M.x.asked(1)>>>0,2*M.x.asked(0)), hidden=solverUnrevealed(G); for(let k=0;k<pairs.length;k+=2) if(!hidden(pairs[k])) pairs[k+1]=SOLVER_NONE; });
+    M=>{ const pairs=M.view(Uint32Array,M.x.asked(1)>>>0,2*M.x.asked(0)), hidden=solverUnrevealed(G); for(let k=0;k<pairs.length;k+=2) if(!hidden(pairs[k])) pairs[k+1]=SOLVER_NONE; },done=>{ tally.done=done; });
     if(!got){ take(-mine); return yield* solverRoundsWork(G,priceOf,opts,take); }
-    const {V,taken,rounds,converged,found,end}=got; return Object.assign(Object.create(Object.getPrototypeOf(G)),G,{taken,choice:solverChoice(G,taken),V,cost:trueCost,certain:found && !!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace:null,...(end===2?{full:true}:end===1?{stopped:true}:{})});
+    const {V,taken,rounds,converged,found,end}=got; return Object.assign(Object.create(Object.getPrototypeOf(G)),G,{taken,choice:solverChoice(G,taken),V,cost:trueCost,certain:found && !!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace:null,work:tally.done-had,...(end===3?{spent:true}:end===2?{full:true}:end===1?{stopped:true}:{})});
   }
   // (A list that ends before the last place: nothing for those behind it.)
   const lengthened=(list,n)=>{ if(list.length>=n) return list.subarray(0,n); const long=new list.constructor(n); long.set(list); return long; };

@@ -73,29 +73,32 @@ fn some<T>(list: &mut Vec<T>) -> Option<Vec<T>> { if list.is_empty() { None } el
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn begin_rounds(places: usize, blocks: usize, start: usize, leveled: u32, floored: u32, reveal: u32, began: f64, max_ms: f64, grace: f64, more: f64, passes: u32, max_rounds: u32) {
-    // (blocks: how many of them belong to the graph as it is now.)
+pub extern "C" fn begin_rounds(places: usize, blocks: usize, start: usize, leveled: u32, floored: u32, reveal: u32, began: f64, max_ms: f64, grace: f64, more: f64, passes: u32, max_rounds: u32, done: f64, most: f64) {
+    // (done, most: opts.work. blocks: how many of them belong to the graph as it is now.)
     all(|a| {
-        let mut graph = std::mem::take(&mut a.graph); graph.places = places; graph.used = blocks; graph.start = start; graph.leveled = leveled != 0; a.talk = Rc::default(); a.got = None;
+        let mut graph = std::mem::take(&mut a.graph); graph.places = places; graph.used = blocks; graph.start = start; graph.leveled = leveled != 0; a.talk = Rc::default(); a.talk.done.set(done); a.talk.most.set(most); a.got = None;
         let wants = Wants { from: some(&mut a.from), upper: some(&mut a.upper), cost: std::mem::take(&mut a.cost), real: std::mem::take(&mut a.real), floored: floored != 0, reveal: reveal != 0, began, max_ms, grace, more, passes, max_rounds };
         let (talk, ask) = (a.talk.clone(), a.ask.clone()); a.work = Some(Box::pin(async move { let got = rounds::rounds(&graph, wants, &talk, &Page, &ask).await.map(Got::Rounds); (graph, got) }));
     })
 }
+/// How much work was done (solverSpend).
+#[unsafe(no_mangle)]
+pub extern "C" fn worked() -> f64 { all(|a| a.talk.done.get()) }
 #[unsafe(no_mangle)]
 pub extern "C" fn begin_safe(places: usize, down: u32) {
     all(|a| {
-        let mut graph = std::mem::take(&mut a.graph); graph.places = places; a.talk = Rc::default(); a.got = None; let (given, talk) = (some(&mut a.given), a.talk.clone());
+        let mut graph = std::mem::take(&mut a.graph); graph.places = places; a.talk = Rc::default(); a.talk.most.set(f64::INFINITY); a.got = None; let (given, talk) = (some(&mut a.given), a.talk.clone());
         a.work = Some(Box::pin(async move { let got = safe::safe(&talk, &graph, given, down != 0).await.map(|(s, f)| Got::Safe(s, f)); (graph, got) }));
     })
 }
 
-/// Works on for a while. 0: done, 1: there is more to do, 2: the same, and the page has to look at `asked` before, 3: stopped, 4: no room, both before there was an answer.
+/// Works on for a while. 0: done, 1: there is more to do, 2: the same, and the page has to look at `asked` before, 3: stopped, 4: no room, 5: more work than it may be, all of them before there was an answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn go() -> u32 {
     all(|a| {
         let Some(work) = a.work.as_mut() else { return 3 };
         let Poll::Ready((graph, end)) = work.as_mut().poll(&mut Context::from_waker(Waker::noop())) else { return if a.talk.asks.replace(false) { 2 } else { 1 } };
-        a.work = None; a.graph = graph; match end { Ok(got) => { a.got = Some(got); 0 } Err(End::Stop) => 3, Err(End::Full) => 4 }
+        a.work = None; a.graph = graph; match end { Ok(got) => { a.got = Some(got); 0 } Err(End::Stop) => 3, Err(End::Full) => 4, Err(End::Spent) => 5 }
     })
 }
 /// The next `go` ends the work: with the plan in hand, where there is one.
@@ -107,12 +110,12 @@ pub extern "C" fn round() -> u32 { all(|a| a.talk.round.get()) }
 #[unsafe(no_mangle)]
 pub extern "C" fn asked(what: u32) -> usize { all(|a| { let ask = a.ask.borrow(); if what == 0 { ask.len() } else { ask.as_ptr() as usize } }) }
 
-/// The answer. Rounds: where the costs stand (0) and the steps (1), how many rounds (2), whether it is the cheapest (3), whether every place has a step (4), how it ended (5; 1: stopped, 2: no room). Safe: the marks (0), the steps (1).
+/// The answer. Rounds: where the costs stand (0) and the steps (1), how many rounds (2), whether it is the cheapest (3), whether every place has a step (4), how it ended (5; 1: stopped, 2: no room, 3: too much work). Safe: the marks (0), the steps (1).
 #[unsafe(no_mangle)]
 pub extern "C" fn got(what: u32) -> usize {
     all(|a| match (&a.got, what) {
         (Some(Got::Rounds(r)), 0) => r.v.as_ptr() as usize, (Some(Got::Rounds(r)), 1) => r.taken.as_ptr() as usize, (Some(Got::Rounds(r)), 2) => r.rounds as usize, (Some(Got::Rounds(r)), 3) => r.converged as usize, (Some(Got::Rounds(r)), 4) => r.found as usize,
-        (Some(Got::Rounds(r)), 5) => match r.stopped { None => 0, Some(End::Stop) => 1, Some(End::Full) => 2 }, (Some(Got::Safe(s, _)), 0) => s.as_ptr() as usize, (Some(Got::Safe(_, f)), 1) => f.as_ptr() as usize, _ => 0,
+        (Some(Got::Rounds(r)), 5) => match r.stopped { None => 0, Some(End::Stop) => 1, Some(End::Full) => 2, Some(End::Spent) => 3 }, (Some(Got::Safe(s, _)), 0) => s.as_ptr() as usize, (Some(Got::Safe(_, f)), 1) => f.as_ptr() as usize, _ => 0,
     })
 }
 /// Everything but the blocks can go: the answer has been read.

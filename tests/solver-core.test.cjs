@@ -3,12 +3,12 @@
 // have to be the same to the last bit, on made-up graphs and in whole searches, when it is stopped, when the time or the room runs out; and where the core can't work, the JavaScript does.
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const {createEngine} = require('../engine.cjs'), {madeUpGraph} = require('./support/made-up-graphs.cjs'), {twin} = require('./support/core-twin.cjs'), {pick} = require('./support/random-crafts.cjs'), {CRAFTS, page, plain} = require('./support/page-kit.cjs'), {exactRing} = require('./support/exact-rings.cjs');
-const E = createEngine({core: true}), inside = (text, e = E) => vm.runInContext(text, e.context), core = inside('solverCore'), STOP = inside('SOLVER_STOP'), FULL = inside('SOLVER_FULL'), SEED = Number(process.env.POE2_CHECK_SEED || 20261228);
+const E = createEngine({core: true}), inside = (text, e = E) => vm.runInContext(text, e.context), core = inside('solverCore'), STOP = inside('SOLVER_STOP'), FULL = inside('SOLVER_FULL'), SPENT = inside('SOLVER_SPENT'), SEED = Number(process.env.POE2_CHECK_SEED || 20261228);
 const JS = {rounds: inside('solverRoundsWork'), safe: inside('solverSafePlacesWork')}, shape = f => { const {most, home} = core; try { return f(); } finally { Object.assign(core, {most, home}); inside('0'); } };
 // Runs work to its end: {got or thrown, words}. at: after so many looks it is told to stop.
-const run = (work, at = Infinity) => { const words = []; let k = 0; try { for (let s = work.next(); ;) { if (s.done) return {got: s.value, words}; words.push(`${s.value.what} ${s.value.round || ''}`); s = ++k >= at ? work.throw(STOP) : work.next(); } } catch (e) { if (e !== STOP && e !== FULL) throw e; return {thrown: e, words}; } };
+const run = (work, at = Infinity) => { const words = []; let k = 0; try { for (let s = work.next(); ;) { if (s.done) return {got: s.value, words}; words.push(`${s.value.what} ${s.value.round || ''}`); s = ++k >= at ? work.throw(STOP) : work.next(); } } catch (e) { if (e !== STOP && e !== FULL && e !== SPENT) throw e; return {thrown: e, words}; } };
 const bits = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength), same = (a, b) => a.length === b.length && bits(a).equals(bits(b));
-const PARTS = ['expected', 'rounds', 'converged', 'certain', 'stopped', 'full'];
+const PARTS = ['expected', 'rounds', 'converged', 'certain', 'stopped', 'full', 'spent', 'work'];
 // How a and b, two answers of the solving, differ: null, or in what.
 const apart = (a, b) => { if (a.thrown !== b.thrown) return `thrown: ${String(a.thrown)} against ${String(b.thrown)}`; if (a.words.join() !== b.words.join()) return `${a.words.length} words against ${b.words.length}`; if (a.thrown) return null; const x = a.got, y = b.got; return !same(x.V, y.V) ? 'costs' : !same(x.taken, y.taken) ? 'steps' : PARTS.find(k => !Object.is(x[k], y[k])) || null; };
 // The same graph solved by both. opts(): fresh options for each. room: how much there is.
@@ -35,13 +35,13 @@ test('made-up graphs: the same costs, steps, rounds, words and room to the last 
 
 test('large groups that lead back to each other, by elimination and by passes, and long lists of places', () => {
   // (byWay: how many groups the JavaScript solved in each way, so that this test does not come to pass over one of them.)
-  const R = E.mulberry(SEED + 1), byWay = {elimination: 0, passes: 0, combined: 0}, X = E.context, own = {exact: X.solverExactValues, passes: X.solverPassesWork}; let most = 0;
-  X.solverExactValues = (...a) => { byWay.elimination++; return own.exact(...a); }; X.solverPassesWork = function* (...a) { let looks = 0; for (const work = own.passes(...a); ;) { const s = work.next(); if (s.done) { byWay[looks ? 'combined' : 'passes'] += s.value ? 1 : 0; return s.value; } looks++; yield s.value; } };
+  const R = E.mulberry(SEED + 1), byWay = {elimination: 0, passes: 0, combined: 0}, X = E.context, own = {exact: X.solverExactValuesWork, passes: X.solverPassesWork}; let most = 0;
+  X.solverExactValuesWork = function* (...a) { byWay.elimination++; return yield* own.exact(...a); }; X.solverPassesWork = function* (...a) { let looks = 0; for (const work = own.passes(...a); ;) { const s = work.next(); if (s.done) { byWay[looks ? 'combined' : 'passes'] += s.value ? 1 : 0; return s.value; } looks++; yield s.value; } };
   for (const [n, loops, count] of [[90, 1, 60], [150, 1, 60], [700, 0.5, 40], [3000, 0.2, 12], [30000, 0.05, 2], [70000, 0.02, 2]]) for (let k = 0; k < count; k++) {
     const G = madeUpGraph(E, R, {n, loops, hard: k % 4 === 3, leveled: k % 2 === 0, passes: 0.05}), {why, a} = both(G, () => ({})); assert.equal(why, null, `${n} places, ${k}`); most = Math.max(most, a.words.length);
   }
   for (let k = 0; k < 40; k++) { const G = madeUpGraph(E, R, {n: pick(R, [150, 400, 1200, 3000]), loops: 0.01, passes: 0, walk: pick(R, [0.97, 1]), leveled: k % 2 === 0}); assert.equal(both(G, () => ({})).why, null, `walk ${k}`); }
-  Object.assign(X, {solverExactValues: own.exact, solverPassesWork: own.passes}); assert.ok(byWay.elimination > 20 && byWay.passes > 20 && byWay.combined > 5, JSON.stringify(byWay)); assert.ok(most > 20, `${most} looks`); assert.equal(core.failed, 0, String(core.why));
+  Object.assign(X, {solverExactValuesWork: own.exact, solverPassesWork: own.passes}); assert.ok(byWay.elimination > 20 && byWay.passes > 20 && byWay.combined > 5, JSON.stringify(byWay)); assert.ok(most > 20, `${most} looks`); assert.equal(core.failed, 0, String(core.why));
 });
 
 test('stopped at any look: the same plan in hand, or none', () => {
@@ -54,6 +54,53 @@ test('too little room: the same end at the same place', () => {
   const R = E.mulberry(SEED + 3); let none = 0, held = 0;
   for (let k = 0; k < 40; k++) { const G = madeUpGraph(E, R, {n: pick(R, [600, 3000]), loops: 0.1, passes: 0}), whole = solved(JS.rounds, G, () => ({})); for (const part of [0.3, 0.8, 0.95, 0.999, 1]) { const room = G.flat.room.most; G.flat.room.most = Math.floor(whole.peak * part); const {why, a} = both(G, () => ({})); G.flat.room.most = room; assert.equal(why, null, `graph ${k}, ${part}`); if (a.thrown) none++; else if (a.got.full) held++; } }
   assert.ok(none > 40, `${none} without a plan, ${held} with one`);
+});
+
+test('a budget of work: both end at the same place, in the middle of a round too, with the same plan in hand', () => {
+  const R = E.mulberry(SEED + 8); let none = 0, held = 0, whole = 0;
+  for (let k = 0; k < 120; k++) {
+    const G = madeUpGraph(E, R, {n: pick(R, [60, 400, 1500]), loops: pick(R, [0.05, 1]), leveled: k % 2 === 0, walk: k % 4 === 0 ? 0.97 : 0}), {got} = solved(JS.rounds, G, () => ({})); if (!got.certain) continue;
+    for (const part of [0, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99, 1]) {
+      const counts = [], {a, why} = both(G, () => { const work = {done: 7, most: 7 + Math.floor(got.work * part)}; counts.push(work); return {work}; }); assert.equal(why, null, `graph ${k}, ${part}`); assert.equal(counts[0].done, counts[1].done);
+      if (part === 1){ assert.deepEqual([a.got.spent, a.got.work, counts[0].done], [undefined, got.work, 7 + got.work]); assert.ok(same(a.got.V, got.V)); whole++; } else if (a.thrown) none++; else if (a.got.spent) { held++; assert.ok(!a.got.converged && a.got.expected >= got.expected * (1 - 1e-9)); }
+    }
+  }
+  assert.ok(none > 100 && held > 100 && whole > 60, `${none} without a plan, ${held} with one, ${whole} to the end`);
+});
+
+// A group of n places that the passes don't bring to rest: eight pairs that lead back to each other for long, each at a pace of its own, and thousands of places that lead to them. The passes ask for a small move of every
+// place, but the rounds that combine them (GMRES) stop at a small move on average: with many places at rest the few that are not are too few to count, and round after round ends where it began. So it is in
+// the search for a shield with Fluxes, in a group of 72,000 places. true: the values in whole numbers of 2^-300, for the pairs by elimination, for the others from those.
+function restless(R, n, stays = true) {
+  const ONE = 1n << 300n, big = x => { if (!x) return 0n; const b = new DataView(new ArrayBuffer(8)); b.setFloat64(0, x); const w = b.getBigUint64(0), e = Number(w >> 52n & 2047n); return (w & (1n << 52n) - 1n | 1n << 52n) << BigInt(300 - 1075 + e); }, mul = (x, y) => x * y / ONE, number = v => Number(v / (1n << 200n)) / 2 ** 100;
+  const S = 16, slow = [], from = [0], to = [], p = [], price = [], over = []; for (let i = 0; i < n; i++) { const row = [], stay = i % 3 || !stays ? 0 : 0.25; if (i < S) { const e = slow[i >> 1] || (slow[i >> 1] = 10 ** (-2 - 2 * R())); row.push([i ^ 1, 1 - e], [(i + 2) % S, e * 0.5]); if (i === 0) for (let k = S; k < n; k++) row.push([k, e * 0.3 / (n - S)]); } else row.push([Math.floor(R() * S), R() * 1e-5]); for (const [j, q] of row) { to.push(j); p.push(q * (1 - stay)); } from.push(to.length); price.push(0.5 + R()); over.push(1 / (1 - stay)); }
+  // v(i) = over(i) (price(i) + sum of p v): first the others by what they lead to, then the pairs.
+  const f = over.map(big), P = p.map(big), solve = c => {
+    const A = Array.from({length: S}, () => new Array(S + 1).fill(0n)); for (let i = 0; i < S; i++) { A[i][i] += ONE; A[i][S] += c[i]; for (let e = from[i]; e < from[i + 1]; e++) { const q = mul(P[e], f[i]), j = to[e]; if (j < S) A[i][j] -= q; else { const k = from[j]; A[i][S] += mul(q, c[j]); A[i][to[k]] -= mul(q, mul(P[k], f[j])); } } }
+    for (let k = 0; k < S; k++) for (let i = 0; i < S; i++) if (i !== k) { const q = A[i][k] * ONE / A[k][k]; for (let j = k; j <= S; j++) A[i][j] -= mul(q, A[k][j]); } const V = []; for (let i = 0; i < n; i++) V.push(i < S ? A[i][S] * ONE / A[i][i] : c[i] + mul(mul(P[from[i]], f[i]), V[to[from[i]]])); return V; };
+  // They begin where every place of a pair is still to move by about 10^-12 of its value, up or down, and all others by nothing: the values for prices that are changed by as much.
+  const own = price.map((x, i) => mul(big(x), f[i])), V = solve(own), part = 1.5e-12, begin = Float64Array.from(solve(own.map((x, i) => i < S ? x + mul(V[i], big(part * (0.7 + 0.3 * R()))) * (R() < 0.5 ? 1n : -1n) : x)), number);
+  return {n, begin, from: Uint32Array.from(from), to: Int32Array.from(to), p: Float64Array.from(p), price: Float64Array.from(price), over: Float64Array.from(over), far: W => { let far = 0; for (let i = 0; i < n; i++) { const d = big(W[i]) - V[i]; far = Math.max(far, number((d < 0n ? -d : d) * ONE / V[i])); } return far; }};
+}
+test('a group that the passes do not bring to rest: its values are put right and proven, not left to the elimination, and the proof holds against the true values', () => {
+  const R = E.mulberry(SEED + 9), X = E.context, own = X.solverRefineWork; let refined = 0;
+  try { for (let k = 0; k < 4; k++) {
+    const g = restless(R, 30000), at = {from: g.from.subarray(0, g.n), end: g.from.subarray(1)}, ids = Int32Array.from({length: g.n}, (_, i) => i), V = g.begin.slice(); let took = false; X.solverRefineWork = function* (...a) { took = true; return yield* own(...a); };
+    assert.equal(X.solverPasses(V, ids, at, g.to, g.p, g.price, g.over), true); const far = g.far(V); if (!took) continue; refined++; assert.ok(far <= 1e-12 && g.far(g.begin) > 1e-11, `off by ${far}, before ${g.far(g.begin)}`);
+    // Without it: not at rest, and by how much. And a value that is off beyond what is allowed is never taken for proven: what the proof lets pass is within it.
+    X.solverRefineWork = function* () { return false; }; const W = g.begin.slice(); assert.equal(X.solverPasses(W, ids, at, g.to, g.p, g.price, g.over), false);
+  } } finally { X.solverRefineWork = own; }
+  assert.ok(refined > 0, 'none was restless');
+});
+test('such a group in a graph: the same in the core', () => {
+  const R = E.mulberry(SEED + 10), X = E.context, own = X.solverRefineWork, Flat = inside('SolverFlat'), Graph = inside('SolverGraph'), Room = inside('SolverRoom'); let refined = 0; X.solverRefineWork = function* (...a) { refined++; return yield* own(...a); };
+  try { for (let k = 0; k < 6; k++) {
+    const g = restless(R, 30000, false), {n} = g, flat = new Flat(new Room(Infinity)), menu = Array.from(g.price, (x, i) => ({kind: 'currency', ledger: {['t' + i]: 1}})), done = new Uint8Array(n + 1); done[n] = 1;
+    for (let i = 0; i < n; i++) { const to = Array.from(g.to.subarray(g.from[i], g.from[i + 1])), p = Array.from(g.p.subarray(g.from[i], g.from[i + 1])), out = 1 - p.reduce((a, b) => a + b, 0); if (out > 1e-15) { to.push(n); p.push(out); } flat.open(i, 1); flat.add(i, to, p, 0, to.length, 1); } flat.open(n, 0); flat.place(n + 1); flat.close();
+    const G = new Graph({C: {p: t => g.price[t.slice(1)]}, M: {}, menu, keys: [], flat, done, through: new Uint8Array(n + 1), gone: null, room: flat.room, made: {read: new Map()}, start: 0}); Object.assign(G, run(JS.safe(flat, done)).got); const upper = new Float64Array(n + 1); upper.set(g.begin);
+    const {why, a} = both(G, () => ({upper, passes: 0, maxRounds: 1})); assert.equal(why, null, `group ${k}`); assert.ok(a.got.certain);
+  } } finally { X.solverRefineWork = own; }
+  assert.ok(refined > 0, 'none was restless');
 });
 
 test('which items can be finished for certain: the same ones by the same steps', () => {

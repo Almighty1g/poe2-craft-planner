@@ -34,26 +34,27 @@ fn ok(usable: &[u8], u: u32) -> bool { usable[u as usize] == 1 }
 async fn first(s: &Solve<'_>) -> Result<Vec<u32>, End> {
     let (g, n) = (s.g, s.g.places); let (mut est, mut cu, mut near) = (vec![INF; n], vec![NONE; n], vec![-1i32; n]); for i in 0..n { if g.done[i] != 0 { est[i] = 0.0; near[i] = 0; } }
     loop {
-        let mut grew = false; s.talk.rest(0).await?;
+        let mut grew = false; s.talk.rest(0).await?; let mut looked = s.live.len();
         for &i in &s.live {
             let i = i as usize; if near[i] >= 0 { continue; } let mut best = -1;
-            for u in g.own(i) { if ok(&s.usable, u) { for &j in g.leads(u) { let d = near[j as usize]; if d >= 0 && (best < 0 || d < best) { best = d; } } } }
+            for u in g.own(i) { if ok(&s.usable, u) { looked += g.leads(u).len(); for &j in g.leads(u) { let d = near[j as usize]; if d >= 0 && (best < 0 || d < best) { best = d; } } } }
             if best >= 0 { near[i] = best + 1; grew = true; }
         }
-        if !grew { break; }
+        s.talk.spend(looked as f64)?; if !grew { break; }
     }
     let mut order = s.live.clone(); order.sort_by_key(|&i| near[i as usize]);
     for _ in 0..4 {
-        let mut changed = false; s.talk.rest(0).await?;
+        let mut changed = false; s.talk.rest(0).await?; let mut looked = s.live.len();
         for &i in &order {
             let i = i as usize; let (mut be, mut bu) = (est[i], NONE);
             for u in g.own(i) {
-                if !ok(&s.usable, u) { continue; } let (mut p, mut sum) = (0.0, 0.0); let (to, chance) = g.results(u);
+                if !ok(&s.usable, u) { continue; } let (mut p, mut sum) = (0.0, 0.0); let (to, chance) = g.results(u); looked += to.len();
                 for (&j, &q) in to.iter().zip(chance) { let j = j as usize; if j != i && est[j] < INF { p += q; sum += q * est[j]; } }
                 if !(p > 0.0) { continue; } let e = (g.price(u, &s.cost) + sum) / p; if e < be * (1.0 - 1e-9) { be = e; bu = u; }
             }
             if bu != NONE { est[i] = be; cu[i] = bu; changed = true; }
         }
+        s.talk.spend(looked as f64)?;
         if !changed { break; }
     }
     if !g.first.is_empty() { for &i in &s.live { if cu[i as usize] == NONE { cu[i as usize] = g.first[i as usize]; } } }
@@ -83,7 +84,9 @@ impl Solve<'_> {
     /// The exact costs of the plan in hand, from every place.
     async fn exact(&mut self) -> Result<(), End> {
         self.tidy()?; if self.rows.to.is_empty() { let most: usize = self.own.iter().map(|&i| self.g.leads(self.cu[i as usize]).len()).sum(); if most > self.long { self.rows.to.reserve_exact(most); self.rows.p.reserve_exact(most); } }
-        for x in 0..self.own.len() { if x & 65535 == 65535 { self.talk.rest(0).await?; } let u = self.cu[self.own[x] as usize]; if self.rows.of[x] != u { self.row(x, u)?; } }
+        let mut looked = self.own.len();
+        for x in 0..self.own.len() { if x & 65535 == 65535 { self.talk.rest(0).await?; } let u = self.cu[self.own[x] as usize]; if self.rows.of[x] != u { self.row(x, u)?; looked += (self.rows.end[x] - self.rows.from[x]) as usize; } }
+        self.talk.spend(looked as f64)?;
         let places = self.g.places; let groups = self.groups.get_or_insert_with(|| Groups::new(&self.own, places));
         self.unsure = !groups::solve(self.talk, groups, &mut self.v, &self.own, &self.rows).await?;
         for &i in &self.passed { let u = self.cu[i as usize]; self.v[i as usize] = self.g.price(u, &self.cost) + self.g.add_mean(u, 0.0, &self.v); }
@@ -101,14 +104,14 @@ impl Solve<'_> {
         true
     }
     /// One pass over the places order[a..b]: each takes its cheapest step given the costs so far. Returns how many take another one than before.
-    fn some(&mut self, a: usize, b: usize) -> usize {
-        let (g, cost, usable, v, cu) = (self.g, &self.cost[..], &self.usable[..], &mut self.v[..], &mut self.cu[..]); let mut switched = 0;
+    fn some(&mut self, a: usize, b: usize) -> (usize, usize) {
+        let (g, cost, usable, v, cu) = (self.g, &self.cost[..], &self.usable[..], &mut self.v[..], &mut self.cu[..]); let mut switched = 0; let mut looked = b - a;
         for &i in &self.order[a..b] {
-            let i = i as usize; let now = cu[i]; let mut bu = now; let mut bv = g.add_mean(now, g.price(now, cost), v);
+            let i = i as usize; let now = cu[i]; looked += g.leads(now).len(); let mut bu = now; let mut bv = g.add_mean(now, g.price(now, cost), v);
             for range in [g.own(i), g.more(i)] {
                 if range.is_empty() { continue; } let block = g.steps(range.start); let x0 = range.start as usize & (STEPS - 1); let marks = &usable[range.start as usize..range.end as usize];
                 for (k, &mark) in marks.iter().enumerate() {
-                    let u = range.start + k as u32; if u == now || mark == 0 { continue; } let x = x0 + k & (STEPS - 1); let mut sum = g.cost(block, x, cost); let (to, p) = g.of(block, x);
+                    let u = range.start + k as u32; if u == now || mark == 0 { continue; } let x = x0 + k & (STEPS - 1); let mut sum = g.cost(block, x, cost); let (to, p) = g.of(block, x); looked += to.len();
                     for (&j, &q) in to.iter().zip(p) { sum += q * v[j as usize]; }
                     if sum < bv * (1.0 - 1e-9) - 1e-12 { bv = sum; bu = u; }
                 }
@@ -116,11 +119,11 @@ impl Solve<'_> {
             if bu != now { cu[i] = bu; switched += 1; }
             if bv < v[i] { v[i] = bv; }
         }
-        switched
+        (switched, looked)
     }
     async fn pass(&mut self, round: u32) -> Result<usize, End> {
         sorted(&mut self.order, &self.v); let (mut switched, mut a) = (0, 0);
-        while a < self.order.len() { if a > 0 { self.talk.rest(round).await?; } switched += self.some(a, self.order.len().min(a + 65536)); a += 65536; }
+        while a < self.order.len() { if a > 0 { self.talk.rest(round).await?; } let (n, looked) = self.some(a, self.order.len().min(a + 65536)); self.talk.spend(looked as f64)?; switched += n; a += 65536; }
         Ok(switched)
     }
 }
@@ -168,7 +171,7 @@ pub async fn rounds(g: &Graph, w: Wants, talk: &Talk, host: &dyn Host, ask: &Ask
         if !list.is_empty() { *ask.borrow_mut() = list; talk.asks.set(true); talk.rest(0).await?; for (i, u) in ask.borrow_mut().drain(..) { if u != NONE { s.cu[i as usize] = u; } } }
     }
     // The cost reported is that of the plan at the real prices.
-    if w.floored && a.stopped.is_none() { s.cost = w.real; for x in 0..m { let u = s.rows.of[x]; if u != NONE { s.rows.price[x] = g.price(u, &s.cost); } } s.exact().await?; }
+    if w.floored && a.stopped.is_none() { talk.most.set(INF); s.cost = w.real; for x in 0..m { let u = s.rows.of[x]; if u != NONE { s.rows.price[x] = g.price(u, &s.cost); } } s.exact().await?; }
     a.found = true; a.v = s.v; a.taken = s.cu; Ok(a)
 }
 

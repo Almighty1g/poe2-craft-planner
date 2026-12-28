@@ -1198,6 +1198,7 @@ class SolverFlat{
   }
   // (When no more steps come: what was only there to find equal rows can go.)
   close(){ this.slots=new Uint32Array(1024); this.long=new Uint16Array(1024); this.rows=0; this.words=null; }
+  many(u){ return this.blocks[u>>>SOLVER_STEPS].n[u&SOLVER_STEP_OF]; }
   entry(u){ return this.blocks[u>>>SOLVER_STEPS].m[u&SOLVER_STEP_OF]&SOLVER_ENTRY; }
   again(u){ const B=this.blocks[u>>>SOLVER_STEPS], x=u&SOLVER_STEP_OF; return B.m[x]&SOLVER_AGAIN?this.p[B.row[x]-1]:1; }
   // f(place, chance) for every result of step u.
@@ -1705,7 +1706,9 @@ const SOLVER_WHITTLE_WORTH=0.01, SOLVER_WHITTLE_LEAST=1e-5, SOLVER_UNDER=0.1, SO
 // unknowns: wherever a step leads to one, its results are put in its place, and its own cost is read off at the end.
 const SOLVER_FULL_MAX=2000, SOLVER_FULL_FILL=0.02;
 let solverScratch=null;                                             // the full matrix is kept between calls
-function solverExactValues(N,act,cost,fullMax,through){
+function solverExactValues(...given){ return solverRun(solverExactValuesWork(...given)); }
+// (spend: gets what every step of the elimination takes, solverSpend.)
+function* solverExactValuesWork(N,act,cost,fullMax,through,spend=solverUncounted){
   if(through && through.some(x=>x)){
     // The same equations with every passing position replaced by its results (and its price, if it has one).
     const direct=new Array(N).fill(null), flatten=(i,depth)=>{
@@ -1727,7 +1730,7 @@ function solverExactValues(N,act,cost,fullMax,through){
     for(let i=0;i<N;i++) if(!through[i] && act(i)) flatCost[i]=flatten(i,0).extra;
     // Each position gets a step entry of its own (m = i), so that its price can include what it passed through.
     const own=new Array(N).fill(null); for(let i=0;i<N;i++){ const d=view(i); if(d) own[i]={m:i,to:d.to,p:d.p}; }
-    const V=solverExactValues(N,i=>own[i],flatCost,fullMax,null);
+    const V=yield* solverExactValuesWork(N,i=>own[i],flatCost,fullMax,null,spend);
     const read=i=>{ const d=flatten(i,0); if(!d) return Infinity; let v=d.extra; for(let k=0;k<d.to.length;k++) v+=d.p[k]*V[d.to[k]]; return v; };
     for(let i=0;i<N;i++) if(through[i]) V[i]=act(i)?read(i):0;
     return V;
@@ -1768,9 +1771,9 @@ function solverExactValues(N,act,cost,fullMax,through){
       if(score>key){ push(score,i); continue; }
       // Eliminate i: V(i) = rhs(i) - sum c(j) V(j) goes into every row that mentions i.
       const bi=ridx[i], bv=rval[i], bn=rlen[i];
-      state[i]=3; left--; order.push(i); filled-=bn;
+      state[i]=3; left--; order.push(i); filled-=bn; let steps=0;
       for(const r of users[i]){
-        const ai=ridx[r], av=rval[r], an=rlen[r];
+        const ai=ridx[r], av=rval[r], an=rlen[r]; steps+=an+bn;
         // The coefficient of i in row r (binary search), then one merge of the two rows.
         let lo=0, hi2=an-1, at=-1; while(lo<=hi2){ const mid=(lo+hi2)>>1; if(ai[mid]<i) lo=mid+1; else if(ai[mid]>i) hi2=mid-1; else { at=mid; break; } }
         const f=av[at]; let x=0,y=0,n=0,diag=1;
@@ -1790,7 +1793,7 @@ function solverExactValues(N,act,cost,fullMax,through){
         ridx[r].set(wi.subarray(0,n)); rval[r].set(wv.subarray(0,n)); rlen[r]=n;
       }
       for(let k=0;k<bn;k++) users[bi[k]].delete(i);
-      users[i]=null;
+      users[i]=null; if(spend(SOLVER_WEIGHTS.merge*steps)) yield {what:"solve"};
     }
   }
   if(left){
@@ -1807,16 +1810,17 @@ function solverExactValues(N,act,cost,fullMax,through){
       gone[k]=1; seq[step]=k;
       const kk=k*K, pivot=A[kk+k], dead=!(pivot>1e-13); let L=0;
       for(let c=0;c<K;c++){ if(gone[c]) continue; const v=A[kk+c]; if(v!==0){ nz[L]=c; pv[L]=v; L++; cols[c]--; } }
-      if(dead) b[k]=Infinity;                                        // this position never reaches the end
+      let steps=K; if(dead) b[k]=Infinity;                            // this position never reaches the end
       for(let r=0;r<K;r++){
         if(gone[r]) continue;
         const rk=r*K, q=A[rk+k]; if(q===0) continue;
         A[rk+k]=0; rows[r]--;
         if(dead){ b[r]=Infinity; continue; }
-        const f=q/pivot;
+        const f=q/pivot; steps+=L;
         for(let n=0;n<L;n++){ const c=nz[n], at=rk+c, old=A[at]; if(old===0){ rows[r]++; cols[c]++; } A[at]=old-f*pv[n]; }
         b[r]-=f*b[k];
       }
+      if(spend(SOLVER_WEIGHTS.full*steps)) yield {what:"solve"};
     }
     for(let step=K-1;step>=0;step--){
       const k=seq[step], kk=k*K; let v=b[k];
@@ -1841,24 +1845,24 @@ function solverSorted(list,V){
 // out and treating the others as "try again". Each step so chosen has a result with a lower estimate than its own,
 // so the plan finishes for certain; it is too hopeful about bad results, which the solver then corrects.
 // Returns the number of the step for every place of live (the safe ones that are not finished), ok(u) saying which steps can be used.
-function* solverFirstWork(G,live,ok,price){
+function* solverFirstWork(G,live,ok,price,spend){
   const {flat,done}=G, N=flat.places, {from,count}=flat, est=new Float64Array(N).fill(Infinity), cu=new Uint32Array(N).fill(SOLVER_NONE), near=new Int32Array(N).fill(-1);
   for(let i=0;i<N;i++) if(done[i]){ est[i]=0; near[i]=0; }
   // Places near the finished item first, so that one pass gives every place an estimate.
-  for(let grew=true;grew;){ grew=false; yield {what:"solve"};
+  for(let grew=true;grew;){ grew=false; yield {what:"solve"}; let looked=live.length;
     for(const i of live){ if(near[i]>=0) continue; let best=-1;
-      for(let u=from[i],end=u+count[i];u<end;u++) if(ok(u)) flat.each(u,j=>{ const d=near[j]; if(d>=0 && (best<0||d<best)) best=d; });
-      if(best>=0){ near[i]=best+1; grew=true; } } }
+      for(let u=from[i],end=u+count[i];u<end;u++) if(ok(u)) looked+=flat.many(u), flat.each(u,j=>{ const d=near[j]; if(d>=0 && (best<0||d<best)) best=d; });
+      if(best>=0){ near[i]=best+1; grew=true; } } spend(looked); }
   const order=live.slice().sort((x,y)=>near[x]-near[y]);
   for(let turn=0;turn<4;turn++){
-    let changed=false; yield {what:"solve"};
+    let changed=false, looked=live.length; yield {what:"solve"};
     for(const i of order){
       let be=est[i], bu=SOLVER_NONE;
-      for(let u=from[i],end=u+count[i];u<end;u++){ if(!ok(u)) continue; let p=0, sum=0; flat.each(u,(j,q)=>{ if(j!==i && est[j]<Infinity){ p+=q; sum+=q*est[j]; } });
+      for(let u=from[i],end=u+count[i];u<end;u++){ if(!ok(u)) continue; let p=0, sum=0; looked+=flat.many(u); flat.each(u,(j,q)=>{ if(j!==i && est[j]<Infinity){ p+=q; sum+=q*est[j]; } });
         if(!(p>0)) continue; const e=(price(u)+sum)/p; if(e<be*(1-1e-9)){ be=e; bu=u; } }
       if(bu!==SOLVER_NONE){ est[i]=be; cu[i]=bu; changed=true; }
     }
-    if(!changed) break;
+    spend(looked); if(!changed) break;
   }
   if(G.first) for(const i of live) if(cu[i]===SOLVER_NONE) cu[i]=G.first[i]; return cu;
 }
@@ -1875,6 +1879,13 @@ function solverUnrevealed(G){ if(!G.base) return i=>{ const s=G.stateAt(i); retu
 // The same work outside of JavaScript (solver-core.js, where it could be loaded), with the same results to the last bit: {rounds, safe}, which stand in for solverRoundsWork and solverSafeWork.
 // The JavaScript here is the reference, and what is used where there is no core.
 let solverCore=null;
+// How much work the solving is, as a number that is the same on every computer (and in the core): about one for every result that is looked at, SOLVER_WEIGHTS for what takes longer. opts.work: {done, most}, a count that
+// several solvings can share. Where done gets above most the solving ends at once, in the middle of a round too: SOLVER_SPENT. As when it is stopped, the plan in hand is the answer then (spent), and
+// where there is none yet, SOLVER_SPENT is thrown on. solverSpend: a function that adds to the count, and says when it is time for a look at who drives the search.
+const SOLVER_SPENT=Symbol("spent"), SOLVER_LOOK=1e8, SOLVER_WEIGHTS={merge:4,full:1,exact:6};
+// (most: can be set higher on the function, for what has to be done all the same.)
+function solverSpend(work){ let since=0; const spend=n=>{ work.done+=n; if(work.done>spend.most) throw SOLVER_SPENT; since+=n; if(since<SOLVER_LOOK) return false; since=0; return true; }; spend.most=work.most; return spend; }
+const solverUncounted=()=>false;
 // The cheapest expected cost among the plans that finish for certain, for one price of every step.
 // Policy iteration: take a plan that is known to finish, work out exactly what it costs from every place, then let every place switch
 // to the step that is cheapest given those costs, one place after another, each using the improvements of those before it;
@@ -1892,7 +1903,7 @@ function* solverSolveWork(G,priceOf,opts){
 function* solverRoundsWork(G,priceOf,opts,take){
   opts=opts||{}; priceOf=priceOf||G.C.p;
   const {done,safe,menu,through,flat,gone}=G, N=flat.places, {from,count,blocks,to:results,p:chance}=flat, more=G.more||null, clock=opts.now||Date.now, began=clock(); let until=opts.maxMs>0?began+opts.maxMs:Infinity;
-  const prices=solverStepCosts(menu,priceOf), {trueCost,floored}=prices; let {cost}=prices;
+  const prices=solverStepCosts(menu,priceOf), {trueCost,floored}=prices; let {cost}=prices; const count_=opts.work||{done:0,most:Infinity}, before_=count_.done, spend=solverSpend(count_);
   const live=(()=>{ let n=0; for(let i=0;i<N;i++) if(safe[i] && !done[i]) n++; const a=new Int32Array(n); n=0; for(let i=0;i<N;i++) if(safe[i] && !done[i]) a[n++]=i; return a; })();
   const {MASK,ALL}={MASK:SOLVER_STEP_OF,ALL:SOLVER_RESULT_OF};
   // What a step costs, for as often as it is taken until something changes.
@@ -1908,12 +1919,12 @@ function* solverRoundsWork(G,priceOf,opts,take){
     if(!any && skip) for(const [a,n] of ranges(i)) for(let u=a;u<a+n;u++) if(flat.all(u,safe)) use[u>>>SOLVER_STEPS][u&MASK]=1;
     if(any>1 && !G.base) for(let u=from[i],end=u+count[i];u<end;u++) if(ok(u)) for(let v=u+1;v<end;v++) if(ok(v) && same(u,v)){ if(price(v)<price(u)){ use[u>>>SOLVER_STEPS][u&MASK]=0; break; } use[v>>>SOLVER_STEPS][v&MASK]=0; } }
   // The plan to start from: that of an earlier solution (a step that has a twin which costs less now: that one), else a first plan made from the prices, or with costs given any step.
-  const had=opts.from && opts.from.flat===flat?opts.from.taken:null, cu=had?Uint32Array.from(had):opts.upper?new Uint32Array(N).fill(SOLVER_NONE):yield* solverFirstWork(G,live,ok,price);
-  if(had && live.some(i=>cu[i]===SOLVER_NONE)){ const plan=yield* solverFirstWork(G,live,ok,price); for(const i of live) if(cu[i]===SOLVER_NONE) cu[i]=plan[i]; }
+  const had=opts.from && opts.from.flat===flat?opts.from.taken:null, cu=had?Uint32Array.from(had):opts.upper?new Uint32Array(N).fill(SOLVER_NONE):yield* solverFirstWork(G,live,ok,price,spend);
+  if(had && live.some(i=>cu[i]===SOLVER_NONE)){ const plan=yield* solverFirstWork(G,live,ok,price,spend); for(const i of live) if(cu[i]===SOLVER_NONE) cu[i]=plan[i]; }
   for(const i of live){ const u=cu[i]; if(u!==SOLVER_NONE && ok(u)) continue; let v=SOLVER_NONE; if(u!==SOLVER_NONE && !skip) for(let x=from[i],end=x+count[i];x<end;x++) if(ok(x) && same(x,u)){ v=x; break; }
     if(v===SOLVER_NONE && G.first && G.first[i]!==SOLVER_NONE && ok(G.first[i])) v=G.first[i]; if(v===SOLVER_NONE) for(const [a,n] of ranges(i)){ for(let x=a;x<a+n && v===SOLVER_NONE;x++) if(ok(x)) v=x; } cu[i]=v; }
   // (A place without a step has no cost, and nothing is said about the craft. Every one that can be finished for certain has one.)
-  const answer=x=>Object.assign(Object.create(Object.getPrototypeOf(G)),G,{taken:cu,choice:solverChoice(G,cu)},x);
+  const answer=x=>Object.assign(Object.create(Object.getPrototypeOf(G)),G,{taken:cu,choice:solverChoice(G,cu),work:count_.done-before_},x);
   for(const i of live) if(cu[i]===SOLVER_NONE) return answer({V:new Float64Array(N).fill(Infinity),cost:trueCost,certain:false,expected:Infinity,rounds:0,converged:false,trace:null});
   // The exact costs of the plan in hand, from every place. In the row of a place (the results of its step) one that only passes on is replaced by its own results, so it is no unknown. of: the
   // step that the row from[x] to end[x] of place own[x] is for: it is kept until the place takes another one, for from round to round most do not. over: see solverGroupsWork.
@@ -1931,8 +1942,8 @@ function* solverRoundsWork(G,priceOf,opts,take){
   // (A plan that hardly ever comes to an end from some place costs more there than the arithmetic can tell from nothing. Such a cost is none that is known: Infinity, so that no other
   // place is led there. unsure: for some places the costs did not come out.)
   const exact=function*(){
-    tidy(); for(let x=0;x<n;x++){ if((x&65535)===65535) yield {what:"solve"}; const u=cu[own[x]]; if(rows.of[x]!==u) row(x,u); }
-    unsure=!(yield* solverGroupsWork(V,own,rows.from,rows.end,rows.to,rows.p,rows.price,rows.over,0));
+    tidy(); let looked=n; for(let x=0;x<n;x++){ if((x&65535)===65535) yield {what:"solve"}; const u=cu[own[x]]; if(rows.of[x]!==u){ row(x,u); looked+=rows.end[x]-rows.from[x]; } } spend(looked);
+    unsure=!(yield* solverGroupsWork(V,own,rows.from,rows.end,rows.to,rows.p,rows.price,rows.over,0,spend));
     for(const i of passed) V[i]=price(cu[i])+flat.mean(cu[i],V); for(const i of live) if(!(V[i]>=0 && V[i]<=SOLVER_MOST)) V[i]=Infinity;
   };
   // Where the costs that it began with were none of a plan in this graph (opts.upper: an orb's chances differ a little by what a note says), the first plan can go round for ever among some
@@ -1947,13 +1958,13 @@ function* solverRoundsWork(G,priceOf,opts,take){
   // its own cost is lowered to match. Costs only ever go down, and never below those of the best plan. Returns how many places take another step than before.
   // (Over the numbers a to b of order, so that a long pass can be broken off.)
   const order=Int32Array.from(live), some=(a,b)=>{
-    let switched=0;
+    let switched=0, looked=b-a;
     for(let n=a;n<b;n++){
-      const i=order[n], now=cu[i]; let bu=now, bv, B=blocks[now>>>SOLVER_STEPS], x=now&MASK, m=B.m[x], row=B.row[x], sum=m&SOLVER_AGAIN?cost[m&SOLVER_ENTRY]*chance[row-1]:cost[m], s=B.at[x], T=results[s>>>SOLVER_RESULTS]; s&=ALL;
+      const i=order[n], now=cu[i]; let bu=now, bv, B=blocks[now>>>SOLVER_STEPS], x=now&MASK, m=B.m[x], row=B.row[x], sum=m&SOLVER_AGAIN?cost[m&SOLVER_ENTRY]*chance[row-1]:cost[m], s=B.at[x], T=results[s>>>SOLVER_RESULTS]; s&=ALL; looked+=B.n[x];
       for(let k=B.n[x];k>0;k--) sum+=chance[row++]*V[T[s++]]; bv=sum;
       for(let part=0,u=from[i],end=u+count[i];;){
         for(;u<end;u++){
-          x=u&MASK; const c=u>>>SOLVER_STEPS; if(u===now || use[c][x]===0) continue; B=blocks[c]; m=B.m[x]; row=B.row[x]; sum=m&SOLVER_AGAIN?cost[m&SOLVER_ENTRY]*chance[row-1]:cost[m]; s=B.at[x]; T=results[s>>>SOLVER_RESULTS]; s&=ALL;
+          x=u&MASK; const c=u>>>SOLVER_STEPS; if(u===now || use[c][x]===0) continue; B=blocks[c]; m=B.m[x]; row=B.row[x]; sum=m&SOLVER_AGAIN?cost[m&SOLVER_ENTRY]*chance[row-1]:cost[m]; s=B.at[x]; T=results[s>>>SOLVER_RESULTS]; s&=ALL; looked+=B.n[x];
           for(let k=B.n[x];k>0;k--) sum+=chance[row++]*V[T[s++]];
           if(sum<bv*(1-1e-9)-1e-12){ bv=sum; bu=u; }
         }
@@ -1962,13 +1973,13 @@ function* solverRoundsWork(G,priceOf,opts,take){
       if(bu!==now){ cu[i]=bu; switched++; }
       if(bv<V[i]) V[i]=bv;
     }
-    return switched;
+    spend(looked); return switched;
   };
   const passes=opts.passes==null?1:opts.passes, pass=function*(){ solverSorted(order,V); let switched=0; for(let a=0;a<order.length;a+=65536){ if(a) yield {what:"solve",round:rounds}; switched+=some(a,Math.min(order.length,a+65536)); } return switched; };
   // Every round begins with a plan that finishes for certain, and its exact costs. When no place has a cheaper step by them, that is the proof that no plan is cheaper. The work can be cut short
   // (opts.maxRounds, opts.maxMs): the plan in hand is then valid, only not proven to be the cheapest.
   const trace=opts.trace?[]:null; let before=Infinity, unknown=Infinity, stalled=0, last=Infinity, held=null, stopped=false;
-  // (stopped: whoever drives the search has ended it, SOLVER_STOP, or there is no more room, SOLVER_FULL. Then the last plan with its exact costs is the answer, and where there is none yet, the end goes on.)
+  // (stopped: whoever drives the search has ended it, SOLVER_STOP, or there is no more room, SOLVER_FULL, or the work is more than it may be, SOLVER_SPENT. Then the last plan with its exact costs is the answer, and where there is none yet, the end goes on.)
   try{
     if(opts.upper && passes) yield* pass();
     for(;;){
@@ -1991,15 +2002,15 @@ function* solverRoundsWork(G,priceOf,opts,take){
       if(!switched){ converged=!unsure && passes>0 && value<Infinity; if(held) V.set(held.V); break; }        // no place found a cheaper step: these exact costs are the answer
       for(let k=1;k<passes && switched;k++) switched=yield* pass(); last=value;
     }
-  }catch(e){ if(e!==SOLVER_STOP && e!==SOLVER_FULL || !held) throw e; stopped=e; cu.set(held.cu); V=held.V; }
+  }catch(e){ if(e!==SOLVER_STOP && e!==SOLVER_FULL && e!==SOLVER_SPENT || !held) throw e; stopped=e; cu.set(held.cu); V=held.V; }
   // An unrevealed modifier is revealed at once where that costs no more: a step before the reveal rests on a player's report only.
   if(converged && G.M.des){
     const asks=menu.map(a=>a.kind==="reveal"), hidden=solverUnrevealed(G);
     for(const i of live){ if(through[i] || asks[flat.entry(cu[i])] || !hidden(i)) continue; for(let u=from[i],end=u+count[i];u<end;u++) if(ok(u) && asks[flat.entry(u)]){ if(price(u)+flat.mean(u,V)<=V[i]*(1+1e-9)){ cu[i]=u; break; } } }
   }
   // The cost reported is that of the plan at the real prices.
-  if(floored && !stopped){ cost=Float64Array.from(trueCost); for(let x=0;x<n;x++) if(rows.of[x]!==SOLVER_NONE) rows.price[x]=price(rows.of[x]); yield* exact(); }
-  return answer({V,cost:trueCost,certain:!!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace,...(stopped===SOLVER_FULL?{full:true}:stopped?{stopped:true}:{})});
+  if(floored && !stopped){ spend.most=Infinity; cost=Float64Array.from(trueCost); for(let x=0;x<n;x++) if(rows.of[x]!==SOLVER_NONE) rows.price[x]=price(rows.of[x]); yield* exact(); }
+  return answer({V,cost:trueCost,certain:!!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace,...(stopped===SOLVER_FULL?{full:true}:stopped===SOLVER_SPENT?{spent:true}:stopped?{stopped:true}:{})});
 }
 // What a solution does on every item, as steps that are made when they are asked for (null: nothing). taken: the numbers of the steps.
 function solverChoice(G,taken){
@@ -2018,10 +2029,10 @@ function solverSlim(R,small){
 // other is solved by itself, after the groups that it leads to; they come in that order by themselves (Tarjan's way of finding them). One position is a sum. A few are solved
 // by elimination without a subtraction (solverFew), so that nothing is lost where a craft hardly ever leaves a group. More of them: by elimination in sparse
 // rows, or by passes where they are very many (within: how exactly). Infinity where the end is never reached. Returns whether it all came out: where it did not, the values of a group are as they were.
-function* solverGroupsWork(V,ids,from,end,to,p,price,over,within){
+function* solverGroupsWork(V,ids,from,end,to,p,price,over,within,spend=solverUncounted){
   const n=ids.length, where=new Int32Array(V.length).fill(-1), number=new Int32Array(n), low=new Int32Array(n), next=new Uint32Array(n), stack=new Int32Array(n), path=new Int32Array(n), CLOSED=0x7fffffff, few=solverFew(); for(let x=0;x<n;x++) where[ids[x]]=x;
   // walk: goes on until a group is found that takes longer (it is returned), a while has passed (0), or all is done (null). Of a closed position low is its number in its group, and next the group.
-  let count=0, top=0, d=-1, at=0, groups=0, fine=true; const open=x=>{ number[x]=low[x]=++count; next[x]=from[x]; stack[top++]=x; path[++d]=x; };
+  let count=0, top=0, d=-1, at=0, groups=0, fine=true, looked=0; const open=x=>{ number[x]=low[x]=++count; next[x]=from[x]; stack[top++]=x; path[++d]=x; };
   const walk=()=>{
     for(let looks=0;;){
       if(d<0){ while(at<n && number[at]) at++; if(at===n) return null; if(++looks>50000) return 0; open(at); }
@@ -2030,17 +2041,17 @@ function* solverGroupsWork(V,ids,from,end,to,p,price,over,within){
       if(down) continue; d--; if(d>=0 && low[v]<low[path[d]]) low[path[d]]=low[v];
       if(low[v]!==number[v]) continue;
       let a=top; do a--; while(stack[a]!==v); const m=top-a; top=a; groups++; for(let k=0;k<m;k++){ const x=stack[a+k]; number[x]=CLOSED; low[x]=k; next[x]=groups; }
-      if(m===1){ let sum=price[v]; for(let e=from[v],z=end[v];e<z;e++) sum+=p[e]*V[to[e]]; V[ids[v]]=sum*over[v]; }
-      else if(m<=SOLVER_GROUP){ few.begin(m); for(let k=0;k<m;k++){ const x=stack[a+k], f=over[x]; let b=price[x]*f, out=0; for(let e=from[x],z=end[x];e<z;e++){ const w=where[to[e]], q=p[e]*f; if(w>=0 && number[w]===CLOSED && next[w]===groups) few.link(k,low[w],q); else { out+=q; b+=q*V[to[e]]; } } few.row(k,b,out); } const v=few.solve(); for(let k=0;k<m;k++) V[ids[stack[a+k]]]=v[k]; }
+      if(m===1){ looked+=1+end[v]-from[v]; let sum=price[v]; for(let e=from[v],z=end[v];e<z;e++) sum+=p[e]*V[to[e]]; V[ids[v]]=sum*over[v]; }
+      else if(m<=SOLVER_GROUP){ few.begin(m); looked+=m*m*m; for(let k=0;k<m;k++){ const x=stack[a+k], f=over[x]; looked+=end[x]-from[x]; let b=price[x]*f, out=0; for(let e=from[x],z=end[x];e<z;e++){ const w=where[to[e]], q=p[e]*f; if(w>=0 && number[w]===CLOSED && next[w]===groups) few.link(k,low[w],q); else { out+=q; b+=q*V[to[e]]; } } few.row(k,b,out); } const v=few.solve(); for(let k=0;k<m;k++) V[ids[stack[a+k]]]=v[k]; }
       else return stack.slice(a,a+m);
     }
   };
-  for(let got;(got=walk())!==null;){
-    yield {what:"solve"}; if(!got) continue; const m=got.length, group=groups, mine=w=>w>=0 && number[w]===CLOSED && next[w]===group;
+  for(let got;;){
+    got=walk(); spend(looked); looked=0; if(got===null) break; yield {what:"solve"}; if(!got) continue; const m=got.length, group=groups, mine=w=>w>=0 && number[w]===CLOSED && next[w]===group;
     // (Nothing leads out of it: the end is never reached.)
     let leaves=false; for(let k=0;k<m && !leaves;k++) for(let e=from[got[k]],z=end[got[k]];e<z;e++) if(!mine(where[to[e]])){ leaves=true; break; } if(!leaves){ for(const x of got) V[ids[x]]=Infinity; continue; }
-    if(m>=SOLVER_DIRECT){ const list=solverSorted(Int32Array.from(got,x=>ids[x]),V), pick=(Kind,of)=>Kind.from(list,i=>of[where[i]]); if(yield* solverPassesWork(V,list,{from:pick(Uint32Array,from),end:pick(Uint32Array,end)},to,p,pick(Float64Array,price),pick(Float64Array,over),within)) continue; if(m>SOLVER_SPARSE){ fine=false; continue; } }
-    const own=new Float64Array(m), acts=Array.from(got,(x,k)=>{ const f=over[x], t=[], q=[]; let b=price[x]*f; for(let e=from[x],z=end[x];e<z;e++){ const w=where[to[e]]; if(mine(w)){ t.push(low[w]); q.push(p[e]*f); } else b+=p[e]*f*V[to[e]]; } own[k]=b; return {m:k,to:t,p:q}; }), v=solverExactValues(m,k=>acts[k],own); for(let k=0;k<m;k++) V[ids[got[k]]]=v[k];
+    if(m>=SOLVER_DIRECT){ const list=solverSorted(Int32Array.from(got,x=>ids[x]),V), pick=(Kind,of)=>Kind.from(list,i=>of[where[i]]); if(yield* solverPassesWork(V,list,{from:pick(Uint32Array,from),end:pick(Uint32Array,end)},to,p,pick(Float64Array,price),pick(Float64Array,over),within,spend)) continue; if(m>SOLVER_SPARSE){ fine=false; continue; } }
+    const own=new Float64Array(m), acts=Array.from(got,(x,k)=>{ const f=over[x], t=[], q=[]; let b=price[x]*f; for(let e=from[x],z=end[x];e<z;e++){ const w=where[to[e]]; if(mine(w)){ t.push(low[w]); q.push(p[e]*f); } else b+=p[e]*f*V[to[e]]; } own[k]=b; return {m:k,to:t,p:q}; }), v=yield* solverExactValuesWork(m,k=>acts[k],own,0,null,spend); for(let k=0;k<m;k++) V[ids[got[k]]]=v[k];
   }
   return fine;
 }
@@ -2067,17 +2078,18 @@ function solverFew(){
 // not, V is as it was.
 function solverPasses(...given){ return solverRun(solverPassesWork(...given)); }
 // (ids: each place once. The results of ids[i] are the entries at.from[i] to at.end[i] of to and p; or at is one list of where they begin, one after another.)
-function* solverPassesWork(V,ids,at,to,p,price,over,within){
+function* solverPassesWork(V,ids,at,to,p,price,over,within,spend=solverUncounted,once=false){
   // (Every round of them keeps as many lists of values: with very many positions the rounds are shorter, and there are more of them.)
   const enough=within||1e-12, n=ids.length, from=at.from||at, end=at.end||at.subarray(1), K=Math.min(SOLVER_ROUND,n,Math.max(12,Math.floor(4e7/n))), last=Math.ceil(SOLVER_ROUNDS*SOLVER_ROUND/Math.max(1,K)), inside=new Uint8Array(V.length), was=new Float64Array(n); for(let i=0;i<n;i++){ inside[ids[i]]=1; was[i]=V[ids[i]]; }
   // (What comes from outside of the set has to have a value. A position that has none yet begins with what comes from there.)
   const back=()=>{ for(let i=0;i<n;i++) V[ids[i]]=was[i]; return false; };
   for(let i=0;i<n;i++){ let c=price[i]; for(let e=from[i],z=end[i];e<z;e++) if(!inside[to[e]]) c+=p[e]*V[to[e]]; c*=over[i]; if(!(c<Infinity)) return back(); if(!(V[ids[i]]<Infinity)) V[ids[i]]=c; }
   // (A value far below the largest one need not be so exact: that is of use for visits, which go down to nothing.)
+  let all=2*n; for(let i=0;i<n;i++) all+=2*(end[i]-from[i]);
   let least=0; const size=()=>{ let most=0; for(let i=0;i<n;i++){ const v=V[ids[i]]; if(v>most) most=v; } least=1e-9*most; };
   // One pass forwards and one backwards over the values. Returns the largest move.
   const pass=()=>{
-    let most=0;
+    let most=0; spend(all);
     for(let i=0;i<n;i++){ let sum=price[i]; for(let e=from[i],z=end[i];e<z;e++) sum+=p[e]*V[to[e]]; sum*=over[i]; const at=ids[i]; let d=(sum-V[at])/(sum+least); if(d<0) d=-d; if(d>most) most=d; V[at]=sum; }
     for(let i=n-1;i>=0;i--){ let sum=price[i]; for(let e=from[i],z=end[i];e<z;e++) sum+=p[e]*V[to[e]]; sum*=over[i]; const at=ids[i]; let d=(sum-V[at])/(sum+least); if(d<0) d=-d; if(d>most) most=d; V[at]=sum; }
     return most;
@@ -2096,7 +2108,7 @@ function* solverPassesWork(V,ids,at,to,p,price,over,within){
     const c=new Float64Array(K), sn=new Float64Array(K), g=new Float64Array(K+1); g[0]=length; let k=0;
     while(k<K){
       if(!basis[k+1]) basis.push(new Float64Array(n));
-      if(n>20000 || (k&15)===15) yield {what:"solve"}; const v=basis[k], w=basis[k+1]; for(let i=0;i<n;i++) y[ids[i]]=v[i]; only(); for(let i=0;i<n;i++) w[i]=v[i]-y[ids[i]];
+      if(n>20000 || (k&15)===15) yield {what:"solve"}; const v=basis[k], w=basis[k+1]; for(let i=0;i<n;i++) y[ids[i]]=v[i]; only(); for(let i=0;i<n;i++) w[i]=v[i]-y[ids[i]]; spend(all+4*n*(k+1));
       for(let j=0;j<=k;j++){ const b=basis[j], h=dot(w,b); H[j][k]=h; for(let i=0;i<n;i++) w[i]-=h*b[i]; }
       const h=Math.sqrt(dot(w,w)); if(h>0) for(let i=0;i<n;i++) w[i]/=h;
       for(let j=0;j<k;j++){ const a=H[j][k], b=H[j+1][k]; H[j][k]=c[j]*a+sn[j]*b; H[j+1][k]=c[j]*b-sn[j]*a; }
@@ -2107,7 +2119,37 @@ function* solverPassesWork(V,ids,at,to,p,price,over,within){
     for(let j=0;j<k;j++){ const b=basis[j], f=q[j]; for(let i=0;i<n;i++) x[i]+=f*b[i]; }
     for(let i=0;i<n;i++){ if(!(x[i]>-Infinity && x[i]<Infinity)) return back(); V[ids[i]]=x[i]; }
   }
-  return back();
+  return !once && (yield* solverRefineWork(V,ids,{from,end},to,p,price,over,enough,spend)) || back();
+}
+// Where the passes above don't come to rest. That happens in large groups with a few places that move on slowly for long: the rounds end at a small move on average, and with many places at rest a few that are
+// not count for too little, so round after round ends where it began, just above what is allowed. (A shield with Fluxes: a group of 72,000 positions stays at moves of 1.1 * 10^-12. The elimination takes
+// 20 seconds for it.) The values are all but solved then. So what is wrong with them (off) is worked out in twice the digits, and the same equations say how much each of them is off by it: that is taken off. (low:
+// what a value has beyond its own digits.)
+// They are taken only with a proof of how far off they can still be. Say v = f (price + sum of p v) with f = over, and B v is what is left of v when that sum is taken from it: (B v)(i) = v(i) - f sum of p v. All
+// p are 0 or more, so a list w above 0 with B w above 0 everywhere shows that B has an inverse without a number below 0. With B w >= v everywhere and no value off by more than part * v, no error is above
+// part * w. w comes from the same passes; what they are wrong by does not matter, for B w is looked at afterwards, with the rounding of its sums on the safe side. The largest error has to be no more than
+// enough, as a part of its value. (Against v and not against 1: small values have to be as exact as large ones.) Returns whether that was shown; where not, the elimination has to do it.
+function* solverRefineWork(V,ids,at,to,p,price,over,enough,spend){
+  const n=ids.length, {from,end}=at, up=new Float64Array(n), down=new Float64Array(n), size=new Float64Array(n), a=new Float64Array(V.length), b=new Float64Array(V.length), low=new Float64Array(V.length), E=2**-52; let all=0, far=0; for(let i=0;i<n;i++) all+=1+end[i]-from[i];
+  for(let turn=0;turn<4;turn++){
+    // (sum and rest: the sum so far and what it has lost by rounding. A product is split up for that: Dekker, Veltkamp. What rest itself loses is far below that: the last part of off.)
+    let part=0;
+    for(let i=0;i<n;i++){
+      let sum=price[i], rest=0; for(let e=from[i],z=end[i];e<z;e++){ const x=p[e], y=V[to[e]], q=x*y, cx=134217729*x, hx=cx-(cx-x), lx=x-hx, cy=134217729*y, hy=cy-(cy-y), ly=y-hy, s=sum+q, t=s-sum; rest+=((hx*hy-q)+hx*ly+lx*hy)+lx*ly+((sum-(s-t))+(q-t))+x*low[to[e]]; sum=s; }
+      const f=over[i], v=V[ids[i]], q=sum*f, cx=134217729*sum, hx=cx-(cx-sum), lx=sum-hx, cy=134217729*f, hy=cy-(cy-f), ly=f-hy, off=(q-v)+(((hx*hy-q)+hx*ly+lx*hy)+lx*ly+rest*f-low[ids[i]]), long=8+end[i]-from[i]; if(!(v>0 && off>-Infinity && off<Infinity)) return false;
+      const one=(off<0?-off:off)*(1+8*E)+4*long*long*E*E*q; if(turn && one>part*size[i]) part=one/size[i]; up[i]=off>0?off/f:0; down[i]=off<0?-off/f:0;
+    }
+    if(spend(SOLVER_WEIGHTS.exact*all)) yield {what:"solve"};
+    // far: no error is above part * far * the value. (size: the values that it was worked out against.)
+    if(turn && part*far*(1+8*E)<=0.9*enough) return true;      // (the rest of enough: the value itself has no more digits)
+    a.fill(0); b.fill(0); if(!(yield* solverPassesWork(a,ids,at,to,p,up,over,1e-3,spend,true)) || !(yield* solverPassesWork(b,ids,at,to,p,down,over,1e-3,spend,true))) return false;
+    for(let i=0;i<n;i++){ const j=ids[i], v=V[j], more=low[j]+(a[j]-b[j]), s=v+more; low[j]=more-(s-v); V[j]=s; if(!(s>0)) return false; }
+    if(turn) continue;
+    for(let i=0;i<n;i++){ size[i]=V[ids[i]]; up[i]=size[i]/over[i]; } a.fill(0); if(!(yield* solverPassesWork(a,ids,at,to,p,up,over,1e-3,spend,true))) return false;
+    let least=Infinity, most=0; for(let i=0;i<n;i++){ let sum=0; for(let e=from[i],z=end[i];e<z;e++) sum+=p[e]*a[to[e]]; const w=a[ids[i]], low=(w-sum*over[i]*(1+(8+end[i]-from[i])*E))/size[i]; if(!(w>0)) return false; if(!(low>=least)) least=low; if(w/size[i]>most) most=w/size[i]; }
+    spend(all); if(!(least>0)) return false; far=most/least*(1+8*E);
+  }
+  return false;
 }
 const SOLVER_MOST=1e12, SOLVER_GROUP=40, SOLVER_DIRECT=100, SOLVER_SPARSE=200000, SOLVER_FIRST_PASSES=20, SOLVER_FEW_PASSES=4, SOLVER_ROUND=80, SOLVER_ROUNDS=12;
 const SOLVER_MIN_STEP=1e-9;
