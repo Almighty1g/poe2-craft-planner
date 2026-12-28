@@ -428,6 +428,137 @@ def patch_1_0_1(data, weights=True):
     return data
 
 
+# ---- Bloodforged modifiers (the four Bloodvials) ----
+# A Bloodvial puts a Bloodmark in place of a suffix, and the Reforging Bench turns the mark into one of the vial's Bloodforged modifiers
+# for that kind of item: a Fractured suffix called "of Blood". Which modifiers there are, on which kinds of item, at which modifier
+# level and with which numbers is the client's (client-facts.js, bloodvials). The client's tables hold no text of a modifier, so
+# the words are typed in here, from Path of Building's data (v0.28.0, Data/ModBloodmarked.lua), which has them under the same
+# ids. A range in a text has to be a range of the client's values, or this script stops.
+BLOOD_TEXT = {
+    "ConquerorsAmuletBlindOnWarcry1": "Warcries inflict Blind",
+    "ConquerorsAmuletBloodGroundBoost1": ["Skills which can be boosted by Elemental Ground Surfaces can", "also be Boosted by Blood Ground"],
+    "ConquerorsAmuletGainDarknessChaosSkills1": "Gain 1 Darkness on Hit with Chaos Skills",
+    "ConquerorsAmuletImpurty1": "Grants Skill: Impurity",
+    "ConquerorsAmuletOpeningStrikeLeech1": "Opening Blows Leech 30% of Physical Attack Damage as Life",
+    "ConquerorsAmuletSigilOfPower1": "Grants Skill: Sigil of Power",
+    "ConquerorsAmuletSpellslinger1": "Grants Skill: Spellslinger",
+    "ConquerorsAmuletUnleash1": "Grants Skill: Unleash",
+    "ConquerorsAmuletWarcrySkillLevels1": "+(2-3) to Level of all Warcry Skill Gems",
+    "ConquerorsBeltAdditionalCharmSlot1": "+1 Charm Slot",
+    "ConquerorsBeltGrantsTriggerBloodNovaOnUsingLifeFlask1": "Trigger Blood Nova when you use a Life Flask",
+    "ConquerorsBeltLeftRingEffect1": "(15-20)% increased bonuses gained from left Equipped Ring",
+    "ConquerorsBeltMagebloodLegacy1": "Legacy of (1-14)",
+    "ConquerorsBeltPurityOfFire1": "Grants Skill: Purity of Fire",
+    "ConquerorsBeltPurityOfIce1": "Grants Skill: Purity of Ice",
+    "ConquerorsBeltPurityOfLightning1": "Grants Skill: Purity of Lightning",
+    "ConquerorsBeltRightRingEffect1": "(15-20)% increased bonuses gained from right Equipped Ring",
+    "ConquerorsBodyArmourAvoidArmourBreak1": "100% reduced Armour Break taken",
+    "ConquerorsBodyArmourDexAppliesToEle1": "(10-15)% of Evasion Rating also grants Elemental Damage reduction",
+    "ConquerorsBodyArmourGainLifeAsEnergyShield1": "Gain (5-10)% of maximum Life as Extra maximum Energy Shield",
+    "ConquerorsBodyArmourHeartOfIce1": "Grants Skill: Heart of Ice",
+    "ConquerorsBodyArmourImmuneToCorruptedBlood1": "Corrupted Blood cannot be inflicted on you",
+    "ConquerorsBodyArmourManaRecoupFromEle1": "(15-20)% of Elemental Damage taken Recouped as Life",
+    "ConquerorsBodyArmourWitheringPresence1": "Grants Skill: Withering Presence",
+    "ConquerorsBootsDecompose1": "Grants Skill: Decompose",
+    "ConquerorsBootsImmuneToChill1": "Immune to Chill",
+    "ConquerorsBootsImmuneToFreeze1": "Cannot be Frozen",
+    "ConquerorsBowAttacksRepeat1": "Repeatable Attacks have (15-25)% chance to Repeat an additional time",
+    "ConquerorsBowNaturesArchonOnOvergrow1": "(20-30)% chance to gain Nature's Archon when your Plants Overgrow",
+    "ConquerorsBowPoisonOnHit1": "Always Poison on Hit with Attacks",
+    "ConquerorsCasterPhysicalSpellsInflictBleed1": "Physical Spell Hits inflict Bleeding",
+    "ConquerorsCrossbowLastBoltBleeds1": "The final bolt of Crossbow Attacks inflicts Bleeding on Hit",
+    "ConquerorsCrossbowMergingProjectiles1": "(15-25)% chance to double Projectiles of Merging Skills",
+    "ConquerorsDaggerAmbushingCorruptedBlood1": "Ambushing Hits inflict Corrupted Blood equal to (30-50)% of Damage",
+    "ConquerorsDaggerEngulfInDarknessChaosSkills1": "Trigger Engulf In Darkness on Hit with Chaos Skills",
+    "ConquerorsGlovesApplyHauntedOnBlind1": "Inflict Haunted for 6 seconds on Blinding an enemy",
+    "ConquerorsGlovesBlindEffect1": "(40-50)% increased Blind Effect",
+    "ConquerorsGlovesCriticalCullingStrike1": "Critical Strikes have Culling Strike",
+    "ConquerorsGlovesPinConsumption1": "Pinned you inflict on Rare or Unique targets can be Consumed +1 time before being removed",
+    "ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlamLanding1": "Spend an Endurance Charge if able when you Slam to Trigger Crater",
+    "ConquerorsGrantsSpendPowerChargeToTriggerMoonbeamOnHit1": "Spend a Power Charge if able when you Hit an enemy to Trigger Moonbeams",
+    "ConquerorsGrantsTriggerAcceleratedGrowthOnDrench1": "Trigger Accelerated Growth when you Drench an enemy",
+    "ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1": "Trigger Elemental Discharge when you Consume Ignite",
+    "ConquerorsGrantsTriggerFleshChunksOnKill1": "Trigger Flesh Chunks on kill",
+    "ConquerorsGrantsTriggerIceFragmentsOnHitVsFrozenEnemy1": "Trigger Ice Fragments when you Hit a Frozen enemy",
+    "ConquerorsGrantsTriggerImpalingBladeOnHeavyStun1": "Trigger Impaling Blade when you Heavy Stun an enemy",
+    "ConquerorsGrantsTriggerSkitteringStoneOnSlam1": "Trigger Skittering Stone on Slam",
+    "ConquerorsGrantsTriggerToxicPustuleOnPoison1": "Trigger Toxic Pustule when you Poison an enemy",
+    "ConquerorsHelmetGainGloryOnWarcry1": "Skills generate (3-5) Glory when you Warcry",
+    "ConquerorsHelmetReducedCurseDuration1": "Curse Skills have (-50-30)% reduced Skill Effect Duration",
+    "ConquerorsHelmetVampireShrines1": "Shrine Buffs you gain become Vampiric Shrine Buffs",
+    "ConquerorsMaceSlamsInflictImpales1": "Impales (1-2) time on Hit with Slam Skills",
+    "ConquerorsMarakethRingBreakArmourOnStun1": "Break (10-25)% of Armour on Heavy Stunning an Enemy",
+    "ConquerorsMarakethRingEnemyStormElementalResistance1": "Enemies in your Storms have -(25-15)% to all Elemental Resistances",
+    "ConquerorsMarakethRingReservationEfficiency1": "(5-10)% increased Reservation Efficiency of Skills",
+    "ConquerorsMarakethRingSkillSpeedInStorm1": "(10-12)% increased Skill Speed while in Storm Skills you use yourself",
+    "ConquerorsMarakethRingWindSkillLevel1": "+1 to Level of all Wind Skill Gems",
+    "ConquerorsMeleeStrikesSplash1": "Strikes deal Splash Damage",
+    "ConquerorsQuarterstaffDazeOnHitChance1": "(10-20)% chance to Daze on Hit",
+    "ConquerorsQuarterstaffFreezeConsumption1": "Freeze you inflict can be Consumed +1 times before being removed",
+    "ConquerorsSceptreAlliesGainRage1": "Allies in your Presence Regenerate 3 Rage per second if you have gained Rage Recently",
+    "ConquerorsSceptrePuppetMasterEffect1": "(20-30)% increased Effect of Puppet Master",
+    "ConquerorsShieldFociAdditionalTotem1": "+1 to maximum number of Summoned Totems",
+    "ConquerorsShieldFociCooldownRecovery1": "(20-30)% increased Cooldown Recovery Rate",
+    "ConquerorsShieldFociReducedCritDamageTaken1": "Hits against you have (75-100)% reduced Critical Damage Bonus",
+    "ConquerorsShieldMaxBlock1": "+(2-4)% to maximum Block chance",
+    "ConquerorsSpearCorruptedBlood1": "Inflicts Corrupted Blood equal to (25-35)% of Physical Hit Damage",
+    "ConquerorsSwordVampiricSandDisks1": ["Your Sand Disks are Vampiric", "Trigger Blood Pool when your Sand Disks expire"],
+    "ConquerorsTalismanAllFormsLunarBlessing1": "Lunar Blessing remains active in Bear and Wyvern Forms",
+    "ConquerorsTalismanAllFormsWalkingCalamity1": "Walking Calamity remains active in Werewolf and Wyvern Forms",
+    "ConquerorsTrapExtractAdditionalImpale1": "(25-40)% Surpassing chance to extract an additional Impale",
+}
+
+def blood_kinds(name):
+    """The kinds of item that a Bloodforged modifier's spawn weights can name (tags of the client's base items) for one of the
+    planner's bases. A piece of armour has the tag of its slot and one for its defences, which is how the planner's armour
+    bases are split ("Gloves (STR/INT)": gloves and str_int_armour). Every shield has shield; a focus has focus and int_armour;
+    Grasping Mail is a body armour with all three defences."""
+    armour = re.match(r"(Body Armour|Helmet|Gloves|Boots|Shield) \((.+)\)$", name)
+    if armour: return {armour[1].lower().replace(" ", "_"), "_".join(a.lower() for a in armour[2].split("/")) + "_armour"}
+    if name == "Grasping Mail": return {"body_armour", "str_dex_int_armour"}
+    if name == "Focus": return {"focus", "int_armour"}
+    for kind, pattern in (("sword", r"Sword$"), ("mace", r"Mace$"), ("wand", r"Wand$"), ("warstaff", r"^Warstaff$"), ("staff", r"(?<!War)[Ss]taff$")):
+        if re.search(pattern, name): return {kind}
+    return {name.lower()} if name in ("Ring", "Amulet", "Belt", "Dagger", "Bow", "Crossbow", "Spear", "Talisman", "Sceptre") else set()
+
+def blood_words(mod_id, text, values):
+    """A Bloodforged modifier's name (every number a #) and the text of its one tier, from the typed text and the client's values
+    ("10 to 25", "-25 to -15", "1")."""
+    text = text if isinstance(text, str) else ", ".join(text)      # two lines of one modifier: one text with a comma, as in the file
+    ranges = {tuple(sorted(abs(int(x)) for x in v.split(" to "))) for v in values.split(", ") if " to " in v}
+    def tier(m):
+        a, b = sorted((float(m[2]), float(m[3])))
+        if tuple(sorted((abs(int(a)), abs(int(b))))) not in ranges: raise SystemExit(f"{mod_id}: the text has {m[0]}, the client's values are {values}")
+        # "-(25-15)%" is a number from -25 to -15: the sign stays in front. "(-50-30)% reduced" runs from 50% more to 30% less.
+        return f"({fmt(a)}–{fmt(b)})" if m[1] == "(" and text[m.start() - 1:m.start()] == "-" else f"({m[2]}–{m[3]})" if m[2].startswith("-") else f"{fmt(a)}–{fmt(b)}"
+    val = re.sub(r"(\()(-?\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)", tier, text)
+    if len(ranges) != len(re.findall(r"\(-?\d+(?:\.\d+)?-\d+(?:\.\d+)?\)", text)): raise SystemExit(f"{mod_id}: the client has the ranges {values}, the text is {text!r}")
+    return re.sub(r"\(-?[\d.]+–[\d.]+\)|[\d.]+–[\d.]+|\d+(?:\.\d+)?", "#", val), val
+
+def add_bloodforged(data):
+    """The Bloodforged modifiers of each base: what a Bloodvial that is used on the base's item class can turn into there."""
+    vials = client_facts().get("bloodvials", {})
+    for b in data.values():
+        b["mods"] = [m for m in b["mods"] if not m.get("blood")]
+        if b.get("jewel"): continue
+        kinds, classes, made = blood_kinds(b["name"]), set(client_classes(b["name"])), {}
+        for vial in sorted(vials):
+            if not classes & set(vials[vial]["classes"]): continue
+            for mod_id, fact in sorted(vials[vial]["mods"].items()):
+                on, side, level, rest = re.match(r"(.+?): (\w+) (\d+) (.*)$", fact).groups()
+                if not kinds & set(on.split(", ")): continue
+                families, values = rest.split(": ") if ": " in rest else ("", rest.lstrip(": "))
+                if mod_id not in BLOOD_TEXT: raise SystemExit(f"{mod_id} ({vial}): the client has it and BLOOD_TEXT does not; add its text")
+                name, val = blood_words(mod_id, BLOOD_TEXT[mod_id], values)
+                entry = made.setdefault(mod_id, {"id": "blood_" + mod_id, "name": name, "type": side, "groups": [f for f in families.split(" + ") if f], "tags": [],
+                                                 "tiers": [{"t": "T1", "ilvl": int(level), "weight": 0, "val": val}], "blood": []})
+                entry["blood"].append(vial)
+        b["mods"].extend(made[k] for k in sorted(made))
+        b["mods"].sort(key=lambda x: (x["type"] != "prefix", -x["tiers"][0]["weight"]))
+    unused = sorted(set(BLOOD_TEXT) - {k for v in vials.values() for k in v["mods"]})
+    if unused: raise SystemExit(f"BLOOD_TEXT has texts that the client has no modifier for: {', '.join(unused)}")
+    return data
+
 def fix_essences(data):
     """What only an essence or alloy gives, as the client's table has it: the side, the families and the values are taken from there,
     and an outcome it does not have is left out. Craft of Exile's file still has some from before patch 1.0: the modifier of Perfect
@@ -509,6 +640,7 @@ if __name__ == "__main__":
     patch_1_0_1(data)
     fix_essences(data)
     add_essences(data)
+    add_bloodforged(data)
     as_of = args.as_of or datetime.date.today().isoformat()
     open("renderer/data.js", "w", encoding="utf-8").write(render(data, as_of))
     total = sum(len(v["mods"]) for v in data.values())
