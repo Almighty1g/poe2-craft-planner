@@ -85,6 +85,18 @@ test('lines that are no modifier, and the two that are something else: not revea
   assert.deepEqual(plain(item(['{ Suffix Modifier "" }', 'Greater Forgemark', '{ Prefix Modifier "" }', 'Upgrading Forgemark', ...life, 'Forgemark']).mods.map(odd)), [['suffix', false, 'greater', 1], ['prefix', false, 'upgrading', 1], ['prefix', false, null, 1], [null, false, 'plain', 1]]);
   for (const [line, key] of [['Corrupted', 'corrupted'], ['Twice Corrupted', 'corrupted'], ['Sanctified', 'sanctified'], ['Mirrored', 'mirrored'], ['Unidentified', 'unidentified']]) assert.equal(item([...life, '--------', line])[key], true, line);
   assert.equal(V.readItem('hello').rarity, null); assert.equal(V.readItem('').mods.length, 0);
+  // A Bloodmark: the name that the client's table gives the mark of each vial (the notes of patch 1.0.1 call it 'the "Bloodmarked by Komaki" Forgemark').
+  // It is a mark with its vial, in a suffix's place, where a Forgemark's line can stand: under a line in braces as on the real maul, or bare.
+  const blood = m => [m.side, m.mark || null, m.vial || null, m.lines.length];
+  assert.deepEqual(plain(item(['{ Fractured Suffix Modifier "" (Tier: 1) }', 'Bloodmarked by Rithva — Unscalable Value', ...life]).mods.map(blood)), [['suffix', 'blood', 'Bloodvial of Rithva', 1], ['prefix', null, null, 1]]);
+  assert.deepEqual(plain(item([...life, 'Bloodmarked by Sevira']).mods.map(blood)), [['prefix', null, null, 1], ['suffix', 'blood', 'Bloodvial of Sevira', 1]]);
+  assert.deepEqual(plain(item(['{ Suffix Modifier "" }', '[Bloodmark|Bloodmarked] by Komaki', '{ Suffix Modifier "" }', 'Greater Forgemark']).mods.map(blood)), [['suffix', 'blood', 'Bloodvial of Komaki', 1], ['suffix', 'greater', null, 1]]);
+  for (const [vial, facts] of Object.entries(E.CLIENT_FACTS.bloodvials)) assert.equal(V.readItem(`Rarity: Rare\nName\nBase\n--------\nItem Level: 80\n--------\n${facts.mark}`).mods[0].vial, vial);
+  // (A name that is no vial's is no mark: with the game's own word for its side it is a mod that the planner does not know.)
+  assert.deepEqual(plain(item(['{ Suffix Modifier "" }', 'Bloodmarked by Nobody']).mods.map(blood)), [['suffix', null, null, 1]]);
+  // The item's text as the tests write it for a Bloodmark is read back as that mark.
+  const ring = named('Ring'), mark = E.context.forgeMark({id: 'gone', type: 'suffix', ti: 0, groups: []}, 'blood', 'Bloodvial of Rithva'), back = V.readItem(itemText(ring, {rarity: 'rare', mods: [mark]}, 80, prng(3)));
+  assert.deepEqual(plain(back.mods.map(blood)), [['suffix', 'blood', 'Bloodvial of Rithva', 1]]);
 });
 
 test('the base: by class, by the kinds of defence, and for wands and staves by name', () => {

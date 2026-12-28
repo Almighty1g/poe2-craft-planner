@@ -24,7 +24,7 @@ poe2-craft-planner-app/
 │  ├─ price-book.js   the user's own prices merged with the live ones, and the list of everything that can have a price
 │  ├─ solve-worker.js runs the solver beside the page, so the window keeps responding, and then answers for pasted items
 │  ├─ data.js         mod database (from Craft of Exile)
-│  └─ client-facts.js facts read from the game client: Standard-only items, minimum modifier levels, bones (generated)
+│  └─ client-facts.js facts read from the game client: Standard-only items, minimum modifier levels, bones, the Bloodvials' modifiers (generated)
 ├─ engine.cjs         runs the same engine in Node (used by tests and other tools)
 ├─ scripts/plan.cjs   command-line planner: JSON in, plan out
 ├─ build_data.py      regenerates renderer/data.js after a PoE2 patch
@@ -236,8 +236,47 @@ new modifier comes on the side of the modifier that was marked, and the usual we
 Every plan that uses a mark says so (code `forgemark` on the steps). The plan marks ordinary modifiers on Rare items
 only, does nothing but mark and reforge while a mark is on the item, and takes several marks to be turned one after
 another (prefixes first, plain before Greater before Perfect). A new modifier that has to go ends that item, since it is there for good; so
-marks are mostly of use where other modifiers may stay. Desecrating again after a mark and Bloodmarks are not part of
-the planner.
+marks are mostly of use where other modifiers may stay. Desecrating again after a mark is not part of the planner.
+
+**Bloodvials** are steps of the search for a craft that asks for a Bloodforged modifier. The vials' own texts: "Applies a
+Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "on an Armour Item" (Eldra), "on an
+Amulet or Ring" (Rithva), "on an Amulet or Belt" (Sevira). The glossary: "Bloodmarks behave identically to Forgemarks, but
+transform into exclusive Bloodforged Modifiers when the item is Reforged. An item may only have a single Bloodmark."
+- **The modifiers.** The client has 71 of them; 70 are on bases that the planner has, 257 entries on 56 bases, each with `blood`:
+  the vials that give it there (`E.bloodVials(base)`, `E.bloodPool(base, vial)`). Which vial gives which modifier on which kind of
+  item is read from the client's tables (`build_client_facts.py`, `bloodvials`); the words are Path of Building's, checked against
+  the client's numbers. Each is a suffix of one tier and modifier level 65 that never rolls. On the page such a row says "🩸 only
+  from Bloodvial of …". A pasted item that has one keeps it as what it is: a fractured suffix.
+- **The mark** goes on a Rare item of level 65 or more that has no fractured modifier, in place of a suffix that is not crafted or
+  desecrated, and an item takes one. With it on the item only marks and the Reforge are steps. One Reforge turns every mark, the
+  Forgemarks first and the Bloodmark last; the item then has a fractured modifier and takes no further mark and no Fracturing Orb.
+  So a Forgemark and a Bloodmark go on together or never. The glossary allows that ("no limit to the number of Forgemarks", "a
+  single Bloodmark"), and one real ring in the tests has a Bloodforged modifier and a second fractured one that no other order of
+  steps makes.
+- **The odds are not published.** The Reforge gives one of the vial's modifiers for the base that can be on the item: none of a
+  kind that is already on it. Without anything better the planner takes them as equally likely, 1 in 5 on a ring. `bloodChance`
+  (above 0, up to 1; "Chance the Reforge gives a 🩸 mod I picked" on the page) is your own chance in its place. Several Bloodforged
+  modifiers can be asked for at once: an item gets one, so they are one target (`anyOf`, by `E.bloodTarget`) and the chance is
+  for any of them. Every plan with a vial says which odds it used (the note that starts "Bloodvial:", code `bloodmark` on the
+  steps).
+- **A miss is for good.** Any other result is a fractured suffix. Where the craft cannot do without the Bloodforged modifier
+  that item cannot be finished, and the plan starts over. So the search uses the vial on a cheap item where it can, before
+  anything is worked for. That is its own choice, not a rule: on a found item it uses it there.
+- **The price is typed.** No price list has the vials. Without a price for a vial that gives the wanted modifier there is no
+  plan, and the answer names the vial (`detail: 'needs_a_bloodvial_without_a_price'`, `leftOut`; on the page with the button
+  that opens the price boxes). The other answers of that kind: `bloodvial_needs_item_level`, `bloodvial_not_on_a_fractured_item`,
+  `one_bloodforged_modifier_per_item`.
+- The tested strategies know no vials: for a wanted Bloodforged modifier `planItem` answers `reason: 'needs-a-bloodvial'`
+  and the plan is in `solver`.
+- The search places two marks per item at most, the Bloodmark among them. Where the item has modifiers that the search only
+  counts, its chance for the Reforge is the average over what they can be (on an amulet a suffix that adds to the level of a
+  kind of skill keeps the vial's "Level of all Warcry Skill Gems" out).
+
+**Not confirmed in game** for the vials: the odds; the order in which one Reforge turns the marks; that the item has to be of
+level 65 (the client's table gives each vial a minimum modifier level of 65, read as for a Greater Forgemark's 35); that a
+modifier of a kind which is on the item cannot come; what a Bloodmark is called in a copied item ("Bloodmarked by Rithva" is the
+name in the client's table and in the notes of patch 1.0.1; no copied item with one has been seen); and on which pieces of armour
+three modifiers can be that go by the kind of defence (by the table's tags: every piece of that defence, shields and foci too).
 
 Upgrading Forgemarks (Sanguar Resin on weapons and quivers, Sanguar Thread on armour and belts, Sanguar Oil on amulets
 and rings; from Acts 1 and 2, up to item level 35) are steps of the search as well. The Reforge gives the modifier they
@@ -320,8 +359,8 @@ of the player. Its level, its group and its tags are not known, so:
   plan would spend without end: the plan's note says so (it starts "Unknown mod:"), and what to make of many tries without a hit.
 In the item it is `E.unknownMod(side, {fractured, crafted, des, name}, n)`; a craft takes them as `opts.others` of
 `E.planContext`, `planItem` as `start.unknown: [{side, fractured, crafted, desecrated, text}]`, and a position counts one that
-can go under `others[side].unknown`. An item with an unrevealed desecrated modifier or a Forgemark is not planned from: the page
-says to reveal it or to reforge it first.
+can go under `others[side].unknown`. An item with an unrevealed desecrated modifier, a Forgemark or a Bloodmark is not planned
+from: the page says to reveal it or to reforge it first.
 
 Quality on rings and amulets is part of the search in a craft that asks for a modifier by value. Thirteen catalysts each add
 quality that makes one kind of modifier larger (Life, Mana, Defence, Physical, Fire, Cold, Lightning, Chaos, Attack, Caster, Speed,

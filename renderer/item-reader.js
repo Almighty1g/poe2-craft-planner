@@ -10,12 +10,20 @@ const RUNE_LINES={serles:/^\+1 Suffix Modifier allowed$/i,astrids:/^Can have 1 a
 // Lines that are no modifier of the item.
 const READ_META=/^(?:Item Class:|Rarity:|Item Level:|Requires:|Requirements:?$|Level:|Str:|Dex:|Int:|Strength:|Dexterity:|Intelligence:|Quality\b[^:]*:|Armour:|Evasion Rating:|Energy Shield:|Runic Ward:|Block chance:|(?:Physical|Elemental|Fire|Cold|Lightning|Chaos) Damage:|Critical Hit Chance:|Attacks per Second:|Reload Time:|Spirit:|Radius:|Limited to:|Sockets:|Rune Sockets:|Stack Size:|Grants Skill:|(?:Twice )?Corrupted$|Sanctified$|Mirrored$|Unidentified$|Fractured Item$|Split$|Unmodifiable$|Note:|Right click|Shift click|Place into)/i;
 const READ_GRADE=/^(Greater |Perfect |Upgrading )?Forgemark\b/i;
+// A Bloodmark has the name that the client's table gives the mark of its vial: "Bloodmarked by Rithva" (CLIENT_FACTS.bloodvials, mark;
+// the notes of patch 1.0.1 call it 'the "Bloodmarked by Komaki" Forgemark'). No copied item with one has been seen: the line is
+// taken to stand where a Forgemark's does. -> the vial's name, or null.
+function readBloodmark(line){
+  const said=String(line).replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g,"$1").trim().toLowerCase(), vials=CLIENT_FACTS.bloodvials||{};
+  return Object.keys(vials).find(v=>vials[v].mark && said.startsWith(vials[v].mark.toLowerCase()))||null;
+}
 // The quality of a ring or amulet, "Quality (Life Modifiers): +20% (augmented)": the thirteen kinds by the word that the game's own
 // table has for each -> the kind of catalyst in the engine's list (CATALYSTS).
 const READ_QUALITY={life:"life",mana:"mana",defence:"defences",physical:"physical",fire:"fire",cold:"cold",lightning:"lightning",chaos:"chaos",attack:"attack",caster:"caster",speed:"speed",attribute:"attribute",minion:"minion"};
 
 // An item's text taken apart. mods: one entry per modifier, {lines, text, side, tier, crafted, fractured, desecrated} and, where it is
-// no ordinary one, unrevealed or mark (the grade of a Forgemark). told: the text says of each what it is (the new format).
+// no ordinary one, unrevealed or mark (the grade of a Forgemark; "blood" for a Bloodmark, with vial: the Bloodvial it is of). told: the
+// text says of each what it is (the new format).
 function readItem(text){
   const raw=String(text).replace(/[\u200b\ufeff]/g,"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean), has=re=>raw.some(l=>re.test(l)), told=has(/^\{.*\b(?:Prefix|Suffix) Modifier\b.*\}$/);
   const head=re=>{ const l=raw.find(l=>re.test(l)); return l?l.replace(re,"").trim():null; }, ruled=l=>/^[-─]+$/.test(l), level=head(/^Item Level:\s*(?=\d)/i), top=raw.findIndex(ruled), first=raw.findIndex(l=>/^Rarity:/i.test(l));
@@ -38,10 +46,10 @@ function readItem(text){
     // (A skill that the item itself grants is a line of its head. One under a modifier's line in braces is that modifier: some Bloodforged
     // ones grant a skill.)
     if(open&&open.skip || /^\(.*\)$/.test(bare) || READ_META.test(bare) && !(open && !open.skip && !open.lines.length && /^Grants Skill:/.test(bare)) || flags.implicit||flags.rune||flags.enchant) continue;
-    const hidden=(/^Desecrated (Prefix|Suffix)$/i.exec(bare)||[])[1], mark=READ_GRADE.exec(bare), odd=hidden?{unrevealed:true,desecrated:true}:mark?{mark:(mark[1]||"plain").trim().toLowerCase()}:null;
+    const hidden=(/^Desecrated (Prefix|Suffix)$/i.exec(bare)||[])[1], mark=READ_GRADE.exec(bare), vial=mark?null:readBloodmark(bare), odd=hidden?{unrevealed:true,desecrated:true}:mark?{mark:(mark[1]||"plain").trim().toLowerCase()}:vial?{mark:"blood",vial}:null;
     // (These two may come without a line in braces of their own.)
     if(open && !(odd && open.lines.length)){ open.lines.push(bare); if(odd) Object.assign(open,odd); }
-    else if(odd || !told) mods.push(Object.assign({lines:[bare],side:hidden?hidden.toLowerCase():null,tier:null,crafted:!!flags.crafted,fractured:!!flags.fractured,desecrated:!!flags.desecrated},odd||{}));
+    else if(odd || !told) mods.push(Object.assign({lines:[bare],side:hidden?hidden.toLowerCase():vial?"suffix":null,tier:null,crafted:!!flags.crafted,fractured:!!flags.fractured,desecrated:!!flags.desecrated},odd||{}));
   }
   // (A desecrated modifier without a line of its own is one that is not revealed.)
   for(const m of mods){ if(!m.lines.length && m.desecrated) m.unrevealed=true; m.text=m.lines.join(" / "); }

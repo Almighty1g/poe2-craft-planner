@@ -23,7 +23,7 @@ const total = list => list.reduce((n, o) => n + o.p, 0);
 const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why}: ${a} vs ${b}`);
 const levelOf = m => raw(AMULET.mods.find(x => x.id === m.id).name).tiers[m.ti].ilvl;
 
-test('the menu: 117 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
+test('the menu: 119 actions on an amulet, and starting over when there is a base price; each names what it uses up', () => {
   const C = context(82, {basePrice: 5}), menu = [...E.craftMenu(C)], count = kind => menu.filter(a => a.kind === kind).length;
   assert.equal(count('transmute'), 3); assert.equal(count('augment'), 3); assert.equal(count('regal'), 9);
   assert.equal(count('exalt'), 18); assert.equal(count('annul'), 4); assert.equal(count('chaos'), 12);
@@ -38,9 +38,10 @@ test('the menu: 117 actions on an amulet, and starting over when there is a base
   assert.deepEqual(random.map(a => `${a.side} ${Object.keys(a.ledger).length}`).sort(), Array(6).fill(['any 1', 'prefix 2', 'suffix 2']).flat().sort());
   assert.ok(random.every(a => a.ledger['ess:' + a.essence] === 1 && (a.side === 'any' || a.ledger[a.side === 'prefix' ? 'omen:sin_cryst' : 'omen:dex_cryst'] === 1)));
   assert.equal(count('essence_upgrade'), 21);
-  // A Forgemark of each grade (which modifier it replaces is chosen per item) and the Reforge.
-  assert.equal(count('mark'), 4); assert.equal(count('reforge'), 1);
-  assert.equal(menu.length, 118); assert.equal(E.craftMenu(context()).length, 117);
+  // A Forgemark of each grade (which modifier it replaces is chosen per item), the two Bloodvials that have modifiers for amulets, and the Reforge.
+  assert.equal(count('mark'), 6); assert.equal(count('reforge'), 1);
+  assert.deepEqual(menu.filter(a => a.kind === 'mark' && a.grade === 'blood').map(a => a.tool), ['Bloodvial of Rithva', 'Bloodvial of Sevira']);
+  assert.equal(menu.length, 120); assert.equal(E.craftMenu(context()).length, 119);
   // Every Exalted Orb comes alone, with a side omen, with Omen of Greater Exaltation, and with both.
   const twice = menu.filter(a => a.kind === 'exalt' && a.two);
   assert.equal(twice.length, 9); assert.ok(twice.every(a => a.ledger['omen:greater_exalt'] === 1));

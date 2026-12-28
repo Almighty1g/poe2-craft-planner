@@ -156,6 +156,21 @@ const EXAMPLES = {
     const plan = E.solvePlan(C); show(E, C, plan, (bone + omen + (1 - q) * (orb + light)) / q);
     say(`   The plan's note: ${[...plan.caveats].find(c => /^Through a bone:/.test(c))}`);
   },
+  'bloodvial'() {
+    // A Bloodforged modifier: a ring that wants one of the five that Bloodvial of Rithva has for rings, and nothing else. Other modifiers may stay.
+    const alch = 1, vial = 50, base = 5;
+    const E = engine({'Orb of Alchemy': alch, 'Orb of Transmutation': 0.3, 'Regal Orb': 1, 'Bloodvial of Rithva': vial}), ring = baseNamed(E, 'Ring'), pool = E.bloodPool(ring, 'Bloodvial of Rithva');
+    const storms = pool.find(m => /Storms/.test(m.tiers[0].val)), wind = pool.find(m => /Wind Skill Gems/.test(m.tiers[0].val));
+    say('A Bloodvial: a fresh ring of item level 82, a new one for 5 ex. Bloodvial of Rithva has five modifiers for rings:', ...pool.map(m => `      ${m.tiers[0].val}`),
+      `   One try: an Orb of Alchemy (${alch}) makes the ring Rare with at least one suffix; the vial (${vial}) puts its Bloodmark in that suffix's place; the Reforge costs nothing.`,
+      '   Any other result than the one asked for stays on the ring for good, and the ring takes no second Bloodmark: a fresh ring, and again.',
+      `   With chance p for what was asked: V = (${alch} + ${vial}) / p + ${base} x (1 / p - 1).`);
+    for (const [what, targets, opts, p] of [['one of the five, no chance typed: 1 in 5', [storms], {}, 0.2], ['the same with a typed chance of 0.25', [storms], {bloodChance: 0.25}, 0.25], ['two that would do, no chance typed: 2 in 5', [storms, wind], {}, 0.4]]) {
+      const C = context(E, ring, {want: targets.map(m => E.flatten(m, 0)), basePrice: base, leftovers: true, ...opts}), plan = E.solvePlan(C);
+      say(`   -- ${what}: (${alch} + ${vial}) / ${p} + ${base} x ${1 / p - 1}`); show(E, C, plan, (alch + vial) / p + base * (1 / p - 1));
+      say(`   The plan's note: ${[...plan.caveats].find(c => /^Bloodvial:/.test(c))}`);
+    }
+  },
 };
 
 const asked = process.argv.slice(2), unknown = asked.filter(n => !EXAMPLES[n]);

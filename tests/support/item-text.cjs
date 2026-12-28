@@ -19,7 +19,8 @@ function lines(val, R) {
 function modText(base, m, R, quality) {
   const Side = cap(m.type), brace = (kind, name, rest = '') => `{ ${kind}${Side} Modifier "${name}"${rest} }`;
   if (m.unrevealed) return R() < 0.5 ? [brace('Desecrated ', ''), `Desecrated ${Side}`] : [`Desecrated ${Side}`];
-  if (m.mark) return [brace('', ''), `${m.mark === 'plain' ? '' : cap(m.mark) + ' '}Forgemark`];
+  // (A Bloodmark: the name that the client's table gives the mark of its vial, "Bloodmarked by Rithva". No copied item with one has been seen.)
+  if (m.mark) return [brace('', ''), m.mark === 'blood' ? `Bloodmarked by ${m.vial.replace(/^Bloodvial of /, '')}` : `${m.mark === 'plain' ? '' : cap(m.mark) + ' '}Forgemark`];
   // One that the planner does not know (unknownMod): the line it was read from, with what the game's text says of it.
   if (m.unknown && /^unknown:/.test(m.id)) return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (m.des ? 'Desecrated ' : ''), 'of Blood', ' (Tier: 1)'), m.name];
   const {ti} = m, raw = base.mods.find(x => x.id === m.id && x.type === m.type), own = lines(raw.tiers[ti].val, R); if (R() < 0.5) own.reverse();

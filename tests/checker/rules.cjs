@@ -164,6 +164,23 @@ const MARKS = {
   // Upgrading Forgemarks] "cannot be used on items higher than item level 35".
   'Sanguar Resin': {kind: 'weapon', grade: 'upgrading', maxItemLevel: 35}, 'Sanguar Thread': {kind: 'armour', grade: 'upgrading', maxItemLevel: 35}, 'Sanguar Oil': {kind: 'jewellery', grade: 'upgrading', maxItemLevel: 35},
 };
+// ---------- Bloodvials ----------
+// [item] "Applies a Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "... on an Armour
+// Item" (Bloodvial of Eldra), "... on an Amulet or Ring" (Bloodvial of Rithva), "... on an Amulet or Belt" (Bloodvial of Sevira).
+// [item, the controller's directions] "on a rare weapon", "on a rare armour or belt", "on a rare amulet or ring".
+// [glossary: Bloodmark] "Bloodmarks behave identically to Forgemarks, but transform into exclusive Bloodforged Modifiers when the
+// item is Reforged. An item may only have a single Bloodmark." [message] "Cannot have more than 1 Bloodmark modifier."
+// [client table] every vial has a Minimum Modifier Level of 65. The Bloodforged modifiers are the ones that carry the vial's tag; in
+// the raw data such a modifier has blood, the vials that give it on that base, and it is a suffix of level 65 that never rolls.
+// [client table] the classes of item a vial is for have no belt among the armour (Eldra), and no quiver among the weapons (Komaki).
+const VIALS = {
+  'Bloodvial of Komaki': {fits: base => boneKind(base) === 'weapon' && !/\bquiver\b/i.test(base.name), minLevel: 65},
+  'Bloodvial of Eldra': {fits: base => boneKind(base) === 'armour', minLevel: 65},
+  'Bloodvial of Rithva': {fits: base => /^(amulet|ring)$/i.test(base.name), minLevel: 65},
+  'Bloodvial of Sevira': {fits: base => /^(amulet|belt)$/i.test(base.name), minLevel: 65},
+};
+// The Bloodforged modifiers of a vial on a base, from the raw data.
+const bloodforged = (base, vial) => base.mods.filter(raw => (raw.blood || []).includes(vial));
 // The Reforge is done at a bench and uses nothing up.
 const REFORGE = 'the Reforging Bench';
 
@@ -223,6 +240,11 @@ function problems(item) {
   // [glossary: Fractured Modifiers] "Desecrated Modifiers cannot be Fractured."
   if (item.mods.some(m => m.fractured && isDesecrated(item, m))) out.push({rule: 'fractured-desecrated', text: 'a desecrated modifier is marked fractured'});
   // No limit on the number of fractured modifiers: a Reforged item has one for every Forgemark [glossary: Forgemarks].
+  // [glossary: Bloodmark] "An item may only have a single Bloodmark", and no mark goes on an item with a Fractured modifier: so an
+  // item has one Bloodforged modifier at most, and that one is fractured ([bench] "Reforge it to Fracture its Forgemarks").
+  const bloody = item.mods.filter(m => !unnamed(m) && rawOf(item, m).blood);
+  if (bloody.length + item.mods.filter(m => m.mark === 'blood').length > 1) out.push({rule: 'second-bloodforged', text: 'more than one Bloodmark or Bloodforged modifier'});
+  if (bloody.some(m => !m.fractured)) out.push({rule: 'bloodforged-not-fractured', text: 'a Bloodforged modifier that is not fractured'});
   // A modifier cannot roll above the item's level. An essence's modifier is an exception [players: question B6].
   // [players: three sources] So is one that an Upgrading Forgemark lifted: fractured, on an item of level 35 at most, and
   // of a tier just above one that the item's level allows.
@@ -267,7 +289,7 @@ function actOf(item, tools) {
   if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
   if (tools.includes(REVEAL)) return 'reveal';
   if (tools.includes(REFORGE)) return 'reforge';
-  if (tools.some(t => MARKS[t])) return 'mark';
+  if (tools.some(t => MARKS[t] || VIALS[t])) return 'mark';
   if (tools.some(t => BONES[t])) return 'desecrate';
   if (tools.length === 1 && tools[0] === NEXT_OWED) return 'owed-next';
   const orb = tools.find(t => ORBS[t]);
@@ -293,14 +315,42 @@ function forgemark(item, tools, chosen) {
     // tier of the Forgemarked modifiers by 1 level"; [bench] "Reforge it to Fracture its Forgemarks".
     if (raising) { const {id, tier} = raising.keeps, above = rawOf(item, raising.keeps).tiers[tier - 1].ilvl > item.itemLevel;
       return {assumed: above ? ['an Upgrading Forgemark can lift a modifier to a tier above the item\'s level'] : [], results: [Object.assign(blank(item.rarity), {p: 1, removed: raising, added: {id, tier: tier - 1, crafted: false, fractured: true}})]}; }
-    const next = marks.slice().sort((a, b) => rank(a) - rank(b))[0];
+    const next = marks.filter(m => m.mark !== 'blood').sort((a, b) => rank(a) - rank(b))[0] || marks.find(m => m.mark === 'blood');
     if (!next) return refuse('nothing-to-reforge', 'The item has no Forgemark.');
     const rest = Object.assign({}, item, {mods: item.mods.filter(m => m !== next)});
+    // [glossary: Bloodmark] a Bloodmark turns "into exclusive Bloodforged Modifiers": one of its vial's, fractured like any reforged
+    // modifier. It is taken last here. Which one comes, no text says: every modifier of the vial that can be on the item is a result,
+    // and its chance is not known (oddsUnknown; p is an even share, as a stand-in). [message] one whose kind is on the item cannot come.
+    if (next.mark === 'blood') {
+      const taken = new Set(groupsOn(rest)), can = bloodforged(item.base, next.vial).filter(raw => !(raw.groups || []).some(g => taken.has(g)));
+      if (!can.length) return refuse('nothing-can-come', 'Every Bloodforged modifier of this vial is of a kind that is on the item.');
+      return {assumed: ['a Bloodmark is turned after the Forgemarks', 'a Bloodforged modifier of a kind that is on the item cannot come', 'which of the vial\'s modifiers comes: the chances are not published'], oddsUnknown: true,
+        results: can.map(raw => Object.assign(blank(item.rarity), {p: 1 / can.length, removed: next, added: {id: raw.id, tier: 0, crafted: false, fractured: true}}))};
+    }
     const pool = rollPool(rest, {side: next.side, minLevel: next.mark === 'greater' ? 35 : next.mark === 'perfect' ? 50 : 0, rarity: 'rare'}), total = pool.reduce((n, c) => n + c.weight, 0);
     if (!(total > 0)) return refuse('nothing-can-roll', 'No modifier is left that can roll in the place of the Forgemark.');
     // Not said by any text: on which side the new modifier comes, and with which chances.
     return {assumed: ['the new modifier comes on the side of the modifier that was marked', 'the usual weights decide which modifier it is', 'several Forgemarks are turned one after another'],
       results: pool.map(c => Object.assign(blank(item.rarity), {p: c.weight / total, removed: next, added: {id: c.id, tier: c.tier, crafted: false, fractured: true}}))};
+  }
+  // A Bloodvial. What the glossary says of Forgemarks holds for its mark as well ("behave identically"): a Rare item, none with a
+  // Fractured modifier, never on another mark.
+  const vial = VIALS[tools[0]];
+  if (vial) {
+    if (item.rarity !== 'rare') return refuse('mark-on-other-rarity', `${tools[0]} is applied to a rare item.`);
+    if (!vial.fits(item.base) || !bloodforged(item.base, tools[0]).length) return refuse('wrong-mark', `${tools[0]} is not for a ${item.base.name}.`);
+    // [glossary: Minimum Modifier Level] "Currency with a Minimum Modifier Level cannot be used on items with an item level below" it.
+    if (item.itemLevel < vial.minLevel) return refuse('item-level-below-minimum', `${tools[0]} needs item level ${vial.minLevel}.`);
+    if (item.mods.some(m => m.fractured)) return refuse('fractured-item', 'An item that already has a Fractured modifier cannot be Forgemarked, and a Bloodmark behaves like a Forgemark.');
+    if (!chosen || !item.mods.includes(chosen)) return refuse('no-modifier-chosen', 'A Bloodmark replaces a suffix of your choice: none of this item\'s was chosen.');
+    if (chosen.mark) return refuse('mark-on-mark', 'A Bloodmark cannot be applied to a mark.');
+    if (chosen.crafted) return unsettled('mark-on-crafted', 'Whether a Bloodmark can replace a crafted modifier is not known.');
+    if (isDesecrated(item, chosen)) return unsettled('mark-on-desecrated', 'Whether a Bloodmark can replace a desecrated modifier is not known.');
+    // [item] "in place of a suffix modifier of your choice".
+    if (sideOf(item, chosen) !== 'suffix') return refuse('bloodmark-on-prefix', 'A Bloodmark is applied in place of a suffix.');
+    // [glossary: Bloodmark] "An item may only have a single Bloodmark."
+    if (item.mods.some(m => m.mark === 'blood')) return refuse('second-bloodmark', 'Cannot have more than 1 Bloodmark modifier.');
+    return {assumed: [], results: [Object.assign(blank(item.rarity), {p: 1, removed: chosen, added: {mark: 'blood', side: 'suffix', vial: tools[0]}})]};
   }
   const mark = MARKS[tools[0]];
   // [item, the controller's directions] "on a rare weapon", "on a rare armour or belt", "on a rare amulet or ring", "on a
@@ -517,7 +567,7 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   if (tools.some(t => CATALYSTS[t])) return item.mods.some(m => m.mark) ? unsettled('step-on-marked-item', 'What an item with a Forgemark takes is not documented.') : catalyse(item, tools, quality);
   if (item.quality && item.quality.percent > 0) return unsettled('step-on-item-with-quality', 'What another step leaves of an item\'s quality is not documented.');
   if (tools.some(t => RUNES[t]) || tools.includes(ARTIFICER)) return item.mods.some(m => m.mark) ? unsettled('step-on-marked-item', 'What an item with a Forgemark takes is not documented.') : socketRune(item, tools);
-  if (tools.includes(REFORGE) || tools.some(t => MARKS[t])) return forgemark(item, tools, chosen);
+  if (tools.includes(REFORGE) || tools.some(t => MARKS[t] || VIALS[t])) return forgemark(item, tools, chosen);
   // Whether a Forgemark can be removed, and what else an item with one takes before the Reforge, is not documented.
   if (item.mods.some(m => m.mark)) return unsettled('step-on-marked-item', 'What an item with a Forgemark takes, apart from more marks and the Reforge, is not documented.');
   if (tools.includes(REVEAL) || tools.some(t => BONES[t])) return desecration(item, tools, wanted);
@@ -677,4 +727,4 @@ function after(item, result) {
   return Object.assign({}, item, result.socketed ? {[result.socketed]: 1} : {}, result.quality ? {quality: result.quality} : {}, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {CATALYSTS, takesCatalysts, mostQuality, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};
+module.exports = {CATALYSTS, takesCatalysts, mostQuality, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, VIALS, bloodforged, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};

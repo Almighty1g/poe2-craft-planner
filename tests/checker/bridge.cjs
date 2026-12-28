@@ -16,7 +16,7 @@ function itemOf(E, C, st) {
 }
 // One modifier. The engine's stand-ins (an Unrevealed Desecrated modifier, a revealed one that was not asked for, a
 // Forgemark) become the checker's.
-const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: false, ...(m.keeps ? {keeps: {id: m.keeps.id, tier: m.keeps.ti}} : {})} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
+const modOf = m => m.mark ? {mark: m.mark, side: m.type, crafted: false, fractured: false, ...(m.keeps ? {keeps: {id: m.keeps.id, tier: m.keeps.ti}} : {}), ...(m.vial ? {vial: m.vial} : {})} : m.unrevealed ? {unrevealed: true, side: m.type, lord: m.lord || null, minLevel: m.minLvl || 0, crafted: !!m.crafted, fractured: !!m.fractured}
   : m.unknown && /^unknown:/.test(m.id) ? {stranger: true, side: m.type, desecrated: !!m.des, crafted: !!m.crafted, fractured: !!m.fractured, n: m.id}
   // (desecrated: the engine's own flag. The checker needs it for an ordinary modifier that came from a reveal; for a modifier that only
   // desecration gives its list says the same.)
@@ -46,7 +46,7 @@ const optionsOf = (E, C, item, modId, quality) => { const wanted = E.craftDesWan
 // A modifier as one word, the same for the engine's and the checker's: its id and tier, or which stand-in it is.
 const modKey = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.stranger || /^unknown:/.test(m.id || '') ? 'nobody-named:' + (m.n || m.id)
   : m.unknownDesecrated || m.unknown || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier == null ? m.ti : m.tier}${m.des || m.desecrated ? 'd' : ''}`;
-const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.stranger ? `nobody-named ${m.side} ${m.n}${m.desecrated ? ' d' : ''}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}${m.desecrated ? 'd' : ''}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
+const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}${m.vial ? ` of ${m.vial}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.stranger ? `nobody-named ${m.side} ${m.n}${m.desecrated ? ' d' : ''}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}${m.desecrated ? 'd' : ''}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
 const itemKey = item => item.rarity + (item.pending ? ` (+${item.pending}${item.owed ? ` ${item.owed.side || 'any side'} from level ${item.owed.minLevel}` : ''})` : '') + ' ' + item.mods.map(itemModKey).sort().join(' ') + (item.runesAreSteps ? ` runes ${item.plusSuffix}${item.plusCrafted}` : '') + (item.quality ? ` quality ${item.quality.kind} ${item.quality.percent}` : '');
 // One line that names a result: what was removed, what was added, what was fractured, and the rarity afterwards.
 const marks = m => (m.crafted ? 'c' : '') + (m.fractured ? 'f' : '');

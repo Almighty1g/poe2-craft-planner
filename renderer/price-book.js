@@ -74,6 +74,7 @@ function pricedTools(){
   for(const n of Object.values(AUGMENT_RUNES)) tools.set(n,"rune:"+n);            // Serle's Triumph, Astrid's Creativity
   for(const grades of Object.values(MARK_TOOLS)) for(const n of Object.values(grades)) tools.set(n,"mark:"+n);   // the Irons, Hides, Golds, the three Sanguar ones
   for(const n of Object.values(CATALYSTS)) tools.set(n,"cat:"+n);                 // the thirteen catalysts for rings and amulets
+  for(const n of Object.keys(CLIENT_FACTS.bloodvials||{})) tools.set(n,"mark:"+n);   // the four Bloodvials: no price list has them, so their price is typed
   return tools;
 }
 function pricedNames(){ return [...pricedTools().keys()].sort((a,b)=>a.localeCompare(b)); }

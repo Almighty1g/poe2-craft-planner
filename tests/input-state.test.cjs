@@ -50,8 +50,8 @@ function loadUI() {
       pick: {checked: false, dataset: {id: m.id}},
       crafted: {checked: false, dataset: {id: m.id, flag: 'crafted'}},
       fractured: {checked: false, dataset: {id: m.id, flag: 'fractured'}},
-      // (The box of an ordinary mod that is a desecrated one, or is to come through a bone. A mod that only desecration or an essence gives has none.)
-      ...(m.des || m.essOnly ? {} : {desecrated: {checked: false, dataset: {id: m.id, flag: 'desecrated'}}})
+      // (The box of an ordinary mod that is a desecrated one, or is to come through a bone. A mod that only desecration, an essence or a Bloodvial gives has none.)
+      ...(m.des || m.essOnly || m.blood ? {} : {desecrated: {checked: false, dataset: {id: m.id, flag: 'desecrated'}}})
     }]));
   }
   ctx.modcols = {
@@ -548,5 +548,38 @@ test('a new item on the Custom tab: one ordinary mod can be asked for through a 
   // The box is in both kinds of row, on bases that take bones, and the page's words for it.
   assert.match(html, /\$\{boneBox\(m,"Desecrated","On your item: the game calls this mod a Desecrated modifier \(it came from a bone\)\. On a mod to add: get it through a bone, as a desecrated mod, with your chance for the reveal\. An item holds one desecrated mod\."\)\}/);
   assert.match(html, /\$\{mustBox\(m\)\}\$\{boneBox\(m,"🦴 through a bone","Get this mod from a bone, as a desecrated mod, and not by rolling it\. Type your chance for the reveal below\. An item holds one desecrated mod\."\)\}/);
-  assert.match(html, /const bones=b\.mods\.some\(m=>m\.des\), boneBox=\(m,words,title\)=>!bones\|\|m\.des\|\|m\.essOnly\?"":/);
+  assert.match(html, /const bones=b\.mods\.some\(m=>m\.des\), boneBox=\(m,words,title\)=>!bones\|\|m\.des\|\|m\.essOnly\|\|m\.blood\?"":/);
+});
+
+test('Bloodforged mods on the page: several can be picked and are one pick, the chance for the Reforge is passed on and saved, and one on a found item is fractured', () => {
+  const RING = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Ring'), AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), plain = x => JSON.parse(JSON.stringify(x));
+  const bloody = (base, words) => engine.BASES[base].mods.find(m => m.blood && m.tiers[0].val.includes(words)).id, [storms, wind, armour] = ['Storms', 'Wind Skill Gems', 'Break'].map(w => bloody(RING, w));
+  const ask = (base, ids, chance, names = ['+# to maximum Life']) => { const h = loadUI(); pick(h, base, names, 0); for (const id of ids) { h.row(id).pick.checked = true; h.row(id).tier.value = '0'; }
+    h.element('#bloodchance').value = chance; h.generate(); return {h, warn: h.element('#warn').textContent, C: h.calls[0]}; };
+  const wanted = x => vm.runInContext('craftBloodWanted', x.h.context)(x.C);
+  // One: a wanted modifier beside the Life, with the vial that gives it. No chance typed: none passed on.
+  const one = ask(RING, [storms], ''); assert.equal(one.warn, ''); assert.equal(one.C.targets.length, 2); assert.deepEqual(plain([wanted(one).id, wanted(one).anyOf, wanted(one).blood, one.C.bloodChance]), [storms, [storms], ['Bloodvial of Rithva'], null]);
+  // Three that would do are one pick, in one suffix's place: with two more suffixes that is three suffixes, which a ring holds.
+  const three = ask(RING, [storms, wind, armour], '40', ['+# to maximum Life', '+#% to Fire Resistance', '+#% to Cold Resistance']); assert.equal(three.warn, '');
+  assert.equal(three.C.targets.length, 4); assert.deepEqual(plain(wanted(three).anyOf.slice().sort()), [storms, wind, armour].sort()); assert.equal(three.C.bloodChance, 0.4); assert.match(wanted(three).name, / or .+ or /);
+  // (With "I need 3 of my picks" they count as one of them.)
+  { const h = loadUI(); pick(h, RING, ['+# to maximum Life', '+#% to Fire Resistance', '+#% to Cold Resistance'], 0); for (const id of [storms, wind]) { h.row(id).pick.checked = true; h.row(id).tier.value = '0'; } h.element('#atleast').value = '3'; h.generate();
+    assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls[0].atLeast, 3); assert.equal(h.calls[0].targets.length, 4); }
+  // Two of one family on an amulet are no conflict: either will do.
+  const pair = ask(AMULET, [bloody(AMULET, 'Impurity'), bloody(AMULET, 'Unleash')], ''); assert.equal(pair.warn, ''); assert.equal(wanted(pair).anyOf.length, 2); assert.deepEqual(plain(wanted(pair).blood), ['Bloodvial of Rithva', 'Bloodvial of Sevira']);
+  // What is no chance is said, and nothing is planned.
+  for (const bad of ['0', '-5', '101']) { const x = ask(RING, [storms], bad); assert.equal(x.warn, 'Enter a chance above 0 and up to 100 for the Bloodvial, or leave it empty.'); assert.equal(x.h.calls.length, 0); }
+  // Below item level 65 the pick is refused with the level it needs.
+  { const h = loadUI(); pick(h, RING, [], 0); h.row(storms).pick.checked = true; h.row(storms).tier.value = '0'; h.element('#ilvl').value = '60'; h.generate(); assert.match(h.element('#warn').textContent, /needs item level 65, but you set 60/); }
+  // Saved with the craft, and loaded again; an older craft without it loads with the field empty.
+  const saved = three.h.UI.captureCraft(); assert.equal(saved.bloodChance, 40); assert.deepEqual(plain(saved.picks.map(p => p.id).filter(id => /^blood_/.test(id)).sort()), [storms, wind, armour].sort());
+  const again = loadUI(); again.element('#base').value = RING; again.context.setMode('custom'); assert.equal(again.UI.applyCraft(plain(saved)), true); assert.equal(again.element('#bloodchance').value, '40'); assert.ok([storms, wind, armour].every(id => again.row(id).pick.checked));
+  const {bloodChance, ...older} = plain(saved); assert.equal(again.UI.applyCraft(older), true); assert.equal(again.element('#bloodchance').value, '');
+  // On the Finish tab: one that is on the item is kept as a fractured mod whether the box is ticked or not, and another one can't be added to it.
+  const h = loadUI(); h.element('#base').value = RING; h.context.setMode('finish'); h.tag(storms, 'keep', 0); h.tag(byName(RING, '+#% to Fire Resistance'), 'junk', 6); h.tag(byName(RING, '+# to maximum Life'), 'add', 3); h.element('#startprice').value = ''; h.generate();
+  assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls[0].start.mods.find(m => m.id === storms).fractured, true); assert.equal(h.calls[0].targets.find(t => t.id === storms).isKeeper, true);
+  // The page's own words: the pill of such a row, the field for the chance, and no bone box on it (checked with the bone's test).
+  assert.match(html, /🩸 only from \$\{escapeHTML\(m\.blood\.join\(" or "\)\)\}<\/span>/); assert.match(html, /A Bloodforged mod\. It never rolls: \$\{escapeHTML\(m\.blood\.join\(" or "\)\)\} puts a Bloodmark on a suffix, and the Reforge turns that into one of the vial's mods\. Pick every one you'd be happy with: an item gets one\. No price list has the vials, so type what yours costs under My prices\./);
+  assert.match(html, /<label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: [^"]+">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n"/);
+  assert.match(html, /r\.kind==="mark"\?` — a \$\{\/\^Bloodmark\/i\.test\(r\.line\)\?"Bloodmark":"Forgemark"\}: reforge the item first`/);
 });

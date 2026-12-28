@@ -230,7 +230,13 @@ test('the reveal chance is a percentage the user types: checked, sent, saved, an
   for (const bad of ['0', '-5', '101', 'abc']) assert.match(read(bad).why, /above 0 and up to 100/, bad);
   field.validity.badInput = true; assert.match(read('').why, /above 0/);
   assert.match(html, /desChance:\$\("#deschance"\)\.value\.trim\(\)===""\?null/);
-  assert.match(html, /clearStartPrice\(\); \$\("#deschance"\)\.value=""; showDesRow\(\); applyBasePrice\(\);/);
+  assert.match(html, /clearStartPrice\(\); \$\("#deschance"\)\.value=""; \$\("#bloodchance"\)\.value=""; showDesRow\(\); showBloodRow\(\); applyBasePrice\(\);/);
+  // The chance for a Bloodvial's Reforge is typed, checked and forgotten in the same way; it is shown on a base that has Bloodforged mods.
+  field.validity.badInput = false; const vial = v => { field.value = v; return plain(new Function('$', cut('function readBloodChance', '// Bloodforged mods that are picked to add') + '; return readBloodChance();')(() => field)); };
+  assert.deepEqual(vial(''), {chance: null}); assert.deepEqual(vial('20'), {chance: 0.2}); assert.deepEqual(vial('100'), {chance: 1});
+  for (const bad of ['0', '-5', '101', 'abc']) assert.match(vial(bad).why, /above 0 and up to 100 for the Bloodvial/, bad);
+  const row = {style: {}}, shown = (mods, base = '7') => { new Function('$', 'BASES', 'baseSel', cut('function showBloodRow', '// The player\'s guess that the Reforge gives') + '; showBloodRow();')(() => row, {[base]: {mods}}, {value: '7'}); return row.style.display; };
+  assert.equal(shown([{blood: ['Bloodvial of Rithva']}]), ''); assert.equal(shown([{}]), 'none'); assert.equal(shown([], '8'), 'none');
 });
 
 test('a price that rests on few trades is named only when it matters to the cost and is not the user\'s own', () => {

@@ -242,6 +242,31 @@ test('a plain, Greater or Perfect Forgemark is named by its grade, and its Refor
   const why = (n, more) => V.pvWhy(V.planCards({...view.plan, steps: [{...step, position: {...step.position, others: {prefix: none, suffix: none, [side]: {...none, plain: n}}, ...more}}]})[0]); assert.equal(why(2, {levels}), 'If there is more than one, mark the one with the highest mod level.'); assert.equal(why(1, {levels}), ''); assert.equal(why(2), '');
 });
 
+test('a Bloodvial: the card for the vial, the Reforge with a Forgemark beside the Bloodmark, the lost item, and the vial in the list', () => {
+  const {cards, list, view} = solved('a Bloodvial beside a Forgemark'), vial = cards.filter(c => /Use Bloodvial of Rithva on another suffix 50 ex/.test(c)), bench = cards.filter(c => /Reforge at the Reforging Bench 0 ex/.test(c) && /a Bloodmark in place of a suffix/.test(c));
+  assert.ok(vial.length >= 1 && bench.length >= 1);
+  for (const c of vial) assert.match(c, /Use Bloodvial of Rithva on another suffix 50 ex The Bloodmark takes that suffix's place\. At the Reforge it turns into one of the vial's Bloodforged mods, fractured\. An item gets one try: it takes one Bloodmark, and no mark at all once it has a fractured mod\. ⚠ Not confirmed in game: what the Reforge then gives\. Nobody has published the odds of a Bloodvial; the notes under the plan say what it counts on\.$/);
+  // One Reforge turns both marks: the card says what each becomes and what each rests on, and tells no single result as all.
+  const two = bench.filter(c => /Greater Forgemark in place of a (prefix|suffix)/.test(c)); assert.ok(two.length >= 1, 'a card with a Forgemark and the Bloodmark');
+  for (const c of two) { assert.match(c, /Each Forgemark turns into a new random mod that is fractured: it stays for good\. The Bloodmark turns into one of the Bloodforged mods of Bloodvial of Rithva, fractured\. If that isn't one you asked for, this item can't get one any more\./); assert.doesNotMatch(c, /Then:/);
+    assert.match(c, /⚠ Not confirmed in game: that the new mod comes on the side of the mod you marked, and with the usual odds\. ⚠ Not confirmed in game: how often the Bloodmark turns into each of the vial's mods\. Nobody has published those odds; the notes under the plan say what it counts on\.$/); }
+  // The Bloodmark alone (a ring that wants nothing else, and no Forgemark currency with a price): what it turns into, and the two results with their chances.
+  const E = priced({'Orb of Alchemy': 1, 'Orb of Transmutation': 0.3, 'Regal Orb': 1, 'Bloodvial of Rithva': 50}), ring = baseNamed(E, 'Ring'), x = {E, C: craft(E, ring, {want: [E.flatten(ring.mods.find(m => m.blood && /Storms/.test(m.tiers[0].val)), 0)], basePrice: 5, leftovers: true}), basePrice: 5};
+  const lone = answer(E, x.C), alone = checkAnswer(x, lone, 'a Bloodvial alone').filter(c => /Reforge at the Reforging Bench 0 ex/.test(c)); assert.ok(alone.length >= 1);
+  for (const c of alone) assert.match(c, /The Bloodmark turns into one of the Bloodforged mods of Bloodvial of Rithva, fractured: it stays for good\. If that isn't one you asked for, this item can't get one any more\. ⚠ Not confirmed in game: how often the Bloodmark turns into each of the vial's mods\./);
+  // (A card for several items that differ in what else is on them tells no chances. The card of one item does.)
+  const turn = plain(lone.plan.steps.find(s => s.kind === 'reforge')), [single] = read(E.context.V, {...lone, plan: {...lone.plan, steps: [turn]}}, {basePrice: 5});
+  assert.match(single, /Then: 80% a Bloodforged modifier that was not asked for, fractured: the item cannot be finished · 20% hits Enemies in your Storms have -\(15–25\)% to all Elemental Resistances, fractured ⚠ Not confirmed in game/);
+  // A miss ends the item, and its card says how it came to that.
+  assert.ok(cards.some(c => /An item that can't be finished any more You get here when the Bloodmark turns into a Bloodforged mod you didn't ask for, which stays for good/.test(c)));
+  // The vial is in the list with the price that was typed, and the note is under the cards.
+  assert.match(list, /🔨 Bloodvial of Rithva ≈ [\d,.]+ ex ✏️/); assert.ok(view.plan.caveats.some(n => /^Bloodvial: Bloodvial of Rithva puts a Bloodmark in place of a suffix/.test(n)));
+  // What else is on an item: the Bloodmark beside the Forgemarks.
+  const V = page().context.V, none = {plain: 0, crafted: 0, desecrated: 0, fractured: 0}, at = marks => V.pvExtras({rarity: 'rare', on: [], fractured: [], crafted: [], toRemove: [], blockers: [], others: {prefix: none, suffix: none}, marks}, true);
+  assert.equal(at({prefix: {plain: 0, greater: 0, perfect: 0}, suffix: {plain: 0, greater: 0, perfect: 0}, blood: 'Bloodvial of Rithva'}), 'a Bloodmark in place of a suffix');
+  assert.equal(at({prefix: {plain: 0, greater: 1, perfect: 0}, suffix: {plain: 0, greater: 0, perfect: 0}, blood: 'Bloodvial of Rithva'}), 'a Greater Forgemark in place of a prefix and a Bloodmark in place of a suffix');
+});
+
 test('a Liquid Emotion on a full side: the step, its results and what it rests on', () => {
   const {cards} = solved('a Liquid Emotion on a full side'), card = cards.find(c => /Use Liquid Disgust 20 ex/.test(c));
   assert.match(card, /Then: 50% loses .*, then adds .*Life Regeneration rate · 50% removes another suffix, then adds .*Life Regeneration rate/);
@@ -256,7 +281,7 @@ test('essences by grade: the card names the grade that the prices picked', () =>
 
 test('every code of the engine has its own sentence, and a new one is never swallowed', () => {
   const E = page(), V = E.context.V, source = E.context.solverUnconfirmed.toString();
-  const codes = [...new Set([...source.matchAll(/"([a-z]+(?:_[a-z]+)*)"/g)].map(m => m[1]))].filter(c => /_/.test(c) || c === 'forgemark').filter(c => !/^essence_replace|^essence_upgrade/.test(c));
+  const codes = [...new Set([...source.matchAll(/"([a-z]+(?:_[a-z]+)*)"/g)].map(m => m[1]))].filter(c => /_/.test(c) || c === 'forgemark' || c === 'bloodmark').filter(c => !/^essence_replace|^essence_upgrade/.test(c));
   assert.deepEqual(codes.sort(), Object.keys(V.PV_UNSURE).sort());
   const {view, basePrice} = solved('an essence above the item\'s level'), steps = plain(view.plan.steps); steps[0].unconfirmed = ['something_new'];
   const own = solved('an essence above the item\'s level').V, shown = read(own, {...view, plan: {...view.plan, steps}}, {basePrice});

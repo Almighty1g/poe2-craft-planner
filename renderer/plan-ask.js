@@ -43,6 +43,8 @@ function askRead(source,about){
     // (It makes a modifier one tier better. So it helps a wanted one that is at most one tier short.)
     else if(entry.mark==="upgrading") put("under",about.targets.filter(t=>!t.des && sides.includes(t.type)).map(t=>{ const {tiers}=base.mods.find(m=>m.id===t.id && m.type===t.type), ti=Math.min(t.ti+1,tiers.length-1);
       return {side:t.type,mark:"upgrading",name:`the one for ${t.name}`,label:`${tiers[ti].val} (${tiers[ti].t})${ti?" or a better tier":""}`,keeps:{id:t.id,ti}}; }).concat({side:sides[0],mark:"upgrading",other:true,label:"Another one, or a lower tier"}));
+    // (A Bloodmark stands in place of a suffix, and what it becomes depends on its vial.)
+    else if(entry.mark==="blood") put("side",[{side:"suffix",mark:"blood",vial:entry.vial}]);
     else if(entry.mark) put("side",sides.map(side=>({side,mark:entry.mark})));
     else {
       const found=readMatches(base,entry,text.told);

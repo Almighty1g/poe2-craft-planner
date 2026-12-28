@@ -42,7 +42,8 @@ const sum = list => list.reduce((n, o) => n + o.p, 0);
 // ---------- 1. the rule functions ----------
 
 test('each kind of item has its own Forgemark currency, one per grade; a jewel has one', () => {
-  const tools = name => [...E.craftMenu(context(baseNamed(name)))].filter(a => a.kind === 'mark').map(a => `${a.grade}: ${a.tool}`);
+  // (The Bloodvials are marks of a grade of their own, "blood": tests/bloodvials.test.cjs.)
+  const tools = name => [...E.craftMenu(context(baseNamed(name)))].filter(a => a.kind === 'mark' && a.grade !== 'blood').map(a => `${a.grade}: ${a.tool}`);
   assert.deepEqual(tools('Ring'), ['plain: Vermilion Gold', 'greater: Auric Gold', 'perfect: Eternal Gold', 'upgrading: Sanguar Oil']);
   assert.deepEqual(tools('Amulet'), tools('Ring'));
   // "on an Armour or Belt": a belt takes the Hides, like body armour and shields.
@@ -52,7 +53,7 @@ test('each kind of item has its own Forgemark currency, one per grade; a jewel h
   for (const name of ['One Hand Mace', 'Quiver', 'Staff', 'Wand']) assert.deepEqual(tools(name), ['plain: Crimson Iron', 'greater: Sanguine Iron', 'perfect: Sovereign Iron', 'upgrading: Sanguar Resin'], name);
   assert.deepEqual(tools('Ruby'), ['plain: Raw Bloodstone']);
   for (const base of Object.values(E.BASES)) {
-    const menu = [...E.craftMenu(context(base))], marks = menu.filter(a => a.kind === 'mark');
+    const menu = [...E.craftMenu(context(base))], marks = menu.filter(a => a.kind === 'mark' && a.grade !== 'blood');
     assert.ok(marks.length === (base.jewel ? 1 : 4) && menu.filter(a => a.kind === 'reforge').length === 1, base.name);
     for (const a of marks) assert.deepEqual(Object.keys(a.ledger), ['mark:' + a.tool], 'a mark uses up its currency');
     assert.deepEqual(Object.keys(REFORGE(context(base)).ledger), [], 'the Reforge uses up nothing');
@@ -100,9 +101,9 @@ test('a mark replaces the chosen modifier and holds its slot; what it is refused
   assert.equal(refusal(item('rare', [p1, E.sMod(s1, s1.ti, {fractured: true})]), markStep(C, 'greater', p1)), 'item_has_fractured_modifier');
   assert.equal(refusal(item('rare', [p1], {corrupted: true}), markStep(C, 'greater', p1)), 'item_cannot_be_modified');
   assert.equal(refusal(st, Object.assign({}, markStep(C, 'greater', p1), {tool: 'Sanguine Iron', ledger: {'mark:Sanguine Iron': 1}})), 'wrong_mark_for_item');
-  // legalCraftActions lists a mark for every modifier and grade that can be used.
+  // legalCraftActions lists a mark for every modifier and grade that can be used; and the ring's vial on its suffix.
   const legal = [...E.legalCraftActions(C, st)].filter(a => a.kind === 'mark');
-  assert.deepEqual(legal.map(a => `${a.grade} ${a.modId}`).sort(), ['greater', 'perfect'].flatMap(g => [p1, p2, s1].map(m => `${g} ${m.id}`)).sort());
+  assert.deepEqual(legal.map(a => `${a.grade} ${a.modId}`).sort(), ['greater', 'perfect'].flatMap(g => [p1, p2, s1].map(m => `${g} ${m.id}`)).concat([`blood ${s1.id}`]).sort());
 });
 
 test('with a mark on the item only marks and the Reforge are steps; the Reforge needs a mark', () => {

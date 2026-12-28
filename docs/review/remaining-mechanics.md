@@ -989,3 +989,96 @@ A Rare amulet with three prefixes and two suffixes to keep and one suffix slot o
 3. After a miss the Orb of Annulment with Omen of Light (5 ex) takes exactly that one, and the amulet is where it was.
 
 V = 15 + 0.75 x (5 + V), so V = 18.75 / 0.25 = **75 ex**. Solver: 75. Played out 20,000 times: 75.43, standard error 0.50.
+
+## 10. Bloodvials
+
+Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
+
+### 10.1 The rule
+
+| Claim | Mark | Source |
+|---|---|---|
+| Each vial puts a Bloodmark in place of a suffix, on its kinds of item. | [game text] | The vials' descriptions (client 1.0.1.2.2): "Applies a Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "on an Armour Item" (Bloodvial of Eldra), "on an Amulet or Ring" (Bloodvial of Rithva), "on an Amulet or Belt" (Bloodvial of Sevira). |
+| The item is Rare. | [game text] | The vials' directions for a controller: "on a rare weapon", "on a rare armour or belt", "on a rare amulet or ring", as for every Forgemark currency. |
+| A Bloodmark is a Forgemark in everything else, and an item takes one. | [game text] | Glossary, *Bloodmark*: "Bloodmarks behave identically to Forgemarks, but transform into exclusive Bloodforged Modifiers when the item is Reforged. An item may only have a single Bloodmark." The client's message: "Cannot have more than 1 Bloodmark modifier." |
+| Not on an item with a fractured modifier. Several Forgemarks beside it are allowed. | [game text], by "behave identically" | Glossary, *Forgemark*: "There is no limit to the number of Forgemarks an item can have, but you cannot Forgemark an item that already has a Fractured Modifier." |
+| The Reforge makes it a fractured modifier. | [game text] | The bench: "Place a Forgemarked item into the slot and Reforge it to Fracture its Forgemarks." |
+| Which modifiers a vial has, and on which kinds of item. | [game text]: the client's tables | `ConquerorsCurrencyTypes` gives each vial a tag; the modifiers of domain 30 that carry the tag are its Bloodforged modifiers, and the tags of their spawn weights are the kinds of item. 71 modifiers: Komaki 28, Eldra 21, Sevira 13, Rithva 11; two amulet modifiers are in both Rithva's and Sevira's list. All are suffixes of modifier level 65. The table also has a jewel's row, "Bloodstone of Sevira", whose tag no modifier carries: nothing to plan. |
+| The item's level has to be 65 or more. | [game text] for the rule, the client's table for the number | The same column of the table holds 35 and 50 for the Greater and Perfect Forgemark currencies, whose item boxes call it "Minimum Modifier Level"; for the four vials it holds 65. Glossary, *Minimum Modifier Level*: such a currency cannot be used on an item below that level. The column has no name in the community's schema, so that it is this property is a reading. |
+| What a vial's words are. | [players]: Path of Building | The client's export has the numbers of each modifier and no text. The texts are Path of Building's (v0.28.0, `ModBloodmarked`), by the modifier's id; `build_data.py` stops if a text's numbers are not the client's. |
+| How often each of a vial's modifiers comes. | not published | No text, no table: the modifiers' spawn weights in the client only say on which kind of item each can be. |
+| A modifier of a kind that is on the item cannot come. | [assumed] | The general rule ("This item already has a mod of this type"). On jewellery it matters for one modifier: the amulet's "+2–3 to Level of all Warcry Skill Gems" is of the family of the "+# to Level of all ... Skills" suffixes. |
+| In one Reforge the Forgemarks are turned before the Bloodmark. | [assumed] | No text gives an order. It matters only where the new modifier of one mark keeps a result of another out. |
+| A Bloodmark on a copied item reads "Bloodmarked by Rithva". | [game text] for the name, [assumed] for the place | The table's name for the mark is "[Bloodmark\|Bloodmarked] by Rithva"; the notes of patch 1.0.1: 'Fixed a bug where Sceptres with the "Bloodmarked by Komaki" Forgemark could not be Reforged.' No copied item with one has been seen; the line is read where a Forgemark's stands (the real maul of the tests: `{ Fractured Suffix Modifier "" (Tier: 1) }`, "Greater Forgemark — Unscalable Value"). |
+| An item can have a Bloodforged modifier and a second fractured one. | [game text], first-hand | The owner's ring (`tests/support/item-text.cjs`, `REAL.ring`): `{ Fractured Suffix Modifier "of Blood" (Tier: 1) }` Enemies in your Storms have -23(-25--15)% to all Elemental Resistances, and `{ Fractured Prefix Modifier "Hoarder's" (Tier: 1) }` 18(16-19)% increased Rarity of Items found. |
+| The vials have no public price. | observed | The price feed that the app uses had none of the four on 27 December 2026 (517 names), and none of the Forgemark currencies. |
+
+### 10.2 What was built
+
+- **Facts and data.** `build_client_facts.py` derives `bloodvials`: for each vial its item classes, the name of its mark, the minimum modifier level, and its modifiers by id with the kinds of item, the families and the ranges of the values. No table is in the repository. `build_data.py` (`add_bloodforged`) puts each modifier on the bases it can be on: a suffix of one tier, level 65, weight 0, `blood: [vials]`, id `blood_` and the client's id. 257 entries on 56 bases; the one modifier for traps has no base here.
+- **Rule functions** (`craft-engine.js`, "Bloodvials"). The mark is grade `blood` of the step `mark`, with the vial as its tool; `forgeMark(chosen, "blood", vial)`. Refused on a prefix, on a second Bloodmark, on a Magic item, below level 65, on an item with a fractured modifier, on a crafted or desecrated suffix, and for a vial that has nothing for the base. The Reforge takes the Bloodmark last and gives `add.options`: every modifier of the vial that `legalAdd` lets on the item, each with its chance. `C.bloodChance` is the typed chance for the modifiers that were asked for; they share it, and the others share the rest.
+- **One target for several.** `bloodTarget(base, list, others)` makes the Bloodforged modifiers that were asked for one wanted modifier with `anyOf`, and `simSatisfies` takes any of them. `simCtx` does it for every craft, so no caller has to. One of them that is of a wanted ordinary modifier's family is dropped where another is left. Two asked-for Bloodforged modifiers are no conflict in `findConflict`.
+- **Search** (`craft-solver.js`). A position has `bm`: the vial whose Bloodmark is on the item. The vial is a step for every class of unwanted suffix; the Reforge of a lone Bloodmark has three results: the wanted modifier (fractured), a suffix that stays for good, or an item that cannot be finished. `M.blood` holds the pools, which wanted modifiers keep each member out (`off`), and for the modifiers that are only counted the clusters that would (`by`). `solverBloodless`: an item with a fractured modifier that has neither the needed Bloodforged modifier nor its mark is lost, in `solverPosition` and in every step's results. The Bloodmark is one of the marks the search allows per item.
+- **What the plan says.** The note "Bloodvial: ..." with the odds it used; code `bloodmark` on the vial's step and on every Reforge of an item with a Bloodmark; four answers without a plan (10.3).
+- **Checker** (`tests/checker/rules.cjs`). Its own table of the four vials from their texts, the same refusals from the glossary, and the Reforge with every modifier that can come and `oddsUnknown`. `problems` knows an item with two Bloodforged modifiers and one that is not fractured.
+- **Reader, paste box, page.** A line "Bloodmarked by ..." is a mark with its vial. A Bloodforged row has the pill "🩸 only from Bloodvial of ..." and no bone box; several can be picked; the chance has its own field; the vials have price boxes. `planItem` takes Bloodforged targets and `bloodChance`.
+
+### 10.3 Design choices
+
+1. **1 in n, said aloud.** With no odds published, the modifiers that can come are taken as equally likely. The plan's note says so and says that the typed chance replaces it. The weights could go into the facts the day somebody measures them.
+2. **The chance is for the set.** With several asked for, the typed chance is that the Reforge gives any of them, as the player would estimate it from a trade site. Inside the set and outside it the shares are even.
+3. **A miss ends the item where the modifier is needed.** The item takes no second Bloodmark and no mark at all, so the plan starts over (or buys the found item again). Where the craft can do without it ("at least N of my picks") and other modifiers may stay, the miss is a suffix that stays for good.
+4. **No built-in order.** The search places the vial where it is cheapest. On a fresh base that is the first Rare item, before anything is worked for (10.4). On a found item with the other modifiers on it, it is that item.
+5. **Two marks per item, the Bloodmark among them.** The paste box works the Reforge of two marks out on the very item; with three it would be an average. The owner's ring needs two.
+6. **What the search only counts.** A suffix that it only counts may be one that keeps a member of the vial out. Its chance for the Reforge is the average over what those suffixes can be, by the same clusters and weights that it uses for a roll. With one such suffix that is exact (a test compares it with the rule functions on every suffix of amulets). A crafted or desecrated modifier that is only counted, and one that the planner does not know, is taken to be in no member's way.
+7. **Answers without a plan** name the reason: `needs_a_bloodvial_without_a_price` (with the vials), `bloodvial_needs_item_level`, `bloodvial_not_on_a_fractured_item`, `one_bloodforged_modifier_per_item`.
+
+### 10.4 Order of operations
+
+The glossary fixes one thing: once an item has a fractured modifier it takes no mark, and a Fracturing Orb is "not for Fractured items". So everything that fractures comes in one Reforge: the Bloodmark and any Forgemark go on first, in either order, and the bench turns them together. Essences, bones and orbs work on the item afterwards as before.
+
+When to do that is the search's choice. A ring that wants the Bloodforged suffix and a prefix that takes about a hundred Chaos Orbs (`tests/bloodvials.test.cjs`): the vial goes on the first Rare ring, one vial per ring and five rings on average, and before the Bloodforged modifier is on the ring no step is dearer than the orbs that make it Rare. The Chaos Orbs come afterwards, on the one ring in five that has it.
+
+The owner's ring as the goal from a fresh base, with every tool priced in the test: the plan puts a Greater Forgemark on a prefix and the Bloodmark on a suffix and reforges them together, which is how the ring's two fractured modifiers came. The same test makes the ring by seven legal steps that the checker agrees with, and shows that every other order is refused.
+
+### 10.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs bloodvial`
+
+A fresh ring of item level 82, a new one for 5 ex. Bloodvial of Rithva has five modifiers for rings. Wanted: "Enemies in your Storms have -(15–25)% to all Elemental Resistances"; other modifiers may stay. Orb of Alchemy 1 ex, the vial 50 ex.
+
+1. Orb of Alchemy (1 ex): a Rare ring. Four modifiers, at most three of them prefixes, so there is a suffix.
+2. The vial on a suffix (50 ex), then the Reforge (nothing): with chance p the wanted modifier, fractured, and the ring is finished.
+3. Any other result stays for good and the ring takes no second Bloodmark: a fresh ring (5 ex), and again.
+
+V = (1 + 50) / p + 5 x (1 / p - 1).
+
+| | p | By hand | Solver | Played out 20,000 times |
+|---|---|---|---|---|
+| no chance typed: 1 in 5 | 0.2 | 275 ex | 275 | 276.39, standard error 1.76 |
+| a typed chance of 0.25 | 0.25 | 219 ex | 219 | 220.13, standard error 1.39 |
+| two of the five would do: 2 in 5 | 0.4 | 135 ex | 135 | 134.53, standard error 0.76 |
+
+### 10.6 Tests
+
+`tests/bloodvials.test.cjs`:
+
+- the data: the vials of each base, their modifiers, the name of each mark, and that no table an orb draws from has one;
+- the rule functions: every refusal, the Reforge with 1 in n, with a typed chance, with two asked for, with a chance of 1; the amulet's Warcry modifier beside a level of all Spell Skills; a Forgemark and a Bloodmark in either order of placing, and what is refused afterwards;
+- the checker: more than 3,000 comparisons of marks and Reforges on eleven bases and levels, with and without wanted modifiers and a typed chance; what it refuses, by rule; the items it does not allow;
+- the owner's ring: read from its text; made by seven legal steps; the other orders refused;
+- the search: every vial step and Reforge against the rule functions on hand-made items, with four settings of the goal; the average over counted suffixes against the rule functions; the three costs of 10.5 and one without leftovers, each played out; the answers without a plan and the page's words for them; a Bloodforged modifier beside an essence's crafted one; when the vial is used; a plan with a Forgemark and the Bloodmark in one Reforge; the owner's ring from a fresh base;
+- `planItem`: targets, chance, the answers.
+
+In other files: the reader (`tests/item-reader.test.cjs`), the page (`tests/input-state.test.cjs`, `tests/plan-view.test.cjs`), the cards (`tests/plan-new-steps.test.cjs`), the price boxes (`tests/price-book.test.cjs`). The craft "a Bloodvial beside a Forgemark" is one of the page kit's crafts, so the paste box walks along its plan with every item written as the game's text (`tests/plan-ask.test.cjs`).
+
+### 10.7 Weak points, and what only the game can settle
+
+1. **The odds.** Everything the plan says about cost scales with 1 / p. A player who has used ten vials knows more than the planner.
+2. **Item level 65.** A reading of an unnamed column (10.1). If a vial works on a lower item the planner is too strict, never wrong about what it plans.
+3. **Three modifiers that go by the kind of defence** ("100% reduced Armour Break taken" on armour, "10–15% of Evasion Rating also grants Elemental Damage reduction" on evasion, "15–20% of Elemental Damage taken Recouped as Life" on energy shield; the client's ids call them "BodyArmour...") are on every armour piece of that defence by the table's tags: gloves, boots, helmets, shields and foci too. Not seen in game.
+4. **One helmet modifier** has a range across zero: "Curse Skills have (-50–30)% reduced Skill Effect Duration". The reader knows the "reduced" wording; what the game writes for a roll on the other side of zero is not known.
+5. **The mark's line in a copied item** (10.1). If it reads otherwise, a pasted item with a Bloodmark is not recognised and its line is taken for a modifier that the planner does not know.
+6. **A kept fractured modifier and a wanted Bloodforged one.** The item takes no vial, and the search never makes a modifier again that has to be fractured, so there is no plan; the answer says so and points to the Custom tab, where the same modifiers are a goal like the owner's ring.
+7. **Three marks.** Two Forgemarks beside the Bloodmark could be cheaper still (two fractured suffixes leave only prefixes for the orbs that follow). The search stops at two marks per item.
+8. **A Bloodforged modifier of the wanted one's family** (four of the amulet's are "Grants Skill: ..."). As a miss it is taken to end the item even where the craft could do without the Bloodforged modifier; that is the cautious side.
