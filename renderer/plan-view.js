@@ -197,6 +197,7 @@ function pvExtras(p,named,short){
   for(const name of p.marks&&p.marks.upgrading||[]) out.push(`an Upgrading Forgemark on ${name}`);
   if(p.marks&&p.marks.blood) out.push("a Bloodmark in place of a suffix");
   if((p.toRemove||[]).length) out.push(`${pvJoin(p.toRemove)} (marked to remove)`);
+  for(const name of p.resistances||[]) out.push(name);
   const blockers=pvBlocking(p); if(named) for(const b of blockers) out.push(b.blocks.length===1&&short&&short.has(b.blocks[0])?`a mod one tier short of ${b.blocks[0]}`:many(b.count,"a mod","mods")+` in the way of ${pvJoin(b.blocks)}`);
   else if(blockers.length) out.push(many(blockers.reduce((n,b)=>n+(b.count||1),0),"1 mod in the way of one you want","mods in the way of ones you want"));
   for(const side of ["prefix","suffix"]){
@@ -242,7 +243,7 @@ function pvRange(items){
 // All that the plan knows of the levels on one item with several such mods: the lowest range with a mod in it and what is in
 // there, and how many are below the levels further up. Where there is more than one kind it is told which (counts[].by): two items
 // can agree in the numbers and still need different steps.
-const pvKinds=p=>["prefix","suffix"].filter(x=>p.others[x].plain).map(x=>"another "+x).concat(p.toRemove,pvBlocking(p).map(b=>"a modifier that blocks "+b.blocks.join(" and ")));
+const pvKinds=p=>["prefix","suffix"].filter(x=>p.others[x].plain).map(x=>"another "+x).concat(p.toRemove,p.resistances||[],pvBlocking(p).map(b=>"a modifier that blocks "+b.blocks.join(" and ")));
 function pvExact(s,short){
   const p=s.position, {of,range,mods,counts}=p.levels, who=pvLowest(p);
   if(mods){
@@ -342,6 +343,7 @@ const pvUses=(c,key)=>key in c.ledger, pvWords=c=>c.items.flatMap(s=>s.results||
 // The sides on which the Mark of the Abyssal Lord can land.
 const pvMarkSides=c=>["prefix","suffix"].filter(x=>pvWords(c).some(w=>w.endsWith("the Mark of the Abyssal Lord as a "+x)));
 const pvRune=c=>(Object.keys(c.ledger).find(k=>k.startsWith("rune:"))||"").slice(5);
+const pvFlux=c=>pvBig(FLUXES[(Object.keys(c.ledger).find(k=>k.startsWith("flux:"))||"").slice(5)]||"");
 // What to do, as a sentence. A reveal and a reforge are things you do at a place, not things you use up.
 const pvStep=c=>PV_AGAIN[c.kind]||(c.kind==="reveal"||c.kind==="reforge"?pvBig(c.step):c.kind==="socket"?`Use ${ORBS.artificer.n} to add a socket, then put ${pvRune(c)} in it`:"Use "+c.step);
 // A step that is taken while a desecrated mod is still unrevealed, and whether it can take that mod. (One that a bone left on the
@@ -362,6 +364,7 @@ function pvReason(c){
     const goes=pvUses(c,"omen:sin_cryst")?"prefix":pvUses(c,"omen:dex_cryst")?"suffix":"mod", on=pvMarkSides(c);
     return `One ${goes} goes at random. In its place the item gets “Bears the Mark of the Abyssal Lord”, ${on.length===1?`as a ${on[0]}`:"as a prefix or a suffix, half and half"}. The next bone turns that Mark into a desecrated mod.`;
   }
+  if(c.kind==="flux") return `It turns one resistance of another kind into ${pvFlux(c)} Resistance${pvFlux(c)==="Chaos"?"":" of the same tier"}. If there are several it could take, it takes one at random. A fractured mod is never changed.`;
   if(c.kind==="desecrate" && p.abyssalMark) return pvWords(c).some(w=>/not asked for/.test(w))
     ?`The Mark is on the wrong side for your mod. The bone turns it into a desecrated ${p.abyssalMark} you didn't ask for.`
     :`The bone takes the Mark away and puts an unrevealed desecrated ${p.abyssalMark} in its place. It needs no free slot and no Necromancy omen.`;
@@ -396,6 +399,7 @@ const PV_UNSURE={
   abyss_mark:c=>c.kind==="desecrate"?"that the desecrated mod comes on the Mark's side, and that the reveal then offers yours as often as you typed."
     :pvMarkSides(c).length>1?"that the bone's mod comes on the side the Mark is on."
     :"that the Mark goes to the side with room when the other side is full, and that the bone's mod then comes on that side. Players say the game may refuse the essence here and take it on another try.",
+  flux_table:()=>"which tier it makes. The plan goes by a table in the game's files; nobody has checked that the Fluxes do.",
   two_runes:()=>"that one item can hold both Serle's Triumph and Astrid's Creativity.",
   emotion_side:()=>"which mod goes when the new mod's side is full. The plan takes it to be one from that side, as a player's guide says.",
   before_reveal:c=>"that this works before the desecrated mod is revealed"+(pvTakesHidden(c)?", and that it can take that mod too. One player saw an essence do that.":". So far there is only one player's report, of an essence.")
@@ -433,7 +437,7 @@ function planCardHTML(c,n){
 const PV_RARE=0.05;   // a tool that fewer than one craft in twenty needs is only named
 const PV_SOURCE={manual:["","your price"," ✏️"],live:["","live price",""],unit:["","the unit prices are measured in",""],
   builtin:[" na",`built-in estimate from ${FALLBACK_DATE}`," est."],guess:[" na","no price available: rough guess"," ?"],unknown:[" na","unknown source"," est."]};
-const PV_ICON={omen:"🃏",ess:"🟢",bone:"🦴",rune:"🔷",mark:"🔨"};
+const PV_ICON={omen:"🃏",ess:"🟢",bone:"🦴",rune:"🔷",mark:"🔨",flux:"💧"};
 function planShoppingHTML(plan,basePrice,startPrice){
   const counts=Object.assign({},plan&&plan.expectedCounts), fresh=solverToolName(NEW_BASE), same=solverToolName(SAME_ITEM), bases=counts[fresh]||0, again=counts[same]||0;
   delete counts[fresh]; delete counts[same];
@@ -464,7 +468,7 @@ const pvBytes=n=>n>=2**30?`${(n/2**30).toFixed(1).replace(/\.0$/,"")} GB`:`${Mat
 // Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one}, or null where the plan is proven the cheapest.
 function planOpen(plan){
   if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
-  const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":""].filter(Boolean);
+  const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":"",plan.fluxes===false?"Fluxes":""].filter(Boolean);
   if(plan.stopped) why.push("You stopped the search before it was done. This is the best plan it had found.");
   if(large.length) why.push(`The search had no ${short} for ${pvJoin(large)}.`);
   if(w.tooLarge) why.push(`${omen} wasn't tried: the search had no ${short} for it.`);
@@ -477,10 +481,11 @@ function planOpen(plan){
   // so a plan with more could cost less; cheapestWithinMarks: nothing else stands against this plan.)
   // (marksUntried: marks that the rules also allow on a wanted mod, which the search does not try; cheapestButForMarks: nothing else stands against this plan.)
   const marks=plan.marksLimited || plan.marksUntried;
-  if(!why.length && !(marks && (plan.cheapestWithinMarks || plan.cheapestButForMarks || !(w.refused || w.searched)))) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
+  if(!why.length && !plan.otherwiseCheapest && !(marks && (plan.cheapestWithinMarks || plan.cheapestButForMarks || !(w.refused || w.searched)))) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
   if(plan.marksLimited){ const n=plan.marksLimited===1?"one Forgemark":`${["","one","two","three","four","five"][plan.marksLimited]||plan.marksLimited} Forgemarks`;
     why.push(`The game sets no limit on the Forgemarks an item can carry. ${plan.marksAsked?`This search was asked to put ${n} on an item at most`:`The search had no ${short} for more than ${n} on one item`}, and a craft with more of them on one item could cost less.`); }
   if(plan.marksUntried) why.push(`The planner doesn't yet try putting a ${plan.marksUntried.join(" or a ")} on a mod you want to keep. The rules allow it, and it could make the craft cheaper.`);
+  if(plan.fluxOpen) why.push(fluxOpenNote(plan.fluxOpen));
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
   // (Of the cost shown, or of what the plan costs by the averages of the limit, whichever is more: that is its own number, calculated, or sameCost where that one goes by other averages. A plan with a mark
   // in it costs something else where the Reforge does: no share then.)
@@ -488,7 +493,9 @@ function planOpen(plan){
   return {why,most};
 }
 // The heading, and the line that says what it rests on (proved: the better limit is there, planProveWork. Then the line says that the check has finished, for it can change both).
-function planClaim(plan,left){
+// (Omen of Catalysing Exaltation is no step of the search, whatever the search has proven of the others.)
+function planClaim(plan,left){ const said=planClaimed(plan,left); if(plan.catalysing) said.claim=[said.claim,CATALYSING_NOTE].filter(Boolean).join(" "); return said; }
+function planClaimed(plan,left){
   const open=planOpen(plan), cheapest=!open && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length, done=plan.proved?"The check in the background has finished":"";
   return {title:!cheapest?"Best plan found for this craft":left.length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft",
     claim:open?`<b>⚠ Not proven to be the cheapest.</b> ${open.why.join(" ")} <b id="planmost">${open.most}</b>${done&&` ${done}.`}`

@@ -23,6 +23,7 @@ function toolNames(E) {
   for (const group of Object.values(E.MARK_TOOLS || {})) for (const n of Object.values(group)) names.set(n, 'mark');
   for (const n of Object.values(E.CATALYSTS || {})) names.set(n, 'cat');            // (no price unless a test names one, like the Forgemark currencies)
   for (const n of Object.keys((E.CLIENT_FACTS || {}).bloodvials || {})) names.set(n, 'mark');      // (the Bloodvials: the same)
+  for (const n of Object.keys(E.FLUXES || {})) names.set(n, 'flux');               // (the same)
   return names;
 }
 

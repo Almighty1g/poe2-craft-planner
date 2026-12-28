@@ -296,6 +296,7 @@ function actOf(item, tools) {
   if (tools.length === 1 && tools[0] === SAME_ITEM) return 'rebuy';
   if (tools.includes(REVEAL)) return 'reveal';
   if (tools.includes(REFORGE)) return 'reforge';
+  if (tools.some(t => FLUXES[t])) return 'flux';
   if (tools.some(t => MARKS[t] || VIALS[t])) return 'mark';
   if (tools.some(t => BONES[t])) return 'desecrate';
   if (tools.length === 1 && tools[0] === NEXT_OWED) return 'owed-next';
@@ -303,6 +304,37 @@ function actOf(item, tools) {
   if (orb) return ORBS[orb].act;
   const essence = tools.find(t => !OMENS[t]), outcomes = essence ? essenceOutcomes(item.base, essence) : [];
   return outcomes.length ? (outcomes[0].kind === 'u' ? 'upgrade' : 'swap') : null;
+}
+
+// ---------- Fluxes ----------
+// [item] Blazing Flux: "Transforms a random Cold or Lightning Resistance modifier on an item to an equivalent Fire Resistance modifier", "on a magic or rare item";
+// Chilling and Crackling the same for cold and lightning, Void Flux any of the three to chaos.
+const FLUXES = {'Blazing Flux': 'Fire', 'Chilling Flux': 'Cold', 'Crackling Flux': 'Lightning', 'Void Flux': 'Chaos'};
+// [table in the game's files, by its numbers; that the Fluxes go by it is a reading] What an elemental resistance that starts at so many per cent becomes as a chaos one. The
+// three elements have the same numbers in every tier, and each keeps its own.
+const TO_CHAOS = {41: 24, 36: 20, 31: 20, 26: 16, 21: 16, 16: 12, 11: 8, 6: 4}, FIRST = t => Number(/\d+/.exec(t.val)[0]);
+const SINGLE = /^\+#% to (Maximum )?(Fire|Cold|Lightning|Chaos) Resistance$/, DOUBLE = /^\+#% to (Fire|Cold|Lightning) and Chaos Resistances$/;
+function flux(item, tools) {
+  const to = FLUXES[tools.find(t => FLUXES[t])]; if (tools.length !== 1) return refuse('one-tool', 'A step uses exactly one Flux; no omen changes it.');
+  if (item.rarity !== 'magic' && item.rarity !== 'rare') return refuse('wrong-rarity', 'A Flux needs a Magic or Rare item.');
+  // [glossary: Fractured Modifiers] "It cannot be removed or altered."
+  const can = [], free = item.mods.filter(m => !m.fractured); if (!item.base.mods.some(r => !r.des && r.name === `+#% to ${to} Resistance` && r.tiers.length > 1)) return refuse('not-for-this-item', 'No such resistance is on this kind of item.');
+  // [not settled] Whether a desecrated modifier with a resistance is among those that a Flux can take, and what one is that nobody can name.
+  if (free.some(m => m.stranger || m.unknownDesecrated || !unnamed(m) && isDesecrated(item, m) && (d => d && d[1] !== to || !DOUBLE.test(rawOf(item, m).name) && (s => s && s[2] !== to && s[2] !== 'Chaos')(SINGLE.exec(rawOf(item, m).name)))(DOUBLE.exec(rawOf(item, m).name))))
+    return unsettled('flux-beside', 'Whether a Flux can take a desecrated modifier with a resistance is not known.');
+  let taken = false; for (const m of free) {
+    if (unnamed(m) || isDesecrated(item, m)) continue; const raw = rawOf(item, m), is = SINGLE.exec(raw.name); if (!is || is[2] === to || is[2] === 'Chaos') continue;
+    const name = `+#% to ${is[1] || ''}${to} Resistance`, other = item.base.mods.find(r => !r.des && !r.essOnly && r.name === name), at = FIRST(raw.tiers[m.tier]), want = to === 'Chaos' && !is[1] ? TO_CHAOS[at] : at;
+    // [notes 1.0.0] they "can no longer create multiple modifiers of the same type". What happens instead is not said.
+    if (item.mods.some(x => !unnamed(x) && rawOf(item, x).name === name) || groupsOn(item).some(g => (other.groups || []).includes(g))) { taken = true; continue; }
+    can.push({m, id: other.id, tier: other.tiers.findIndex(t => FIRST(t) === want)});
+  }
+  if (taken) return unsettled('flux-type-there', 'The item has a resistance of the kind that the Flux makes. What it then does is not known.');
+  if (!can.length) return refuse('nothing-to-convert', 'No resistance on the item that this Flux can change.');
+  if (can.some(c => levelOf(item, {id: c.id, tier: c.tier}) > item.itemLevel)) return unsettled('flux-above-level', 'Whether a Flux can make a modifier above the item\'s level is not known.');
+  // [notes 1.0.0] "a single random modifier". [glossary: Crafted Modifiers] they "otherwise behave identically to other Modifiers"; [assumed] a changed one is still crafted.
+  const assumed = ['a Flux goes by the table in the game\'s files that pairs the resistances']; if (can.length > 1) assumed.push('each resistance that the Flux can change is equally likely to be the one'); if (can.some(c => c.m.crafted)) assumed.push('a crafted modifier that a Flux has changed is still a crafted one');
+  return {assumed, results: even(can.map(c => Object.assign(blank(item.rarity), {removed: c.m, added: {id: c.id, tier: c.tier, crafted: !!c.m.crafted}})))};
 }
 
 // ---------- Forgemarks ----------
@@ -588,6 +620,7 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   if (tools.includes(REFORGE) || tools.some(t => MARKS[t] || VIALS[t])) return forgemark(item, tools, chosen);
   // Whether a Forgemark can be removed, and what else an item with one takes before the Reforge, is not documented.
   if (item.mods.some(m => m.mark)) return unsettled('step-on-marked-item', 'What an item with a Forgemark takes, apart from more marks and the Reforge, is not documented.');
+  if (tools.some(t => FLUXES[t])) return flux(item, tools);
   if (tools.includes(REVEAL) || tools.some(t => BONES[t])) return desecration(item, tools, wanted);
   const orbs = tools.filter(t => ORBS[t]), omens = tools.filter(t => OMENS[t]), others = tools.filter(t => !ORBS[t] && !OMENS[t]);
   if (orbs.length + others.length !== 1) return refuse('one-tool', 'A step uses exactly one orb or one essence.');

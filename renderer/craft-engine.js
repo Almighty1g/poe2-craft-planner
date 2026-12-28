@@ -179,7 +179,7 @@ function shoppingListHTML(){
   let stockEx=0;
   const rows=entries.map(([k,v])=>{
     const {kind,key,name}=keyName(k); const qty=Math.ceil(v-1e-9);
-    const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : kind==="ess" ? `🟢 ${key}` : kind==="rune" ? `🔷 ${key}` : `🦴 ${key}`;
+    const label = kind==="orb" ? `${ORBS[key].e} ${ORBS[key].n}` : kind==="omen" ? `🃏 ${OMENS[key].n}` : kind==="ess" ? `🟢 ${key}` : kind==="rune" ? `🔷 ${key}` : kind==="flux" ? `💧 ${key}` : `🦴 ${key}`;
     const unit=unitPrice(name,kind), [cls,why,mark]=tag[priceSource(name)]||tag.unknown;
     stockEx+=unit*qty;
     const priceHtml=`<span class="price${cls}" title="${why}">≈ ${costDisp(unit*qty)}${mark}</span>`;
@@ -368,7 +368,7 @@ function craftLeagueKind(name){
 }
 // Essences and bones: the 1.0 client flags no essence or abyssal bone as Standard-only, so the whole kind is
 // available in both. A test checks every modelled essence and bone name against STANDARD_ONLY_NAMES.
-const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both",mark:"both",cat:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
+const KIND_AVAILABILITY={ess:"both",bone:"both",rune:"both",base:"both",mark:"both",cat:"both",flux:"both"};   // "base:new" = a fresh base item, when starting over; "base:start" = the starting item, bought again
 // Every modelled tool has an explicit disposition: ORBS/OMENS entries carry av, essences and bones use their kind.
 // Anything unclassified returns undefined and is treated as unavailable in every league (fail closed).
 function toolAvailability(ledgerKey){
@@ -699,7 +699,42 @@ function rollFrom(tab,st,cap,R){
 // fresh Normal base (needs a base price).  rebuy: put the item aside and take another item like the one the craft
 // started from (needs that item's price).  desecrate: a bone adds an Unrevealed Desecrated modifier.  reveal: the
 // Well of Souls turns it into the desecrated modifier asked for, or into another one (see craftSpec).
-const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge","socket","quality"];
+const CRAFT_KINDS=["transmute","augment","regal","exalt","annul","chaos","alch","roll","essence_upgrade","essence_replace","fracture","restart","rebuy","desecrate","reveal","mark","reforge","socket","quality","flux"];
+// ---------- Fluxes: a resistance modifier of one element becomes one of another ----------
+// Blazing Flux: "Transforms a random Cold or Lightning Resistance modifier on an item to an equivalent Fire Resistance modifier"; Chilling and
+// Crackling Flux the same for cold and lightning; Void Flux one of the three to chaos. "on a magic or rare item". Patch 1.0.0: they "now transform a
+// single random modifier to their corresponding type, and can no longer create multiple modifiers of the same type".
+// What is equivalent comes from a table of the game's own files (CLIENT_FACTS.conversions). That the Fluxes go by that table is a reading: no text says so.
+//   fire, cold and lightning  the same tier
+//   chaos                     its own tier for each (T3 of an element gives T2 of chaos)
+//   maximum resistances       the same, apart from the others (shields)
+//   two elements (desecrated) of another element, or with Void Flux the best chaos resistance
+//   anything else             not in the table: "all Elemental Resistances", implicits, runes
+// The number is rolled again inside the tier (players), so a craft that goes by tiers does not depend on it. A fractured modifier is never changed
+// (glossary: "It cannot be removed or altered"). A crafted one is: "they otherwise behave identically to other Modifiers"; it stays crafted here.
+// What nobody has settled is refused, so that no plan rests on it (docs/review/remaining-mechanics.md, section 23):
+//   flux_type_already_there   the type that would come is on the item already (and with it any other choice the Flux may have)
+//   flux_above_item_level     the equivalent modifier has a higher level than the item
+//   flux_beside_unknown       a desecrated modifier that could be converted as well, or a modifier the planner does not know
+const FLUXES=CLIENT_FACTS.fluxes, FLUX_ELEMENTS=["fire","cold","lightning","chaos"], FLUX_KEPT=new WeakMap();
+// The modifiers of a base that Fluxes turn into each other: a list of {name, mods: {fire, cold, lightning, chaos}, chaosTier}; chaosTier[i]: the place of the
+// chaos modifier's tier for tier number i of the others. Only where the base has all four (a jewel has one of them at most). (base.chaosTier: for made-up bases.)
+function fluxLines(base){
+  let lines=FLUX_KEPT.get(base); if(lines) return lines; const own=g=>base.mods.find(m=>!m.des && !m.blood && !m.tree && !m.essOnly && (m.groups||[]).length===1 && m.groups[0]===g);
+  lines=CLIENT_FACTS.conversions.lines.map(l=>({name:l.name,mods:Object.fromEntries(FLUX_ELEMENTS.map(e=>[e,own(l.families[e])])),chaosTier:(base.chaosTier||l.chaosTier).map(t=>t-1)}))
+    .filter(l=>FLUX_ELEMENTS.every(e=>l.mods[e]) && ["fire","cold","lightning"].every(e=>l.mods[e].tiers.length===l.chaosTier.length) && l.mods.chaos.tiers.length===Math.max(...l.chaosTier)+1);
+  FLUX_KEPT.set(base,lines); return lines;
+}
+// Which of them a modifier is: {line, element}, or null.
+function fluxOf(base,m){ for(const line of fluxLines(base)) for(const e of FLUX_ELEMENTS) if(line.mods[e].id===m.id) return {line,element:e}; return null; }
+// The tier (its place in the list) of the equivalent modifier of another element.
+const fluxTier=(line,ti,to)=>to==="chaos"?line.chaosTier[ti]:ti;
+// A desecrated modifier that a Flux to this element could take: one with two resistances (not of that element already), an ordinary resistance from a bone, or
+// one that nobody can name (a reveal that did not offer the wanted one).
+function fluxDesecrated(base,m,to){
+  if(!m.des || m.unrevealed) return false; if(m.id===DES_OTHER) return true; const both=CLIENT_FACTS.conversions.hybrid, e=["fire","cold","lightning"].find(x=>(m.groups||[]).includes(both[x])); if(e) return e!==to;
+  const f=fluxOf(base,m); return !!f && f.element!==to && f.element!=="chaos";
+}
 // ---------- Quality on rings and amulets (catalysts) ----------
 // Glossary, Quality: "up to a default maximum of 20%. ... Rings and Amulets have a number of possible quality types
 // that provide bonuses to specific modifiers on the item." A catalyst: "Adds quality that enhances Life modifiers on
@@ -1130,6 +1165,16 @@ function craftSpec(C,st,a,keep){
       if(sharesGroup(st.mods,added) || !legalAdd({rarity,mods:st.mods.filter(m=>m!==removed)},added,cap)) return {refusal:"illegal_essence_output"};
       return {rarity,remove:removed?{fixed:removed}:null,add:{fixed:added}};
     }
+    case "flux": {
+      const lines=fluxLines(C.base), pool=[]; let held=false; if(!lines.length) return {refusal:"flux_not_for_item"};
+      if(st.mods.some(m=>!m.fractured && (m.unknown || fluxDesecrated(C.base,m,a.to)))) return {refusal:"flux_beside_unknown"};
+      for(const m of st.mods){
+        const f=m.des||m.unrevealed||m.mark?null:fluxOf(C.base,m); if(!f || m.fractured || f.element===a.to || f.element==="chaos") continue; const raw=f.line.mods[a.to], ti=fluxTier(f.line,m.ti,a.to);
+        if(st.mods.some(x=>(x.groups||[]).some(g=>raw.groups.includes(g)))){ held=true; continue; }
+        if(raw.tiers[ti].ilvl>C.itemLvl) return {refusal:"flux_above_item_level"}; pool.push([m,sMod(raw,ti,m.crafted?{crafted:true}:{})]);
+      }
+      return held?{refusal:"flux_type_already_there"}:pool.length?{rarity:st.rarity,convert:pool}:{refusal:"nothing_to_convert"};
+    }
     case "socket": {
       // An Artificer's Orb and a rune: the rune's limit is the item's from now on, and the socket is taken for good. No
       // text names a rarity; the glossary's example for the suffix has a Magic and a Rare item.
@@ -1156,6 +1201,7 @@ function craftSpec(C,st,a,keep){
 function craftDraw(C,st,a,R,keep){
   const early=craftPrecheck(C,st,a); if(early) return {refusal:early};
   const spec=craftSpec(C,st,a,keep); if(spec.refusal) return spec;
+  if(spec.convert){ const [m,x]=pickUniform(spec.convert,R); return {rarity:spec.rarity,removed:m,added:x,fractured:null}; }
   const removed=spec.remove?(spec.remove.fixed||pickUniform(spec.remove.pool,R)):null;
   let added=null;
   if(spec.add){
@@ -1184,7 +1230,7 @@ function craftExtras(result,spec){
 // What holds for every action before its own rule is looked at: the action is one the engine knows, the item
 // can still be changed, an orb is used on the rarity it works on, and a Greater or Perfect orb on an item of
 // at least its minimum modifier level. (An Annulment on a Normal item is refused further down: nothing to remove.)
-const ORB_RARITY={transmute:["normal"],augment:["magic"],regal:["magic"],exalt:["rare"],chaos:["rare"],alch:["normal","magic"],roll:["rare"],desecrate:["rare"]};
+const ORB_RARITY={transmute:["normal"],augment:["magic"],regal:["magic"],exalt:["rare"],chaos:["rare"],alch:["normal","magic"],roll:["rare"],desecrate:["rare"],flux:["magic","rare"]};
 const ADD_SIDES=["any","prefix","suffix"], CHAOS_REMOVALS=["any","prefix","suffix","whittle"];
 function craftPrecheck(C,st,a){
   if(!CRAFT_KINDS.includes(a.kind)) return "unknown_policy_action";
@@ -1207,6 +1253,7 @@ function craftPrecheck(C,st,a){
   if(needs){
     if(!needs.includes(st.rarity)) return "wrong_rarity_for_orb";
     if(a.kind==="alch"||a.kind==="roll") return null;
+    if(a.kind==="flux") return FLUXES[a.tool] && FLUXES[a.tool]===a.to?null:"unknown_policy_action";
     if(a.kind==="desecrate") return a.side==="prefix"||a.side==="suffix"||a.side==="mark"?null:"unknown_policy_action";
     if(!ADD_SIDES.includes(a.side) || !(a.minLvl>=0)) return "unknown_policy_action";
     if(a.kind==="chaos" && (a.side!=="any" || !CHAOS_REMOVALS.includes(a.removal))) return "unknown_policy_action";
@@ -1272,6 +1319,11 @@ const CRAFT_REFUSAL_TEXT={
   essence_above_item_level:"The essence's modifier is above the item's level, and this craft is set to keep essences within it.",
   illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
   ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured one; desecrated modifiers do not count.",
+  flux_not_for_item:"A Flux needs an item that can have resistances of all four kinds.",
+  nothing_to_convert:"There is no resistance on the item that this Flux could change: it takes one of another element that is not fractured.",
+  flux_type_already_there:"The item already has a resistance of the kind this Flux makes. What the game does then is not known.",
+  flux_above_item_level:"The resistance this Flux would make has a higher level than the item. Whether the game allows that is not known.",
+  flux_beside_unknown:"There is a modifier on the item that this Flux could take as well, or that the planner does not know.",
   roll_pending:"The modifiers the last orb still owes come first.",
   needs_two_open_slots:"With Omen of Greater Exaltation an Exalted Orb needs two open modifier slots, on the side omen's side when one is used.",
   no_base_price:"Starting over needs the price of a fresh base.",
@@ -1294,6 +1346,7 @@ function craftOutcomes(C,st,a,keep){
   if(refusal) throw Object.assign(new Error(`${a.kind}: ${CRAFT_REFUSAL_TEXT[refusal]||refusal}`),{code:refusal});
   const spec=craftSpec(C,st,a,keep), extra=spec.clear||spec.reset||spec.again||spec.socket||spec.quality||spec.pending!=null;
   const make=(p,removed,added,fractured)=>{ const r={p,rarity:spec.rarity,removed,added,fractured}; return extra?craftExtras(r,spec):r; };
+  if(spec.convert) return spec.convert.map(([m,x])=>make(1/spec.convert.length,m,x,null));
   if(spec.fracture) return spec.fracture.pool.map(m=>make(1/spec.fracture.pool.length,null,null,m));
   const removals=craftRemovals(spec), out=[];
   for(const m of removals){
@@ -1375,6 +1428,7 @@ function craftMenu(C){
     }
   }));
   menu.push({kind:"fracture",ledger:{"orb:fracture":1}});
+  if(fluxLines(C.base).length) for(const tool in FLUXES) menu.push({kind:"flux",tool,to:FLUXES[tool],ledger:{["flux:"+tool]:1}});
   // Essence of the Abyss, on a base that has the Mark: with either Crystallisation omen, or without one.
   if(abyssMarks(C)) sides.concat("any").forEach(side=>menu.push({kind:"essence_replace",essence:ABYSS_ESSENCE,abyss:true,side,random:true,
     ledger:Object.assign({["ess:"+ABYSS_ESSENCE]:1},side==="any"?{}:{["omen:"+(side==="prefix"?"sin_cryst":"dex_cryst")]:1})}));
