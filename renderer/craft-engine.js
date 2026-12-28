@@ -726,19 +726,22 @@ function kindQuality(base,kind){ return kind&&kind.quality>0&&takesCatalysts(bas
 // Ring), or takes more quality where catalysts work (a Breach Ring). (kind: baseType, or the entry of CLIENT_FACTS.baseTypes.)
 function ownKind(base,kind){ return !!base && !!kind && !!(kind.prefix||kind.suffix||kindQuality(base,kind)); }
 // The most quality an item can have by the rules: 20%, 20% more with "+20% to Maximum Quality" on it (Essence of the Breach), and
-// what its base adds (more: kindQuality). The base's line and the essence's modifier are one stat in the client's tables, so the
-// two are taken to add up here, where the question is what an item may be. Nobody has confirmed that in the game, so no plan
-// counts on it: craftQuality takes the larger of the two.
+// what its base adds (more: kindQuality). The base's line and the essence's modifier are one stat in the client's tables, and they
+// add up: two real Breach Rings with the essence's modifier have 60% quality. A plan counts on the sum (craftQuality). For a Refined
+// Breach Ring, 65%, that is inferred from the same stat; no such ring has been seen (QUALITY_SUM_SEEN, and the plan's note).
+const QUALITY_SUM_SEEN={"Breach Ring":true};
 function qualityMax(mods,more){ return QUALITY_MAX+(more||0)+(mods.some(m=>(m.groups||[]).includes(MAX_QUALITY_GROUP))?20:0); }
 // Said by a plan with catalysts for such a base: what it counts on, and what is not confirmed.
 function kindQualityNote(C){
   const more=kindQuality(C.base,C.kind), q=more?craftQuality(C):null; if(!q || !q.tag) return null;
-  const breach=(C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP));
+  const both=q.percent>QUALITY_MAX+more;
   return `${C.kind.name}: this base has “+${more}% to Maximum Quality” of its own, so it takes ${QUALITY_MAX+more}% quality where another ${C.base.name.toLowerCase()} takes ${QUALITY_MAX}%. The plan's catalysts bring it to ${q.percent}%.`
-    +(breach?` Not confirmed in game: that Essence of the Breach can be used on a ${C.kind.name} (its “+20% to Maximum Quality” is of the same family as the base's own line), and that the two add up to ${QUALITY_MAX+more+20}%. The plan counts on the larger of the two only, so it is right either way, and a cheaper one may exist if they add up.`:"");
+    +(!both?"":QUALITY_SUM_SEEN[C.kind.name]?` That is with Essence of the Breach's “+20% to Maximum Quality” on it as well: the two add up, as two real ${C.kind.name}s with ${q.percent}% quality show.`
+      :` That is with Essence of the Breach's “+20% to Maximum Quality” on it as well. Inferred, not seen in game: on a Breach Ring the essence's 20% and the ring's own add up (two real ones have 60% quality), and a ${C.kind.name}'s line is the same stat, but no ${C.kind.name} with the essence has been seen. If the two did not add up here, this plan's item would not reach its value.`);
 }
-// A step that puts "+20% to Maximum Quality" on a base that has such a line of its own (code breach_on_breach of a step's unconfirmed).
-const essenceOnQualityBase=(C,a)=>(a.kind==="essence_upgrade"||a.kind==="essence_replace") && !!a.output && (a.output.groups||[]).includes(MAX_QUALITY_GROUP) && kindQuality(C.base,C.kind)>0;
+// A step that puts "+20% to Maximum Quality" on a base that has such a line of its own, where no real item of that kind has shown
+// the two together (code breach_on_breach of a step's unconfirmed): a Refined Breach Ring, not a Breach Ring.
+const essenceOnQualityBase=(C,a)=>(a.kind==="essence_upgrade"||a.kind==="essence_replace") && !!a.output && (a.output.groups||[]).includes(MAX_QUALITY_GROUP) && kindQuality(C.base,C.kind)>0 && !QUALITY_SUM_SEEN[C.kind.name];
 // The lowest value a tier of a modifier can roll, for a modifier whose text has one number ("+# to maximum Life",
 // "+# to Level of all Spell Skills"); null for any other.
 function tierFloor(raw,ti){
@@ -771,7 +774,7 @@ function craftQuality(C){
     .filter(x=>x.raw && tierFloor(x.raw,0)!=null);
   if(!asked.length) return C.qualityPlan=null;
   const isMust=t=>t.must!=null?!!t.must:!!t.isKeeper;
-  const percent=QUALITY_MAX+Math.max(kindQuality(C.base,C.kind),(C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP) && isMust(t))?20:0);
+  const percent=QUALITY_MAX+kindQuality(C.base,C.kind)+((C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP) && isMust(t))?20:0);      // (the base's own and the essence's add up: qualityMax)
   const lowest=(raw,ok)=>{ let k=-1; raw.tiers.forEach((t,i)=>{ if(ok(tierFloor(raw,i))) k=i; }); return k; };
   const strictOf=x=>lowest(x.raw,f=>f>=x.t.minValue);
   const looseOf=(x,tag)=>(x.raw.tags||[]).includes(tag)?lowest(x.raw,f=>withQuality(f,percent)>=x.t.minValue):-1;

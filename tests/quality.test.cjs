@@ -391,7 +391,7 @@ test('the page says why there is no plan: catalysts without a price, and a value
   const E = priced({...MARKETS.LIVE_LIKE}), V = E.context.V, ring = named(E, 'Ring'), belt = named(E, 'Belt'), says = C => { const view = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(view.plan.ok, false); const html = V.planNoneHTML(view);
     assert.doesNotMatch(html, /undefined|NaN|\[object/); assert.equal((html.match(/<div/g) || []).length, (html.match(/<\/div>/g) || []).length); return html.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim(); };
   assert.equal(says(lifeRing(E, 135)), "Your value needs catalysts Only quality makes that mod as large as you asked for on this item, and there's no price for Flesh Catalyst. Type what it costs under My prices and the plan will include it. ✏️ Type prices");
-  for (const C of [lifeRing(E, 145), craft(E, belt, {want: [E.wantValue(mod(belt, LIFE), 500)], leftovers: true, basePrice: 1})]) assert.match(says(C), /^That value is out of reach No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% \(40% with “\+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring\)\.$/);
+  for (const C of [lifeRing(E, 145), craft(E, belt, {want: [E.wantValue(mod(belt, LIFE), 500)], leftovers: true, basePrice: 1})]) assert.match(says(C), /^That value is out of reach No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% \(40% with “\+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring, 60% and 65% on those rings with that mod as well\)\.$/);
 });
 
 test('an Upgrading Forgemark is no step on a modifier that is asked for by value', () => {
@@ -422,8 +422,8 @@ test('Omen of Whittling beside a value: the wanted modifier counts with the leve
 // ---------- bases that take more quality by themselves ----------
 // The client's table of base items: a Breach Ring has "+20% to Maximum Quality" as a modifier of its own, a Refined Breach Ring
 // "+25% to Maximum Quality" (CLIENT_FACTS.baseTypes; a Greatbow and a Warbow have such a line too, and no catalyst works on a bow).
-// So they take 40% and 45%. Not confirmed in game: that Essence of the Breach can be used on such a ring, and that its 20% and the
-// ring's own add up. The rules take an item with both for one that may have up to the sum; no plan counts on more than the larger.
+// So they take 40% and 45%. With Essence of the Breach's "+20% to Maximum Quality" on it as well a Breach Ring takes 60%: two real
+// rings show that (the test below). A Refined Breach Ring then takes 65%: inferred from the same stat, no real item seen, and said so.
 const BREACH_RING = 'Breach Ring', REFINED = 'Refined Breach Ring', ESSENCE = 'Essence of the Breach';
 test('a Breach Ring takes 40% quality and a Refined Breach Ring 45%: the rules and the checker\'s own table, on every item and for every amount', () => {
   const E = engine({[FLESH]: 0.05}), ring = named(E, 'Ring'), bow = named(E, 'Bow'), amulet = named(E, 'Amulet'), life = mod(ring, LIFE), max = ring.mods.find(m => (m.groups || []).includes(BREACH)); assert.ok(max);
@@ -432,7 +432,7 @@ test('a Breach Ring takes 40% quality and a Refined Breach Ring 45%: the rules a
   assert.deepEqual(plain(checker.OWN_QUALITY), {[BREACH_RING]: 20, [REFINED]: 25}); for (const [n, q] of Object.entries(checker.OWN_QUALITY)) assert.equal(E.CLIENT_FACTS.baseTypes[n].quality, q, n);
   // The most an item may have: 20, what the base adds, and 20 with the essence's modifier on it. By hand: 20, 40, 45; with the modifier 40, 60, 65.
   const on = [E.sMod(life, 2)], withMax = on.concat([E.sMod(max, 0, {crafted: true})]), seen = {};
-  for (const [type, bare, both, sure] of [[null, 20, 40, 40], [BREACH_RING, 40, 60, 40], [REFINED, 45, 65, 45]]) {
+  for (const [type, bare, both, sure] of [[null, 20, 40, 40], [BREACH_RING, 40, 60, 60], [REFINED, 45, 65, 45]]) {
     const C = lifeRing(E, 96, {baseType: type, startPrice: 9}), more = E.kindQuality(ring, C.kind);
     assert.deepEqual([E.qualityMax(on, more), E.qualityMax(withMax, more)], [bare, both], String(type));
     for (const [mods, most, least] of [[on, bare, bare], [withMax, both, sure]]) {
@@ -447,12 +447,35 @@ test('a Breach Ring takes 40% quality and a Refined Breach Ring 45%: the rules a
       }
     }
   }
-  assert.ok(seen.sum >= 10, JSON.stringify(seen));
+  // (Only the Refined ring with the modifier: 46, 59, 60, 61, 64 and 65 per cent.)
+  assert.equal(seen.sum, 6, JSON.stringify(seen));
   // An amulet has no such base, and a base of another class is none for a ring.
   assert.equal(E.baseTypesOf(amulet).some(n => E.CLIENT_FACTS.baseTypes[n].quality), false); assert.equal(E.baseType(ring, 'Greatbow'), null);
 });
 
-test('a value on a Breach Ring: what the catalysts are counted on for, by hand; with Essence of the Breach wanted too, the larger of the two and not the sum', () => {
+// Two real Breach Rings of patch 1.0.1 (trade listings, read by eye; no copied text). Both: the base's own "+20% to Maximum Quality",
+// "Quality (Minion Modifiers): +60%", item levels 82 and 81, six modifiers: three prefixes, one of them a row without text, and three
+// suffixes; one ring has a fractured modifier, both have a desecrated one. The only thing known that gives 60% is Essence of the Breach's
+// prefix "+20% to Maximum Quality" in the empty row. Their other modifiers (of minions) are not in the planner's lists, so ordinary
+// ones of a ring stand in for them here: what is tested is the quality.
+test('two real Breach Rings have 60% quality: the rules and the checker take such an item, a plan may count on 60%, and 61% is refused', () => {
+  const E = engine({'Necrotic Catalyst': 0.05}), ring = named(E, 'Ring'), max = ring.mods.find(m => (m.groups || []).includes(BREACH)), taken = new Set(max.groups), apart = (side, n) => ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n), [p1, p2] = apart('prefix', 2), [s1, s2, s3] = apart('suffix', 3);
+  for (const [level, fractured] of [[82, false], [81, true]]) {
+    const C = craft(E, ring, {want: [E.flatten(p1, 0)], leftovers: true, basePrice: 1, baseType: BREACH_RING, level}), more = E.kindQuality(ring, C.kind); assert.equal(more, 20);
+    const mods = [E.sMod(max, 0, {crafted: true}), E.sMod(p1, 0), E.sMod(p2, 0), E.sMod(s1, 0, {fractured}), E.sMod(s2, 0), E.sMod(s3, 0)];
+    const real = item('rare', mods, {quality: {tag: 'minion', pct: 60}}), bare = item('rare', mods); assert.equal(E.simStateError(real, C.cap), null); assert.equal(E.qualityMax(mods, more), 60);
+    const it = bridge.itemOf(E, C, bare); assert.equal(it.type, BREACH_RING); assert.deepEqual([checker.mostQuality(it), checker.sureQuality(it)], [60, 60]);
+    // Catalysts to 60% on it: allowed by both, and the checker names no assumption about the sum. To 61%: refused by both.
+    const to = pct => ({kind: 'quality', tag: 'minion', to: pct, tool: 'Necrotic Catalyst', ledger: {'cat:Necrotic Catalyst': pct}});
+    assert.equal(E.craftRefusal(C, bare, to(60)), null); assert.ok(bridge.compareAction(E, C, bare, to(60)).agree);
+    const said = checker.use(it, ['Necrotic Catalyst'], {quality: 60}); assert.equal(said.results[0].quality.percent, 60); assert.deepEqual(plain(said.assumed), ['how many catalysts it takes is not known']);
+    assert.equal(E.craftRefusal(C, bare, to(61)), 'quality_above_maximum'); assert.equal(checker.use(it, ['Necrotic Catalyst'], {quality: 61}).rule, 'more-quality-than-the-item-takes');
+    // Without the essence's modifier the same ring stops at 40%.
+    const plainMods = mods.slice(1); assert.equal(E.qualityMax(plainMods, more), 40); assert.equal(E.craftRefusal(C, item('rare', plainMods), to(41)), 'quality_above_maximum');
+  }
+});
+
+test('a value on a Breach Ring: what the catalysts are counted on for, by hand; with Essence of the Breach wanted too, the sum', () => {
   const E = engine({[FLESH]: 0.05, [ESSENCE]: 300}), ring = named(E, 'Ring'), life = mod(ring, LIFE), max = ring.mods.find(m => (m.groups || []).includes(BREACH));
   const of = C => { const q = E.craftQuality(C); return q && {tag: q.tag, percent: q.percent, count: q.count, ...q.tiers.get(life.id + '|prefix')}; }, on = (type, min, more) => lifeRing(E, min, {baseType: type, ...more});
   // Life's tiers begin at 120, 100, 80, 60. At 40%: 168, 140, 112, 84. At 45%: 174, 145, 116, 87. (Each rounded down.)
@@ -466,14 +489,23 @@ test('a value on a Breach Ring: what the catalysts are counted on for, by hand; 
   assert.deepEqual(plain(of(on(REFINED, 174))), {tag: 'life', percent: 45, count: 45, strict: -1, loose: 0});
   assert.deepEqual(plain(of(on(REFINED, 175))), {tag: null, percent: 45, count: 45, strict: -1, loose: -1}, '120 x 1.45 = 174');
   assert.deepEqual(plain(of(on(null, 145))), {tag: null, percent: 20, count: 20, strict: -1, loose: -1}, 'a plain ring: 120 x 1.2 = 144');
-  // "+20% to Maximum Quality" as a must on such a ring. Whether the two add up is not confirmed, so the plan counts on 40% and 45%, not on 60% and 65%.
-  const both = (type, min) => craft(E, ring, {want: [E.wantValue(life, min), Object.assign(E.flatten(max, 0), {must: true})], leftovers: true, basePrice: 1, baseType: type});
-  assert.deepEqual([BREACH_RING, REFINED, null].map(type => E.craftQuality(both(type, 150)).percent), [40, 45, 40]);
-  assert.equal(E.craftQuality(both(BREACH_RING, 169)).tag, null, '169 needs more than 40%: no plan counts on the sum');
+  // "+20% to Maximum Quality" as a must on such a ring: the two add up, to 60% and 65%. At 60%: 192, 160, 128, 96. At 65%: 198, 165, 132, 99.
+  const both = (type, min, must = true) => craft(E, ring, {want: [E.wantValue(life, min), Object.assign(E.flatten(max, 0), {must})], leftovers: true, basePrice: 1, baseType: type});
+  assert.deepEqual([BREACH_RING, REFINED, null].map(type => E.craftQuality(both(type, 150)).percent), [60, 65, 40]);
+  assert.deepEqual(plain(of(both(BREACH_RING, 169))), {tag: 'life', percent: 60, count: 60, strict: -1, loose: 0});
+  assert.deepEqual(plain(of(both(BREACH_RING, 160))), {tag: 'life', percent: 60, count: 60, strict: -1, loose: 1});
+  assert.deepEqual(plain(of(both(BREACH_RING, 192))), {tag: 'life', percent: 60, count: 60, strict: -1, loose: 0});
+  assert.deepEqual(plain(of(both(BREACH_RING, 193))), {tag: null, percent: 60, count: 60, strict: -1, loose: -1}, '120 x 1.6 = 192');
+  assert.deepEqual(plain(of(both(REFINED, 198))), {tag: 'life', percent: 65, count: 65, strict: -1, loose: 0});
+  assert.deepEqual(plain(of(both(REFINED, 199))), {tag: null, percent: 65, count: 65, strict: -1, loose: -1}, '120 x 1.65 = 198');
+  // (Not counted on where the essence's modifier does not have to be on the finished item.)
+  assert.deepEqual([BREACH_RING, REFINED].map(type => E.craftQuality(both(type, 150, false)).percent), [40, 45]);
   // The step of the menu, and the note.
   const C = on(BREACH_RING, 150), step = E.craftMenu(C).find(a => a.kind === 'quality'); assert.deepEqual(plain(step), {kind: 'quality', tag: 'life', to: 40, tool: FLESH, ledger: {['cat:' + FLESH]: 40}});
   assert.equal(E.kindQualityNote(C), 'Breach Ring: this base has “+20% to Maximum Quality” of its own, so it takes 40% quality where another ring takes 20%. The plan\'s catalysts bring it to 40%.');
-  assert.match(E.kindQualityNote(both(REFINED, 150)), /^Refined Breach Ring: this base has “\+25% to Maximum Quality” of its own, so it takes 45% quality where another ring takes 20%\. The plan's catalysts bring it to 45%\. Not confirmed in game: that Essence of the Breach can be used on a Refined Breach Ring \(its “\+20% to Maximum Quality” is of the same family as the base's own line\), and that the two add up to 65%\. The plan counts on the larger of the two only, so it is right either way, and a cheaper one may exist if they add up\.$/);
+  assert.equal(E.kindQualityNote(both(BREACH_RING, 150)), 'Breach Ring: this base has “+20% to Maximum Quality” of its own, so it takes 40% quality where another ring takes 20%. The plan\'s catalysts bring it to 60%. That is with Essence of the Breach\'s “+20% to Maximum Quality” on it as well: the two add up, as two real Breach Rings with 60% quality show.');
+  assert.equal(E.kindQualityNote(both(REFINED, 150)), 'Refined Breach Ring: this base has “+25% to Maximum Quality” of its own, so it takes 45% quality where another ring takes 20%. The plan\'s catalysts bring it to 65%. That is with Essence of the Breach\'s “+20% to Maximum Quality” on it as well. Inferred, not seen in game: on a Breach Ring the essence\'s 20% and the ring\'s own add up (two real ones have 60% quality), and a Refined Breach Ring\'s line is the same stat, but no Refined Breach Ring with the essence has been seen. If the two did not add up here, this plan\'s item would not reach its value.');
+  assert.equal(E.kindQualityNote(both(BREACH_RING, 150, false)), E.kindQualityNote(C));
   // No note where the plan has nothing to do with quality, or on a plain ring.
   assert.equal(E.kindQualityNote(craft(E, ring, {want: [E.flatten(life, 2)], basePrice: 1, baseType: BREACH_RING})), null); assert.equal(E.kindQualityNote(on(null, 96)), null);
 });
@@ -497,16 +529,28 @@ test('the plan for a Breach Ring: the best tier and forty catalysts where a plai
   // Played out: the plan's number is what it costs.
   const sim = E.solverSimulate(C, plan.solution, 600, SHIFT + 21, {maxMs: 60000}); assert.ok(sim.allFinished && near(sim.counts['cat:' + FLESH], 40), JSON.stringify(sim.reasons));
   assert.ok(Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 1e-9, `played out ${sim.mean} +- ${sim.standardError}, the plan says ${plan.expected}`);
-  // With "+20% to Maximum Quality" wanted as well: the plan still counts on 40%, its essence step says what it rests on, and the note says the rest.
-  const X2 = engine({[FLESH]: 0.05, [ESSENCE]: 30}), ring2 = named(X2, 'Ring'), max = ring2.mods.find(m => (m.groups || []).includes(BREACH));
-  const C2 = craft(X2, ring2, {want: [X2.wantValue(mod(ring2, LIFE), 150), Object.assign(X2.flatten(max, 0), {must: true})], leftovers: true, basePrice: 1, baseType: BREACH_RING}), two = X2.solvePlan(C2, {maxMs: 0}); assert.ok(two.ok, JSON.stringify([two.reason, two.detail]));
-  assert.deepEqual([two.quality.percent, two.quality.count], [40, 40]); assert.ok(two.tools.includes(ESSENCE));
-  const ess = two.steps.filter(s => /^essence/.test(s.kind) && s.tools.includes(ESSENCE)); assert.ok(ess.length > 0 && ess.every(s => s.unconfirmed.includes('breach_on_breach')), JSON.stringify(ess.map(s => s.unconfirmed)));
-  assert.ok(two.steps.filter(s => !s.tools || !s.tools.includes(ESSENCE)).every(s => !(s.unconfirmed || []).includes('breach_on_breach')));
-  assert.ok(two.caveats.some(c => /^Breach Ring: .* Not confirmed in game: that Essence of the Breach can be used on a Breach Ring .* and that the two add up to 60%\. The plan counts on the larger of the two only/.test(c)));
-  // (On a plain ring the same essence step rests on nothing of the kind.)
-  const C3 = craft(X2, ring2, {want: [X2.wantValue(mod(ring2, LIFE), 150), Object.assign(X2.flatten(max, 0), {must: true})], leftovers: true, basePrice: 1}), three = X2.solvePlan(C3, {maxMs: 0}); assert.ok(three.ok); assert.equal(three.quality.percent, 40);
-  assert.ok(three.steps.every(s => !(s.unconfirmed || []).includes('breach_on_breach'))); assert.ok(near(two.expected, three.expected, 1e-9), 'the same plan, at the same cost: nothing is counted on from having both');
+  // With "+20% to Maximum Quality" wanted as well the plan counts on 60%: 150 Life is then the second tier (100 x 1.6 = 160) with sixty
+  // catalysts. Its cost by hand: what "the second tier of Life and the essence's modifier" costs on a ring, and sixty catalysts at 0.05.
+  const X2 = engine({[FLESH]: 0.05, [ESSENCE]: 30}), ring2 = named(X2, 'Ring'), max = ring2.mods.find(m => (m.groups || []).includes(BREACH)), must = () => Object.assign(X2.flatten(max, 0), {must: true});
+  const withEssence = (first, type) => craft(X2, ring2, {want: [first, must()], leftovers: true, basePrice: 1, ...(type ? {baseType: type} : {})}), cost = C => { const p = X2.solvePlan(C, {maxMs: 0}); assert.ok(p.ok, JSON.stringify([p.reason, p.detail])); return p; };
+  const C2 = withEssence(X2.wantValue(mod(ring2, LIFE), 150), BREACH_RING), two = cost(C2), tier2 = cost(withEssence(X2.flatten(mod(ring2, LIFE), 1))).expected;
+  assert.deepEqual(plain(two.quality), {tag: 'life', tool: FLESH, percent: 60, count: 60, used: true}); assert.ok(two.tools.includes(ESSENCE)); assert.ok(near(two.expectedCounts[FLESH], 60));
+  assert.equal(two.steps.find(s => s.kind === 'quality').step, 'Flesh Catalyst until the item has 60% quality'); assert.ok(near(two.expected, tier2 + 60 * 0.05, 1e-6), `${two.expected} against ${tier2} + 3`);
+  // Two real rings show the sum, so no step of this plan rests on it, and the note says where it is from.
+  assert.ok(two.steps.every(s => !(s.unconfirmed || []).includes('breach_on_breach')));
+  assert.ok(two.caveats.includes('Breach Ring: this base has “+20% to Maximum Quality” of its own, so it takes 40% quality where another ring takes 20%. The plan\'s catalysts bring it to 60%. That is with Essence of the Breach\'s “+20% to Maximum Quality” on it as well: the two add up, as two real Breach Rings with 60% quality show.'));
+  { const sim2 = X2.solverSimulate(C2, two.solution, 600, SHIFT + 22, {maxMs: 60000}); assert.ok(sim2.allFinished && near(sim2.counts['cat:' + FLESH], 60), JSON.stringify(sim2.reasons));
+    assert.ok(Math.abs(sim2.mean - two.expected) <= 4 * sim2.standardError + 1e-9, `played out ${sim2.mean} +- ${sim2.standardError}, the plan says ${two.expected}`); }
+  // 193 Life is out of reach on it (120 x 1.6 = 192).
+  { const far = X2.solvePlan(withEssence(X2.wantValue(mod(ring2, LIFE), 193), BREACH_RING), {maxMs: 0}); assert.deepEqual([far.ok, far.detail], [false, 'value_out_of_reach']); }
+  // A Refined Breach Ring: 65%, counted on and said to be inferred, in the note and on the essence's steps and on no other. 165 Life is the second tier.
+  const four = cost(withEssence(X2.wantValue(mod(ring2, LIFE), 165), REFINED)); assert.deepEqual([four.quality.percent, four.quality.count], [65, 65]); assert.ok(near(four.expected, tier2 + 65 * 0.05, 1e-6), `${four.expected} against ${tier2} + 3.25`);
+  const ess = four.steps.filter(s => /^essence/.test(s.kind) && s.tools.includes(ESSENCE)); assert.ok(ess.length > 0 && ess.every(s => s.unconfirmed.includes('breach_on_breach')), JSON.stringify(ess.map(s => s.unconfirmed)));
+  assert.ok(four.steps.filter(s => !s.tools || !s.tools.includes(ESSENCE)).every(s => !(s.unconfirmed || []).includes('breach_on_breach')));
+  assert.ok(four.caveats.some(c => /^Refined Breach Ring: .* The plan's catalysts bring it to 65%\. .* Inferred, not seen in game: .* no Refined Breach Ring with the essence has been seen\./.test(c)));
+  // (On a plain ring the same essence step rests on nothing of the kind, and 150 Life needs the best tier: 100 x 1.4 = 140.)
+  const three = cost(withEssence(X2.wantValue(mod(ring2, LIFE), 150))); assert.equal(three.quality.percent, 40);
+  assert.ok(three.steps.every(s => !(s.unconfirmed || []).includes('breach_on_breach'))); assert.ok(near(three.expected, cost(withEssence(X2.flatten(mod(ring2, LIFE), 0))).expected + 40 * 0.05, 1e-6));
   // A craft without a value is the same on a Breach Ring as on a plain one.
   assert.ok(near(byTier(2, BREACH_RING), byTier(2)));
   // Through the Node entry point.

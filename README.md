@@ -404,11 +404,11 @@ quality"): on an item that has everything else, and nothing follows them. Their 
 (`baseType: 'Breach Ring'`, "Which one" on the page; `E.kindQuality(base, kind)`). On such a ring a plan's catalysts bring the
 item to that much, and its first note says so: Life of 120 is "168 or more" on a Breach Ring and "174 or more" on a Refined one.
 A plan that counts on catalysts is for a ring that takes that much quality: the paste box says so of a ring that takes more or
-less. **Not confirmed in game:** that Essence of the Breach can be used on such a ring (its modifier is of the same family as
-the ring's own line), and that its 20% and the ring's own add up (they are one stat in the client's tables). So the two numbers
-are kept apart. What an item may have, for the rule functions and the checker, is the sum: 60% and 65%, so that no real item
-is refused. What a plan counts on is the larger of the two: 40% and 45%. Such a plan is right either way; if the two add up a
-cheaper one may exist, and its note says that. The essence's step on such a ring carries the code `breach_on_breach`.
+less. **With Essence of the Breach** ("+20% to Maximum Quality", a prefix) on it as well, the ring's own line and the essence's add
+up: a Breach Ring takes 60%. Two real Breach Rings of patch 1.0.1 show "Quality: +60%" (`tests/quality.test.cjs`). A plan that
+has the essence's modifier as a must counts on 60%: Life of 120 is then "192 or more". For a Refined Breach Ring the planner
+counts on 65% as well, **inferred, not seen in game**: its line is the same stat, but no such ring with the essence has been
+seen. The plan's note says so, and the essence's steps on a Refined ring carry the code `breach_on_breach`.
 Each 1% of quality makes a value 1% larger, rounded down: an item's own text says how much the quality acts on a modifier ("— 20%
 Increased" at the end of its line in braces), and the game shows the larger numbers (four real items of patch 1.0.1 are in the
 tests; +107 shows as +128 at 20%, 46% as 64% and +3 as +4 at 40%). It acts on fractured, crafted and desecrated modifiers too.

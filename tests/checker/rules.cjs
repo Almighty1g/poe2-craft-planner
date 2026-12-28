@@ -432,15 +432,16 @@ const MORE_QUALITY = 'LocalMaximumQuality';            // the family of "+20% to
 const takesCatalysts = base => !base.jewel && /^(ring|amulet)$/i.test(base.name);
 // [item] Two rings have a line of their own, "+20% to Maximum Quality" (Breach Ring) and "+25% to Maximum Quality" (Refined Breach
 // Ring). item.type: the name of the item's base where that is one of these. This table is the checker's own.
-// [open] Whether that line and the essence's modifier add up on one item. Both are "to Maximum Quality", so they are added here:
-// the checker says what an item may have, and must not refuse a real one. A step that needs the sum says that it assumes it.
-const OWN_QUALITY = {'Breach Ring': 20, 'Refined Breach Ring': 25};
+// [items] That line and the essence's modifier add up on a Breach Ring: two real ones have "Quality: +60%" with both on them.
+// [open] The same for a Refined Breach Ring (65%): the same stat, no real item seen. They are added here: the checker says what an
+// item may have, and must not refuse a real one. A step that needs the sum on a Refined one says that it assumes it.
+const OWN_QUALITY = {'Breach Ring': 20, 'Refined Breach Ring': 25}, SUM_SEEN = new Set(['Breach Ring']);
 const ownQuality = item => takesCatalysts(item.base) && Object.prototype.hasOwnProperty.call(OWN_QUALITY, item.type || '') ? OWN_QUALITY[item.type] : 0;
 const breachQuality = item => item.mods.some(m => !unnamed(m) && !m.mark && (rawOf(item, m).groups || []).includes(MORE_QUALITY)) ? 20 : 0;
 const mostQuality = item => 20 + ownQuality(item) + breachQuality(item);
-// The most that is certain: the larger of the two, where an item has both.
-const sureQuality = item => 20 + Math.max(ownQuality(item), breachQuality(item));
-// asked: the quality the step is to bring the item to (the planner's 20 or 40, 40 or 45 on the two rings); without it, the most the item takes.
+// The most that is certain: the sum where real items show it, else the larger of the two, where an item has both.
+const sureQuality = item => SUM_SEEN.has(item.type || '') ? mostQuality(item) : 20 + Math.max(ownQuality(item), breachQuality(item));
+// asked: the quality the step is to bring the item to (the planner's 20 or 40; 40 or 60, 45 or 65 on the two rings); without it, the most the item takes.
 function catalyse(item, tools, asked) {
   if (tools.length !== 1) return refuse('one-tool', 'A step uses catalysts of one kind.');
   if (!takesCatalysts(item.base)) return refuse('not-a-ring-or-amulet', `Catalysts add quality to rings and amulets, not to a ${item.base.name}.`);
