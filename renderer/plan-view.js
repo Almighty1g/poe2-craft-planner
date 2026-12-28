@@ -317,7 +317,7 @@ function planCards(plan){
       cards.set("dead",{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:s.chance||0,toGo:s.toGo,results:[],merged:1,items:[s],lost:[...ways]}); continue; }
     // One Reforge turns every Forgemark. The engine takes them one by one; the items in between are never in a player's hand.
     if(s.kind==="reforge" && (p.fractured.length || p.others.prefix.fractured || p.others.suffix.fractured)) continue;
-    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.unrevealedWanted===false,p.abyssalMark||"",p.runes||[],p.marks||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
+    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.pending>0,!!p.unrevealed,p.unrevealedWanted===false,p.abyssalMark||"",p.runes||[],p.marks||null,p.tiers||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
     const c=cards.get(key), w=s.chance||0;
     if(!c) cards.set(key,{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:w,toGo:s.toGo,results:s.results||[],merged:1,items:[s]});
     else {
@@ -334,7 +334,7 @@ function pvItem(c){
   if(p.rarity==="normal") return "A fresh Normal base"+runes;
   if(p.pending>0) return `${rarity} item, partway through an Orb of Alchemy`+runes;
   // (needsQuality: at a tier that has the value asked for only with the quality that the plan's catalysts add at the end.)
-  const mark=n=>escapeHTML(n)+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"")+((p.needsQuality||[]).includes(n)?p.quality?" (with the quality)":" (only with the quality still to add)":"");
+  const mark=n=>escapeHTML(n)+(p.tiers&&p.tiers[n]?` (${p.tiers[n]})`:"")+(p.fractured.includes(n)?" (fractured)":p.crafted.includes(n)?" (crafted)":"")+((p.needsQuality||[]).includes(n)?p.quality?" (with the quality)":" (only with the quality still to add)":"");
   return `${rarity} item with ${p.on.length?pvJoin(p.on.map(mark)):"none of your mods"}${runes}`;
 }
 // The two ways to give an item up: a step of the player's, not a currency.
@@ -468,7 +468,7 @@ const pvBytes=n=>n>=2**30?`${(n/2**30).toFixed(1).replace(/\.0$/,"")} GB`:`${Mat
 // Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one}, or null where the plan is proven the cheapest.
 function planOpen(plan){
   if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
-  const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":"",plan.fluxes===false?"Fluxes":""].filter(Boolean);
+  const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":"",plan.fluxes===false?"Fluxes":plan.fluxes==="few"?"every use of the Fluxes":""].filter(Boolean);
   if(plan.stopped) why.push("You stopped the search before it was done. This is the best plan it had found.");
   if(large.length) why.push(`The search had no ${short} for ${pvJoin(large)}.`);
   if(w.tooLarge) why.push(`${omen} wasn't tried: the search had no ${short} for it.`);

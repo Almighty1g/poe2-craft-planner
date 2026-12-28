@@ -57,7 +57,7 @@ test('the facts are those of the client\'s table', {skip: !process.env.POE2_CLIE
 });
 
 // ---------- against the cheapest craft there is ----------
-const SORTS = [{}, {start: 1}, {start: 1, crafted: 1}, {essences: 1}, {fracture: 1, start: 1}, {start: 1, nobase: 1}, {marks: 1}, {desecrate: 1}, {apart: 1}, {low: 1}];
+const SORTS = [{}, {start: 1}, {start: 1, crafted: 1}, {essences: 1}, {fracture: 1, start: 1}, {start: 1, nobase: 1}, {marks: 1}, {desecrate: 1}, {apart: 1}, {two: 1}, {low: 1}];
 test('the search costs what the cheapest craft costs, on made-up rings with resistances of four kinds', t => {
   const R = prng(5150 + SHIFT), tally = {rings: 0, uses: 0, none: 0}; for (let k = 0; tally.rings < 60; k++) {
     const x = fluxRing(R, {tiny: 1, ...SORTS[k % SORTS.length]}); if (!x) continue; const {E, C, alike, what} = x, T = exactCraft(E, C, {alike, most: 2500}); if (T.tooLarge) continue; solveExact(E, T);
@@ -68,7 +68,7 @@ test('the search costs what the cheapest craft costs, on made-up rings with resi
 
 test('with Omen of Whittling the lower limit is never above it, in every reading of what is open of the Fluxes', t => {
   const R = prng(6021 + SHIFT), tally = {rings: 0, checks: 0, open: 0, limit: 0}; for (let k = 0; tally.rings < 24; k++) {
-    const x = fluxRing(R, {tiny: 1, whittle: 1, ...SORTS[k % 9]}); if (!x) continue; const {E, C, alike, what} = x, X = E.context, G = X.solverGraph(X.solverContext(C, {}), {}), S = E.solverSolve(G, null, {}); if (!S.certain || !G.whittles.length) continue;
+    const x = fluxRing(R, {tiny: 1, whittle: 1, ...SORTS[k % 10]}); if (!x) continue; const {E, C, alike, what} = x, X = E.context, G = X.solverGraph(X.solverContext(C, {}), {}), S = E.solverSolve(G, null, {}); if (!S.certain || !G.whittles.length) continue;
     const open = G.M.flux.open, more = {flux: open.length > 0, marks: G.menu.some(a => a.kind === 'mark')}, bound = X.solverWhittleBound(G, S, more), L = X.solverLimit(G, S, more); if (!bound || L.least == null) continue; let some = false;
     for (const flux of open.length ? [null, 'plain', 'skip'] : [null]) { const T = exactCraft(E, C, {alike, most: 1500, flux, markAny: more.marks}); if (T.tooLarge) break; solveExact(E, T); some = true; tally.checks++; if (!flux) tally.limit += L.least / T.cost; for (const v of [bound.least, L.least]) assert.ok(v <= T.cost * (1 + 1e-8), `${what}: limit ${v}, ${flux || 'the rules'} ${T.cost}`); }
     if (some) { tally.rings++; if (open.length) tally.open++; }
