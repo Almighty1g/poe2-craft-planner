@@ -383,6 +383,7 @@ const PV_UNSURE={
     :"what the Reforge then gives. Nobody has published the odds of a Bloodvial; the notes under the plan say what it counts on.",
   essence_level:c=>`that ${(Object.keys(c.ledger).find(k=>k.startsWith("ess:"))||"ess:an essence").slice(4)} works on an item whose level is too low for its mod. One player saw a Greater Essence do that in patch 0.5. To plan without it, untick “Allow essences above my item's level”.`,
   upgrade_level:()=>"that the better tier can be one your item's level is too low for. Players say it can.",
+  breach_on_breach:()=>"that this essence can be used on a base that has “to Maximum Quality” in a line of its own, and that the two add up. The plan doesn't count on more quality from it.",
   abyss_mark:c=>c.kind==="desecrate"?"that the desecrated mod comes on the Mark's side, and that the reveal then offers yours as often as you typed."
     :pvMarkSides(c).length>1?"that the bone's mod comes on the side the Mark is on."
     :"that the Mark goes to the side with room when the other side is full, and that the bone's mod then comes on that side. Players say the game may refuse the essence here and take it on another try.",
@@ -529,7 +530,7 @@ function planNoneHTML(view,recipe){
         :"Type what a fresh base costs, under “A new base costs” in the price bar, and the planner starts on a new one."))
       +(tried?"":'<p><button class="btn sm ghost typebase" type="button">✏️ Type that price</button></p>')+"</div>"; }
   if(plan.detail==="one_bloodforged_modifier_per_item") return box("One Bloodforged mod per item","Your item has a Bloodforged mod already. An item takes one Bloodmark, and none once it has a fractured mod, so it can't get a second one. Drop the one you picked.")+"</div>";
-  if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item).")+"</div>";
+  if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring).")+"</div>";
   // No plan is sure to finish, because a step can take a mod that can't be put back, and nothing says what starting again costs.
   if(plan.reason==="no-certain-plan" && (plan.detail==="needs_a_start_price" || plan.detail==="needs_a_base_price")){ const item=plan.detail==="needs_a_start_price";
     return box("No plan that is sure to finish",`Every way to do this can ${item?"take a mod off your item that can't be put back":"end on an item that can't be finished"}, and then the craft is stuck. `

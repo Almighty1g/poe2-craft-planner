@@ -184,6 +184,27 @@ test('the paste box: a plan is for one kind of base, and an item of another kind
   const strange = await ordinary.paste(made('Umbral Ring', ['+1 Prefix Modifier allowed'])); assert.match(words(ordinary, strange), /“Umbral Ring” allows another number of prefixes or suffixes than usual, and the planner doesn't know this base\./);
 });
 
+// A Breach Ring takes 40% quality and a Refined Breach Ring 45% (tests/quality.test.cjs). That is nothing to a plan without catalysts,
+// and everything to one that counts on them: its last step brings the item to the most quality that the plan's base takes.
+test('the paste box and a plan with catalysts: it is for a ring that takes that much quality, and a ring that takes more or less is told so', async () => {
+  const FLESH = 'Flesh Catalyst', P = page(); setPrices(P, {...MARKETS.LIVE_LIKE, [FLESH]: 0.05}); const V = P.context.V, ring = named(P, 'Ring'), life = mod(ring, LIFE), R = prng(6);
+  const words = (p, r) => V.askHTML(r, p.about, true).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+  const forKind = (type, min) => { const C = craft(P, ring, type, {want: [P.wantValue(life, min)], more: {basePrice: 1}}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason); assert.ok(plan.quality.used); return asker(P, C, plan); };
+  // The ring with Life at its best tier (120 to 139) and nothing else: what is left is the catalysts.
+  const made = name => itemText(ring, {rarity: 'rare', mods: [P.sMod(life, 0)]}, 82, R).replace('Sapphire Ring', name);
+  const breach = forKind('Breach Ring', 150), refined = forKind('Refined Breach Ring', 150), ordinary = forKind(null, 135);
+  assert.deepEqual(plain([breach, refined, ordinary].map(p => [p.about.kind, p.about.takes, p.about.quality])), [[null, 'Breach Ring', true], [null, 'Refined Breach Ring', true], [null, null, true]]);
+  // Its own kind: the catalysts, as many as bring it to what the base takes.
+  for (const [p, name, pct] of [[breach, 'Breach Ring', 40], [refined, 'Refined Breach Ring', 45], [ordinary, 'Sapphire Ring', 20]]) { const r = await p.paste(made(name)); assert.equal(r.problem, undefined, r.problem); assert.equal(r.answer.kind, 'quality'); assert.equal(r.answer.step, `Flesh Catalyst until the item has ${pct}% quality`); }
+  // Another kind, each way round.
+  const less = await breach.paste(made('Sapphire Ring')); assert.equal(less.title, "This item doesn't fit the plan"); assert.equal(less.offer, true);
+  assert.equal(less.problem, 'The plan counts on catalysts, and it is for a Breach Ring, which takes up to 40% quality. Your item is a ring of the usual kind, which takes up to 20%.');
+  assert.equal((await ordinary.paste(made('Breach Ring'))).problem, 'The plan counts on catalysts, and it is for a ring of the usual kind, which takes up to 20% quality. Your item is a Breach Ring, which takes up to 40%.');
+  assert.equal((await breach.paste(made('Refined Breach Ring'))).problem, 'The plan counts on catalysts, and it is for a Breach Ring, which takes up to 40% quality. Your item is a Refined Breach Ring, which takes up to 45%.');
+  assert.equal((await refined.paste(made('Breach Ring'))).problem, 'The plan counts on catalysts, and it is for a Refined Breach Ring, which takes up to 45% quality. Your item is a Breach Ring, which takes up to 40%.');
+  assert.doesNotMatch(words(breach, less), /undefined|NaN|\[object/);
+});
+
 test('the page\'s answer for a Penumbra Ring: the plan says which base it is for and what that base holds, and its steps are steps that the rules allow', () => {
   const P = page(); setPrices(P, {...MARKETS.LIVE_LIKE}); const V = P.context.V, ring = named(P, 'Ring'), want = [LIFE, MANA, RARITY].map(n => P.flatten(mod(ring, n, 'prefix'), mod(ring, n, 'prefix').tiers.length - 1)).concat([P.flatten(mod(ring, FIRE), 5)]);
   const C = craft(P, ring, 'Penumbra Ring', {want, more: {basePrice: 2}}), view = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 60}); assert.equal(view.plan.ok, true, view.plan.reason);

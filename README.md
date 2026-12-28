@@ -341,8 +341,10 @@ Rare). So a Magic Penumbra Ring holds three prefixes and no suffix, and an Orb o
 time. A Magic Absent Amulet holds nothing: the planner uses no Orb of Transmutation on it (what the orb would do is not
 known) and makes it Rare at once. A plan for such a base says what the base holds in its first note. A text with such
 lines on a base that the planner does not know, or with other numbers than it has for that base, is not planned: it says
-so and guesses nothing. The four bases that take more quality (Breach Ring, Refined Breach Ring, Greatbow, Warbow) are in
-the same list; the planner does not plan with their extra quality yet and takes them for plain ones.
+so and guesses nothing. The four bases that take more quality are in the same list. A Breach Ring ("+20% to Maximum Quality")
+and a Refined Breach Ring ("+25% to Maximum Quality") are kinds of ring of their own, chosen and pasted like the others: they
+hold what a plain ring holds and take 40% and 45% quality, see Quality below. A Greatbow and a Warbow have such a line too; the
+planner plans no quality on weapons and takes them for plain bows.
 
 Serle's Triumph (one more suffix) and Astrid's Creativity (a second crafted modifier) are steps of the search in a craft
 that asks for one, or whose goal is no item without one (four suffixes; two modifiers that only essences give, on this base
@@ -382,6 +384,17 @@ worse tier can be good enough: Life of 80 to 99 is "96 or more" with 20% quality
 modifiers), and the catalysts are the last step of such an item (`steps[].kind: "quality"`, "Flesh Catalyst until the item has 20%
 quality"): on an item that has everything else, and nothing follows them. Their price decides whether a plan aims for them.
 `solver.quality` is `{tag, tool, percent, count, used}`, or null where no value is asked for or no catalyst helps.
+
+**Rings that take more quality.** A Breach Ring has "+20% to Maximum Quality" as a line of its own and a Refined Breach Ring
+"+25% to Maximum Quality" (the client's table of base items, `CLIENT_FACTS.baseTypes`), so they take 40% and 45%
+(`baseType: 'Breach Ring'`, "Which one" on the page; `E.kindQuality(base, kind)`). On such a ring a plan's catalysts bring the
+item to that much, and its first note says so: Life of 120 is "168 or more" on a Breach Ring and "174 or more" on a Refined one.
+A plan that counts on catalysts is for a ring that takes that much quality: the paste box says so of a ring that takes more or
+less. **Not confirmed in game:** that Essence of the Breach can be used on such a ring (its modifier is of the same family as
+the ring's own line), and that its 20% and the ring's own add up (they are one stat in the client's tables). So the two numbers
+are kept apart. What an item may have, for the rule functions and the checker, is the sum: 60% and 65%, so that no real item
+is refused. What a plan counts on is the larger of the two: 40% and 45%. Such a plan is right either way; if the two add up a
+cheaper one may exist, and its note says that. The essence's step on such a ring carries the code `breach_on_breach`.
 Each 1% of quality makes a value 1% larger, rounded down: an item's own text says how much the quality acts on a modifier ("— 20%
 Increased" at the end of its line in braces), and the game shows the larger numbers (four real items of patch 1.0.1 are in the
 tests; +107 shows as +128 at 20%, 46% as 64% and +3 as +4 at 40%). It acts on fractured, crafted and desecrated modifiers too.

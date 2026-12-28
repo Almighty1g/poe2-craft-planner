@@ -422,15 +422,24 @@ const CATALYSTS = {'Flesh Catalyst': 'life', 'Neural Catalyst': 'mana', 'Carapac
   'Skittering Catalyst': 'speed', 'Adaptive Catalyst': 'attribute', 'Necrotic Catalyst': 'minion'};
 const MORE_QUALITY = 'LocalMaximumQuality';            // the family of "+20% to Maximum Quality"
 const takesCatalysts = base => !base.jewel && /^(ring|amulet)$/i.test(base.name);
-const mostQuality = item => 20 + (item.mods.some(m => !unnamed(m) && !m.mark && (rawOf(item, m).groups || []).includes(MORE_QUALITY)) ? 20 : 0);
-// asked: the quality the step is to bring the item to (the planner's 20 or 40); without it, the most the item takes.
+// [item] Two rings have a line of their own, "+20% to Maximum Quality" (Breach Ring) and "+25% to Maximum Quality" (Refined Breach
+// Ring). item.type: the name of the item's base where that is one of these. This table is the checker's own.
+// [open] Whether that line and the essence's modifier add up on one item. Both are "to Maximum Quality", so they are added here:
+// the checker says what an item may have, and must not refuse a real one. A step that needs the sum says that it assumes it.
+const OWN_QUALITY = {'Breach Ring': 20, 'Refined Breach Ring': 25};
+const ownQuality = item => takesCatalysts(item.base) && Object.prototype.hasOwnProperty.call(OWN_QUALITY, item.type || '') ? OWN_QUALITY[item.type] : 0;
+const breachQuality = item => item.mods.some(m => !unnamed(m) && !m.mark && (rawOf(item, m).groups || []).includes(MORE_QUALITY)) ? 20 : 0;
+const mostQuality = item => 20 + ownQuality(item) + breachQuality(item);
+// The most that is certain: the larger of the two, where an item has both.
+const sureQuality = item => 20 + Math.max(ownQuality(item), breachQuality(item));
+// asked: the quality the step is to bring the item to (the planner's 20 or 40, 40 or 45 on the two rings); without it, the most the item takes.
 function catalyse(item, tools, asked) {
   if (tools.length !== 1) return refuse('one-tool', 'A step uses catalysts of one kind.');
   if (!takesCatalysts(item.base)) return refuse('not-a-ring-or-amulet', `Catalysts add quality to rings and amulets, not to a ${item.base.name}.`);
   const kind = CATALYSTS[tools[0]], has = item.quality && item.quality.kind === kind ? item.quality.percent : 0, most = mostQuality(item), to = asked == null ? most : asked;
   if (to > most) return refuse('more-quality-than-the-item-takes', `This item takes ${most}% quality at most.`);
   if (!(to > has)) return refuse('quality-already-there', 'The item has that much quality of this kind already.');
-  return {assumed: ['how many catalysts it takes is not known'], results: [Object.assign(blank(item.rarity), {p: 1, quality: {kind, percent: to}})]};
+  return {assumed: ['how many catalysts it takes is not known'].concat(to > sureQuality(item) ? ["the base's own maximum quality and the essence's add up"] : []), results: [Object.assign(blank(item.rarity), {p: 1, quality: {kind, percent: to}})]};
 }
 
 // ---------- the Mark of the Abyssal Lord ----------
@@ -727,4 +736,4 @@ function after(item, result) {
   return Object.assign({}, item, result.socketed ? {[result.socketed]: 1} : {}, result.quality ? {quality: result.quality} : {}, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {CATALYSTS, takesCatalysts, mostQuality, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, VIALS, bloodforged, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};
+module.exports = {CATALYSTS, takesCatalysts, mostQuality, sureQuality, OWN_QUALITY, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, VIALS, bloodforged, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};

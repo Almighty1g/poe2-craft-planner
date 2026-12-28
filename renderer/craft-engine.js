@@ -685,8 +685,27 @@ const CATALYSTS={life:"Flesh Catalyst",mana:"Neural Catalyst",defences:"Carapace
   caster:"Sibilant Catalyst",speed:"Skittering Catalyst",attribute:"Adaptive Catalyst",minion:"Necrotic Catalyst"};
 const QUALITY_MAX=20, QUALITY_PER_CATALYST=1, MAX_QUALITY_GROUP="LocalMaximumQuality";
 function takesCatalysts(base){ return !!base && !base.jewel && /\b(ring|amulet)\b/i.test(base.name); }
-// The most quality an item takes: 20%, and 20% more with "+20% to Maximum Quality" on it.
-function qualityMax(mods){ return QUALITY_MAX+(mods.some(m=>(m.groups||[]).includes(MAX_QUALITY_GROUP))?20:0); }
+// A base that takes more quality by a line of its own: a Breach Ring has "+20% to Maximum Quality", a Refined Breach Ring "+25% to
+// Maximum Quality" (CLIENT_FACTS.baseTypes, quality; kind: baseType). How much more, where catalysts work. (A Greatbow and a Warbow
+// have such a line too; the planner plans no quality on weapons.)
+function kindQuality(base,kind){ return kind&&kind.quality>0&&takesCatalysts(base)?kind.quality:0; }
+// A base of a kind of its own, to the page and to a pasted item: one that holds another number of prefixes and suffixes (a Penumbra
+// Ring), or takes more quality where catalysts work (a Breach Ring). (kind: baseType, or the entry of CLIENT_FACTS.baseTypes.)
+function ownKind(base,kind){ return !!base && !!kind && !!(kind.prefix||kind.suffix||kindQuality(base,kind)); }
+// The most quality an item can have by the rules: 20%, 20% more with "+20% to Maximum Quality" on it (Essence of the Breach), and
+// what its base adds (more: kindQuality). The base's line and the essence's modifier are one stat in the client's tables, so the
+// two are taken to add up here, where the question is what an item may be. Nobody has confirmed that in the game, so no plan
+// counts on it: craftQuality takes the larger of the two.
+function qualityMax(mods,more){ return QUALITY_MAX+(more||0)+(mods.some(m=>(m.groups||[]).includes(MAX_QUALITY_GROUP))?20:0); }
+// Said by a plan with catalysts for such a base: what it counts on, and what is not confirmed.
+function kindQualityNote(C){
+  const more=kindQuality(C.base,C.kind), q=more?craftQuality(C):null; if(!q || !q.tag) return null;
+  const breach=(C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP));
+  return `${C.kind.name}: this base has “+${more}% to Maximum Quality” of its own, so it takes ${QUALITY_MAX+more}% quality where another ${C.base.name.toLowerCase()} takes ${QUALITY_MAX}%. The plan's catalysts bring it to ${q.percent}%.`
+    +(breach?` Not confirmed in game: that Essence of the Breach can be used on a ${C.kind.name} (its “+20% to Maximum Quality” is of the same family as the base's own line), and that the two add up to ${QUALITY_MAX+more+20}%. The plan counts on the larger of the two only, so it is right either way, and a cheaper one may exist if they add up.`:"");
+}
+// A step that puts "+20% to Maximum Quality" on a base that has such a line of its own (code breach_on_breach of a step's unconfirmed).
+const essenceOnQualityBase=(C,a)=>(a.kind==="essence_upgrade"||a.kind==="essence_replace") && !!a.output && (a.output.groups||[]).includes(MAX_QUALITY_GROUP) && kindQuality(C.base,C.kind)>0;
 // The lowest value a tier of a modifier can roll, for a modifier whose text has one number ("+# to maximum Life",
 // "+# to Level of all Spell Skills"); null for any other.
 function tierFloor(raw,ti){
@@ -706,7 +725,8 @@ function wantValue(raw,minValue,extra){
 }
 // What quality can do for this craft, or null when no wanted modifier is asked for by value.
 //   tag, tool    the catalyst the plan uses (null: none helps), percent: the quality it brings the item to (its
-//                maximum: 20%, or 40% when "+20% to Maximum Quality" is a must of the craft), count: how many
+//                maximum: 20%, or 40% when "+20% to Maximum Quality" is a must of the craft; on a base that takes more quality
+//                by itself, 20% and what the base adds, or 40% if that is more: see qualityMax), count: how many
 //                catalysts that is counted as
 //   tiers        per wanted modifier asked for by value (key: id and side): strict, the lowest tier that has the
 //                value without quality (-1: none), and loose, the lowest tier that has it with the quality (-1: none)
@@ -718,7 +738,7 @@ function craftQuality(C){
     .filter(x=>x.raw && tierFloor(x.raw,0)!=null);
   if(!asked.length) return C.qualityPlan=null;
   const isMust=t=>t.must!=null?!!t.must:!!t.isKeeper;
-  const percent=QUALITY_MAX+((C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP) && isMust(t))?20:0);
+  const percent=QUALITY_MAX+Math.max(kindQuality(C.base,C.kind),(C.targets||[]).some(t=>(t.groups||[]).includes(MAX_QUALITY_GROUP) && isMust(t))?20:0);
   const lowest=(raw,ok)=>{ let k=-1; raw.tiers.forEach((t,i)=>{ if(ok(tierFloor(raw,i))) k=i; }); return k; };
   const strictOf=x=>lowest(x.raw,f=>f>=x.t.minValue);
   const looseOf=(x,tag)=>(x.raw.tags||[]).includes(tag)?lowest(x.raw,f=>withQuality(f,percent)>=x.t.minValue):-1;
@@ -955,7 +975,7 @@ function craftSpec(C,st,a,keep){
       if(!takesCatalysts(C.base) || !CATALYSTS[a.tag] || CATALYSTS[a.tag]!==a.tool) return {refusal:"catalyst_not_for_item"};
       const have=st.quality&&st.quality.tag===a.tag?st.quality.pct:0;
       if(!(a.to>have)) return {refusal:"quality_already_there"};
-      if(a.to>qualityMax(st.mods)) return {refusal:"quality_above_maximum"};
+      if(a.to>qualityMax(st.mods,kindQuality(C.base,C.kind))) return {refusal:"quality_above_maximum"};
       return {rarity:st.rarity,quality:{tag:a.tag,pct:a.to}};
     }
     case "mark": {
@@ -1189,7 +1209,7 @@ const CRAFT_REFUSAL_TEXT={
   bloodmark_has_no_modifier:"None of the vial's Bloodforged modifiers can be on this item: each is of the kind of a modifier that is on it.",
   catalyst_not_for_item:"Catalysts add quality to rings and amulets, each kind with its own catalyst.",
   quality_already_there:"The item already has that much quality of this kind.",
-  quality_above_maximum:"The item does not take that much quality: 20% at most, 40% with \"+20% to Maximum Quality\" on it.",
+  quality_above_maximum:"The item does not take that much quality: 20% at most, 40% with \"+20% to Maximum Quality\" on it, and what a Breach Ring's own line adds.",
   quality_is_last:"The planner applies quality last: whether another step leaves it on the item is not documented.",
   forgemarks_first:"With a Forgemark on the item the planner only marks and reforges: what else such an item takes is not documented.",
   essence_needs_room_on_its_side:"The essence's modifier needs a slot on its own side: that side is full, and the removal is not named to come from it.",

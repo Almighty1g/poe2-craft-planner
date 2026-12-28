@@ -20,7 +20,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck','solverSpread',
   'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext',
   // quality (catalysts)
-  'CATALYSTS','wantValue','tierFloor','withQuality','craftQuality','takesCatalysts','unknownMod',
+  'CATALYSTS','wantValue','tierFloor','withQuality','craftQuality','takesCatalysts','unknownMod','qualityMax','kindQuality','kindQualityNote',
   // Bloodvials
   'bloodVials','bloodPool','bloodTarget','craftBloodWanted'];
 
@@ -173,7 +173,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
     // (A wanted modifier that is asked for by value is checked at the worst tier that has the value with quality: the item's level may
     // allow that one and not the tier that has the value by itself.)
-    const q = E.craftQuality({base, targets: mods, qualityTag}), loose = m => { const x = q && q.tag && m.minValue != null ? q.tiers.get(m.id + '|' + m.type) : null; return x && x.loose > x.strict ? E.flatten(base.mods.find(r => r.id === m.id && !r.des), x.loose) : m; };
+    const q = E.craftQuality({base, kind, targets: mods, qualityTag}), loose = m => { const x = q && q.tag && m.minValue != null ? q.tiers.get(m.id + '|' + m.type) : null; return x && x.loose > x.strict ? E.flatten(base.mods.find(r => r.id === m.id && !r.des), x.loose) : m; };
     const invalid = E.finishInputError(keepers, junk, mods.map(loose), rarity, itemLevel, {...flags, ...runes, kind, jewel: !!base.jewel, canSocket: runeSteps !== false && E.canSocketAugment(base)});
     if (invalid) return {ok: false, reason: 'invalid-item', message: invalid};
   }

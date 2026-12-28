@@ -187,7 +187,7 @@
   <div class="panel">
     <label class="lbl" for="base">1 · Choose a base type</label>
     <select id="base"></select>
-    <label id="kindrow" class="ilvlrow" style="display:none" title="Some rings and amulets hold another number of prefixes and suffixes than usual. The base says so in a line of its own, like “+2 Prefix Modifiers allowed”. Choose the base your item is. A pasted item sets this by itself.">Which one <select id="basekind" aria-label="Which base of this kind"></select></label>
+    <label id="kindrow" class="ilvlrow" style="display:none" title="Some rings and amulets hold another number of prefixes and suffixes than usual, or take more quality. The base says so in a line of its own, like “+2 Prefix Modifiers allowed” or “+20% to Maximum Quality”. Choose the base your item is. A pasted item sets this by itself.">Which one <select id="basekind" aria-label="Which base of this kind"></select></label>
     <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set" style="width:90px"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
     <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
@@ -311,8 +311,8 @@ function resetImportedState(){
 const kindSel=$("#basekind");
 function kindNow(){ return baseType(BASES[baseSel.value],kindSel.value); }
 function showKinds(){
-  const b=BASES[baseSel.value], names=b?baseTypesOf(b).filter(n=>{ const k=baseType(b,n); return !!(k.prefix||k.suffix); }):[], cur=kindSel.value;
-  const count=(n,w)=>`${n} ${w}${n===1?"":"es"}`, words=name=>{ const rare=craftLimits(limitsWith(b,false,false,name?baseType(b,name):null),"rare"); return `${name||"Any other "+b.name.toLowerCase()}: ${count(rare.prefix,"prefix")}, ${count(rare.suffix,"suffix")}`; };
+  const b=BASES[baseSel.value], names=b?baseTypesOf(b).filter(n=>ownKind(b,baseType(b,n))):[], cur=kindSel.value;
+  const count=(n,w)=>`${n} ${w}${n===1?"":"es"}`, words=name=>{ const k=name?baseType(b,name):null, rare=craftLimits(limitsWith(b,false,false,k),"rare"), more=kindQuality(b,k); return `${name||"Any other "+b.name.toLowerCase()}: ${count(rare.prefix,"prefix")}, ${count(rare.suffix,"suffix")}${more?`, up to ${QUALITY_MAX+more}% quality`:""}`; };
   kindSel.innerHTML=""; for(const name of names.length?["",...names]:[]){ const o=document.createElement("option"); o.value=name; o.textContent=words(name); kindSel.appendChild(o); }
   kindSel.value=names.includes(cur)?cur:""; $("#kindrow").style.display=names.length&&mode!=="ref"?"":"none";
 }
@@ -705,7 +705,7 @@ function importBase(item){
   if(said && !(known && (known.prefix||0)===(said.prefix||0) && (known.suffix||0)===(said.suffix||0)))
     return {stop:`${called}: this base allows another number of prefixes or suffixes than usual, and ${known?"other numbers than the planner has for it":"the planner doesn't know it"}. It can't plan this item, so it doesn't guess.`};
   if(!ids.length) return {stop:`The planner has no mods for this kind of item (${called}, ${item.itemClass}).`};
-  const kind=known&&(known.prefix||known.suffix)?type:null;
+  const kind=ownKind(BASES[ids.includes(here.id)?here.id:ids[0]],known)?type:null;
   if(ids.includes(here.id)) return {...here,kind};
   if(ids.length>1 && !sure) return {stop:`This text doesn't say which kind of ${item.itemClass.toLowerCase()} it is. Choose the base at the top, then paste it again.`};
   return {id:ids[0],jewel:!!BASES[ids[0]].jewel,kind};
@@ -914,7 +914,7 @@ function applyCraft(c){
   $("#deschance").value=typeof c.desChance==="number"&&c.desChance>0&&c.desChance<=100?String(c.desChance):"";
   $("#bloodchance").value=typeof c.bloodChance==="number"&&c.bloodChance>0&&c.bloodChance<=100?String(c.bloodChance):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
-  { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=k&&(k.prefix||k.suffix)?c.kind:""; }      // (a Penumbra Ring, or a plain one)
+  { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=ownKind(BASES[c.base],k)?c.kind:""; }      // (a Penumbra Ring, a Breach Ring, or a plain one)
   setOwnRunes(runes);
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
   if(nextMode==="finish"&&c.startPrice&&!baseProblem(c.startPrice.amount,c.startPrice.unit)){ $("#startprice").value=String(c.startPrice.amount); $("#startunit").value=c.startPrice.unit; }

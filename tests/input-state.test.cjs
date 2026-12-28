@@ -481,7 +481,8 @@ test('the owner\'s Penumbra Ring, pasted: the base is told by its name, five pre
   kind.value = 'Penumbra Ring'; const saved = h.UI.captureCraft(), code = h.UI.craftCode(); assert.equal(saved.kind, 'Penumbra Ring');
   kind.value = ''; h.element('#importbox').value = code; h.element('#importbtn').click(); assert.equal(kind.value, 'Penumbra Ring'); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].baseType, 'Penumbra Ring');
   // A saved craft with a kind that its base does not have, or of a plain ring, is a plain one.
-  for (const k of ['Penumbra Amulet', 'Breach Ring', 7, undefined]) { const w = loadUI(); w.element('#basekind').value = 'Dusk Ring'; assert.equal(w.UI.applyCraft({...saved, kind: k}), true); assert.equal(w.element('#basekind').value, ''); }
+  { const w = loadUI(); assert.equal(w.UI.applyCraft({...saved, kind: 'Breach Ring'}), true); assert.equal(w.element('#basekind').value, 'Breach Ring'); }      // (a ring that takes more quality is a kind of its own)
+  for (const k of ['Penumbra Amulet', 'Greatbow', 7, undefined]) { const w = loadUI(); w.element('#basekind').value = 'Dusk Ring'; assert.equal(w.UI.applyCraft({...saved, kind: k}), true); assert.equal(w.element('#basekind').value, ''); }
 });
 
 test('a new Penumbra Ring on the Custom tab: five prefixes can be asked for, and the page counts by the base that is chosen', () => {
