@@ -1738,3 +1738,141 @@ The three largest, whose plans have marks in them: `mace` 2,968.48 ex, none belo
 **Not confirmed.** That a bare copy (Ctrl+C without the lines in braces) has the larger numbers: nobody has shown one with quality, so the reader goes by the numbers. That a bone cannot offer a tree modifier on an item from the tree: no source; the planner never offers it.
 
 **Checked.** `tests/genesis-tree.test.cjs`: which are on which base; the pools; two real rings by their listings' numbers, and the same rings as the game copies them; every modifier, tier and roll at 7, 20, 40 and 60% read back; a plan for an open place, played out; a lost one. `tests/input-state.test.cjs`: both rings pasted on the page, saved and loaded, and as a wish list.
+
+---
+
+## 23. Fluxes: a resistance of one element becomes one of another
+
+Asked by the owner: the four Fluxes were not in the planner, and they can make a resistance craft a lot cheaper. So "Cheapest" and "at most N% could be saved" held only for the tools that the planner knew. This section has the rules and where each is from, what the search and the lower limit do with them, how that was checked, and what is still open. It is written to be attacked.
+
+### 23.1 The rules
+
+| Rule | Source |
+|---|---|
+| Blazing Flux "Transforms a random Cold or Lightning Resistance modifier on an item to an equivalent Fire Resistance modifier"; Chilling and Crackling the same for cold and lightning; Void Flux one of the three to chaos | [game text] |
+| "on a magic or rare item" | [game text] |
+| One modifier per use, at random, and never a second one of a type | [game text] patch notes 1.0.0: they "now transform a single random modifier to their corresponding type, and can no longer create multiple modifiers of the same type" |
+| Each that it can take is equally likely | [assumed], as for every random removal |
+| What is equivalent: a table in the game's files (`Expedition2ElementalModConversions`; a row pairs a fire, a cold, a lightning and a chaos modifier). Among the elements the tier stays. To chaos: T1 to T1, T2 and T3 to T2, T4 and T5 to T3, T6 to T4, T7 to T5, T8 to T6 | The table: [game text]. **That the Fluxes go by it: [assumed].** No text says so; a wiki describes the same tiers for chaos. Every plan with a Flux says it (code `flux_table`) |
+| Maximum resistances (shields) are in the table, tier for tier | as above |
+| "all Elemental Resistances", implicits and what runes give are not in it: a Flux passes over them | as above |
+| A fractured modifier is never changed, whatever fractured it | [game text] glossary: "locked onto the item permanently. It cannot be removed or altered" |
+| A crafted modifier can be taken | [game text] glossary: they "otherwise behave identically to other Modifiers". Essences give the very modifiers of the table |
+| The number is rolled again inside the tier | [players]. No plan depends on it, for a goal goes by tiers, and one by value by the lowest value of a tier |
+
+Rules: `fluxLines`, `fluxOf`, `fluxTier`, `craftSpec` (kind `flux`). The facts come from `build_client_facts.py` (`fluxes`, `conversions`), which stops when a row of the table does not keep the tier.
+
+### 23.2 What is open, and how a plan and the limit take it
+
+A plan never counts on an open reading. A lower limit has to hold in every one, so there the player may take whichever is best (`solverFluxReadings`). `FLUX_OPEN` has the words, `plan.fluxOpen` the codes where an open reading is all that stands between a plan and "cheapest".
+
+| Code | Open | The plan | The limit |
+|---|---|---|---|
+| `crafted` | Is a crafted modifier still crafted after a Flux? | yes: it keeps the one place for a crafted modifier taken | either |
+| `type` | The type that would come is there. Refused, or another one taken (shields: a maximum resistance beside a plain one)? | no step | any one that it could change |
+| `beside` | Can it take a desecrated modifier with two resistances, or an ordinary resistance from a bone? The table has a row for the first | no step while one is on the item, unless it has the Flux's element | it passes over it, or changes just that one |
+| `level` | Can the result have a higher level than the item? (fire T4 is of level 48, cold T4 of 50; fire T5 of 36, the chaos resistance it becomes of 56) | no step | **none is given** |
+
+**Is "still crafted" the unfavourable reading everywhere?** Nearly: it blocks another essence. But a goal that needs its modifier to be a crafted one (a kept one) gains from it. There the plan does not use the step at all (`solverFluxNeeds`), and the limit has both.
+
+**Refused or not, nothing breaks.** Where the plan has no step, a player who clicks all the same comes to an item that the plan reads like any other.
+
+`level` can only matter on items of level 55 and below.
+
+**One average more, not a reading.** A desecrated modifier that a reveal gave and nobody asked for has no name in the planner. It is taken to be in no other modifier's way, and so to be no resistance. The plan uses no Flux beside one; the limit takes the Flux to pass over it.
+
+**Two Fluxes in turn to roll a value again** (cold to fire and back, for about 52 ex at the prices of 27 December): players show it, inside the tier. It is not a step. A goal by value goes by the lowest value of a tier, so the planner sees no use for it; a player who wants the top of a tier may. Divine Orbs are left out for the same reason.
+
+### 23.3 What an item is to the search
+
+Before, an unwanted modifier was counted, not named. Now an unwanted fire resistance is worth something when cold is wanted. So where a Flux has a price **and** the craft wants an ordinary resistance, the resistances of the table are followed by name (`solverFluxFamilies`):
+
+- **Families.** Each of the modifiers that Fluxes turn into each other is one. Chaos resistance only where Void Flux has a price: nothing else touches it.
+- **Classes of tiers.** Two tiers are one class where they are the same to the goal in every element they can become, and where the results fit the item's level alike. A ring that wants fire T2 or better has two: T1 to T2, and the rest. The elements share their classes, for they turn into each other tier for tier.
+- **A wanted resistance has a class as well** (position field `w`), where its good tiers are not all alike: fire T3 or better and cold T1 wanted, and the Flux may take the fire one.
+- **A fractured unwanted one that stays** is noted by family (`lk`): it blocks its Flux and its group, and no Flux takes it.
+- **Crafted ones** are kinds of their own, where an essence of the craft gives any of the four. **An essence for a resistance that nobody wants is a step** where a Flux turns it into a wanted one: Essence of Insulation and Void Flux can be cheaper than an essence for chaos resistance.
+
+All other crafts build the same model as before, to the last digit: `M.flux` is null.
+
+**All four Fluxes are steps, not only those that make a wanted resistance.** Turning a too low fire resistance into a cold one opens the place of the wanted fire one, and keeps a low modifier on the item for Omen of Whittling to take. It is rarely worth it (below), but without it the search would not be exact.
+
+**Levels** (search with Omen of Whittling). What a Flux makes has the level of its own tier, mostly the same as before. `notes.turn`: where no level crosses a line, the note stays and only the name changes. Else the class of the new one follows from that of the old one. Drawing the level anew would have been wrong: a plan could then hope for a better level at 25 ex a try. In the limit's graph every note that can follow is a choice (21.2).
+
+**Room.** The families multiply the items: 9 times as many in the middle of the bench, over 100 at most. The search first tries everything, then only the Fluxes that make a wanted resistance and no essence for another (`flux: "few"`; at most 0.002% dearer on the seven crafts looked at), then none. A plan with less than everything says so and is not called the cheapest. The limit gets 8 million places in place of 4 for such a craft.
+
+### 23.4 The lower limit
+
+The argument of section 21 holds with one step more. For (H), a Flux on a full item:
+
+- **All settled**: the step of the search, each modifier it can take with the same chance. What it makes is certain, its level too; the note is a choice of all that can follow.
+- **A crafted one can be taken**: a second step, the same draw with an ordinary result. In either reading one of the two is the true one.
+- **`type`, `beside`**: a step for every single one that it could change. Whatever the game draws among some of them is an average over these, and the best is never dearer than an average.
+
+`level` has no such choice, for the notes do not know levels above the item's: no limit there.
+
+The plan's own limit has these choices already, so "cheapest" holds in every reading without waiting for the check in the background.
+
+### 23.5 How it was checked
+
+- **The checker** (`tests/checker/rules.cjs`, `flux`) has its own table, by the numbers of the tiers, and its own reading of the texts. It agrees on 6,000 uses on random items, and on the random walks of the other tests.
+- **The facts** are held against the client's table by numbers and levels, not by place (`tests/flux.test.cjs`, with an export).
+- **The cheapest craft there is**, on small made-up rings with four resistances where the averages are exact (`fluxRing`, 21.6): 
+
+| Check | Rings | Result |
+|---|---|---|
+| The search without the omen against the exact costs: starting items, crafted ones, essences for any of the four, fractures, no price for a new base, marks, a desecrated modifier, two lines as on a shield, low item levels, tiers with other levels and weights | 1,062 | the same to 9 digits on every one |
+| The limit against them with the omen, in the readings of 23.2 that apply | 776, 1,183 checks | never above; 95 to 100% of the exact cost by sort of ring, 88 to 98% without levels (with marks 84%) |
+| Any costs at all on the items: no step of the limit's graph dearer than by the rules (H) | 731, 8.4 million steps | none is |
+
+  A part of each is in `tests/flux.test.cjs`. The check also threw out a shortcut that looked safe: to count the maximum resistances of a shield as one kind where none is wanted. The limit came out above the exact cost on 4 of 60 rings.
+- **Broken on purpose**: with a Flux that always takes the resistance one would like, the search is below the exact cost, and the test sees it.
+- **Played out** on full items a plan costs what it says.
+- **The client's list of currency items** (`tests/currency-list.test.cjs`): every one that can change a modifier is a step of the planner or stands on a list with a reason. That is the test that would have found the Fluxes.
+
+**Before and after.** The 217 crafts of `tests/bench`, each with prices of 25, 27.1, 24.7 and 38.7 ex for the Fluxes, against beta 9.
+
+| | Crafts | Result |
+|---|---|---|
+| Without a wanted ordinary resistance | 169 | cost, limit, number of items, steps, notes and heading are the same on every one, to the last digit; time 1,367 and 1,381 s in all |
+| With one, measured to the end | 40 | none dearer; 34 more than 1% cheaper, 16% in the middle, 21% on average, 63% at most |
+| With one, not finished | 8 | one (`general-1020`, a shield) was not done after 10 minutes: its first number was 5,081 ex against 6,170. Seven were not measured |
+
+| Craft | Beta 9 | Now | Items | Seconds |
+|---|---|---|---|---|
+| `general-1035` | 1,020.1 | 379.3 | 3,294 to 52,194 | 0.4 to 3.3 |
+| `general-1063` | 3,953.8 | 1,933.8 | 161,410 to 708,482 | 8 to 41 |
+| `general-1003` | 877.8 | 486.4 | 118,291 to 585,916 | 6 to 38 |
+| `general-1018` | 285.9 | 202.1 | 246,065 to 1,681,625 | 11 to 119 |
+| `general-1169` | 57.7 | 54.2 | 358,914 to 2,977,535 | 11 to 144 |
+| `general-1129` | 1,648.1 | 1,636.8 | 2,070 to 238,318 | 0.6 to 12 |
+
+In the middle such a craft has 9 times the items and takes 7 times as long, 10 seconds. In 17 of the 40 the reading `level` is open (items of a low level): five of them were the cheapest in beta 9 and are now "best plan found", with that reason.
+
+### 23.6 Omen of Catalysing Exaltation
+
+"your next Exalted Orb will consume all Catalyst Quality to increase the chance of the corresponding type of Modifier" [game text]. By how much, no text and no table says. Players report about 5 times at 20% quality, and disagree at 40%. So it is no step. A plan for a ring or an amulet that wants a modifier of a catalyst's kind which rolls says that the omen is not counted and could make the craft cheaper, where the omen has a price (`plan.catalysing`), next to "Cheapest" too.
+
+### 23.7 Weak points
+
+- **The table.** If the Fluxes keep the tier by another rule for chaos, every plan with Void Flux has a wrong number.
+- **Time and room**: 7 times as long as before in the middle, 24 at most, and one shield over ten minutes. The largest take gigabytes, as the largest crafts with Forgemarks do. Cold and lightning are often the same to a goal; counting such a pair as one kind would save much, but which of them is there matters to the pool and to the levels, and that was not worked out.
+- With two resistances of one kind on a shield (plain and maximum) what a Flux may take is open more often than not, so plans use it less than they might.
+- Essences for a resistance are tried in every craft with a Flux; other essences for a modifier that nobody wants are not (21.4).
+
+### 23.8 Perfect Flux
+
+"Upgrades the Skills on an item to Level 20" [game text]. It changes no modifier. On a base that grants a skill (`CLIENT_FACTS.skillBases`: every wand, staff and sceptre, and three amulets) the page has a remark after the goal, with its price. It is in no cost, search, limit or list. A pasted item with its skill at level 20 or more has none, and the three amulets only have it when the pasted text shows the skill. The text names no rarity and no other limit, and the client's texts have no error for one; whether a corrupted item takes it is not known.
+
+---
+
+## 24. What a modifier says, not only its numbers
+
+**The fault.** Patch 1.0.0: "The Celestial Alloy now grants 5-8% increased Critical Hit Chance when used on Martial Weapons (previously 5-8% increased Attack Speed)." The client has the new modifier (`AlloyAccuracyCritChanceHybrid1`: accuracy and `local_critical_strike_chance_+%`) with the numbers, side, level and family of the old one. `fix_essences` compared those and saw nothing. So up to beta 9 the planner offered accuracy with attack speed on every weapon that takes the Alloy, 13 kinds of base.
+
+**The repair.** `build_client_facts.py` notes the stats of what an essence or alloy adds wherever numbers alone do not tell it from another modifier (`essenceStats`, 14 outcomes), and `build_data.py` takes the words from there. The new modifier has an id of its own (`essence_CelestialAlloy`) and no tags, as in the client: its family is that of accuracy, so it can stand beside attack speed and beside critical hit chance. A saved craft or code with the old id loads, and the review box says what changed and offers the new one; nothing is taken without a click. `planItem` refuses the old id and says why.
+
+**The check.** `check_meaning.py` holds all 11,292 tiers of the 877 modifiers against the client's modifier behind each (by side, families, level and source: the very one that the client's table names for an essence; one with a spawn weight; a desecrated or Bloodforged one) and the words that Path of Building v0.28.0 has for that id. It found two whose meaning was wrong: Celestial Alloy, and "increased Movement Speed Penalty while Readied" on swords, a desecrated modifier whose number is negative in the client, so the game says "reduced". Twelve have other words for the same thing, and two have no text in Path of Building and were read from the client's stats: each of the fourteen has its reason in `SAME`. `tests/meanings.json` keeps a fingerprint of the stats for every modifier, so that a new one, or one with other words, fails `tests/meaning.test.cjs` until the check has run again. Runes are not in the list: the two that the planner knows change what an item holds.
+
+**Not settled by it.** Tags are compared by hand only: on rings and amulets, where catalysts go by them, none differs from the client's in a catalyst's kind. Some modifiers elsewhere lack tags that the client has (all of the Time-Lost jewels, and ten sorts elsewhere); nothing in the planner uses those. Swift Alloy on a belt was out already.
+

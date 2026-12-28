@@ -275,6 +275,26 @@ the item, a plan has `marksUntried`, is not `provenCheapest`, and states no lowe
 the plan (below) counts such marks in, whether or not a Reforge can bring back the modifier that was marked, which no source says. Where a
 plan without a mark costs no more than that, it is the cheapest after all.
 
+**Fluxes** are steps of the search for a craft that wants an ordinary resistance. A Flux "Transforms a random Cold or Lightning Resistance
+modifier on an item to an equivalent Fire Resistance modifier" (Blazing Flux; Chilling, Crackling and Void Flux for cold, lightning and
+chaos), on a Magic or Rare item. So any of the three elements will do, and is turned into the wanted one.
+- What is equivalent comes from a table in the game's files: the same tier among the elements, and for chaos a tier of its own (T3 of an
+  element gives T2). Nobody has confirmed that the Fluxes go by it; a plan with one says so (code `flux_table`).
+- One modifier at random, never a second one of a type (patch notes 1.0.0), never a fractured one (glossary). So a resistance is changed
+  before it is fractured. "All Elemental Resistances" is not in the table.
+- What nobody knows is never counted on, and a lower limit allows for it: whether a changed essence modifier is still crafted, what happens
+  when the type is there already, whether a desecrated modifier can be taken, and a result above the item's level. `plan.fluxOpen` names
+  what alone keeps a plan from being called the cheapest.
+- Such a craft has about nine times as many items (over a hundred at most) and takes about seven times as long. Where they have no room the search is made with fewer uses of the Fluxes, or none
+  (`plan.fluxes`: `true`, `"few"`, `false`; `null`: no step of this craft), and the plan says so.
+- The rules are `E.fluxLines(base)`, `E.fluxOf(base, mod)` and the action `{kind: 'flux'}`; the argument and the checks are in
+  `docs/review/remaining-mechanics.md`, section 23.
+
+The words of every modifier are held against the client's stats by `check_meaning.py` (section 24 there); `tests/meaning.test.cjs` fails for one
+that was not.
+
+**Perfect Flux** changes no modifier: on a base that grants a skill the page names it after the goal, with its price, outside the cost.
+
 **Bloodvials** are steps of the search for a craft that asks for a Bloodforged modifier. The vials' own texts: "Applies a
 Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "on an Armour Item" (Eldra), "on an
 Amulet or Ring" (Rithva), "on an Amulet or Belt" (Sevira). The glossary: "Bloodmarks behave identically to Forgemarks, but
@@ -438,8 +458,9 @@ quality is not documented either: that is why the catalysts come last, and why q
 counted. The plan goes by the lowest value a tier can roll, so what it calls good enough is so whatever the modifier rolled; a
 lucky roll of a worse tier is not planned with. A value that only the quality gives needs a price for the catalysts
 (`impossible-goal`, `needs_quality_without_a_price`, with their names); one that no tier reaches with it is `value_out_of_reach`.
-Belts take no catalyst, the Refined catalysts for jewels are not modelled, and Omen of Catalysing Exaltation is not part of the
-planner.
+Belts take no catalyst, the Refined catalysts for jewels are not modelled, and Omen of Catalysing Exaltation is no step: the
+game does not say how much it does. Where it has a price and could serve a craft on a ring or an amulet, the plan says that it is not
+counted and could make the craft cheaper (`plan.catalysing`).
 
 A pasted ring or amulet is read with its quality line ("Quality (Life Modifiers): +20%", the game's own words for the thirteen
 kinds). Where a modifier that was asked for by value has the value with the quality that is on the item, it counts, so the ring
