@@ -18,6 +18,8 @@ poe2-craft-planner-app/
 │  ├─ index.html      the UI
 │  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
 │  ├─ craft-solver.js works out the order of steps for a craft: a step for every item that can come up, at the lowest cost it finds (no DOM)
+│  ├─ solver-core.js  hands the solving to a module in Rust (WebAssembly), with the same results; without it craft-solver.js does that itself
+│  ├─ solver-core-wasm.js  that module (generated from solver-core/)
 │  ├─ item-reader.js  reads an item's text as the game copies it: its base, its modifiers and their tiers (no DOM)
 │  ├─ plan-view.js    turns that order into the page's cards, notes and shopping list (no DOM)
 │  ├─ plan-ask.js     "paste your item, get the next step": what the plan does with exactly that item (no DOM)
@@ -25,6 +27,7 @@ poe2-craft-planner-app/
 │  ├─ solve-worker.js runs the solver beside the page, so the window keeps responding, and then answers for pasted items
 │  ├─ data.js         mod database (from Craft of Exile)
 │  └─ client-facts.js facts read from the game client: Standard-only items, minimum modifier levels, bones, the Bloodvials' modifiers (generated)
+├─ solver-core/       the Rust sources of the module (not in the app itself)
 ├─ engine.cjs         runs the same engine in Node (used by tests and other tools)
 ├─ scripts/plan.cjs   command-line planner: JSON in, plan out
 ├─ build_data.py      regenerates renderer/data.js after a PoE2 patch
@@ -630,6 +633,12 @@ and into the checker, each written from the source, not copied from the other. A
    without them (typed by hand, or from an old copy) are read by their number alone, so a roll from before the patch that is
    below the range of now reads as the tier below. The script stops when the file has neither the old nor the new value, so a later
    file of Craft of Exile's that has the patch in it is noticed. The page's header names the patch that the data is for.
+7. **After a change in `solver-core/` (Rust):** `node tools/build-solver-core.cjs` builds the module and writes `renderer/solver-core-wasm.js`; with
+   `--check` it only says whether that file is what the sources give. It needs [rustup](https://rustup.rs); the version of Rust is in
+   `solver-core/rust-toolchain.toml`, and there are no other crates. Nobody else needs Rust: the generated file is committed, and the app is built from it.
+   The JavaScript in `craft-solver.js` is the reference: a change of `solverRoundsWork`, `solverFirstWork`, `solverGroupsWork`, `solverPassesWork`, `solverExactValues`, `solverSorted` or
+   `solverSafePlacesWork` has to be made in both, and `tests/solver-core.test.cjs` fails until they agree to the last bit. `POE2_SOLVER_CORE=1` in front of any test
+   makes the engine use the module (without it Node uses the JavaScript).
 
 ## Build the Windows app and release an update
 - `npm run dist` builds `dist/PoE2-Craft-Planner-Setup-<version>.exe`, an installer for one user without admin rights. It works on

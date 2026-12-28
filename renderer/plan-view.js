@@ -538,14 +538,15 @@ function pvBoneOut(plan){
 const pvBytes=n=>n>=2**30?`${(n/2**30).toFixed(1).replace(/\.0$/,"")} GB`:`${Math.round(n/2**20)} MB`;
 // Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one, stopped: one or none}, or null where the plan is proven the cheapest.
 function planOpen(plan){
-  if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
+  if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":plan.spent?"work left":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
   const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":"",plan.fluxes===false?"Fluxes":plan.fluxes==="few"?"every use of the Fluxes":""].filter(Boolean);
   if(large.length) why.push(`The search had no ${short} for ${pvJoin(large)}.`);
   if(w.tooLarge) why.push(`${omen} wasn't tried: the search had no ${short} for it.`);
   if(w.linesOf) why.push(`For ${omen} the plan only tells ${w.lines} of the ${w.linesOf} levels of your mods apart, so it uses the omen less than it could.`);
   if(w.without) why.push(`With ${omen} the search had no ${short} for ${pvJoin(w.without)}.`);
   if(ways.length) why.push(`${pvJoin(ways)} can roll or come from an essence. The search had no ${short} to look at both in full.`);
-  if(!plan.converged && !plan.stopped) why.push(plan.memory && plan.memory.short?"The search ran out of memory before it was done.":"The search ran out of time.");
+  if(!plan.converged && !plan.stopped) why.push(plan.memory && plan.memory.short?"The search ran out of memory before it was done.":plan.spent?"The search gave up after a set amount of work, the same on every computer, before it was done.":"The search ran out of time.");
+  else if(plan.spent && !plan.stopped) why.push("The search used up its set amount of work, the same on every computer, so it may have left something out.");
   if(plan.memory && plan.memory.short && !plan.stopped) why.push(`It could use ${pvBytes(plan.memory.most)} of memory on this PC. Close other programs and try again to let it look further.`);
   // (marksLimited: the search had Forgemarks as steps and placed that many per item at most, because it had no room for more or was asked to, marksAsked. The game sets no limit,
   // so a plan with more could cost less; cheapestWithinMarks: nothing else stands against this plan.)
@@ -719,7 +720,8 @@ function planNoneHTML(view,recipe){
       +`<p><button class="btn sm ghost ${item?"typestart":"typebase"}" type="button">Type that price</button></p>${pvSkipped(left)}</div>`; }
   if(plan.reason==="search-limited"){
     const ways=[...(plan.detail==="memory"?["Close other programs and try again."]:[]),"Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks."];
-    return box("No plan: this craft is too big",`It can lead to more different items than ${plan.detail==="memory"?"this PC has free memory for":"the planner can keep track of"}. That doesn't mean your item can't be made. You can:`)
+    // (detail "time": the search's set amount of work was used up before there was any plan, craft-solver.js SOLVER_BUDGET. The page gives no limit of time.)
+    return box("No plan: this craft is too big",(plan.detail==="time"?"The planner gave up after a set amount of work, the same on every computer, before it had a plan.":`It can lead to more different items than ${plan.detail==="memory"?"this PC has free memory for":"the planner can keep track of"}.`)+" That doesn't mean your item can't be made. You can:")
       +`<ul class="notes">${ways.map(x=>`<li>${x}</li>`).join("")}</ul>${below}${pvSkipped(left)}</div>`;
   }
   return (view&&view.html||"")+(left.length?`<div class="simbox planview">${pvSkipped(left)}</div>`:"");

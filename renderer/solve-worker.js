@@ -3,6 +3,8 @@
  * is the answer. After the plan the worker stays. It goes on playing the plan, to check what it costs ({checked}), works out a better lower limit where there can be one ({proved}), and answers what this plan does with
  * single items (planStepFor), without any new search. The page ends it when the plan is dropped. */
 importScripts("data.js","client-facts.js","craft-engine.js","craft-solver.js","plan-view.js");
+// (The solver core: the same results, sooner. Where it can't be loaded the JavaScript above does all of it.)
+try{ importScripts("solver-core-wasm.js","solver-core.js"); }catch(e){}
 let kept=null, search=null;      // kept: what it takes to answer for single items (planKeep); the page itself draws only the listed steps
 onmessage=e=>{
   const {id,args,league,prices,options,ask,stop}=e.data;

@@ -1876,3 +1876,66 @@ In the middle such a craft has 9 times the items and takes 7 times as long, 10 s
 
 **Not settled by it.** Tags are compared by hand only: on rings and amulets, where catalysts go by them, none differs from the client's in a catalyst's kind. Some modifiers elsewhere lack tags that the client has (all of the Time-Lost jewels, and ten sorts elsewhere); nothing in the planner uses those. Swift Alloy on a belt was out already.
 
+
+---
+
+## 25. The solving in Rust
+
+Asked: the numerical part of the search outside of JavaScript, with the same answers. The rules of the game stay in JavaScript.
+
+### 25.1 What it is
+
+`solver-core/` is a module in Rust, built as WebAssembly. It does what `solverRoundsWork` does with a finished graph (the first plan, the exact costs of every round, the passes, the end) and what `solverSafePlacesWork` does (which items can be finished for certain). The graph of the lower limit goes the same way, for it is solved by the same function. `renderer/solver-core.js` brings the graph over and the answer back. The page's worker loads both; `solverSolveWork` and `solverSafeWork` ask whether there is a core (`solverCore`), and that is all that `craft-solver.js` knows of it.
+
+The JavaScript stays, for three uses: it is the reference that the module is held against, Node uses it unless `POE2_SOLVER_CORE=1` is set, and it does the work wherever the module can't: not loaded, no memory, or a fault in it (every access is checked, so a fault ends the module and not the page). The proof of a lower limit (`solverLimitWork`, after the solving) is left in JavaScript on purpose: it takes under a second on a graph of 3 million places, and so each limit is still proven by code that has nothing to do with how its costs were found.
+
+### 25.2 How it is delivered
+
+| | WebAssembly in the worker | Node addon (N-API) | a process of its own |
+|---|---|---|---|
+| files | one JavaScript file for all systems | a DLL for each system | an .exe for each system |
+| not signed, on Windows | no new executable | one more file for virus scanners to look at | the same, and it is started as a program |
+| with `contextIsolation` and the sandbox | works as it is | needs the sandbox off (`nodeIntegrationInWorker`), or a process of its own | works, over messages |
+| the graph | in the module's memory, seen from both sides | copied, or shared inside one process | copied both ways |
+| memory | 4 GB for one graph | what there is | what there is |
+| threads | only with another way of serving the page, see below | yes | yes |
+| building it | one command on any system with rustup | Microsoft's SDK on the Mac, or Rust in the Windows build | the same |
+
+Tried in Electron 42.11.18 (Chromium 148) in a worker of a file:// page: a memory of 4 GB, SIMD, and 64-bit memories up to 16 GB all work. 64-bit memory is not used: Rust has no ready library for it, and every access then has to be checked by an instruction. Memory shared between workers can't be sent to them, because the page is not isolated (`crossOriginIsolated`).
+
+**Threads.** Not built. In the passes over all items each one goes by the improvements of those before it, and the exact costs go group by group, each after those that it leads to. To share that out would be another order of the arithmetic, and other last bits.
+
+### 25.3 The same bits
+
+WebAssembly has the same double-precision numbers and the same rounding as JavaScript, and Rust does not put sums in another order. So the module does every sum in the order of the JavaScript, takes the same step where two cost the same, and hands over at the same places. No tolerance is needed anywhere: costs, steps, rounds, the words on the way and the room that is counted are equal to the last bit. That goes for places where the JavaScript is odd, too: in `solverExactValues` the count of entries (`filled`) falls by one too many for every row. It only decides when the full matrix begins, so no answer is wrong by it, but last bits hang on it, and the module counts the same way.
+
+One thing changed in both at the same time, 25.7.
+
+### 25.4 Memory
+
+- A large graph (200,000 steps or more) is there once. Its blocks move into the module's memory one after another, and the arrays of `SolverFlat` are views on them from then on. Small ones are copied into one module that all share.
+- That memory can't get smaller. It belongs to the graph and goes with it, when the collector finds that nobody has the graph any more. What the solving needed for itself stays until then, and the next solving of the same graph uses it again.
+- The room (`SolverRoom`) is counted as before, by the same numbers at the same places. Where it ends, the search ends as it did.
+- Where the module gets no more memory (over 4 GB), the JavaScript does that solving. Blocks that have moved stay where they are, and are whole.
+
+### 25.5 How it was checked
+
+`tests/solver-core.test.cjs`, all to the last bit: 1,500 made-up graphs (ties, twins, dead ends, places that only pass on, steps at no cost and without a price, chances from 1e-200 on), each at eleven settings besides the plain one; large groups solved in each of the three ways, up to 70,000 places; stopped at any look; with too little room; which items are certain; a graph that gets more steps and loses them again; modules held to a few MB; whole searches, and rings on which the averages are exact. Nine faults put into the Rust on purpose (a tolerance left out, a sum in another order, passes that end sooner, ...) were all found by it.
+
+### 25.6 Weak points
+
+- Two versions of the same arithmetic have to be kept alike. The test tells when they are not.
+- Whether the same bytes come out on another kind of computer than a Mac is not tried. From another folder they do.
+- Rust's own library is in the module (MIT or Apache 2.0). No other crate is.
+
+### 25.7 Groups that the passes don't bring to rest
+
+A shield with Fluxes (`general-1020`) was not done after 15 minutes: one group of 72,000 to 169,000 items that lead back to each other went to the elimination in every round. The passes had it all but solved. They ask for a move of no more than 10^-12 of every single value, but the rounds that combine passes stop at a small move on average, and with so many items at rest the few slow ones don't count. So it stayed at 1.1 * 10^-12 until it was given up.
+
+Now, only where the passes give a group up, what is wrong with the values is worked out in twice the digits and taken off (`solverRefineWork`), and they are taken only with a proof: a list w above 0 with (I - P) w >= V, checked with the rounding on the safe side, bounds every error by the largest thing still wrong, as a part of V, times w. The bound has to be 10^-12 of the value or less; else the elimination does it, as before. The smallest of these groups took 20 s by elimination and takes 0.4 s, with a bound of 1.8 * 10^-13. The whole craft: 218 s, or 138 s with the core, and 5,107.06 ex.
+
+The groups that the passes do bring to rest have no such proof. Where a group moves on slowly, a small move does not mean a small error: made-up ones were off by up to 3 * 10^-9 of the value. The same proof for all of them is possible, and is a next step.
+
+### 25.8 The work of a search
+
+No answer may depend on the clock. So the solving counts what it does (`solverSpend`): about one for every result that is looked at, in JavaScript and in the core the same number. `opts.work` is a count with an end, and at that end a solving stops at once, in the middle of a round too, with the last plan whose costs are known (`spent`). A search has 6 * 10^10 for all its solvings (`SOLVER_BUDGET`, `opts.maxWork`): about seven minutes in JavaScript on an M4, under three in the core. `general-1020` takes 2 * 10^10. Which of the largest crafts take more has not been measured. Listing the items is not counted, nor is the limit that is worked out after the plan.
