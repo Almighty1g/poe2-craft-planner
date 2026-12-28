@@ -1194,19 +1194,29 @@ async function planWithSim(ctx){
   }finally{clearInterval(ticking); if(request===planRun){activeSimulation=null; STRAT=null; SIMRES=null;}}
 }
 // The plan is played on in the background. When that says that it costs something else, the page shows what it really costs, and says that it has corrected it.
+// What changes then changes in place: what is under it stays where it is on the screen, nothing above it shrinks, and the line under the cost says what is new.
+function changeInPlace(news,change,loud){
+  const all=typeof out.querySelector==="function"?(...q)=>q.map(x=>out.querySelector(x)).filter(Boolean):()=>[], under=all(".askbox",".planmain .step")[0], was=under?under.getBoundingClientRect().top:0;
+  for(const el of all(".planhead",".careful")) el.style.minHeight=el.offsetHeight+"px";
+  change(); const line=$("#plannews"); if(line){ line.textContent=news; if(line.classList) line.classList.toggle("changed",!!loud); }
+  if(under){ const moved=under.getBoundingClientRect().top-was; if(Math.abs(moved)>=1) window.scrollBy({top:moved,behavior:"instant"}); }
+}
 async function showChecked(solved){
-  let got=null; try{ got=await solved.checked; }catch(e){ return; } if(!got || solved!==SOLVED) return;
+  let got=null; try{ got=await solved.checked; }catch(e){ return; } if(!got){ if(solved===SOLVED) changeInPlace("",()=>{}); return; } if(solved!==SOLVED) return;
   const cost=$("#plancost"), check=$("#plancheck"), most=$("#planmost"), was=solved.plan.expected, played=got.tries.toLocaleString("en-US");
-  if(got.cost!=null){ solved.plan.expected=got.cost; if(cost) cost.textContent=costDisp(got.cost); const open=most&&planOpen(solved.plan); if(open) most.textContent=open.most;
+  changeInPlace(got.cost!=null?`Changed after the check: the cost was ${costDisp(was)}.`:solved.plan.provenCheapest?"Cost checked.":"Cost checked. Still looking for proof that it is the cheapest.",()=>{ if(got.cost!=null){ solved.plan.expected=got.cost; if(cost) cost.textContent=costDisp(got.cost); const open=most&&planOpen(solved.plan); if(open) most.textContent=open.most;
     if(check) check.innerHTML=`<b>⚠ Corrected from ${costDisp(was)}.</b> Played ${played} times on full items, this plan costs ${costDisp(got.cost)} on average, give or take ${costDisp(2*got.margin*solved.plan.calculated)}. The steps stay the same; the costs on the cards are still the planner's own.`; }
-  else if(check) check.textContent=`Checked by playing it ${played} times on full items: the cost holds, give or take ${costDisp(2*got.margin*solved.plan.calculated)}.`;
+  else if(check) check.textContent=`Checked by playing it ${played} times on full items: the cost holds, give or take ${costDisp(2*got.margin*solved.plan.calculated)}.`; if(got.cost!=null && cost && cost.classList) cost.classList.add("changed"); if(got.cost!=null && $("#listsays")) $("#listsays").textContent=`on average, before the check corrected the plan's cost to ${costDisp(got.cost)}`; },got.cost!=null);
 }
 // Then a better lower limit is worked out, which can also prove the plan the cheapest. When it is there the heading and its line go by it, and the line says that the check has finished. Until then, and
 // where it does not come to its end, they stay as they were.
 async function showProved(solved){
-  let got=null; try{ got=await solved.proved; }catch(e){ return; } if(!got || solved!==SOLVED) return; const {plan}=solved;
+  const quiet=()=>{ const line=$("#plannews"); if(solved===SOLVED && line && !/^Changed/.test(line.textContent)) line.textContent=""; };
+  let got=null; try{ got=await solved.proved; }catch(e){ quiet(); return; } if(solved!==SOLVED) return; if(!got){ quiet(); return; } const {plan}=solved;
   Object.assign(plan,{least:got.least,sameCost:got.same,provenCheapest:got.proven,proved:true}); const {title,claim}=planClaim(plan,planLeft(plan,solved.runes)), head=$("#plantitle"), line=$("#planclaim"), note=$("#planmarks");
-  if(head) head.textContent=title; if(line) line.innerHTML=claim; if(note) note.textContent=`The game's rules let a ${plan.marksUntried.join(" or a ")} go on a modifier you want as well. The planner does not try that yet. The lower limit counts it in, whether or not a Reforge can bring back the modifier that was marked${got.proven?": no such craft is cheaper than this plan":`: no craft costs less than ${costDisp(got.least)}`}.`;
+  const before=$("#plannews")?$("#plannews").textContent:"", cost=/^Changed/.test(before)?before+" ":"", renamed=!!head && head.textContent!==title, open=line&&line.querySelector?line.querySelector("details"):null, wide=!!open&&open.open;
+  changeInPlace(cost+(renamed?`The check has finished: this is now the ${title.replace(/^./,x=>x.toLowerCase())}.`:"The check has finished."),()=>{ if(head) head.textContent=title; if(line) line.innerHTML=claim; if(note) note.textContent=`The game's rules let a ${plan.marksUntried.join(" or a ")} go on a modifier you want as well. The planner does not try that yet. The lower limit counts it in, whether or not a Reforge can bring back the modifier that was marked${got.proven?": no such craft is cheaper than this plan":`: no craft costs less than ${costDisp(got.least)}`}.`;
+    if(wide){ const again=line.querySelector("details"); if(again) again.open=true; } },renamed||!!cost);
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
   if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;
