@@ -17,7 +17,7 @@ function askSameLevel(base,a,b){
 // Gives {problem} in the player's words, with a title (offer: it would help to plan from this item), or {text: the item as it was
 // read, parts, had}.
 // parts: one per modifier, with every reading of it the way planStepFor takes a modifier (options); outside: the plan need not be asked
-// about that reading, this is the answer; twin: both are the same modifier, the first one is asked for. had: a desecrated modifier that is
+// about that reading, this is the answer. had: a desecrated modifier that is
 // wanted and on the item already, in a plan that stops before the desecration.
 function askRead(source,about){
   const text=readItem(source), stop=(title,problem,offer)=>({title,problem,offer:!!offer,text,source}), base=BASES[about.base], parts=[], other="This item doesn't fit the plan";
@@ -60,8 +60,8 @@ function askRead(source,about){
       // (old: the text has the numbers that the tier had before patch 1.0.1. other: it has numbers that the planner's list does not have at all.)
       const odd=found.some(x=>x.old)?{old:true}:text.told&&!found.some(x=>x.exact)?{other:true}:{};
       // (des: an ordinary mod that the game's text calls a desecrated one: it came from a bone. craft-engine.js, flattenBone.)
-      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd}), [{m,tiers}]=found, twin=found.length===1&&tiers.length===1?readTwin(base,m,tiers[0],x=>about.targets.some(t=>t.id===x.id && t.type===x.type)):null;
-      if(twin) parts.push({ask:"mod",entry,twin:true,options:[as(twin.m,twin.ti),as(m,tiers[0])]}); else put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
+      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd});
+      put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
     }
   }
   const had=[]; if(about.conditional) for(const p of parts.filter(p=>p.entry && (p.entry.unrevealed || p.options.some(o=>o.id && (o.des || askMod(base,o).des))))){
@@ -88,8 +88,6 @@ function askItems(read){
 // be is none.)
 async function askPlan(read,about,ask){
   if(read.problem) return read;
-  // (Of two entries for the same modifier the one that was asked for, if the plan knows such an item with it; else as the text has it.)
-  const twin=read.parts.findIndex(p=>p.twin); if(twin>=0){ const mine=await askPlan(askPick(read,twin,0),about,ask); return mine.question!=null || mine.answer&&!mine.answer.outside?mine:askPlan(askPick(read,twin,1),about,ask); }
   if(read.parts.reduce((n,p)=>n*p.options.length,1)>ASK_MOST) return Object.assign({},read,{title:"That text leaves too much open",problem:`The game's own text has the tiers in it. ${ASK_COPY}`});
   const every=askItems(read), known=every.filter(x=>!x.own), got=known.length?await ask(known.map(x=>x.item)):[], all=every.map(x=>[x,x.own||got[known.indexOf(x)]]), can=all.filter(([,a])=>a.outside!=="illegal");
   if(!can.length) return Object.assign({},read,{title:"This item can't be read",problem:"It has more mods than such an item can hold, so something on it is not known to the planner."});
@@ -98,7 +96,7 @@ async function askPlan(read,about,ask){
   return Object.assign({},read,{question:read.parts.map((_,k)=>k).filter(k=>size(k)>1).sort((a,b)=>left(a)-left(b) || size(a)-size(b))[0]});
 }
 // The same after the player has answered: only that reading is left.
-const askPick=(read,part,option)=>({text:read.text,source:read.source,had:read.had,parts:read.parts.map((p,k)=>k===part?Object.assign({},p,{options:[p.options[option]],twin:false}):p)});
+const askPick=(read,part,option)=>({text:read.text,source:read.source,had:read.had,parts:read.parts.map((p,k)=>k===part?Object.assign({},p,{options:[p.options[option]]}):p)});
 
 // ---------- in words ----------
 function askQuestion(read,about){

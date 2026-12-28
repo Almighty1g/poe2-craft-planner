@@ -57,8 +57,8 @@ function solverModel(C,opts){
   // used (essU on a Magic item, essR on a Rare one).
   T.forEach(t=>{ t.essU=t.des?[]:essenceRecipes(C,t.flat,"u"); t.essR=t.des?[]:essenceRecipes(C,t.flat,"r"); });
   // A must that cannot be put back once it is gone: a desecrated modifier when the search cannot desecrate, one that
-  // had to be crafted and has no essence, one that has to be fractured. An item without it cannot be finished.
-  T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.i===i)) || ((t.needsCrafted||t.source) && !t.essU.length && !t.essR.length) || t.needsFractured)); });
+  // had to be crafted and has no essence, one that has to be fractured, one that only the Genesis Tree gives. An item without it cannot be finished.
+  T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.i===i)) || ((t.needsCrafted||t.source) && !t.essU.length && !t.essR.length) || t.needsFractured || treeOnly(base,t.flat))); });
   // Every ordinary modifier of the base is a target, a blocker of one or more targets (same group), or "other".
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
   const hit=T.map(()=>({})), hitQ=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];      // (hitQ: the tiers that need the quality)

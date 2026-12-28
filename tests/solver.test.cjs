@@ -92,7 +92,7 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
   let compared = 0, exact = 0, withOthers = 0, sumDiff = 0;
   for (let n = 0; n < 160; n++) {
     const base = pick(R, bases), ilvl = pick(R, [35, 50, 64, 82, 82]), side = base.jewel ? 2 : 3;
-    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
+    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
     for (let tries = 0, want = 1 + Math.floor(R() * 4); tries < 30 && targets.length < want; tries++) {
       const m = pick(R, usable);
       if (targets.some(t => t.id === m.id || (t.groups || []).some(g => (m.groups || []).includes(g))) || targets.filter(t => t.type === m.type).length >= side) continue;

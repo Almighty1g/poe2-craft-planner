@@ -73,7 +73,7 @@ test('Omen of Whittling: refused while a modifier that can go has no known level
 test('engine and checker say the same of every step on random items with modifiers that nobody could name', () => {
   const E = engine(), R = prng(SHIFT + 41), seen = {}; let compared = 0, items = 0;
   for (let n = 0; n < 160; n++) {
-    const base = named(E, pick(R, ['Ring', 'Amulet', 'Gloves (STR)', 'Wand', 'Body Armour (DEX)'])), pool = base.mods.filter(m => !m.des && !m.essOnly && !m.blood), room = {prefix: 3, suffix: 3}, groups = new Set(), mods = [], others = [];
+    const base = named(E, pick(R, ['Ring', 'Amulet', 'Gloves (STR)', 'Wand', 'Body Armour (DEX)'])), pool = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree), room = {prefix: 3, suffix: 3}, groups = new Set(), mods = [], others = [];
     for (let k = 0, want = 1 + Math.floor(R() * 2); k < want; k++) { const side = pick(R, ['prefix', 'suffix']); if (room[side] <= 0) continue; room[side]--; const kind = R();
       others.push({type: side, fractured: kind < 0.35, crafted: kind >= 0.35 && kind < 0.5 && !others.some(o => o.crafted), des: kind >= 0.5 && kind < 0.6 && !others.some(o => o.des), name: 'a line ' + k}); }
     for (let k = 0, want = Math.floor(R() * 5); k < 40 && mods.length < want; k++) { const m = pick(R, pool); if (room[m.type] <= 0 || m.groups.some(g => groups.has(g))) continue; m.groups.forEach(g => groups.add(g)); room[m.type]--; mods.push(E.flatten(m, Math.floor(R() * m.tiers.length))); }

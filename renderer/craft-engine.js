@@ -214,7 +214,7 @@ function flatten(mod,ti){
           essLevel:up||rp?Math.min(up?up.lvl:Infinity,rp?rp.lvl:Infinity):null,                       // the lower modifier level of the two
           name:tier.val, weight:tier.weight, ilvl:tier.ilvl,
           tierLabel:tier.t, tierIdx:ti, tiers:mod.tiers,
-          des:!!mod.des, faction:mod.faction||null, groups:mod.groups||[], ...(mod.blood?{blood:mod.blood}:{})};      // (blood: a Bloodforged modifier, with the vials that give it)
+          des:!!mod.des, faction:mod.faction||null, groups:mod.groups||[], ...(mod.blood?{blood:mod.blood}:{}),...(mod.tree?{tree:true}:{})};      // (blood: a Bloodforged modifier, with the vials that give it. tree: treeOnly)
 }
 
 // ---------- entries that are gone ----------
@@ -754,9 +754,9 @@ function tierFloor(raw,ti){
 }
 // Can this modifier be asked for by value on the page? Its text has one number, every tier's lowest roll is a whole number above 0,
 // and no tier starts higher than a better one. (A few modifiers have values like 0.57 or 13.1: quality is counted in whole numbers
-// here, so those are asked for by tier.) Not one that only desecration or a Bloodvial gives.
+// here, so those are asked for by tier.) Not one that only desecration, a Bloodvial or the Genesis Tree gives.
 function valueAskable(raw){
-  if(!raw || raw.des || raw.blood || !raw.tiers.length) return false;
+  if(!raw || raw.des || raw.blood || raw.tree || !raw.tiers.length) return false;
   const f=raw.tiers.map((t,k)=>tierFloor(raw,k));
   return f.every((x,k)=>x!=null && Number.isInteger(x) && x>0 && (!k || x<=f[k-1]));
 }
@@ -1449,6 +1449,9 @@ function targetLockable(C,t){
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des), best=raw?raw.tiers.findIndex(x=>x.ilvl<=C.itemLvl && x.weight>0):-1;
   return best>0 && best<=simTier(t) && !!markToolsFor(C.base).upgrading && C.itemLvl<=MARK_GRADES.upgrading.maxItemLvl;
 }
+// A modifier that only the Genesis Tree puts on an item (build_data.py, add_tree). It is in the list so that a ring or belt from the tree
+// can be planned from. No currency brings it: it never rolls, and one that has left the item is gone for good.
+function treeOnly(base,t){ return !!t && !t.des && base.mods.some(m=>m.tree && m.id===t.id && m.type===t.type); }
 // Can this target come onto the item at all: by a roll, by an essence, alloy or Liquid Emotion, or by an Upgrading
 // Forgemark? Desecrated targets come from bones.
 function targetReachable(C,t){

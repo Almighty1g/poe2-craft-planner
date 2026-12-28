@@ -54,7 +54,7 @@ test('a range that is not in the planner\'s list: the tier the game names where 
   // The range says more than the tier's number, and more than the roll where two tiers overlap.
   const luck = {mods: [{id: 'x', type: 'prefix', name: '+# to Luck', groups: [], tiers: [{val: '+8–12 to Luck'}, {val: '+5–9 to Luck'}]}]}, lucky = (line, tier) => plain(V.readMatches(luck, {lines: [line], side: 'prefix', tier, crafted: false, desecrated: false}, true)[0].tiers); assert.deepEqual([lucky('+8(5-9) to Luck', null), lucky('+8(8-12) to Luck', null), lucky('+8(5-9) to Luck', 1), lucky('+8(1-2) to Luck', null), lucky('+8(1-2) to Luck', 2)], [[1], [0], [1], [0, 1], [1]]);
   // With a single tier there is nothing to ask.
-  const mace = named('One Hand Mace'), only = mace.mods.find(m => m.tiers.length === 1 && /^\d+–\d+% /.test(m.name === m.tiers[0].val ? '' : m.tiers[0].val) && !m.des && !m.essOnly && !m.blood) || mace.mods.find(m => m.tiers.length === 1 && /\d–\d/.test(m.tiers[0].val)); assert.equal(V.readMatches(mace, {lines: [only.tiers[0].val.replace(/\d+–\d+/, '7777(1-2)')], side: only.type, tier: null, crafted: !!only.essOnly, desecrated: !!only.des}, true)[0].tiers.length, 1);
+  const mace = named('One Hand Mace'), only = mace.mods.find(m => m.tiers.length === 1 && /^\d+–\d+% /.test(m.name === m.tiers[0].val ? '' : m.tiers[0].val) && !m.des && !m.essOnly && !m.blood && !m.tree) || mace.mods.find(m => m.tiers.length === 1 && /\d–\d/.test(m.tiers[0].val)); assert.equal(V.readMatches(mace, {lines: [only.tiers[0].val.replace(/\d+–\d+/, '7777(1-2)')], side: only.type, tier: null, crafted: !!only.essOnly, desecrated: !!only.des}, true)[0].tiers.length, 1);
 });
 
 test('two modifiers that read alike are told apart by what the game says of them', () => {

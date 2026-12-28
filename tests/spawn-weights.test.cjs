@@ -10,7 +10,7 @@ const bridge = require('./checker/bridge.cjs');
 const E = createEngine();
 const baseNamed = name => Object.entries(E.BASES).find(([, b]) => b.name === name);
 
-test('every modifier tier that can roll has a spawn weight above zero on its base; a modifier that only an essence or alloy gives has none, nor has one that only a Bloodvial gives', () => {
+test('every modifier tier that can roll has a spawn weight above zero on its base; a modifier that only an essence or alloy gives has none, nor has one that only a Bloodvial or the Genesis Tree gives', () => {
   let tiers = 0, essenceOnly = 0, bloodforged = 0;
   for (const base of Object.values(E.BASES)) for (const m of base.mods) {
     assert.ok(m.tiers.length > 0, `${base.name}: ${m.name} has no tier`);
@@ -19,6 +19,8 @@ test('every modifier tier that can roll has a spawn weight above zero on its bas
       assert.ok(!m.des && !m.essOnly && !m.ess && m.type === 'suffix' && m.blood.length > 0 && m.blood.every(v => E.CLIENT_FACTS.bloodvials[v]), `${base.name}: ${m.name}`);
       assert.equal(JSON.stringify(m.tiers.map(t => [t.t, t.ilvl, t.weight])), '[["T1",65,0]]', `${base.name}: ${m.name}`); bloodforged++; continue;
     }
+    // One of the Genesis Tree's minion modifiers, on rings and belts (tests/genesis-tree.test.cjs).
+    if (m.tree) { assert.ok(!m.des && !m.essOnly && !m.ess && /^(Ring|Belt)$/.test(base.name) && m.tiers.every(t => t.weight === 0), `${base.name}: ${m.name}`); continue; }
     if (m.essOnly) {
       assert.ok(!m.des && (m.ess || []).length > 0, `${base.name}: ${m.name} names the essence or alloy that gives it`);
       for (const t of m.tiers) assert.equal(t.weight, 0, `${base.name}: ${m.name} ${t.t} cannot roll`);
@@ -99,6 +101,6 @@ test('a plan says what its odds rest on, and on a base without weights that they
 
 test('known defect: 15 bases carry one placeholder weight for every tier, so their odds are not real',
   {todo: 'no source of real weights is known (the game client only says whether a modifier can roll); until one is, a plan on these bases says that its odds are not known'}, () => {
-    const flat = Object.values(E.BASES).filter(b => new Set(b.mods.filter(m => !m.des && !m.essOnly && !m.blood).flatMap(m => m.tiers.map(t => t.weight))).size === 1).map(b => b.name);
+    const flat = Object.values(E.BASES).filter(b => new Set(b.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree).flatMap(m => m.tiers.map(t => t.weight))).size === 1).map(b => b.name);
     assert.deepEqual(flat, [], 'bases whose ordinary tiers all share one weight');
   });

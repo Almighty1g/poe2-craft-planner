@@ -18,7 +18,7 @@ test('the facts file says where it came from: generator, patch and tables', () =
   assert.match(text, /Do not edit by hand/);
   assert.equal(F.patch, '1.0.1.2.2');      // (the client after patch 1.0.1; the facts of 1.0.0.5.3 are all in it, and two essences more)
   assert.ok(text.includes('Patch ' + F.patch + '.'), 'the header names the same patch as the data');
-  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily', 'Essences', 'EssenceMods', 'EssenceTargetItemCategories', 'Stats', 'Tags', 'ConquerorsCurrencyTypes']));
+  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily', 'Essences', 'EssenceMods', 'EssenceTargetItemCategories', 'Stats', 'Tags', 'ConquerorsCurrencyTypes', 'PassiveSkills']));
   assert.ok(fs.existsSync(path.join(repo, 'build_client_facts.py')), 'the generator is in the repository');
 });
 
@@ -150,7 +150,7 @@ test('and base by base: what an essence or alloy gives a class of items it gives
   // An essence with one modifier for the class gives it on every base, whether that modifier rolls there or not. One with several gives
   // the one that the base can have: Essence of the Infinite gives a body armour of Strength its Strength, and a base with all three any of
   // them. (So an attribute that a base cannot roll is no gap.)
-  const missing = [], rolls = (base, side, level, families) => base.mods.some(m => !m.des && !m.essOnly && !m.blood && m.type === side && [...m.groups].sort().join(' + ') === families && m.tiers.some(t => t.ilvl === level));
+  const missing = [], rolls = (base, side, level, families) => base.mods.some(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.type === side && [...m.groups].sort().join(' + ') === families && m.tiers.some(t => t.ilvl === level));
   let pairs = 0;
   for (const base of Object.values(E.BASES)) { if (base.jewel) continue;
     for (const [name, rows] of Object.entries(F.essences)) for (const [on, adds] of Object.entries(rows)) { if (!on.split(', ').some(c => clientClass(base.name).includes(c))) continue;

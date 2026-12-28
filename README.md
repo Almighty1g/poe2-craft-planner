@@ -315,6 +315,12 @@ modifier of a kind which is on the item cannot come; what a Bloodmark is called 
 name in the client's table and in the notes of patch 1.0.1; no copied item with one has been seen); and on which pieces of armour
 three modifiers can be that go by the kind of defence (by the table's tags: every piece of that defence, shields and foci too).
 
+**Rings and belts from the Genesis Tree** can have minion modifiers that nothing else gives ("Minions have #% increased Critical Hit
+Chance"). The planner does not plan the tree. It knows these modifiers (`tree: true`, weight 0; `E.treeOnly(base, target)`), so an item
+that has them can be pasted, or given as `start.keep`, and its open places planned. One that the item loses is gone for good: the plan
+then buys another such item (`startPrice`), and without that price there is no plan that could lose one. None can be asked for
+(`target-cannot-roll`).
+
 Upgrading Forgemarks (Sanguar Resin on weapons and quivers, Sanguar Thread on armour and belts, Sanguar Oil on amulets
 and rings; from Acts 1 and 2, up to item level 35) are steps of the search as well. The Reforge gives the modifier they
 are on one tier better and fractured, for certain. The plan puts one on a wanted modifier that is one tier too low, or on

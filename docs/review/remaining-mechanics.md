@@ -1018,7 +1018,7 @@ In the page's tests: a saved craft with the old entry in every tab, with both en
 
 ### 9.9 What the page has to change
 
-- `readTwin` in `item-reader.js` and the `twin` parts in `plan-ask.js` have nothing left to do.
+- `readTwin` in `item-reader.js` and the `twin` parts in `plan-ask.js` had nothing left to do. They are gone (28 December).
 - The list shows the level of the roll. Where the essence's is another one (`tiers[].ilvl` against `ess[].lvl`), the page could say so: "level 35, or 72 from Perfect Essence of Sorcery".
 - With the box for the runes off, a plan can still use Astrid's Creativity for a joined modifier. The box says "only when your picks can't do without one". "…or the essence for one of them" would be exact.
 
@@ -1549,7 +1549,6 @@ Not covered: a computer with 8 GB, and Windows. The app was tried on a Mac only:
 ### 18.8 For the page and for others
 
 - `solverSolve` does not read a replaced `acts` list any more: the steps are in `flat`. A test that wants fewer steps uses `onlySteps` of `tests/support/solver-kit.cjs`.
-- `readTwin` and the `twin` parts (9.9) are still there.
 - `solverSensitivity` and `solverCompare` list a craft again when its plan was kept without its search. `solverCompare` gives `expected: null` for a table that there is no room for.
 - `solverSmallest` counts one modifier as crafted however it came. A plan that is stopped early can come from it; it says so.
 
@@ -1570,7 +1569,7 @@ Not covered: a computer with 8 GB, and Windows. The app was tried on a Mac only:
 
 For a Refined Breach Ring no real item has been seen. Its line is the same stat with 25, so the planner counts on 65% and says that this is inferred: in the plan's note (`kindQualityNote`), and as the code `breach_on_breach` on the essence's steps. If it were wrong, such a plan's item would not reach its value; nothing else changes. The checker has its own table of the two rings (`OWN_QUALITY`, `SUM_SEEN` in `tests/checker/rules.cjs`) and names the assumption on a step that takes a Refined ring above 45%.
 
-Neither real ring can be planned as it is: their modifiers of minions come from a source that the planner does not have, and are in none of its lists.
+The minion modifiers of both rings come from the Genesis Tree. Since section 22 they are in the list, and both rings can be read and planned from.
 
 **Where it is.** Engine: `kindQuality`, `qualityMax(mods, more)`, `craftQuality`, `kindQualityNote`, `essenceOnQualityBase`. Solver: one line in `solverCaveats` and one code in `solverUnconfirmed`; the search is untouched (the quality step's percentage comes from `craftQuality`). Page: "Which one" lists both rings with "up to 40% quality" and "up to 45% quality"; import and a saved craft keep the kind. Paste box: `about.takes` and `about.quality`; a plan with catalysts takes only a ring of its own kind.
 
@@ -1721,3 +1720,21 @@ The three largest, whose plans have marks in them: `mace` 2,968.48 ex, none belo
 - What a plan with levels costs by the averages of the limit is measured, not proven (21.4). An item that hardly any craft comes to can be missing from the tries.
 - The averages are not the game. On full items a plan can cost a few per cent more or less than by them, and so can the cheapest craft.
 
+
+---
+
+## 22. Rings and belts from the Genesis Tree: read and planned from, the tree itself not planned
+
+**The facts.** Patch notes 0.5.0: "Added a new set of Caster and Minion mods that can be crafted onto Rings and Belts using the Genesis Tree". In the client's `Mods` 68 rows (13 modifiers) have a spawn weight above zero on one tag alone, `genesis_tree_minion`, which no base item has. `PassiveSkills` has a part of the tree each for currency, rings, amulets and belts, and the passive that allows minion modifiers (`brequel_reward_enable_minion_modifiers`) is on the rings' and the belts' part. So an amulet cannot have them, although their spawn weights would not rule it out. Of the 13, five are on rings only, seven on belts only, and "Minions have #% increased maximum Life" on both.
+
+**In the list.** `CLIENT_FACTS.treeMods` (side, level, families, values, tags, kinds of item) and `add_tree` in `build_data.py`: 14 entries with `tree: true` and weight 0. The words are Path of Building's (v0.28.0); all 68 rows were held against its text, level, side and numbers. With weight 0 they are in no pool, and every pool is what it was (tested).
+
+**A lost one is gone for good.** `treeOnly(base, t)`: a kept one is `lost` in the solver's model, like a fractured one. An item that loses it cannot be finished: the plan buys another such item where that has a price, and says that it needs one where it has none (`needs_a_start_price`). None can be asked for: the page has them on the Finish tab only, with "keep" and "remove", and `planItem` answers `target-cannot-roll` (with `bone: true` too).
+
+**Numbers with the quality in them.** The game's own copied text has the roll without the quality. A listing has the larger number: 70% for a roll of 44% at 60%. `readShown` settles which of the two a text without lines in braces has: a number that only one reading allows settles it for the whole item. Where none does, both stay, and the player is asked for the tier. The review box then says the roll ("without it: 44"). Before this, such a number was held against the plain tiers: 6% speed at 60% was read as the tier 5-6%, and it is a roll of 4%.
+
+**Not in the list.** The caster modifiers of the tree (tag `genesis_tree_caster`, 83 rows; some of them also roll on rings or amulets) and its 36 crafted modifiers (`GenesisTree…Crafted`, no spawn weight above zero; the tree's passives name them). On a pasted item the game's text gives their side, so they stay as modifiers that the planner does not know.
+
+**Not confirmed.** That a bare copy (Ctrl+C without the lines in braces) has the larger numbers: nobody has shown one with quality, so the reader goes by the numbers. That a bone cannot offer a tree modifier on an item from the tree: no source; the planner never offers it.
+
+**Checked.** `tests/genesis-tree.test.cjs`: which are on which base; the pools; two real rings by their listings' numbers, and the same rings as the game copies them; every modifier, tier and roll at 7, 20, 40 and 60% read back; a plan for an open place, played out; a lost one. `tests/input-state.test.cjs`: both rings pasted on the page, saved and loaded, and as a wish list.

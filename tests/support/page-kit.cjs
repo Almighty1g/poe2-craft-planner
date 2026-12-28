@@ -12,7 +12,7 @@ const plain = x => JSON.parse(JSON.stringify(x));
 
 // An engine with price-book.js, plan-view.js and the part of the page that puts an answer together. V: their functions.
 const NAMES = ['mergePrices', 'pricedNames', 'pricedTools', 'planForPage', 'planForPageWork', 'planDrive', 'planWord', 'planOpen', 'planCheckWork', 'planNamed', 'planCards', 'planText', 'planStop', 'planViewHTML', 'planNoneHTML', 'planShoppingHTML', 'planAnswerHTML', 'cleanBases', 'basePriceExalted', 'baseProblem',
-  'planKeep', 'planStepFor', 'readItem', 'readMatches', 'readTwin', 'readBases', 'readBaseType', 'askRead', 'askPlan', 'askPick', 'askQuestion', 'askHTML', 'askAbout', 'askSameLevel', 'pvExtras', 'pvLevels', 'pvShort', 'pvItem', 'pvStep', 'pvWhy', 'pvUnsure', 'pvAlsoText', 'PV_UNSURE'];
+  'planKeep', 'planStepFor', 'readItem', 'readLine', 'readShown', 'readMatches', 'readBases', 'readBaseType', 'askRead', 'askPlan', 'askPick', 'askQuestion', 'askHTML', 'askAbout', 'askSameLevel', 'pvExtras', 'pvLevels', 'pvShort', 'pvItem', 'pvStep', 'pvWhy', 'pvUnsure', 'pvAlsoText', 'PV_UNSURE'];
 const page = () => createEngine({extra: read('price-book.js') + read('item-reader.js') + read('plan-view.js') + read('plan-ask.js') + cut("// The auto-simulator's verdict", '// One search, shown when it is done.') +
   `\nglobalThis.V={${NAMES.join(',')},set:(s,a)=>{SOLVED=s;AUTOSIM=a;},tally:()=>craftTally};`});
 // Functions of the page itself, run where the engine's are: inPage(E, 'function a', 'function c', 'a', {$: ...}).
@@ -31,7 +31,7 @@ const craft = (E, base, {keep = [], remove = [], want = [], level = 82, rarity =
 // The answer for a craft, as the page gives it, played out fewer times.
 const answer = (E, C, trials = 40) => E.context.V.planForPage(C, {trials});
 // n modifiers per side that share no group with each other or with those in taken.
-const apart = (base, side, n, taken) => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n);
+const apart = (base, side, n, taken) => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n);
 const lowest = (E, m, more) => Object.assign(E.flatten(m, m.tiers.length - 1), more || {});
 
 // One craft per kind of step: () => {E, C, basePrice, startPrice, finish}.

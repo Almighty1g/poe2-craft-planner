@@ -41,7 +41,7 @@ test('an Upgrading Forgemark keeps the modifier; the Reforge gives it one tier b
     const C = context(E, base, 35), tools = Object.keys(E.craftMenu(C).find(a => a.grade === 'upgrading') || {ledger: {}}).length;
     if (base.jewel) { assert.ok(!E.craftMenu(C).some(a => a.grade === 'upgrading'), 'no text names one for a jewel'); continue; }
     assert.ok(tools, base.name);
-    for (const m of base.mods.filter(x => !x.des && !x.essOnly && !x.blood)) m.tiers.forEach((t, i) => {
+    for (const m of base.mods.filter(x => !x.des && !x.essOnly && !x.blood && !x.tree)) m.tiers.forEach((t, i) => {
       if (t.ilvl > 35) return;
       const st = rare([E.sMod(m, i)]), a = upgradeOf(E, C, m), same = bridge.compareAction(E, C, st, a); assert.equal(same.agree, true, `${base.name}, ${m.name} T${i + 1}: ${same.kind}`);
       if (i === 0) { assert.equal(E.craftRefusal(C, st, a), 'mark_at_highest_tier'); top++; return; }
@@ -135,7 +135,7 @@ test('the mark first: it lifts Life past the ring\'s level and locks it, and eve
     const {E, C, ring} = ringCraft(want), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason);
     // By hand. After the Reforge the ring has a fractured Life and one other modifier. A Chaos Orb takes that one (it is the
     // only one it can take) and adds one from everything that rolls beside Life: always the same pool, whatever it took.
-    const pool = ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.name !== LIFE), weight = list => list.flatMap(m => m.tiers).filter(t => t.ilvl <= 30).reduce((n, t) => n + t.weight, 0), hit = weight([ordinary(ring, COLD)]);
+    const pool = ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.name !== LIFE), weight = list => list.flatMap(m => m.tiers).filter(t => t.ilvl <= 30).reduce((n, t) => n + t.weight, 0), hit = weight([ordinary(ring, COLD)]);
     // (69,000 since patch 1.0.1; it was 67,500 before the four kinds of damage and Cast Speed came to weigh more and Life Regeneration less.)
     assert.deepEqual([weight(pool), hit], [69000, 3000]); near(plan.expected, 5 + 1 * 69000 / 3000, 'the oil, and 23 Chaos Orbs');
     assert.deepEqual([...plan.tools].sort(), ['Chaos Orb', OIL]); near(plan.expectedCounts['Chaos Orb'], 23); near(plan.expectedCounts[OIL], 1);
@@ -179,7 +179,7 @@ test('telling the tier just below from the other low tiers changes no plan that 
   const R = prng(8484), off = createEngine(); off.MARK_GRADES.upgrading.maxItemLvl = 0; let compared = 0;
   for (let i = 0; i < 40; i++) {
     const dear = createEngine(), none = createEngine(), base = pick(R, Object.values(dear.BASES).filter(b => !b.jewel && dear.weightsKnown(b))), ilvl = pick(R, [20, 28, 35]), market = MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE'])];
-    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0)), a = pick(R, usable), b = pick(R, usable.filter(m => m.type !== a.type)), best = m => m.tiers.findIndex(x => x.ilvl <= ilvl && x.weight > 0);
+    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0)), a = pick(R, usable), b = pick(R, usable.filter(m => m.type !== a.type)), best = m => m.tiers.findIndex(x => x.ilvl <= ilvl && x.weight > 0);
     if (a.groups.some(g => b.groups.includes(g)) || best(a) + 1 >= a.tiers.length) continue;
     const opts = {basePrice: 2, leftovers: R() < 0.7, atLeast: 1}, bought = R() < 0.5, answers = [dear, none, off].map(E => { setPrices(E, {...market, ...(E === dear ? {[E.markToolsFor(base).upgrading]: 1e9} : {})}); const x = Object.values(E.BASES).find(y => y.name === base.name), f = (m, t) => E.flatten(x.mods.find(y => y.id === m.id), t);
       const C = Object.assign(bought ? E.planContext(x, [], [f(a, best(a) + 1)], [f(a, best(a)), f(b, best(b))], ilvl, 'rare', 'finish', opts) : E.planContext(x, [], [], [f(a, best(a)), f(b, best(b))], ilvl, 'normal', 'custom', opts), {league: 'challenge'}); return E.solvePlan(C); });
@@ -215,7 +215,7 @@ test('on random low-level crafts with the mark priced, the solver\'s number agre
     setPrices(E, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS'])], [oil]: pick(R, [0.5, 5, 50]), ...(R() < 0.3 ? {[tools.plain]: pick(R, [2, 20])} : {})});
     const start = R() < 0.6 ? randomStart(E, R, base, ilvl, {}) : null; if (start && start.mods.some(m => m.crafted || m.fractured)) continue;
     // Wanted: a modifier, mostly at the best tier that rolls on this item or the one above it; now and then a second one.
-    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0)), targets = [];
+    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0)), targets = [];
     for (let k = pick(R, [1, 1, 2]); k > 0; k--) { const m = pick(R, usable); if (targets.some(x => x.id === m.id || x.groups.some(g => m.groups.includes(g)))) continue;
       const best = m.tiers.findIndex(x => x.ilvl <= ilvl && x.weight > 0), tier = Math.min(m.tiers.length - 1, Math.max(0, best + pick(R, [-1, 0, 0, 1]))); targets.push(E.flatten(m, tier)); }
     const has = start ? start.mods : [], keep = has.filter(m => targets.every(x => x.id !== m.id && !x.groups.some(g => m.groups.includes(g)))).slice(0, pick(R, [0, 1])), junk = has.filter(m => !keep.includes(m));

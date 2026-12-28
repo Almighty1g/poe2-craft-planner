@@ -37,7 +37,7 @@ const context = (X, base, itemLvl = 82, opts = {}, targets = [], keep = [], junk
 const blood = (base, words) => { const m = base.mods.find(x => x.blood && x.tiers[0].val.includes(words)); if (!m) throw Error(`no Bloodforged modifier with "${words}" on ${base.name}`); return m; };
 // Modifiers of a base that roll and share no group: n prefixes and n suffixes, each at its lowest tier.
 function apart(X, base, n, not = []) {
-  const taken = new Set(not), pick = side => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side).filter(m => {
+  const taken = new Set(not), pick = side => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.type === side).filter(m => {
     if (m.groups.some(g => taken.has(g))) return false; m.groups.forEach(g => taken.add(g)); return true; }).slice(0, n).map(m => X.sMod(m, m.tiers.length - 1));
   return {prefixes: pick('prefix'), suffixes: pick('suffix')};
 }

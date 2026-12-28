@@ -34,7 +34,7 @@ function agreesWithPlan(E, plan, sim) {
 
 function randomCraft(E, R) {
   const bases = Object.values(E.BASES).filter(b => E.weightsKnown(b)), base = pick(R, bases), ilvl = pick(R, [44, 64, 75, 82, 82]), side = base.jewel ? 2 : 3;
-  const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
+  const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers.some(t => t.ilvl <= ilvl)), targets = [];
   for (let tries = 0, want = 1 + Math.floor(R() * 3); tries < 30 && targets.length < want; tries++) {
     const m = pick(R, usable);
     if (targets.some(t => t.id === m.id || (t.groups || []).some(g => (m.groups || []).includes(g))) || targets.filter(t => t.type === m.type).length >= side) continue;

@@ -34,7 +34,7 @@ test('one plan per kind of step: the Abyss and its Mark, a bone, a reveal, a run
   for (const kind of ['omen', 'mark', 'reforge', 'socket', 'desecrate', 'reveal', 'essence_replace', 'essence_upgrade', 'rebuy', 'completed', 'mark', 'unrevealed', 'hidden: maybe yours', 'hidden: not yours', 'unknown', 'fractured', 'crafted', 'rune']) assert.ok(seen[kind] > 0, `${kind}: ${JSON.stringify(seen)}`);
 });
 
-const clash = (a, b) => a.id === b.id || a.groups.some(g => b.groups.includes(g)), usual = base => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(t => t.weight > 0)), worst = m => m.tiers.length - 1;
+const clash = (a, b) => a.id === b.id || a.groups.some(g => b.groups.includes(g)), usual = base => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers.some(t => t.weight > 0)), worst = m => m.tiers.length - 1;
 const FEW = {'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1, 'Orb of Alchemy': 0.5, 'Exalted Orb': 1, 'Chaos Orb': 12, 'Orb of Annulment': 20, 'Omen of Light': 15, 'Omen of Sinistral Necromancy': 9, 'Omen of Dextral Necromancy': 9, 'Omen of the Sovereign': 20, 'Omen of the Liege': 20, 'Omen of the Blackblooded': 20};
 
 test('a reveal that missed: with any desecrated mod of any base on the item the page goes on as the solver does, unless that mod keeps a wanted one off', async t => {
@@ -115,7 +115,7 @@ test('a Reforge of three and more marks is worked out for all of them on the ver
 test('any number of marks, on one side and on both, with a Bloodmark among them: the page\'s chances for the whole Reforge are those of the rules, counted and played out', t => {
   const RITHVA = 'Bloodvial of Rithva', E = priced({'Exalted Orb': 1, 'Chaos Orb': 5, 'Auric Gold': 0.1, 'Eternal Gold': 0.2, 'Incurable Hide': 0.1, 'Raw Bloodstone': 0.1, [RITHVA]: 50}), R = prng(SHIFT + 62);
   const check = (name, baseName, wanted, placing, opts = {}) => {
-    const base = baseNamed(E, baseName), flat = (n, ti) => E.flatten(modNamed(base, n), ti), blood = base.mods.find(m => m.blood && /Storms/.test(m.tiers[0].val)), rolls = x => !x.des && !x.essOnly && !x.blood && x.tiers.some(t => t.weight > 0 && t.ilvl <= 82);
+    const base = baseNamed(E, baseName), flat = (n, ti) => E.flatten(modNamed(base, n), ti), blood = base.mods.find(m => m.blood && /Storms/.test(m.tiers[0].val)), rolls = x => !x.des && !x.essOnly && !x.blood && !x.tree && x.tiers.some(t => t.weight > 0 && t.ilvl <= 82);
     // (wanted: names and tiers; or, with none, the base's first prefix and first suffix that roll, at their lowest tier.)
     const want = wanted ? wanted.map(([n, ti]) => n === 'blood' ? E.flatten(blood, 0) : flat(n, ti)) : ['prefix', 'suffix'].map(side => { const m = base.mods.find(x => x.type === side && rolls(x)); return E.flatten(m, m.tiers.length - 1); });
     const C = craft(E, base, {want, basePrice: 5, leftovers: true, ...opts}), G = E.solverGraph(C, {maxMarks: 7}), M = G.M, reforge = [...G.menu].find(a => a.kind === 'reforge'), taken = new Set(want.flatMap(t => t.groups));
@@ -248,7 +248,7 @@ test('another item level fits where nothing starts or stops in between, and the 
   assert.deepEqual([V.askSameLevel(ring, 81, 82), V.askSameLevel(ring, 82, 81), V.askSameLevel(jewel, 70, 100), V.askSameLevel(jewel, 69, 70)], [false, false, true, false], 'a jewel has only mods of level 1, but Perfect Orbs of Transmutation start at 70');
   let pairs = 0; for (let k = 0; k < 60 && pairs < 8; k++) {
     const base = pick(R, Object.values(E.BASES)), a = 1 + Math.floor(R() * 82), same = Array.from({length: 100}, (_, i) => i + 1).filter(b => b !== a && V.askSameLevel(base, a, b)); if (!same.length) continue;
-    const taken = new Set(), want = []; for (let i = 0; i < 30 && want.length < 2; i++) { const m = pick(R, base.mods.filter(m => !m.essOnly && !m.blood && !/Mark of the Abyssal Lord/.test(m.name) && m.tiers.some(x => x.ilvl <= a))), ti = m.tiers.findIndex(x => x.ilvl <= a); if (m.groups.some(g => taken.has(g)) || m.des && want.some(w => w.des)) continue; m.groups.forEach(g => taken.add(g)); want.push(E.flatten(m, Math.min(m.tiers.length - 1, ti + Math.floor(R() * 2)))); }
+    const taken = new Set(), want = []; for (let i = 0; i < 30 && want.length < 2; i++) { const m = pick(R, base.mods.filter(m => !m.essOnly && !m.blood && !m.tree && !/Mark of the Abyssal Lord/.test(m.name) && m.tiers.some(x => x.ilvl <= a))), ti = m.tiers.findIndex(x => x.ilvl <= a); if (m.groups.some(g => taken.has(g)) || m.des && want.some(w => w.des)) continue; m.groups.forEach(g => taken.add(g)); want.push(E.flatten(m, Math.min(m.tiers.length - 1, ti + Math.floor(R() * 2)))); }
     const solve = level => E.solvePlan(craft(E, base, {want, level, leftovers: true, basePrice: 5, runeSteps: true, ...(want.some(m => m.des) ? {desChance: 0.3} : {})}), {maxStates: 4000}), x = solve(a), y = solve(pick(R, same)); pairs++;
     assert.equal(y.ok, x.ok, `${base.name} ${a}`); if (x.ok) { assert.equal(y.expected, x.expected, `${base.name} ${a}`); assert.deepEqual(plain(y.steps), plain(x.steps), `${base.name} ${a}`); }
   }

@@ -13,7 +13,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   // item state and rules
   'CRAFT_KINDS','flattenBone','boneOrdinary','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
-  'targetReachable','targetRollable','aboveItemLevel','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
+  'targetReachable','targetRollable','treeOnly','aboveItemLevel','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
   // the solver (renderer/craft-solver.js)
   'solveCraft','solvePlan','solverGraph','solverSolve','solverPolicy','solverModel','solverPosition','solverOutcomes','solverKey','solverDone',
   'solverNextAction','solverSimulate','solverBranches','solverDescribe','solverStepText','solverTools','solverPlanKeys',
@@ -139,6 +139,10 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   };
   if (qualityTag != null && !E.CATALYSTS[qualityTag]) throw Error('qualityTag must be one of: ' + Object.keys(E.CATALYSTS).join(', '));
   const asked = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must, bone: t.bone}));
+  // (One that only the Genesis Tree gives can be on the starting item. No step of a plan adds it, a bone neither.)
+  const fromTree = asked.filter(m => m.tree);
+  if (fromTree.length) return {ok: false, reason: 'target-cannot-roll', targets: fromTree.map(t => ({id: t.id, name: t.name, tier: t.tierLabel, needsItemLevel: t.ilvl})),
+    message: fromTree.map(t => `${t.name} (${t.tierLabel}) only comes from the Genesis Tree: no currency adds it. It can be kept on a starting item that has it.`).join(' ')};
   // Bloodforged modifiers that are asked for are one target: an item gets one of them, and any will do (E.bloodTarget).
   const vialOnes = asked.filter(m => m.blood), others_ = asked.filter(m => !m.blood), mods = vialOnes.length ? others_.concat([E.bloodTarget(base, vialOnes, others_)]) : asked;
   if (start != null && (typeof start !== 'object' || Array.isArray(start))) throw Error('start must be an object');

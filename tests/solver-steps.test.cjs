@@ -502,7 +502,7 @@ test('the solver offers a bone exactly when the rules allow it and it can give t
     const base = pick(R, bases), ilvl = pick(R, [35, 50, 64, 82, 82]), pool = base.mods.filter(m => m.des && m.tiers.some(t => t.ilvl <= ilvl));
     if (!pool.length) continue;
     const raw = pick(R, pool), wanted = E.flatten(raw, pick(R, raw.tiers.map((t, i) => i).filter(i => raw.tiers[i].ilvl <= ilvl)));
-    const ordinary = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(t => t.ilvl <= ilvl) && !(m.groups || []).some(g => (raw.groups || []).includes(g)));
+    const ordinary = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers.some(t => t.ilvl <= ilvl) && !(m.groups || []).some(g => (raw.groups || []).includes(g)));
     const target = E.flatten(pick(R, ordinary), 0), chance = pick(R, [0.1, 0.5, 1]);
     const C = Object.assign(E.planContext(base, [], [], [target, wanted], ilvl, 'normal', 'custom', {desChance: chance, basePrice: R() < 0.5 ? 5 : null}), {league: 'challenge'});
     const M = E.solverModel(C), menu = E.craftMenu(C), D = M.des, level = raw.tiers[wanted.tierIdx].ilvl;
@@ -574,7 +574,7 @@ test('before the reveal every step is the rules\' own; the reveal waits where th
   const z = (7 + 0.4 * 14) / 0.6, one = 2 + 0.5 * (6 + 14 + z) + 0.5 * (6 + 0.4 * (14 + z)); near(y.plan.expected, 2 + 6 + 14 + one); const full = onFullItems(y.E, y.C, y.plan); assert.deepEqual(full.endless, []); near(full.cost, y.plan.expected, 'on full items', 1e-6); assert.ok(y.sparing() > 1.01 * y.plan.expected, `${y.sparing()} ex when the reveal comes at once and the wanted modifier is spared`);
   // Where nothing is gained by waiting the plan reveals at once and says nothing of the kind: a ring, and a quiver on which another order
   // costs exactly the same. (On the quiver the bone can also give a prefix, which cannot be the wanted one and is not revealed.)
-  const F = engineFor('LIVE_LIKE'), quiver = Object.values(F.BASES).find(b => b.name === 'Quiver'), pick = (text, tier) => quiver.mods.filter(m => !m.essOnly && !m.blood && m.tiers[tier]).map(m => F.flatten(m, tier)).find(m => m.name === text);
+  const F = engineFor('LIVE_LIKE'), quiver = Object.values(F.BASES).find(b => b.name === 'Quiver'), pick = (text, tier) => quiver.mods.filter(m => !m.essOnly && !m.blood && !m.tree && m.tiers[tier]).map(m => F.flatten(m, tier)).find(m => m.name === text);
   const wanted = [pick('Bow Attacks have +25–40% Surpassing chance to fire an additional Projectile', 1), pick('Adds 1–2 to 41–47 Lightning damage to Attacks', 1), F.flatten(quiver.mods.find(m => m.des && m.name === '#% increased Mana Cost Efficiency'), 0)]; assert.ok(wanted.every(Boolean));
   for (const usual of [desRing(F, {desChance: 0.4, basePrice: 5}).C, Object.assign(F.planContext(quiver, [], [], wanted, 82, 'normal', 'custom', {desChance: 0.6, basePrice: 1, leftovers: false}), {league: 'challenge'})]) { const p = F.solvePlan(usual); assert.equal(p.ok, true, p.reason); const early = [...p.steps].filter(s => (s.unconfirmed || []).includes('before_reveal')); assert.ok(early.every(s => s.position.unrevealedSide === 'prefix' && !s.position.unrevealedWanted)); assert.equal(p.caveats.some(c => /before it reveals/.test(c)), early.length > 0); assert.equal(early.length > 0, usual.base === quiver); assert.ok([...p.steps].some(s => s.kind === 'reveal')); }
 });

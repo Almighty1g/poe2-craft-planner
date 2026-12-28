@@ -27,12 +27,6 @@ function judge(E, plan) {
   // glossary lets no mark onto an item with a fractured modifier.)
   const bloodless = x => !!M.blood && M.blood.needed && !on(M.T[M.blood.i], x) && !x.mods.some(m => m.mark === 'blood') && x.mods.some(m => m.fractured && !m.mark);
   const lost = x => M.T.some(t => t.lost && !on(t, x)) || bloodless(x) || x.mods.some(m => m.fractured && !m.mark && !wanted(m) && (!C.leftovers || m.crafted || m.des || M.mustGo.has(m.id) || keptOff(m, x, true).length > 0));
-  // Some modifiers are in the planner's list twice, as one that rolls and as one that an essence gives. In the game they are the same, so an
-  // item that has the other entry has what was asked for: where the plan knows such an item, that is what it has to go by.
-  const raw = m => C.base.mods.find(x => x.id === m.id && x.type === m.type), twin = m => {
-    if (m.des || m.mark || m.unrevealed || m.unknown || M.T.some(t => t.id === m.id && t.side === m.type)) return m; const {val} = raw(m).tiers[m.ti];
-    for (const t of M.T) if (!t.des && t.side === m.type) { const at = raw(t.flat).tiers.findIndex(x => x.val === val); if (at >= 0) return E.sMod(raw(t.flat), at, {crafted: !!m.crafted, fractured: !!m.fractured}); } return m;
-  };
   // An item with quality on it that is not finished with it: the plan goes by the item without the quality, and says that it was not counted.
   const bare = x => { const {quality, ...rest} = x; return rest; };
   function due(item, real, bone) {
@@ -40,7 +34,6 @@ function judge(E, plan) {
     return dueOf(item, real, bone);
   }
   function dueOf(item, real, bone) {
-    if (item.mods.some(m => twin(m) !== m)) { const as = x => ({...x, mods: x.mods.map(twin)}), mine = as(item), d = plain(mine, real === item ? mine : as(real), bone); if (d.done || d.action) return d; }
     return plain(item, real, bone);
   }
   function plain(item, real, bone) {

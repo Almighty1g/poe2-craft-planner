@@ -358,7 +358,8 @@ function renderMods(){
   shown("#runerow",canSocketAugment(b)); shown("#hasrunerow",canSocketAugment(b)&&mode==="finish");   // only bases that can hold a rune
   showKinds();                                                                                       // only bases that come in kinds of their own
   shown("#esslevelrow",b.mods.some(m=>(m.ess||[]).some(e=>!e.alt&&(m.tiers[e.ti]||{}).ilvl>1)));      // not on jewels: every item level takes a Liquid Emotion
-  const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
+  // (A mod that only the Genesis Tree gives can be on an item, and no plan can add it: it is in the list of the Finish tab alone.)
+  const listed=b.mods.filter(m=>!m.tree||mode==="finish"), pre=listed.filter(m=>m.type==="prefix"), suf=listed.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
   const mustBox=m=>m.des?"":`<label class="mustlab"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="must"> must have</label>`;
   // An ordinary mod as a desecrated one, from a bone (craft-engine.js, flattenBone): on bases that take bones. On the Finish tab the box
@@ -366,10 +367,11 @@ function renderMods(){
   // (A Bloodforged mod comes from its vial alone: no bone gives it.)
   const bones=b.mods.some(m=>m.des), boneBox=(m,words,title)=>!bones||m.des||m.essOnly||m.blood?"":`<label${finish?"":' class="bonelab"'} title="${title}"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="desecrated"> ${words}</label>`;
   const row=m=>{
-    const sc=(m.name+" "+m.tags.join(" ")+(m.essOnly?" "+essenceSources(m):"")+(m.des?" desecrated "+(m.faction||""):"")+(m.blood?" bloodforged bloodmark "+m.blood.join(" "):"")).toLowerCase();
+    const sc=(m.name+" "+m.tags.join(" ")+(m.essOnly?" "+essenceSources(m):"")+(m.des?" desecrated "+(m.faction||""):"")+(m.blood?" bloodforged bloodmark "+m.blood.join(" "):"")+(m.tree?" genesis tree":"")).toLowerCase();
     // (A Bloodforged mod: it never rolls. The Reforge turns a Bloodmark into one of its vial's mods, and the plan needs a price for the vial.)
     const pills=`${m.essOnly?`<span class="pill" title="It never rolls. It only comes from: ${escapeHTML(essenceSources(m))}">only from ${escapeHTML(essenceSources(m))}</span>`:(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}${
-      m.blood?`<span class="pill" title="A Bloodforged mod. It never rolls: ${escapeHTML(m.blood.join(" or "))} puts a Bloodmark on a suffix, and the Reforge turns that into one of the vial's mods. Pick every one you'd be happy with: an item gets one. No price list has the vials, so type what yours costs under My prices.">🩸 only from ${escapeHTML(m.blood.join(" or "))}</span>`:""}`;
+      m.blood?`<span class="pill" title="A Bloodforged mod. It never rolls: ${escapeHTML(m.blood.join(" or "))} puts a Bloodmark on a suffix, and the Reforge turns that into one of the vial's mods. Pick every one you'd be happy with: an item gets one. No price list has the vials, so type what yours costs under My prices.">🩸 only from ${escapeHTML(m.blood.join(" or "))}</span>`:""}${
+      m.tree?`<span class="pill" title="Only an item made at the Genesis Tree has this mod. No orb, essence or bone adds it. If your item loses it, it is gone for good.">🌳 only from the Genesis Tree</span>`:""}`;
     const dattr=`data-search="${sc}" data-id="${m.id}" data-groups="${(m.groups||[]).join(" ")}"${m.blood?' data-blood="1"':""}`;
     if(finish){
       return `<div class="mod${m.des?" desmod":""}" ${dattr}><div class="modbody">
@@ -379,8 +381,8 @@ function renderMods(){
             <option value="none">— not on item</option>
             <option value="keep">✓ have it · keep</option>
             <option value="junk">✕ have it · remove</option>
-            <option value="up">⬆ have it · want it better</option>
-            <option value="add">＋ want to add</option>
+            ${m.tree?"":`<option value="up">⬆ have it · want it better</option>
+            <option value="add">＋ want to add</option>`}
           </select>${tierSelHtml(m,"actual tier for existing mods, minimum accepted tier for targets")}
           <label class="uplab">I want <select class="uptier" data-id="${m.id}" title="the lowest tier you'll accept">${m.tiers.map((t,i)=>`<option value="${i}">${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select></label>
           ${valLab(m,b)}
@@ -535,8 +537,8 @@ function showValueHints(){
   }
 }
 // The one tier of a modifier that a line (or a number) can be, -1 when that is open.
-function bestTierFor(m,value){
-  const entry=typeof value==="number"?null:readLine(value), found=entry?readMatches({mods:[m]},entry,entry.told):[], tiers=entry?found.length?found[0].tiers:[]:m.tiers.map((t,i)=>i).filter(i=>{ const [r,...more]=readVal(m.tiers[i].val).nums; return r&&!more.length&&value>=r.lo&&value<=r.hi; });
+function bestTierFor(m,value,quality){      // (quality: the pasted item's, readShown)
+  const entry=typeof value==="number"?null:readLine(value), found=entry?readMatches({mods:[m]},entry,entry.told,quality):[], tiers=entry?found.length?found[0].tiers:[]:m.tiers.map((t,i)=>i).filter(i=>{ const [r,...more]=readVal(m.tiers[i].val).nums; return r&&!more.length&&value>=r.lo&&value<=r.hi; });
   return tiers.length===1?tiers[0]:-1;
 }
 // "Must have" matters only when fewer than all of the picks are needed.
@@ -562,6 +564,7 @@ function goalProblem(ctx,fits){
     if(fits&&!fits(ctx)) return "A value you typed needs a tier above this item's level. Raise the item level, or type a lower value.";
   }
   const never=ctx.targets.find(t=>!t.isKeeper&&t.minValue==null&&!targetReachable(ctx,t));
+  if(never&&treeOnly(ctx.base,never)) return `“${never.name}” only comes from the Genesis Tree. No plan can add it. Drop it.`;
   if(never) return isAbyssMark(never)?"The Mark of the Abyssal Lord is only a step on the way to a desecrated mod. Pick the 🦴 mod you want instead."
     :`The only essence that gives “${never.name}” adds one of several mods at random, and the planner can't plan with that. Drop it.`;
   const judged=C=>solverGoalContext(C,{guessed:true});
@@ -666,10 +669,11 @@ function renderImportReview(){
   if(!importMeta.source && !importIssues.length && !importOthers.length){el.innerHTML="";el.style.display="none";return;}
   const b=BASES[baseSel.value], pending=importIssues.filter(x=>!x.resolution), tiers=unresolvedTierIds();
   // What was read of the item, mod by mod, with what the game's text says of each: so the player sees that it was understood.
-  const said=r=>[r.side||"",r.tier?"T"+r.tier:"",r.fractured?"Fractured":"",r.crafted?"Crafted":"",r.desecrated?"Desecrated":"",r.increased?`${r.increased}% larger by the item's quality`:""].filter(Boolean).join(" · ");
+  const said=r=>[r.side||"",r.tier?"T"+r.tier:"",r.fractured?"Fractured":"",r.crafted?"Crafted":"",r.desecrated?"Desecrated":"",r.increased?`${r.increased}% larger by the item's quality${r.roll?`; without it: ${r.roll}`:""}`:""].filter(Boolean).join(" · ");
   const readRows=importRead.map(r=>`<li>${r.unknown?"•":r.kind?"!":"✓"} ${inputEscape(r.line.replace(/(\d)\([^)]*\)/g,"$1"))}${said(r)?` <span class="legend">(${inputEscape(said(r))})</span>`:""}${
     r.kind==="unrevealed"?" — not revealed yet: reveal it at the Well of Souls first, which costs nothing":r.kind==="mark"?` — a ${/^Bloodmark/i.test(r.line)?"Bloodmark":"Forgemark"}: reforge the item first`:
     r.unknown?` — the planner doesn't know this mod. It stays on your item as it is${r.fractured?"":", and it can be removed like any other mod"}.`:
+    r.tree?" — only the Genesis Tree gives this mod, so it can't be asked for on a new item":
     r.old?` — these are the numbers from before patch 1.0.1. A Divine Orb brings the new ones: ${inputEscape(r.now)}.`:
     r.other?` — <b>the game shows other numbers than the planner has</b>${r.now?` (${inputEscape(r.now)})`:""}. The planner's data may be older than the game.`:""}</li>`).join("");
   // A fractured mod never leaves the item. One that the planner doesn't know is no pick of the player's, so it is an extra mod: the plan allows for it.
@@ -700,7 +704,7 @@ function resolveImportIssue(key,choice){
     const m=BASES[baseSel.value].mods.find(x=>x.id===choice);
     if(!m || (issue.candidates.length&&!issue.candidates.includes(choice))) return false;
     if(rowIsSelected(choice)){warn.textContent="That modifier is already selected. Resolve this line separately or explicitly skip it.";return false;}
-    selectImportedMod(m,bestTierFor(m,issue.line),issue.flags);
+    selectImportedMod(m,bestTierFor(m,issue.line,importMeta.quality),issue.flags);
   }
   issue.resolution=choice;
   updateConflicts(); renderImportReview(); warn.textContent="";
@@ -712,7 +716,7 @@ function importItemText(text){
   resetImportedState();
   importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,...(item.unmodifiable?{unmodifiable:true}:{}),
     // (unrevealed, marks: an Unrevealed Desecrated mod or a Forgemark on the item. Nobody can say what it will be, so the item is not planned from before it is.)
-    unrevealed:item.mods.filter(m=>m.unrevealed).length,marks:item.mods.filter(m=>m.mark).length,quality:item.quality||null};
+    unrevealed:item.mods.filter(m=>m.unrevealed).length,marks:item.mods.filter(m=>m.mark).length,quality:readShown(b,item)||null};
   if(il!=null) $("#ilvl").value=String(il); else if(mode==="finish") $("#ilvl").value="";
   if(mode==="finish") $("#rarity").value=["magic","rare"].includes(rarity)?rarity:"unknown";
   modcols.querySelectorAll('input[type=checkbox]').forEach(cb=>{cb.checked=false;});
@@ -721,7 +725,7 @@ function importItemText(text){
   modcols.querySelectorAll('input.minval').forEach(el=>{el.value="";}); showValueHints();
   let matched=0; const ambiguous=[],noTier=[];
   for(const entry of item.mods){
-    const line=entry.text, flags=Object.fromEntries(["crafted","fractured","desecrated"].filter(k=>entry[k]).map(k=>[k,true])), found=entry.unrevealed||entry.mark?[]:readMatches(b,entry,item.told);
+    const line=entry.text, flags=Object.fromEntries(["crafted","fractured","desecrated"].filter(k=>entry[k]).map(k=>[k,true])), found=entry.unrevealed||entry.mark?[]:readMatches(b,entry,item.told,importMeta.quality);
     const read=Object.assign({line,side:entry.side,tier:entry.tier,increased:entry.increased||0},flags);
     if(entry.unrevealed||entry.mark){ importRead.push(Object.assign(read,{kind:entry.unrevealed?"unrevealed":"mark"})); continue; }
     // A line that is in no list of this base, with the side that the game's text names: a mod that the planner doesn't know. It stays on
@@ -735,6 +739,9 @@ function importItemText(text){
     // The numbers in the text against the planner's own: those from before a patch (a Divine Orb brings the new ones), or others
     // altogether (the planner's data may then be older than the game). Said in the review box, not passed over.
     if(found[0].old && ti>=0) Object.assign(read,{old:true,now:m.tiers[ti].val}); else if(item.told && !found[0].exact) Object.assign(read,{other:true},ti>=0?{now:`${m.tiers[ti].t}: ${m.tiers[ti].val}`}:{});
+    // (A listing shows the numbers with the quality in them: what the mod rolled without it is said too.)
+    if(found[0].rolls) Object.assign(read,{increased:importMeta.quality.pct,roll:found[0].rolls.join(" to ")});
+    if(m.tree && mode!=="finish"){ importRead.push(Object.assign(read,{tree:true})); continue; }
     if(ti<0) noTier.push(line);
     if(mode==="perfect" && ti<0){
       importIssues.push({key:importIssues.length,line,flags,side:entry.side||null,candidates:[m.id],resolution:null}); continue;
@@ -1012,11 +1019,11 @@ function applyCraft(c){
   importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
     rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true,...(meta.unmodifiable===true?{unmodifiable:true}:{}),
     unrevealed:Number.isInteger(meta.unrevealed)?meta.unrevealed:0,marks:Number.isInteger(meta.marks)?meta.marks:0,
-    quality:meta.quality&&typeof meta.quality.tag==="string"&&Number.isInteger(meta.quality.pct)?{tag:meta.quality.tag,pct:meta.quality.pct,name:String(meta.quality.name||meta.quality.tag).replace(/[^A-Za-z ]/g,"")}:null};
+    quality:meta.quality&&typeof meta.quality.tag==="string"&&Number.isInteger(meta.quality.pct)?{tag:meta.quality.tag,pct:meta.quality.pct,name:String(meta.quality.name||meta.quality.tag).replace(/[^A-Za-z ]/g,""),...(["with","without","either"].includes(meta.quality.how)?{how:meta.quality.how}:{})}:null};
   const side=x=>x==="prefix"||x==="suffix", line=x=>String(x||"a mod that the planner doesn't know").slice(0,300);
   importOthers=nextMode==="finish"&&Array.isArray(stored.others)?stored.others.filter(o=>o&&side(o.type)).slice(0,8).map(o=>({line:line(o.line),type:o.type,fractured:o.fractured===true,crafted:o.crafted===true,des:o.des===true})):[];
   importRead=(Array.isArray(stored.read)?stored.read:[]).filter(r=>r&&typeof r.line==="string").slice(0,16).map(r=>({line:line(r.line),side:side(r.side)?r.side:null,tier:Number.isInteger(r.tier)?r.tier:null,increased:Number.isInteger(r.increased)?r.increased:0,
-    fractured:r.fractured===true,crafted:r.crafted===true,desecrated:r.desecrated===true,unknown:r.unknown===true,...(r.kind==="unrevealed"||r.kind==="mark"?{kind:r.kind}:{}),
+    fractured:r.fractured===true,crafted:r.crafted===true,desecrated:r.desecrated===true,unknown:r.unknown===true,...(r.tree===true?{tree:true}:{}),...(/^\d+( to \d+)*$/.test(r.roll)?{roll:r.roll}:{}),...(r.kind==="unrevealed"||r.kind==="mark"?{kind:r.kind}:{}),
     ...(r.old===true?{old:true}:r.other===true?{other:true}:{}),...(typeof r.now==="string"?{now:line(r.now)}:{})}));
   const b=BASES[c.base], known=id=>b.mods.some(m=>m.id===id);
   importIssues=(Array.isArray(stored.issues)?stored.issues:[]).map((issue,key)=>({key,line:String(issue.line||"Unresolved saved line"),
@@ -1026,7 +1033,7 @@ function applyCraft(c){
   const seen=new Set();
   c.picks.forEach(p=>{
     const m=b.mods.find(m=>m.id===p.id);
-    if(!m||seen.has(p.id)||nextMode==="finish"&&!["keep","junk","add","up"].includes(p.role)){
+    if(!m||seen.has(p.id)||nextMode==="finish"&&!["keep","junk",...(m.tree?[]:["add","up"])].includes(p.role)||m.tree&&nextMode!=="finish"){
       importIssues.push({key:importIssues.length,line:`Saved modifier ${String(p.id)} needs review.`,candidates:m?[m.id]:[],flags:{},resolution:null});return;
     }
     seen.add(p.id);

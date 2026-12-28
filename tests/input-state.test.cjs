@@ -290,6 +290,30 @@ test('a ring like the owner\'s with a suffix that the planner does not know, pas
   assert.equal(w.context.mode, 'custom'); assert.equal(w.row('5043').pick.checked, true); assert.match(w.element('#importreview').innerHTML, /• Enemies in your Mists have -23% to all Umbral Resistances/);
 });
 
+// Two real rings from the Genesis Tree, by the numbers on their trade listings (read by eye), which have the 60% quality in them.
+const TREE_RINGS = [['Minions deal 49% increased Damage', 'Minions have 16% increased Attack and Cast Speed', 'Minions have 70% increased Critical Hit Chance', 'Minions have 51% increased Critical Damage Bonus', "Minions deal 40% increased Damage if you've Hit Recently"],
+  ['Minions have 70% increased Critical Hit Chance (fractured)', 'Minions deal 35% increased Damage', 'Minions have 6% increased Attack and Cast Speed', 'Minions have 32% increased Critical Damage Bonus', "Minions deal 36% increased Damage if you've Hit Recently"]]
+  .map((lines, k) => ['Item Class: Rings', 'Rarity: Rare', 'Dread Loop', 'Breach Ring', '--------', 'Quality (Minion Modifiers): +60%', '--------', `Item Level: ${82 - k}`, '--------', ...lines].join('\n'));
+test('rings from the Genesis Tree, pasted: every mod is known and kept, with its roll without the quality; none of them can be asked for', () => {
+  const tree = Object.fromEntries(engine.BASES['2'] ? Object.values(engine.BASES).find(b => b.name === 'Ring').mods.filter(m => m.tree).map(m => [m.id.slice(5), m]) : []), id = k => 'tree_Minion' + k;
+  const h = loadUI(), review = () => h.element('#importreview').innerHTML, row = k => [h.row(id(k)).role.value, h.row(id(k)).tier.value, h.row(id(k)).fractured.checked];
+  h.paste(TREE_RINGS[0], 'Ring', 'custom'); assert.equal(h.context.mode, 'finish'); assert.equal(h.UI.state().importIssues.length + h.UI.state().importOthers.length, 0); assert.match(h.element('#pastemsg').textContent, /^Matched 5 modifier\(s\) as existing keepers\. Review the item/);
+  assert.deepEqual(['Damage', 'AttackSpeedAndCastSpeed', 'CriticalStrikeChanceRing', 'CriticalStrikeMultiplierRing'].map(row), [['keep', '0', false], ['keep', '0', false], ['keep', '1', false], ['keep', '0', false]]); assert.equal(h.row('5845').role.value, 'keep');
+  for (const [line, roll] of [['Minions have 70% increased Critical Hit Chance', 44], ['Minions deal 49% increased Damage', 31], ['Minions have 51% increased Critical Damage Bonus', 32]]) assert.ok(review().includes(`✓ ${line} <span class="legend">(60% larger by the item&#39;s quality; without it: ${roll})</span>`), review());
+  h.paste(TREE_RINGS[1], 'Ring', 'custom'); assert.equal(h.UI.state().importIssues.length, 0);
+  assert.deepEqual(['Damage', 'AttackSpeedAndCastSpeed', 'CriticalStrikeChanceRing', 'CriticalStrikeMultiplierRing'].map(row), [['keep', '2', false], ['keep', '3', false], ['keep', '1', true], ['keep', '3', false]]);
+  // The open prefix (the listing's blank row left out): Life is asked for, and the plan starts from all five mods. Saved and loaded, it is the same item.
+  const life = Object.values(engine.BASES).find(b => b.name === 'Ring').mods.find(m => m.name === '+# to maximum Life').id; h.tag(life, 'add', 5); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].start.mods.length, 5); const before = review(); h.shareReload(); assert.equal(h.calls.length, 2); assert.deepEqual(JSON.parse(JSON.stringify(h.calls[1].start)), JSON.parse(JSON.stringify(h.calls[0].start))); assert.ok(review().includes('without it: 4)')); assert.equal(review(), before.replace(/<p>Your item is already made.*?<\/p>/, ""));
+  // A saved craft that asks for one, made by hand: it is held back, not planned.
+  const code = JSON.parse(JSON.stringify(h.UI.captureCraft())); code.picks = code.picks.map(p => p.id === id('Damage') ? {...p, role: 'add'} : p); h.UI.applyCraft(code); assert.equal(h.UI.state().importIssues.length, 1); h.generate(); assert.equal(h.calls.length, 2);
+  // As a wish list for a new item: shown, and said why it can't be asked for.
+  const w = loadUI(); w.context.mode = 'custom'; vm.runInContext('importAsWish=true', w.context); w.paste(TREE_RINGS[0], 'Ring'); assert.equal(w.context.mode, 'custom'); assert.ok(Object.values(tree).every(m => !w.row(m.id).pick.checked)); assert.equal(w.row('5845').pick.checked, true);
+  assert.equal(w.element('#importreview').innerHTML.split("only the Genesis Tree gives this mod, so it can't be asked for on a new item").length, 5);
+  // The list: they are on the Finish tab alone, without "want to add" and "want it better".
+  assert.match(html, /const listed=b\.mods\.filter\(m=>!m\.tree\|\|mode==="finish"\)/); assert.match(html, /\$\{m\.tree\?"":`<option value="up">/);
+});
+
 for (const status of ['Corrupted', 'Sanctified', 'Mirrored']) {
   test(`${status} status survives sharing and blocks finishing`, () => {
     const h = loadUI();
@@ -371,7 +395,7 @@ test('a fourth suffix goes through where a rune fits, and the options say what t
   h.price({"Serle's Triumph": 170, "Artificer's Orb": 1});
   h.generate(); assert.equal(last().extraSuffix, true); h.element('#anyrune').checked = true; h.generate(); assert.equal(last().runes, true);
   h.element('#anyrune').checked = false; pick(h, GLOVES, four.slice(0, 3)); h.generate(); assert.deepEqual([last().extraSuffix, last().runes], [false, null]);
-  const fifth = engine.BASES[GLOVES].mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly && !m.blood && !four.includes(m.name)).name, before = h.calls.length;
+  const fifth = engine.BASES[GLOVES].mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly && !m.blood && !m.tree && !four.includes(m.name)).name, before = h.calls.length;
   pick(h, GLOVES, [...four, fifth]); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 4 suffixes, and the 4th needs Serle's Triumph/);
   // A ring takes no rune, and is not told of one either.
   pick(h, '1', ['+#% to Fire Resistance', '+#% to Cold Resistance', '+#% to Lightning Resistance', '+#% to Chaos Resistance']); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 3 suffixes\. Or keep/);
@@ -400,7 +424,7 @@ test('planning from a pasted item: the Finish tab holds it, with the goal of the
   assert.match(h.element('#importreview').innerHTML, /This is the item you pasted, with the goal of your last plan\. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate\. \(One set to “remove” has to go, even though extra mods may stay\. That can cost more\.\)</); assert.equal(h.calls.length, 0, 'the plan is only made when the player asks for it');
   h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1); assert.deepEqual([...h.calls[0].start.mods].map(m => m.id).sort(), [life, cold, dex, mana].sort());
   // Another base: what cannot be on it is said.
-  const amulet = '2', g = loadUI(), own = byName(amulet, '+# to maximum Life'), only = engine.BASES[RING].mods.find(m => !m.des && !m.essOnly && !m.blood && !engine.BASES[amulet].mods.some(x => x.id === m.id)); assert.ok(only);
+  const amulet = '2', g = loadUI(), own = byName(amulet, '+# to maximum Life'), only = engine.BASES[RING].mods.find(m => !m.des && !m.essOnly && !m.blood && !m.tree && !engine.BASES[amulet].mods.some(x => x.id === m.id)); assert.ok(only);
   g.UI.planned({version: 2, base: RING, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 2}, {id: only.id, ti: 0}]}); g.UI.askFinish(item(amulet, 82, [own, 2])); assert.equal(g.element('#base').value, amulet); assert.equal(g.row(own).role.value, 'keep'); assert.match(g.element('#importreview').innerHTML, /then press Generate\. \(1 of your mods can't be on this base\.\)</);
   // A wand of an unknown name can be of six kinds: the one that is filled in is not made out to be right.
   const w = loadUI(), WAND = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Fire Wand'); w.UI.planned({version: 2, base: WAND, mode: 'custom', ilvl: 82, picks: []}); w.UI.askFinish(item(WAND, 82, [byName(WAND, '+# to maximum Mana'), 2]).replace('Volatile Wand', 'Unheard-of Wand')); assert.match(w.element('#importreview').innerHTML, /<b>Check the base above:<\/b> the planner doesn't know the name of yours\./);
@@ -420,7 +444,7 @@ test('saved crafts keep the new settings, and older ones load: a rune is used wh
 
 test('a mod that rolls and that an essence gives stood twice in the list once: a craft saved with the essence\'s entry opens and means the same, and a pasted item has one mod', () => {
   // On a wand Perfect Essence of Sorcery gives the +2 to Level of all Spell Skills that also rolls, as T2.
-  const WAND = '18', was = '5707', now = '7094', base = engine.BASES[WAND], own = base.mods.find(m => m.id === now), at = (type, n) => base.mods.filter(m => m.type === type && !m.des && !m.essOnly && !m.blood && !m.groups.some(g => own.groups.includes(g))).slice(0, n).map(m => m.id);
+  const WAND = '18', was = '5707', now = '7094', base = engine.BASES[WAND], own = base.mods.find(m => m.id === now), at = (type, n) => base.mods.filter(m => m.type === type && !m.des && !m.essOnly && !m.blood && !m.tree && !m.groups.some(g => own.groups.includes(g))).slice(0, n).map(m => m.id);
   assert.equal(base.mods.some(m => m.id === was), false); assert.deepEqual([own.type, own.tiers[1].val], ['prefix', '+2 to Level of all Spell Skills']);
   const h = loadUI(), saved = (mode, picks) => ({version: 2, base: WAND, mode, ilvl: 82, rarity: 'rare', picks: picks.map(p => typeof p === 'string' ? {id: p, ti: 0} : p)}), goal = () => { const c = h.calls.at(-1); return [...c.targets].map(t => [t.id, t.tierIdx, !!t.isKeeper]).sort(); };
   h.UI.applyCraft(saved('custom', [was, ...at('suffix', 3)])); assert.equal(h.UI.state().importIssues.length, 0); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.deepEqual(goal(), [[now, 1, false], ...at('suffix', 3).map(id => [id, 0, false])].sort());
@@ -707,7 +731,7 @@ test('a value that is typed wrongly never makes a plan: the page says what to ty
     ['', 'Type a whole number above 0.', 'T2 or better, or a worse tier with catalysts.', 'No tier has that alone: only catalysts can get there.', 'T8 or better.', `${engine.wantValue(engine.BASES[BELT].mods.find(m => m.name === LIFE && !m.des), 96).tierLabel} or better.`, 'No tier starts that high.']);
   // Only mods with one whole number per tier have the field.
   const all = Object.values(engine.BASES).flatMap(b => b.mods); assert.ok(all.filter(engine.valueAskable).length > 1500);
-  for (const m of all) if (engine.valueAskable(m)) { const f = m.tiers.map((t, k) => engine.tierFloor(m, k)); assert.ok(!m.des && !m.blood && f.every((x, k) => Number.isInteger(x) && x > 0 && (!k || x <= f[k - 1])), m.name); }
+  for (const m of all) if (engine.valueAskable(m)) { const f = m.tiers.map((t, k) => engine.tierFloor(m, k)); assert.ok(!m.des && !m.blood && !m.tree && f.every((x, k) => Number.isInteger(x) && x > 0 && (!k || x <= f[k - 1])), m.name); }
   assert.equal(engine.valueAskable(all.find(m => m.name === '# Life Regeneration per second' && !m.des)), false); assert.equal(engine.valueAskable(all.find(m => m.des)), false);
 });
 

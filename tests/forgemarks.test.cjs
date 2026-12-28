@@ -30,7 +30,7 @@ const context = (base, itemLvl = 82, opts = {}) => Object.assign(E.planContext(b
 const item = (rarity, mods = [], flags = {}) => ({rarity, mods, corrupted: false, sanctified: false, mirrored: false, ...flags});
 // Modifiers of a base that share no group: n prefixes and n suffixes, each at its lowest tier.
 function apart(base, n) {
-  const taken = new Set(), pick = side => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side).filter(m => {
+  const taken = new Set(), pick = side => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.type === side).filter(m => {
     if (m.groups.some(g => taken.has(g))) return false; m.groups.forEach(g => taken.add(g)); return true; }).slice(0, n).map(m => E.sMod(m, m.tiers.length - 1));
   return {prefixes: pick('prefix'), suffixes: pick('suffix')};
 }
@@ -245,7 +245,7 @@ test('the search\'s summary of a mark and of the Reforge agrees with the rule fu
   assert.deepEqual([...new Set(marks.map(a => a.tool))].sort(), ['Auric Gold', 'Eternal Gold']);
   assert.ok(marks.every(a => a.cls && a.what) && reforge);
   const sm = (name, tier, extra) => P.sMod(ring.mods.find(m => m.name === name && !m.des), tier, extra);
-  const other = side => ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side && ![LIFE, FIRE, COLD].includes(m.name)).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 2).map(m => P.sMod(m, m.tiers.length - 1));
+  const other = side => ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.type === side && ![LIFE, FIRE, COLD].includes(m.name)).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 2).map(m => P.sMod(m, m.tiers.length - 1));
   const [op1] = other('prefix'), [os1] = other('suffix'), life = sm(LIFE, 2), fire = sm(FIRE, 2), cold = sm(COLD, 6), lowFire = sm(FIRE, 7);
   const rare = mods => ({rarity: 'rare', mods});
   // Every mark step on rings with and without modifiers of each class.
@@ -437,7 +437,7 @@ test('on random crafts with the Forgemark currencies priced, the solver\'s numbe
     const tools = Object.values(P.context.markToolsFor(base)), price = Object.fromEntries(tools.map(n => [n, pick(R, [3, 15, 60])]));
     setPrices(P, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS'])], ...price});
     const start = randomStart(P, R, base, ilvl, {}); if (!start || start.rarity !== 'rare' || start.mods.some(m => m.crafted || m.fractured)) continue;
-    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(x => x.ilvl <= ilvl) && !start.mods.some(x => x.id === m.id || (x.groups || []).some(g => m.groups.includes(g))));
+    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers.some(x => x.ilvl <= ilvl) && !start.mods.some(x => x.id === m.id || (x.groups || []).some(g => m.groups.includes(g))));
     const targets = [];
     for (let k = pick(R, [0, 1, 1, 2]); k > 0 && usable.length; k--) {
       const m = pick(R, usable), tiers = m.tiers.map((x, i) => i).filter(i => m.tiers[i].ilvl <= ilvl);

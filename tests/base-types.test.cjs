@@ -16,7 +16,7 @@ const checker = require('./checker/rules.cjs'), bridge = require('./checker/brid
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003, plain = x => JSON.parse(JSON.stringify(x));
 const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE});
 const named = (X, name) => Object.values(X.BASES).find(b => b.name === name), RING = named(E, 'Ring'), AMULET = named(E, 'Amulet');
-const mod = (base, name, side) => base.mods.find(m => m.name === name && !m.des && !m.essOnly && !m.blood && (!side || m.type === side));
+const mod = (base, name, side) => base.mods.find(m => m.name === name && !m.des && !m.essOnly && !m.blood && !m.tree && (!side || m.type === side));
 const LIFE = '+# to maximum Life', MANA = '+# to maximum Mana', FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance', RARITY = '#% increased Rarity of Items found';
 // What each of them holds: [prefixes, suffixes] when Rare, and when Magic. By the glossary's rule, worked out by hand.
 const HOLDS = {
@@ -103,7 +103,7 @@ test('on random walks over all thirteen bases the engine and the checker agree o
   // Items put together at random, legal or not.
   let agree = 0, legal = 0;
   for (let i = 0; i < 3000; i++) {
-    const name = Object.keys(HOLDS)[i % 13], base = named(E, HOLDS[name][0]), C = craft(E, base, name), rarity = pick(R, ['magic', 'rare', 'rare']), usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood), mods = [];
+    const name = Object.keys(HOLDS)[i % 13], base = named(E, HOLDS[name][0]), C = craft(E, base, name), rarity = pick(R, ['magic', 'rare', 'rare']), usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree), mods = [];
     for (let k = 0, n = Math.floor(R() * (rarity === 'magic' ? 4 : 8)); k < n; k++) { const raw = pick(R, usable); mods.push(E.sMod(raw, Math.floor(R() * raw.tiers.length))); }
     const st = item(rarity, mods), mine = E.simStateError(st, C.cap), theirs = checker.problems(bridge.itemOf(E, C, st)); assert.equal(!mine, !theirs.length, `${name}, ${rarity} [${mods.map(m => m.type).join(' ')}]: engine ${mine}, checker ${JSON.stringify(theirs)}`); agree++; if (!mine) legal++;
   }
@@ -114,7 +114,7 @@ test('a plan on a Penumbra Ring, worked out by hand: the Transmutation draws fro
   // Wanted: Life of the lowest tier or better, on a Normal ring of level 82; other modifiers may stay. Orb 1 ex, a fresh ring 0.5 ex, and
   // an Augmentation so dear that a miss is started over (and so is every other tool). Each try costs the orb, and a miss a ring: V = orb + (1 - p)(ring + V).
   const X = createEngine(); setPrices(X, {...Object.fromEntries(Object.keys(MARKETS.LIVE_LIKE).map(n => [n, 5000])), ...Object.fromEntries(['Lesser ', '', 'Greater ', 'Perfect '].map(g => [g + 'Essence of the Body', 5000])), 'Orb of Transmutation': 1}, {orb: 5000, omen: 5000, ess: 5000, bone: 5000, rune: 5000, mark: 5000});
-  const ring = named(X, 'Ring'), life = mod(ring, LIFE), want = [X.flatten(life, life.tiers.length - 1)], weight = m => m.tiers.filter(t => t.ilvl <= 82).reduce((n, t) => n + t.weight, 0), rolls = ring.mods.filter(m => !m.des && !m.essOnly && !m.blood);
+  const ring = named(X, 'Ring'), life = mod(ring, LIFE), want = [X.flatten(life, life.tiers.length - 1)], weight = m => m.tiers.filter(t => t.ilvl <= 82).reduce((n, t) => n + t.weight, 0), rolls = ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree);
   const pool = side => rolls.filter(m => !side || m.type === side).reduce((n, m) => n + weight(m), 0), cost = p => (1 + (1 - p) * 0.5) / p;
   for (const [type, p] of [['Penumbra Ring', weight(life) / pool('prefix')], [null, weight(life) / pool()], ['Dusk Ring', weight(life) / pool('prefix')]]) {
     const C = craft(X, ring, type, {want, more: {basePrice: 0.5}}), plan = X.solvePlan(C, {maxMs: 0}); assert.equal(plan.ok, true, plan.reason);

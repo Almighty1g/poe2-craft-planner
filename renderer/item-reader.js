@@ -84,19 +84,39 @@ function readWords(s){
     nums.push(v!=null?{v:+v,...below(+lo,+hi),given:true}:a!=null?{lo:+a,hi:+b}:m!=null?{lo:+n,hi:+m}:{v:+n,lo:+n,hi:+n}); return "#"; });
   return {words:t.replace(/\+#/g,"#").replace(/,/g," ").replace(/\s+/g," ").trim(),nums};
 }
+// The quality of a ring or amulet in a text without the game's lines in braces (bare lines, a trade listing). The game's own text gives the
+// roll without the quality; its window and the listings show the larger number: 70% for a roll of 44% at 60% quality. How the numbers of
+// such a text are meant shows in the text itself: a number that only one of the two readings allows settles it for the whole item. how:
+// "with" (the numbers have the quality in them), "without", or "either", when nothing tells; then both readings count, and where they
+// come to different tiers the player is asked. This gives the item's quality with how, for readMatches.
+function readShown(base,item){
+  const q=item.quality; if(!q || item.told) return q;
+  const says={with:false,without:false}, fits=(e,how)=>readMatches(base,e,false,{...q,how}).some(x=>x.fits);
+  for(const e of item.mods){ if(e.unrevealed||e.mark) continue; const all=readMatches(base,e,false); if(!all.length || !all.every(({m})=>(m.tags||[]).includes(q.tag))) continue;
+    const a=fits(e,"with"), b=fits(e,"without"); if(a!==b) says[a?"with":"without"]=true; }
+  return {...q,how:says.with===says.without?"either":says.with?"with":"without"};
+}
+// The roll behind a number that has the quality in it, in a tier's range r: null when no roll in it shows as that number. (A range that
+// is not in whole numbers: how the game rounds those is not known, so any number that comes near counts, and the roll is not named.)
+function readRoll(shown,r,pct){
+  if(![r.lo,r.hi].every(Number.isInteger)) return shown>=Math.floor(r.lo*(100+pct)/100) && shown<=r.hi*(100+pct)/100+0.01?NaN:null;
+  for(let v=r.lo;v<=r.hi;v++) if(withQuality(v,pct)===shown) return v; return null;
+}
 const readKnown=new Map(), readVal=s=>{ let w=readKnown.get(s); if(!w) readKnown.set(s,w=readWords(s)); return w; };
 const readOrders=l=>l.length<2?[l]:l.length>4?[l]:l.flatMap((x,i)=>readOrders(l.filter((_,k)=>k!==i)).map(r=>[x,...r]));
 // The modifiers of a base that an entry can be: [{m, tiers, fits}], tiers by place in its list, the ones that fit the numbers. (A modifier with
 // two lines can have them in either order.) Of several that read alike the numbers decide, then its kind, where the text has it: only an
 // essence, an alloy or a Liquid Emotion crafts one, and only the Well of Souls gives a desecrated one. Where the range in the text is that of one
-// and the kind that of another, which only has the roll in its range, both stay: the player can tell.
-function readMatches(base,entry,told){
+// and the kind that of another, which only has the roll in its range, both stay: the player can tell. (quality: readShown. rolls: the
+// numbers without the quality, where the text's numbers have it in them and the tier is known.)
+function readMatches(base,entry,told,quality){
   const texts=readOrders(entry.lines).map(l=>readWords(l.join(" "))), found=[];
   for(const m of base.mods){
     if(entry.side && m.type!==entry.side) continue;
     const t=texts.find(t=>t.words===readVal(m.name).words || t.words===readVal(m.tiers[0].val).words); if(!t) continue;
     const fits=test=>m.tiers.map((x,i)=>i).filter(i=>{ const r=readVal(m.tiers[i].val).nums; return r.length===t.nums.length && t.nums.every((n,k)=>test(n,r[k])); }), within=(n,r)=>n.v>=r.lo&&n.v<=r.hi;
-    let tiers=told?fits((n,r)=>n.lo===r.lo&&n.hi===r.hi):fits(within), exact=told&&tiers.length>0, old=false;
+    const how=quality&&quality.how&&!told&&(m.tags||[]).includes(quality.tag)?quality.how:"without", larger=(n,r)=>n.given?within(n,r):readRoll(n.v,r,quality.pct)!=null;
+    let tiers=told?fits((n,r)=>n.lo===r.lo&&n.hi===r.hi):how==="with"?fits(larger):how==="either"?[...new Set([...fits(within),...fits(larger)])].sort((a,b)=>a-b):fits(within), exact=told&&tiers.length>0, old=false;
     // The range that the tier had before a patch (tier.was: patch 1.0.1 raised some, and "existing items can be updated by using a
     // Divine Orb", so an item that was not updated still shows it). Such an item is of that tier.
     if(told && !tiers.length){ const before=m.tiers.map((x,i)=>i).filter(i=>{ const r=m.tiers[i].was?readVal(m.tiers[i].was).nums:[]; return r.length===t.nums.length && r.length>0 && t.nums.every((n,k)=>n.lo===r[k].lo&&n.hi===r[k].hi); });
@@ -105,19 +125,13 @@ function readMatches(base,entry,told){
     // then, and whoever shows the item says that the game has other numbers than the planner.)
     if(!tiers.length && told){ const near=fits(within); tiers=near.includes(entry.tier-1)?[entry.tier-1]:near; }
     if(tiers.length>1 && entry.tier && tiers.includes(entry.tier-1)) tiers=[entry.tier-1];
-    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[],fits:tiers.length>0,exact,...(old?{old:true}:{})});
+    const rolls=how==="with"&&tiers.length===1?t.nums.map((n,k)=>n.given?n.v:readRoll(n.v,readVal(m.tiers[tiers[0]].val).nums[k],quality.pct)):null;
+    found.push({m,tiers:tiers.length?tiers:m.tiers.length===1?[0]:[],fits:tiers.length>0,exact,...(old?{old:true}:{}),...(rolls&&rolls.length&&rolls.every(Number.isFinite)?{rolls}:{})});
   }
   const made=m=>(m.ess||[]).length>0, close=found.some(x=>x.fits)?found.filter(x=>x.fits):found;
   const kind=close.filter(told?({m})=>!!m.des===entry.desecrated && (entry.crafted?made(m):!m.essOnly):({m})=>(!entry.desecrated||m.des) && (!entry.crafted||made(m)));
   return !kind.length?close:kind.some(x=>x.exact)?kind:close.filter(x=>x.exact||kind.includes(x));
 }
-// The list has some modifiers twice, as one that rolls and as one that an essence gives. In the game they are the same: the words and the
-// numbers do not tell them apart. This gives the other entry of a modifier at one of its tiers, {m, ti}, if it is one of those asked for.
-function readTwin(base,m,ti,asked){
-  if(m.des || asked(m)) return null; const val=m.tiers[ti].val;
-  for(const x of base.mods) if(x!==m && !x.des && x.type===m.type && asked(x)){ const at=x.tiers.findIndex(t=>t.val===val); if(at>=0) return {m:x,ti:at}; } return null;
-}
-
 // ---------- which base of the planner a text means ----------
 const READ_CLASS={Warstaff:"Quarterstaves",Staff:"Staves",Focus:"Foci",Gloves:"Gloves",Boots:"Boots"};
 // Wands and staves that roll spell modifiers of one kind only, by the name of the base. The others roll all of them.
