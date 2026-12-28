@@ -24,7 +24,12 @@
          [glossary: Crafted Modifiers] "An item can only have one Crafted Modifier, but they otherwise behave
          identically to other Modifiers"; [glossary: Fractured Modifiers] names only Desecrated Modifiers as not
          fracturable; [item: Essence of the Breach] adds "a new guaranteed Fractured Crafted modifier".
-     B6  does an essence give its modifier on an item whose level is below that modifier's level?
+     B6  does an essence give its modifier on an item whose level is below that modifier's level? Taken as yes, on a
+         player's first-hand report [players: official forum, thread 4020634, 27 November 2026, patch 0.5]: a Greater
+         Essence of Abrasion on a weapon from Act 2 gave it "Requires Level 48". That is 80 per cent of 60, the level
+         of the modifier this essence gives; no weapon from Act 2 is of item level 60. Two guides say that the item's
+         level limits essences, without a test. The essences' own texts name no level, where the tools that have such
+         a limit show one ("Minimum Modifier Level", "Maximum Item Level"). Not tested in 1.0.
 */
 
 // ---------- how many modifiers fit ----------
@@ -191,7 +196,7 @@ function problems(item) {
   // [glossary: Fractured Modifiers] "Desecrated Modifiers cannot be Fractured."
   if (item.mods.some(m => m.fractured && isDesecrated(item, m))) out.push({rule: 'fractured-desecrated', text: 'a desecrated modifier is marked fractured'});
   // No limit on the number of fractured modifiers: a Reforged item has one for every Forgemark [glossary: Forgemarks].
-  // A modifier cannot roll above the item's level. An essence's modifier may be an exception [open: question B6].
+  // A modifier cannot roll above the item's level. An essence's modifier is an exception [players: question B6].
   for (const m of item.mods) if (!m.crafted && !unnamed(m) && levelOf(item, m) > item.itemLevel)
     out.push({rule: 'above-item-level', text: `${rawOf(item, m).name} needs item level ${levelOf(item, m)}, the item is ${item.itemLevel}`});
   return out;
@@ -484,8 +489,8 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   // that group is the one the essence would remove (two first-hand reports, patches 0.4 and 0.5).
   const groups = new Set(rawOf(item, add).groups || []);
   if (item.mods.some(m => m.id === add.id) || groupsOn(item).some(g => groups.has(g))) return refuse('same-group', 'This item already has a modifier of this type.');
-  // [open: question B6] whether an essence works when its modifier's level is above the item's level.
-  if (levelOf(item, add) > item.itemLevel) return unsettled('B6', `${others[0]} gives a modifier of level ${levelOf(item, add)} on an item of level ${item.itemLevel}; not confirmed that this works.`);
+  // [players: question B6] An essence gives its modifier whatever the item's level is.
+  if (levelOf(item, add) > item.itemLevel) assumed.push('an essence gives its modifier on an item below that modifier\'s level');
 
   if (act === 'upgrade') {
     // [notes 0.3.0] "Lesser, Normal, and Greater Essences can upgrade a Magic item to Rare, adding a guaranteed modifier."

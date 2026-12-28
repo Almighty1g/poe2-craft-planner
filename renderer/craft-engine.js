@@ -225,6 +225,10 @@ function findConflict(mods){
   }
   return null;
 }
+// Is this modifier, at the tier it is asked for, out of reach on an item of this level? A roll never gives a tier above
+// the item's level. An essence gives its modifier whatever the item's level is (essenceLevelNote says what that rests
+// on), unless the craft is set to keep essences within it (essencesBelowLevel: false). m is a flattened modifier.
+function aboveItemLevel(m,itemLvl,essencesBelowLevel){ return m.ilvl>itemLvl && (essencesBelowLevel===false || !(m.essence||m.replEssence)); }
 function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100) return "Enter the item's actual item level (1–100).";
   if(!["magic","rare"].includes(rarity)) return "Choose the item's actual rarity: Magic or Rare.";
@@ -252,9 +256,10 @@ function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
     const conflict=findConflict(mods);
     if(conflict) return `“${conflict[0].name}” and “${conflict[1].name}” conflict on the ${label}.`;
   }
-  const highStart=start.find(m=>m.ilvl>itemLvl);
+  // (A crafted modifier above the item's level can be on the item: an essence that gives that tier put it there.)
+  const highStart=start.find(m=>m.ilvl>itemLvl && (!m.crafted || aboveItemLevel(m,itemLvl,meta.essencesBelowLevel)));
   if(highStart) return `The existing “${highStart.name}” (${highStart.tierLabel}) needs item level ${highStart.ilvl}; check the imported tier or item level ${itemLvl}.`;
-  const highTarget=targets.find(m=>m.ilvl>itemLvl);
+  const highTarget=targets.find(m=>aboveItemLevel(m,itemLvl,meta.essencesBelowLevel));
   if(highTarget) return `“${highTarget.name}” (${highTarget.tierLabel}) needs item level ${highTarget.ilvl}, but your item is ${itemLvl}. Lower that target's tier.`;
   return null;
 }
@@ -461,7 +466,9 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // reveal. opts.desChance is the user's: the chance that one reveal (three modifiers to choose from) offers the
   // desecrated modifier asked for, a number above 0 and up to 1. Without it no reveal is planned.
   const typedChance=opts&&opts.desChance, desChance=typeof typedChance==="number"&&typedChance>0&&typedChance<=1?typedChance:null;
-  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,start,targets:targets||[],des:des||[],mode,league,table,p};
+  // Essences on an item whose level is below that of their modifier (essenceLevelNote): used unless this is set to false.
+  const essencesBelowLevel=!(opts&&opts.essencesBelowLevel===false);
+  const C={base,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p};
   return C;
 }
 function sMod(mod,ti,extra){
@@ -717,8 +724,9 @@ function craftSpec(C,st,a,keep){
       if(a.kind==="essence_upgrade"){
         if(st.rarity!=="magic") return {refusal:"wrong_essence_rarity"}; rarity="rare";
       } else if(st.rarity!=="rare") return {refusal:"wrong_essence_rarity"};
-      // Not confirmed that an essence works when its modifier's level is above the item's level, so it is not used.
-      if(modLevel(C,a.output)>C.itemLvl) return {refusal:"essence_above_item_level"};
+      // An essence gives its modifier on an item of any level: a player's report that fits the game's numbers, not
+      // confirmed in 1.0 (essenceLevelNote). A craft can be set to keep essences within the item's level.
+      if(!C.essencesBelowLevel && modLevel(C,a.output)>C.itemLvl) return {refusal:"essence_above_item_level"};
       const added=sMod(a.output,a.output.ti,{crafted:true});
       if(a.kind==="essence_replace" && a.random){
         // As the game has it: "Removes a random modifier and augments a Rare item with a new guaranteed modifier".
@@ -860,7 +868,7 @@ const CRAFT_REFUSAL_TEXT={
   nothing_to_reforge:"There is no Forgemark on the item to reforge.",
   forgemarks_first:"With a Forgemark on the item the planner only marks and reforges: what else such an item takes is not documented.",
   essence_needs_room_on_its_side:"The essence's modifier needs a slot on its own side: that side is full, and the removal is not named to come from it.",
-  essence_above_item_level:"The essence's modifier is above the item's level; not confirmed that the game allows this.",
+  essence_above_item_level:"The essence's modifier is above the item's level, and this craft is set to keep essences within it.",
   illegal_essence_output:"The essence's modifier cannot go on this item, or a modifier of its type is already on it.",
   ineligible_fracture:"A Fracturing Orb needs a Rare item with at least four fracturable modifiers and no fractured one; desecrated modifiers do not count.",
   roll_pending:"The modifiers the last orb still owes come first.",
@@ -936,8 +944,9 @@ function craftMenu(C){
     menu.push({kind:"chaos",...orb(k),side:"any",removal:"whittle",ledger:{["orb:"+k]:1,"omen:whittle":1}});
     sides.forEach(side=>menu.push({kind:"chaos",...orb(k),side:"any",removal:side,ledger:{["orb:"+k]:1,["omen:"+ERASE_OMEN[side]]:1}}));
   });
-  // Essences with one fixed outcome on this base (the same ones simEssenceRecipe offers).
-  C.base.mods.forEach(raw=>(raw.ess||[]).forEach(e=>{
+  // Essences with one fixed outcome on this base (the same ones essenceRecipes offers).
+  // (Of several that give one modifier, the lowest modifier level first: at equal prices the search takes the first.)
+  C.base.mods.forEach(raw=>[...(raw.ess||[])].sort((a,b)=>a.lvl-b.lvl).forEach(e=>{
     if(raw.des || e.alt || !Number.isInteger(e.ti) || !raw.tiers[e.ti]) return;
     const output=essenceOutput(raw,e);
     if(e.kind==="u") menu.push({kind:"essence_upgrade",targetId:raw.id,essence:e.n,output,ledger:{["ess:"+e.n]:1}});
@@ -987,14 +996,15 @@ function legalCraftActions(C,st,keep){
 function craftStart(C){
   return simSnapshot({rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
 }
-// Can this target come onto the item at all: by a roll (a tier at least as good as the wanted one, within the item's
-// level, with a spawn weight on this base) or by an essence the planner would use? Desecrated targets come from bones.
+// Can this target be rolled: a tier at least as good as the wanted one, within the item's level, with a spawn weight?
+function targetRollable(C,t){
+  const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
+  return !!raw && raw.tiers.some((x,i)=>i<=simTier(t) && x.ilvl<=C.itemLvl && x.weight>0);
+}
+// Can this target come onto the item at all: by a roll or by an essence? Desecrated targets come from bones.
 function targetReachable(C,t){
   if(!t || t.des) return true;
-  const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
-  if(!raw) return false;
-  if(raw.tiers.some((x,i)=>i<=simTier(t) && x.ilvl<=C.itemLvl && x.weight>0)) return true;
-  return !!(simEssenceRecipe(C,t,"u") || simEssenceRecipe(C,t,"r"));
+  return targetRollable(C,t) || !!(simEssenceRecipe(C,t,"u") || simEssenceRecipe(C,t,"r"));
 }
 // (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
 // a base); the numbers are Craft of Exile's. For some bases there are none: every tier carries one placeholder weight.
@@ -1064,25 +1074,35 @@ function oddsCaveats(C,policy){
   const stages=Array.isArray(policy&&policy.stages)?policy.stages:[];
   if(stages.some(s=>s.kind==="fracture")) out.push("Which modifier a Fracturing Orb locks is assumed to be equally likely among the fracturable ones.",FRACTURE_CRAFTED_NOTE);
   if(Object.values((policy&&policy.orbFor)||{}).some(k=>MIN_MOD_LVL[k]>0)) out.push("A modifier with no tier at or above a Greater or Perfect orb's minimum level is assumed to roll at its highest tier.");
+  const above=stages.filter(s=>essenceAboveLevel(C,s)); if(above.length) out.push(essenceLevelNote(C,above));
   if(C.extraSuffix&&C.extraCrafted) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
   return out;
 }
+// Said by every plan that uses an essence on an item below the level of the essence's modifier. recipes: the essence
+// steps in question ({essence, output}).
+function essenceLevelNote(C,recipes){
+  const names=[...new Map(recipes.map(r=>[r.essence,`${r.essence} (modifier level ${modLevel(C,r.output)})`])).values()];
+  return `Not confirmed in patch 1.0: that an essence gives its modifier on an item whose level is below that modifier's. The plan relies on it for ${names.join(", ")} on this item of level ${C.itemLvl}. One player's report from patch 0.5 shows an essence doing so and fits the game's numbers; two guides say otherwise, without a test; the game's own texts do not say. The modifier also raises the character level needed to equip the item.`;
+}
+const essenceAboveLevel=(C,a)=>(a.kind==="essence_upgrade"||a.kind==="essence_replace") && !!a.output && modLevel(C,a.output)>C.itemLvl;
 // The modifier an essence or alloy gives, as it comes onto the item: a Crafted modifier. Essence of the Breach adds
 // "a new guaranteed Fractured Crafted modifier" (its own text): crafted and fractured at once.
 const ESSENCE_FRACTURES=new Set(["Essence of the Breach"]);
 function essenceOutput(raw,e){ return sMod(raw,e.ti,ESSENCE_FRACTURES.has(e.n)?{crafted:true,fractured:true,source:"essence:"+e.n}:{crafted:true,source:"essence:"+e.n}); }
-function simEssenceRecipe(C,t,kind){
-  if(!t || t.des) return null;
+// Every essence of one kind that gives this target at the wanted tier or a better one, the lowest modifier level first.
+// kind "u": used on a Magic item, "r": on a Rare one. Which of them a plan uses is a matter of their prices (a Greater
+// essence can cost less than the plain one), so the search is given all of them.
+function essenceRecipes(C,t,kind){
+  if(!t || t.des) return [];
   const raw=C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des);
-  if(!raw) return null;
-  const name=kind==="u"?t.essence:t.replEssence;
-  // Only an essence whose modifier is within the item's level: whether one above it works is not confirmed.
-  const recipes=(raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && e.ti<=simTier(t)
-    && raw.tiers[e.ti] && raw.tiers[e.ti].ilvl<=C.itemLvl && (!name || e.n===name));
-  if(!recipes.length) return null;
-  const e=recipes.reduce((a,b)=>b.lvl<a.lvl?b:a);
-  const output=essenceOutput(raw,e);
-  return simSatisfies(output,t)?{name:e.n,kind,ti:e.ti,output}:null;
+  if(!raw) return [];
+  return (raw.ess||[]).filter(e=>e.kind===kind && !e.alt && Number.isInteger(e.ti) && raw.tiers[e.ti] && (C.essencesBelowLevel || raw.tiers[e.ti].ilvl<=C.itemLvl))
+    .sort((a,b)=>a.lvl-b.lvl).map(e=>({name:e.n,kind,ti:e.ti,output:essenceOutput(raw,e)})).filter(r=>simSatisfies(r.output,t));
+}
+// The one the tested strategies use: the essence named on the target (the lowest modifier level that is good enough).
+function simEssenceRecipe(C,t,kind){
+  const name=t && (kind==="u"?t.essence:t.replEssence);
+  return essenceRecipes(C,t,kind).find(r=>!name || r.name===name)||null;
 }
 
 // The renderer and the simulator share this priority policy. After EVERY action, resume at
@@ -1139,8 +1159,10 @@ function compileCraftPolicy(C,S){
   const canonicalS=Object.assign({},S,{orbFor,order:targetOrder,regalSide});
   const goalError=simStateError({rarity:"rare",mods:all.concat(desTargets).map(t=>sMod(t,simTier(t)))},C.cap)
     || (targets.some(t=>!t.isKeeper && !targetReachable(C,t))?"target_cannot_roll":null);
+  // unrollable: the targets that no orb can give on this item (only an essence does); once one is lost there is no
+  // way back for this policy, which uses its essence once.
   const policy={version:1,label:S.label||"Directed crafting policy",S:canonicalS,targets,desKeepers,desTargets,all,
-    targetOrder,orbFor,stages,scope:desTargets.length?"ordinary":"full",goalError,warnings:[]};
+    targetOrder,orbFor,unrollable:targets.filter(t=>!targetRollable(C,t)).map(t=>t.id),stages,scope:desTargets.length?"ordinary":"full",goalError,warnings:[]};
   policy.tools=policyToolKeys(policy);
   policy.unavailableTools=policy.tools.filter(k=>!toolAvailable(k,C.league||"challenge"));
   return policy;
@@ -1241,6 +1263,8 @@ function policyAction(C,policy,st,rt){
         const t=policy.targetOrder.map(id=>miss.find(m=>m.id===id)).find(m=>m && (recovery?m.isKeeper:!m.isKeeper));
         if(!t) break;
         if(t.crafted || t.source) return action("terminal",{status:"unresolved",reason:"missing_crafted_keeper_provenance",targetId:t.id});
+        // No orb can give it: rolling for it would never end.
+        if(policy.unrollable.includes(t.id)) return action("terminal",{status:"failed",reason:"target_cannot_roll",targetId:t.id});
         const key=policy.orbFor[t.id];
         if(MIN_MOD_LVL[key]==null || C.itemLvl<MIN_MOD_LVL[key]) return action("terminal",{status:"failed",reason:"ineligible_currency",targetId:t.id});
         return action("exalt",{targetId:t.id,side:t.type,minLvl:MIN_MOD_LVL[key],orb:key,
@@ -1359,10 +1383,13 @@ function candidateStrategies(C,opts){
   const T=C.targets.filter(t=>!t.des&&!t.isKeeper),startState=C.start.mods;
   const retainedCrafted=startState.filter(m=>m.crafted && C.targets.some(t=>simSatisfies(m,t))).length>=craftedCap(C.cap);
   const anchors=[null],repls=[null];
+  // A target that no orb can give has to be the one the strategy's essence gives; the others have no way to it.
+  const byEssenceOnly=T.filter(t=>!targetRollable(C,t)).map(t=>t.id);
+  const forEssence=list=>{ const need=list.filter(t=>byEssenceOnly.includes(t.id)); return (need.length?need:list).reduce((a,m)=>m.weight<a.weight?m:a).id; };
   if(!retainedCrafted && (C.start.rarity==="normal"||C.start.rarity==="magic")){
-    const up=T.filter(t=>simEssenceRecipe(C,t,"u")); if(up.length) anchors.push(up.reduce((a,m)=>m.weight<a.weight?m:a).id);
+    const up=T.filter(t=>simEssenceRecipe(C,t,"u")); if(up.length) anchors.push(forEssence(up));
   }
-  if(!retainedCrafted){ const rp=T.filter(t=>simEssenceRecipe(C,t,"r")); if(rp.length) repls.push(rp.reduce((a,m)=>m.weight<a.weight?m:a).id); }
+  if(!retainedCrafted){ const rp=T.filter(t=>simEssenceRecipe(C,t,"r")); if(rp.length) repls.push(forEssence(rp)); }
   const best={};
   C.targets.filter(t=>!t.des).forEach(t=>{ const o=methodOptions(C.base,t,startState.filter(m=>m.id!==t.id),C.itemLvl)[0]; best[t.id]=o?o.key:"exalt"; });
   const orbSets=[["cheapest",best]];
@@ -1384,6 +1411,7 @@ function candidateStrategies(C,opts){
     }))));
   }));
   const seen=new Set(); return out.filter(s=>{ const k=JSON.stringify([s.anchor,s.repl,s.orbFor,s.order,s.fracture,s.regalSide]); if(seen.has(k)) return false; seen.add(k); return true; })
+    .filter(s=>byEssenceOnly.every(id=>id===s.anchor||id===s.repl))
     // Only offer strategies whose every tool is obtainable in this league.
     .filter(s=>!compileCraftPolicy(C,s).unavailableTools.length);
 }

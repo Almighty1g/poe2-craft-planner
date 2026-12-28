@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+'use strict';
+// Worked examples for docs/review/remaining-mechanics.md. Each prints the items, the raw numbers a reader needs to
+// work the cost out by hand, that sum, the solver's number and the same plan played out.
+//
+//   node docs/review/reproduce-remaining-mechanics.cjs                 every example
+//   node docs/review/reproduce-remaining-mechanics.cjs essence-level   one of them
+//
+// No dependencies, no network, no file writes. All prices are typed here (Exalted Orbs); a tool that is not named has
+// no price and is left out of the plan.
+const path = require('node:path');
+const {createEngine} = require(path.resolve(__dirname, '../../engine.cjs'));
+
+function engine(prices) {
+  const E = createEngine(), byName = {'Exalted Orb': 1, ...prices}, meta = Object.fromEntries(Object.keys(prices).map(n => [n, {source: 'manual', ts: 0}]));
+  Object.assign(E.PRICES, {loaded: true, byName, meta, rates: {}, display: 'exalted'});
+  return E;
+}
+const baseNamed = (E, name) => Object.values(E.BASES).find(b => b.name === name);
+const modNamed = (base, name) => base.mods.find(m => m.name === name && !m.des);
+const context = (E, base, {keep = [], remove = [], want = [], level = 82, rarity = 'normal', ...opts}) =>
+  Object.assign(E.planContext(base, keep, remove, want, level, rarity, rarity === 'normal' ? 'custom' : 'finish', opts), {league: 'challenge'});
+const say = (...lines) => lines.forEach(l => console.log(l));
+const ex = x => `${Number(x.toFixed(4))} ex`;
+// The plan, item by item, then the solver's number, the hand-worked one, and the plan played out.
+function show(E, C, plan, byHand, trials = 20000) {
+  for (const s of plan.steps) say(`   ${s.item}` + (s.done ? '   [finished]' : `\n      -> ${s.step}, ${ex(s.price)}${s.unconfirmed ? '   (not confirmed: ' + s.unconfirmed.join(', ') + ')' : ''}`), ...(s.results || []).map(r => `         ${(100 * r.chance).toFixed(4)} %  ${r.what}`));
+  const sim = E.solverSimulate(C, plan.solution, trials, 12345, {});
+  say(`   by hand     ${ex(byHand)}`, `   solver      ${ex(plan.expected)}`, `   played out  ${ex(sim.mean)} on average over ${sim.completed} of ${sim.trials} crafts (standard error ${sim.standardError.toFixed(4)})`);
+  if (Math.abs(plan.expected - byHand) > 1e-6) { say('   DIFFERENT'); process.exitCode = 1; }
+}
+
+const EXAMPLES = {
+  'essence-level'() {
+    // A ring of item level 30 that wants Life at its third tier (level 38). Other modifiers may stay.
+    const orb = 0.23, base = 5, essence = 9.1, E = engine({'Orb of Transmutation': orb, 'Essence of the Body': essence}), ring = baseNamed(E, 'Ring'), life = modNamed(ring, '+# to maximum Life');
+    const C = context(E, ring, {want: [E.flatten(life, 2)], level: 30, basePrice: base, leftovers: true});
+    const weight = m => m.tiers.filter(t => t.ilvl <= 30).reduce((n, t) => n + t.weight, 0), all = ring.mods.filter(m => !m.des).reduce((n, m) => n + weight(m), 0), p = weight(life) / all;
+    say('Essence below its modifier\'s level: a ring of item level 30, Life T3 (modifier level 38) wanted, others may stay.',
+      `   Weight of the Life tiers that roll at level 30: ${weight(life)} of ${all} in all, so a Transmutation gives a Life modifier with p = ${p.toFixed(6)}.`,
+      '   Such a ring is started over (its Life tier is too low and keeps the essence out); any other ring takes the essence.',
+      `   cost = (orb + p x fresh ring) / (1 - p) + essence = (${orb} + ${p.toFixed(6)} x ${base}) / ${(1 - p).toFixed(6)} + ${essence}`);
+    show(E, C, E.solvePlan(C), (orb + p * base) / (1 - p) + essence);
+    const kept = context(E, ring, {want: [E.flatten(life, 2)], level: 30, basePrice: base, leftovers: true, essencesBelowLevel: false}), none = E.solvePlan(kept);
+    say(`   With essencesBelowLevel: false: ${none.ok ? 'a plan' : `no plan (${none.reason}, ${none.detail})`}.`);
+  },
+  'essence-grades'() {
+    // An amulet that wants Life at its fifth tier: the plain essence gives T4, the Greater one T3.
+    const orb = 0.23, base = 5, plain = 9.1, greater = 0.43, E = engine({'Orb of Transmutation': orb, 'Essence of the Body': plain, 'Greater Essence of the Body': greater}), amulet = baseNamed(E, 'Amulet'), life = modNamed(amulet, '+# to maximum Life');
+    const C = context(E, amulet, {want: [E.flatten(life, 4)], basePrice: base, leftovers: true});
+    const weight = (m, test = () => true) => m.tiers.filter((t, i) => t.ilvl <= 82 && test(i)).reduce((n, t) => n + t.weight, 0), all = amulet.mods.filter(m => !m.des).reduce((n, m) => n + weight(m), 0);
+    const hit = weight(life, i => i <= 4) / all, low = weight(life, i => i > 4) / all;
+    say('Which grade of an essence: an amulet of item level 82, Life T5 or better wanted, others may stay.',
+      `   A Transmutation gives Life T5 or better with h = ${hit.toFixed(6)} (finished), a lower Life tier with l = ${low.toFixed(6)} (started over), else the essence.`,
+      `   cost V = orb + l x (fresh amulet + V) + (1 - h - l) x essence, so V = (${orb} + l x ${base} + (1 - h - l) x ${greater}) / (1 - l)`);
+    show(E, C, E.solvePlan(C), (orb + low * base + (1 - hit - low) * greater) / (1 - low));
+  },
+};
+
+const asked = process.argv.slice(2), unknown = asked.filter(n => !EXAMPLES[n]);
+if (unknown.length) { console.error(`Unknown example ${unknown.join(', ')}. There are: ${Object.keys(EXAMPLES).join(', ')}`); process.exit(2); }
+for (const name of asked.length ? asked : Object.keys(EXAMPLES)) { say(`=== ${name}`); EXAMPLES[name](); say(''); }

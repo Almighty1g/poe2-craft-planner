@@ -50,6 +50,11 @@ modifier can never come onto the item (a tier above the item's level, or no spaw
 `oddsBasis` (`'community'` weights, or `'placeholder'` on the bases for which no weights are known) and `caveats`,
 the assumptions the plan makes, as plain sentences.
 
+A tier above the item's level can be asked for when an essence gives it: an essence is taken to give its modifier
+whatever the item's level is. That is **not confirmed in patch 1.0** (one player's report from patch 0.5 fits the
+game's numbers; the game's texts do not say), every plan that relies on it says so, and `essencesBelowLevel: false`
+keeps essences to items of at least their modifier's level.
+
 Prices for one call: `prices: {'Orb of Annulment': 124, ...}` (Exalted Orbs, by in-game name; they count as the
 caller's own prices and are gone after the call) and `basePrice: 5`, what a fresh base of the same kind costs.
 Without a base price the planner never starts over. The page sets the same through `PRICES.basePrice`.
@@ -81,7 +86,8 @@ r.solver.ok                      // false with a reason: 'impossible-goal', 'inv
 r.solver.expectedExalted         // the expected cost of the plan
 r.solver.simulated               // the same plan played out on full items: meanExalted, standardErrorExalted, agrees
 r.solver.steps                   // the items the craft most often passes through: item, position, step, tools, price,
-                                 // toGo, chance, and for every result its chance and which item it leads to
+                                 // toGo, chance, and for every result its chance and which item it leads to;
+                                 // unconfirmed: short codes, on a step that rests on something not confirmed in game
 r.solver.expectedCounts          // how many of each tool a finished craft uses on average, restarts included
 r.solver.tools, r.solver.priceSources
 r.solver.leftOut                 // tools that were not considered because they have no price at all
@@ -146,16 +152,18 @@ likely, and a plan that uses the step says so. When the side of the new modifier
 with the omen; players report that the removal then comes from that side anyway, and the planner does not rely on
 it. The modifiers that only an essence or alloy gives are in the data (`essOnly: true`, weight 0: they never
 roll) and are asked for like any other. The modifier of Essence of the Breach is crafted and fractured at once.
-An essence that gives one of several modifiers (Essence of the Abyss) is not planned with, and an essence is not
-used below the level of its modifier (not confirmed that it works there).
+Where several grades of an essence give the wanted tier or a better one, their prices decide which one is used. On an
+item below the level of its modifier an essence is a step like any other, and the plan says that this is not
+confirmed in patch 1.0 (code `essence_level` on the step). An essence that gives one of several modifiers (Essence
+of the Abyss) is not planned with.
 
 Forgemarks are steps of the search too: a mark in place of a modifier the plan names (in the grade's currency for
 the kind of item: the Irons, the Hides, the Golds, Raw Bloodstone), then the Reforge, which turns each mark into a
 Fractured modifier. Two things about them are **not confirmed in game** and are taken as the natural reading: the
 new modifier comes on the side of the modifier that was marked, and the usual weights decide which one it is.
-Every plan that uses a mark says so. The plan marks ordinary modifiers on Rare items only, does nothing but mark
-and reforge while a mark is on the item, and takes several marks to be turned one after another (prefixes first,
-plain before Greater before Perfect). A new modifier that has to go ends that item, since it is there for good; so
+Every plan that uses a mark says so (code `forgemark` on the steps). The plan marks ordinary modifiers on Rare items
+only, does nothing but mark and reforge while a mark is on the item, and takes several marks to be turned one after
+another (prefixes first, plain before Greater before Perfect). A new modifier that has to go ends that item, since it is there for good; so
 marks are mostly of use where other modifiers may stay. Desecrating again after a mark, Upgrading Forgemarks and
 Bloodmarks are not part of the planner.
 
