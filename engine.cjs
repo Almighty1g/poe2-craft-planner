@@ -11,7 +11,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
   'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor',
   // item state and rules
-  'CRAFT_KINDS','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
+  'CRAFT_KINDS','flattenBone','boneOrdinary','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
   'targetReachable','targetRollable','aboveItemLevel','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
   // the solver (renderer/craft-solver.js)
@@ -107,12 +107,16 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   // and one suffix). The names for a base: E.baseTypesOf(base). Without it the item is a plain one.
   const kind = baseType == null ? null : E.baseType(base, baseType);
   if (baseType != null && !kind) throw Error(E.baseTypesOf(base).length ? 'baseType must be one of: ' + E.baseTypesOf(base).join(', ') : `baseType: the planner knows no ${base.name} of another kind`);
-  const flat = ({id, tier = 0, crafted = false, fractured = false, must}) => {
+  // bone: true on a wanted or kept modifier: an ordinary modifier as a desecrated one, from a bone (see README, "An ordinary modifier
+  // through a bone"). It is then the craft's one desecrated modifier, and desChance is the chance that a reveal offers it.
+  const flat = ({id, tier = 0, crafted = false, fractured = false, must, bone}) => {
     const raw = base.mods.find(m => m.id === id);
     if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
     if (!Number.isInteger(tier) || tier < 0 || tier >= raw.tiers.length) throw Error(`Bad tier ${tier} for ${id}`);
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
-    return Object.assign(E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {}, must != null ? {must} : {});
+    if (bone != null && typeof bone !== 'boolean') throw Error('bone must be a boolean');
+    if (bone && (raw.des || raw.essOnly)) throw Error(`bone: true is for an ordinary modifier of the base; ${raw.name} is ${raw.des ? 'one that only desecration gives' : 'one that only an essence gives'}`);
+    return Object.assign(bone ? E.flattenBone(raw, tier) : E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {}, must != null ? {must} : {});
   };
   // A wanted modifier can be asked for by value instead of by tier: {id, minValue: 120} is "+120 or more to maximum Life" (a modifier
   // whose text has one number). The lowest tier that always has the value is then the wanted tier; on a ring or amulet the solver
@@ -127,7 +131,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
     return E.wantValue(raw, minValue, must != null ? {must} : {});
   };
   if (qualityTag != null && !E.CATALYSTS[qualityTag]) throw Error('qualityTag must be one of: ' + Object.keys(E.CATALYSTS).join(', '));
-  const mods = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must}));
+  const mods = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must, bone: t.bone}));
   if (start != null && (typeof start !== 'object' || Array.isArray(start))) throw Error('start must be an object');
   const keepers = start ? (start.keep || []).map(flat) : [], junk = start ? (start.remove || []).map(flat) : [];
   // start.unknown: modifiers of the starting item that are in no list of this base, [{side, fractured, crafted, desecrated, text}].
@@ -185,7 +189,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   const needs = C.targets.filter(t => t.valueNeedsQuality);
   if (needs.length) return JSON.parse(JSON.stringify({ok: false, reason: 'value-needs-quality', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
     message: `${needs.map(t => t.name).join(' and ')}: no tier has that value by itself. Only quality (catalysts on a ring or amulet) can make it, and only the order worked out per craft plans with it: see solver.`,
-    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {})})),
+    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {}), ...(m.bone ? {bone: true} : {})})),
     solver: solved, solverSha256: E.solverSha256, goal: E.craftGoal(C), engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
   // The tested strategies know no sockets: they take a rune to be on every item or on none. For an item that has one they take it
   // to be there. (They work on that one item and never start over, so a fresh base, which has none, does not come up.)
@@ -207,9 +211,9 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
     excludedCostExalted: choice.excludedCost, excludedCounts: choice.excludedCounts,
     p10CostExalted: choice.p10, medianCostExalted: choice.median, p90CostExalted: choice.p90};
   // JSON round trip: callers get plain data, not objects tied to the engine's VM context.
-  const shown = m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.crafted ? {crafted: true} : {}), ...(m.fractured ? {fractured: true} : {})});
+  const shown = m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.crafted ? {crafted: true} : {}), ...(m.fractured ? {fractured: true} : {}), ...(m.bone ? {bone: true} : {})});
   return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
-    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {})})),
+    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {}), ...(m.bone ? {bone: true} : {})})),
     start: start ? {rarity, keep: keepers.map(shown), remove: junk.map(shown)} : undefined,
     strategy: summary, budgetExalted: E.finalBudget(), recipeHtml,
     // What the numbers rest on: 'community' weights (Craft of Exile's) or 'placeholder' (none known for this base),

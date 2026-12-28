@@ -93,7 +93,7 @@ function planDraw(M,s,step,st,seen,goes,id){
 function planStepFor(kept,item){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
   // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
-  const real=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
+  const real=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,...(x.des?{des:true}:{})}));      // (x.des: an ordinary modifier that is a desecrated one on the item)
   // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
   const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   // (A rune that the plan takes to be in every item is no news to it.)

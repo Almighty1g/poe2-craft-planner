@@ -49,7 +49,9 @@ function loadUI() {
       up: {value: '0', dataset: {id: m.id}},
       pick: {checked: false, dataset: {id: m.id}},
       crafted: {checked: false, dataset: {id: m.id, flag: 'crafted'}},
-      fractured: {checked: false, dataset: {id: m.id, flag: 'fractured'}}
+      fractured: {checked: false, dataset: {id: m.id, flag: 'fractured'}},
+      // (The box of an ordinary mod that is a desecrated one, or is to come through a bone. A mod that only desecration or an essence gives has none.)
+      ...(m.des || m.essOnly ? {} : {desecrated: {checked: false, dataset: {id: m.id, flag: 'desecrated'}}})
     }]));
   }
   ctx.modcols = {
@@ -57,7 +59,7 @@ function loadUI() {
     querySelector(selector) {
       const id = /data-id="([^"]+)"/.exec(selector)?.[1];
       const row = rows[id]; if (!row) return null;
-      if (selector.includes('modflag')) return ctx.mode === 'finish' ? row[/data-flag="([^"]+)"/.exec(selector)[1]] : null;
+      if (selector.includes('modflag')) { const flag = /data-flag="([^"]+)"/.exec(selector)[1]; return flag === 'desecrated' ? row.desecrated || null : ctx.mode === 'finish' ? row[flag] : null; }
       if (selector.includes('rolesel')) return ctx.mode === 'finish' ? row.role : null;
       if (selector.includes('tiersel')) return ctx.mode === 'perfect' ? null : row.tier;
       if (selector.includes('uptier')) return ctx.mode === 'finish' ? row.up : null;
@@ -67,7 +69,7 @@ function loadUI() {
     querySelectorAll(selector) {
       if (selector === 'select.rolesel') return ctx.mode === 'finish' ? Object.values(rows).map(r => r.role) : [];
       if (selector === 'select.tiersel') return ctx.mode === 'perfect' ? [] : Object.values(rows).map(r => r.tier);
-      if (selector === 'input[type=checkbox]') return Object.values(rows).flatMap(r => [r.pick, r.crafted, r.fractured]);
+      if (selector === 'input[type=checkbox]') return Object.values(rows).flatMap(r => [r.pick, r.crafted, r.fractured, ...(r.desecrated ? [r.desecrated] : [])]);
       if (selector.startsWith('input[type=checkbox]:checked')) return Object.values(rows).map(r => r.pick).filter(x => x.checked);
       throw new Error(`Unimplemented selector list: ${selector}`);
     }
@@ -502,4 +504,49 @@ test('"Plan from this item" takes which base the item is from the item: a Penumb
   h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1); assert.equal(h.calls[0].baseType, 'Penumbra Ring'); assert.equal(h.calls[0].start.mods.filter(m => m.type === 'prefix').length, 5);
   // The other way round: the last plan was for a Penumbra Ring, and a plain ring is pasted.
   const g = loadUI(); g.UI.planned({version: 2, base: RING, kind: 'Penumbra Ring', mode: 'custom', ilvl: 82, picks: [{id: life, ti: 4}]}); g.UI.askFinish(REAL.ring); assert.equal(g.element('#basekind').value, '');
+});
+
+// ---------- an ordinary mod that is a desecrated one: on the item, or to come through a bone ----------
+
+test('the owner\'s amulet, pasted: its desecrated rarity suffix stays a desecrated mod, through Generate, save and load', () => {
+  const AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), h = loadUI(); h.paste(REAL.amulet, 'Amulet', 'custom'); const warned = () => h.element('#warn').textContent;
+  assert.equal(h.context.mode, 'finish'); assert.match(h.element('#importreview').innerHTML, /✓ 17% increased Rarity of Items found <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/);
+  // The row of the rarity suffix is ticked "Desecrated"; the rarity prefix beside it is not. A mod that only an essence gives has no such box.
+  assert.deepEqual([h.row('5057').role.value, h.row('5057').desecrated.checked, h.row('5058').desecrated.checked, h.row('7028').desecrated], ['keep', true, false, undefined]);
+  // The rarity prefix is to go: the plan is asked for the amulet with the desecrated suffix as the one desecrated mod that it keeps.
+  h.tag('5058', 'junk'); h.generate(); assert.equal(warned(), ''); assert.equal(h.calls.length, 1);
+  const C = h.calls[0], kept = C.start.mods.find(m => m.id === '5057'); assert.deepEqual(JSON.parse(JSON.stringify([kept.des, kept.type, kept.ti, kept.crafted, kept.fractured])), [true, 'suffix', 0, false, false]);
+  assert.deepEqual(JSON.parse(JSON.stringify(C.des.map(d => [d.id, d.keeper, d.state.des]))), [['5057', true, true]]); assert.equal(C.start.mods.filter(m => m.des).length, 1); assert.ok(!C.targets.some(t => t.id === '5057'), 'it is no ordinary target');
+  assert.equal(vm.runInContext('craftDesWanted', h.context)(C).id, '5057'); assert.equal(vm.runInContext('boneOrdinary', h.context)(C.base, C.start.mods.find(m => m.id === '5057')), true);
+  // A second desecrated mod beside it is refused, whichever kind: one that only desecration gives, or another ordinary one through a bone.
+  // (Fire Resistance goes, to make room on the suffix side.)
+  h.tag('5037', 'junk'); h.tag('5075', 'add', 0); h.row('5075').desecrated.checked = true; h.generate(); assert.match(warned(), /can have only 1 desecrated modifier/); assert.equal(h.calls.length, 1);
+  // With the rarity suffix set to go, the critical damage is the one: wanted through a bone, with the chance that was typed.
+  h.tag('5057', 'junk'); h.element('#deschance').value = '30'; h.generate(); assert.equal(warned(), ''); assert.equal(h.calls.length, 2);
+  const D = h.calls[1], wanted = vm.runInContext('craftDesWanted', h.context)(D); assert.deepEqual(JSON.parse(JSON.stringify([wanted.id, wanted.des, wanted.bone, wanted.type, wanted.tierIdx])), ['5075', true, true, 'suffix', 0]); assert.equal(D.desChance, 0.3);
+  assert.ok(D.start.mods.find(m => m.id === '5057').des, 'the one on the item is still a desecrated mod, to be taken off'); assert.ok(!D.targets.some(t => t.id === '5075'));
+  // Saved and loaded again: both boxes are as they were.
+  const code = h.UI.craftCode(), g = loadUI(); g.element('#importbox').value = code; g.element('#importbtn').click(); assert.deepEqual([g.row('5057').desecrated.checked, g.row('5075').desecrated.checked, g.row('5058').desecrated.checked, g.row('5057').role.value, g.row('5075').role.value], [true, true, false, 'junk', 'add']);
+  assert.equal(g.calls.length, 1); assert.equal(vm.runInContext('craftDesWanted', g.context)(g.calls[0]).id, '5075');
+  // A saved craft cannot tick the box of a mod that has none.
+  const odd = loadUI(); odd.UI.applyCraft({version: 2, base: AMULET, mode: 'finish', rarity: 'rare', ilvl: 81, picks: [{id: '7028', role: 'keep', ti: 0, crafted: true, fractured: true, desecrated: true}]}); assert.equal(JSON.stringify(odd.UI.selectedFinish().map(f => [f.id, !!f.des])), '[["7028",false]]');
+});
+
+test('a new item on the Custom tab: one ordinary mod can be asked for through a bone, with the chance for the reveal', () => {
+  const AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), crit = byName(AMULET, '#% increased Critical Damage Bonus'), life = byName(AMULET, '+# to maximum Life'), fire = byName(AMULET, '+#% to Fire Resistance'), lich = engine.BASES[AMULET].mods.find(m => m.des && m.type === 'prefix').id;
+  const ask = (bones, chance, more = []) => { const h = loadUI(); pick(h, AMULET, ['+# to maximum Life', '+#% to Fire Resistance', '#% increased Critical Damage Bonus'], 0); for (const id of bones) h.row(id).desecrated.checked = true; for (const id of more) { h.row(id).pick.checked = true; h.row(id).tier.value = '0'; }
+    h.element('#deschance').value = chance; h.generate(); return {h, warn: h.element('#warn').textContent, C: h.calls[0]}; };
+  const one = ask([crit], '25'); assert.equal(one.warn, ''); const wanted = vm.runInContext('craftDesWanted', one.h.context)(one.C);
+  assert.deepEqual(JSON.parse(JSON.stringify([wanted.id, wanted.des, wanted.bone, wanted.essence, wanted.faction])), [crit, true, true, null, null]); assert.equal(one.C.desChance, 0.25);
+  assert.deepEqual(JSON.parse(JSON.stringify(one.C.targets.map(t => t.id).sort())), [life, fire].sort(), 'the two others are ordinary targets');
+  // Without a chance the plan is still asked for; it stops before the bone, as for every desecrated mod.
+  const open = ask([crit], ''); assert.equal(open.warn, ''); assert.equal(open.C.desChance, null); assert.equal(vm.runInContext('craftDesWanted', open.h.context)(open.C).id, crit);
+  // Two through a bone, or one beside a mod that only desecration gives: an item holds one desecrated mod.
+  assert.equal(ask([crit, fire], '25').warn, 'An item can hold only 1 desecrated mod — pick just one desecrated target.'); assert.equal(ask([crit], '25', [lich]).warn, 'An item can hold only 1 desecrated mod — pick just one desecrated target.');
+  // Unticked, all three are ordinary targets and nothing is desecrated.
+  const none = ask([], '25'); assert.equal(none.C.targets.length, 3); assert.equal(vm.runInContext('craftDesWanted', none.h.context)(none.C), null);
+  // The box is in both kinds of row, on bases that take bones, and the page's words for it.
+  assert.match(html, /\$\{boneBox\(m,"Desecrated","On your item: the game calls this mod a Desecrated modifier \(it came from a bone\)\. On a mod to add: get it through a bone, as a desecrated mod, with your chance for the reveal\. An item holds one desecrated mod\."\)\}/);
+  assert.match(html, /\$\{mustBox\(m\)\}\$\{boneBox\(m,"🦴 through a bone","Get this mod from a bone, as a desecrated mod, and not by rolling it\. Type your chance for the reveal below\. An item holds one desecrated mod\."\)\}/);
+  assert.match(html, /const bones=b\.mods\.some\(m=>m\.des\), boneBox=\(m,words,title\)=>!bones\|\|m\.des\|\|m\.essOnly\?"":/);
 });

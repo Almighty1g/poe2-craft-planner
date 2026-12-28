@@ -188,7 +188,9 @@ const rawOf = (item, m) => {
 const unnamed = m => !!(m.unrevealed || m.unknownDesecrated || m.mark || m.stranger);
 const sideOf = (item, m) => unnamed(m) ? m.side : rawOf(item, m).type;
 const levelOf = (item, m) => unnamed(m) ? null : rawOf(item, m).tiers[m.tier].ilvl;
-const isDesecrated = (item, m) => m.mark ? false : m.stranger ? !!m.desecrated : unnamed(m) || !!rawOf(item, m).des;
+// [items] An ordinary modifier of the base can be on an item as a desecrated one ({id, tier, desecrated: true}): it came from a reveal.
+// Three of the owner's items have one ("Desecrated Suffix Modifier": the plain rarity suffix of amulets).
+const isDesecrated = (item, m) => m.mark ? false : m.stranger ? !!m.desecrated : unnamed(m) || !!m.desecrated || !!rawOf(item, m).des;
 const onSide = (item, side) => item.mods.filter(m => sideOf(item, m) === side);
 const groupsOn = item => item.mods.flatMap(m => m.keeps ? rawOf(item, m.keeps).groups || [] : unnamed(m) ? [] : rawOf(item, m).groups || []);
 // What an essence does on this base: the raw data lists, per modifier, the essences that give it and at which tier.
@@ -426,12 +428,14 @@ function desecration(item, tools, wanted) {
     // published; so the results carry no chance. What can be said: whether the modifier the craft wants can be
     // among them at all. It has to be a desecrated modifier of this base on the hidden one's side, of the lord
     // that a lich omen named, at a level the item and the bone allow, and of a group the item does not have yet.
-    const raw = wanted ? item.base.mods.find(x => x.id === wanted.id && x.des) : null, tier = raw && raw.tiers[wanted.tier];
+    // [items] Or an ordinary modifier of this base (wanted.ordinary): a reveal can offer one, and it is then a desecrated modifier of
+    // the item. [item texts of the three lich omens] They guarantee a modifier of their lord, which an ordinary one is not.
+    const raw = wanted ? item.base.mods.find(x => x.id === wanted.id && (wanted.ordinary ? !x.des && !x.essOnly : x.des)) : null, tier = raw && raw.tiers[wanted.tier];
     const rest = Object.assign({}, item, {mods: item.mods.filter(m => m !== hidden)});
-    const can = !!tier && raw.type === hidden.side && (!hidden.lord || raw.faction === hidden.lord) && tier.ilvl <= item.itemLevel && tier.ilvl >= (hidden.minLevel || 0)
+    const can = !!tier && raw.type === hidden.side && (!hidden.lord || (!wanted.ordinary && raw.faction === hidden.lord)) && tier.ilvl <= item.itemLevel && tier.ilvl >= (hidden.minLevel || 0)
       && !(raw.groups || []).some(g => groupsOn(rest).includes(g));
     const results = [Object.assign(blank(item.rarity), {p: null, removed: hidden, added: {unknownDesecrated: true, side: hidden.side}})];
-    if (can) results.unshift(Object.assign(blank(item.rarity), {p: null, removed: hidden, added: {id: raw.id, tier: wanted.tier, crafted: false}}));
+    if (can) results.unshift(Object.assign(blank(item.rarity), {p: null, removed: hidden, added: {id: raw.id, tier: wanted.tier, crafted: false, desecrated: true}}));
     const assumed = ['one of the offered modifiers has to be taken'];
     if (omens.length) assumed.push('a second set of three is as likely to hold a given modifier as the first');
     return {oddsUnknown: true, assumed, results};
@@ -669,7 +673,7 @@ function after(item, result) {
     corrupted: !!result.again.corrupted, sanctified: !!result.again.sanctified, mirrored: !!result.again.mirrored, pending: 0, owed: null, quality: result.again.quality || null});
   const kept = result.cleared ? [] : item.mods.filter(m => m !== result.removed);
   const mods = kept.map(m => m === result.fractured ? Object.assign({}, m, {fractured: true}) : Object.assign({}, m));
-  if (result.added) mods.push(unnamed(result.added) ? Object.assign({crafted: false, fractured: false}, result.added) : {id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: !!result.added.fractured});
+  if (result.added) mods.push(unnamed(result.added) ? Object.assign({crafted: false, fractured: false}, result.added) : {id: result.added.id, tier: result.added.tier, crafted: !!result.added.crafted, fractured: !!result.added.fractured, ...(result.added.desecrated ? {desecrated: true} : {})});
   return Object.assign({}, item, result.socketed ? {[result.socketed]: 1} : {}, result.quality ? {quality: result.quality} : {}, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 

@@ -216,6 +216,20 @@ function flatten(mod,ti){
           des:!!mod.des, faction:mod.faction||null, groups:mod.groups||[]};
 }
 
+// ---------- an ordinary modifier through a bone ----------
+// A reveal at the Well of Souls can offer a modifier of the item's ordinary list, and the item then has it as a desecrated one. Three
+// of the owner's items have one: "{ Desecrated Suffix Modifier "of Archaeology" (Tier: 1) } 17(15-18)% increased Rarity of Items
+// found" on an amulet, the plain rarity suffix of amulets; flat fire damage on a ring; critical damage on another amulet.
+// So an ordinary modifier can be asked for through a bone. It is then the craft's one desecrated modifier: the id of the ordinary one
+// with des: true. As a desecrated modifier it is not crafted, cannot be fractured, no essence gives it, and no lich omen names it
+// (those guarantee a lord's modifier). How often a reveal offers it is not published: the chance is the player's own, as for every
+// desecrated modifier (C.desChance).
+// Not modelled: the same modifier that an orb rolls is another one to the planner. It is of the wanted one's group, so the plan takes
+// it off again before the bone. (To count both the search's state would have to say of a wanted modifier which of the two it is.)
+function flattenBone(mod,ti){ return Object.assign(flatten(mod,ti),{des:true,bone:true,faction:null,essence:null,essTi:null,essTier:null,replEssence:null,replEssTi:null,replEssTier:null}); }
+// Is this desecrated modifier (a wanted one, or one on an item) an ordinary modifier of the base that came through a bone?
+function boneOrdinary(base,m){ return !!m && !!m.des && !m.unrevealed && !m.unknown && !base.mods.some(x=>x.id===m.id && x.des) && base.mods.some(x=>x.id===m.id && !x.des && x.type===m.type); }
+
 // Two mods sharing ANY mod group can't be on one item — return the offending pair (or null).
 // Groups are checked across both affix sides and every group a mod belongs to.
 function findConflict(mods){
@@ -800,7 +814,8 @@ function craftDesWanted(C){
 // The same, when it is still to be added (not on the starting item as a keeper); else null.
 function craftDesToAdd(C){ const w=craftDesWanted(C); return w && !(C.des||[]).some(d=>d.keeper && (d.state||d).id===w.id)?w:null; }
 // The level of the wanted desecrated modifier at its tier (Infinity when the data has none).
-function desWantedLevel(C,t){ const raw=C.base.mods.find(x=>x.id===t.id && x.des), tier=raw&&raw.tiers[simTier(t)]; return tier&&Number.isFinite(tier.ilvl)?tier.ilvl:Infinity; }
+// (An ordinary modifier that is wanted through a bone, flattenBone, has the level of the ordinary one's tier.)
+function desWantedLevel(C,t){ const raw=C.base.mods.find(x=>x.id===t.id && x.des)||C.base.mods.find(x=>x.id===t.id && !x.des && x.type===t.type), tier=raw&&raw.tiers[simTier(t)]; return tier&&Number.isFinite(tier.ilvl)?tier.ilvl:Infinity; }
 // Is this modifier, or one of its group, among these modifiers?
 function sharesGroup(mods,mod){ const g=mod.groups||[]; return mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg))); }
 // The level of a modifier at its tier, from the base's data (Infinity when the base does not have it).

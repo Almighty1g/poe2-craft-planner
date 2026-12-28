@@ -121,6 +121,7 @@
   .askbox{margin-top:14px;background:#13241a;border:1px solid var(--green);border-radius:10px;padding:12px 14px} .askbox label{display:block;font-size:14px} .askbox .search{margin-top:8px;font:12.5px ui-monospace,Consolas,monospace;resize:none}
   .askbox .asked{padding:12px 0 0;border-bottom:none} .asked>div{flex:1;min-width:0} .planview .asked h4{font-size:17px} .asked .price{color:var(--green);font-weight:400;font-size:14px} .asked-done h4::before{content:"✓ "} .askoptions{display:flex;flex-wrap:wrap;gap:8px} .askoptions .btn{text-align:left}
   .mustlab{display:none;font-size:12px;color:var(--gold2);margin-left:6px} .partial .mod:has(>input:checked) .mustlab,.partial .finishrow .mustlab{display:inline-block}
+  .bonelab{display:none;font-size:12px;color:var(--purple);margin-left:6px} .mod:has(>input:checked) .bonelab{display:inline-block}
   .ilvlrow input[type=checkbox]{width:auto;margin:0 6px 0 0} #atleastrow{white-space:nowrap} #atleast{width:auto;display:inline-block} #musthint{white-space:normal}
   .pricebar select{flex:0 1 auto;min-width:120px}
   #pricestatus{font-size:12.5px}
@@ -348,6 +349,9 @@ function renderMods(){
   const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
   const mustBox=m=>m.des?"":`<label class="mustlab"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="must"> must have</label>`;
+  // An ordinary mod as a desecrated one, from a bone (craft-engine.js, flattenBone): on bases that take bones. On the Finish tab the box
+  // says what the mod on the item is, or how a mod to add is to come; on the other tabs it is "through a bone".
+  const bones=b.mods.some(m=>m.des), boneBox=(m,words,title)=>!bones||m.des||m.essOnly?"":`<label${finish?"":' class="bonelab"'} title="${title}"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="desecrated"> ${words}</label>`;
   const row=m=>{
     const sc=(m.name+" "+m.tags.join(" ")+(m.essOnly?" "+essenceSources(m):"")+(m.des?" desecrated "+(m.faction||""):"")).toLowerCase();
     const pills=`${m.essOnly?`<span class="pill" title="It never rolls. It only comes from: ${escapeHTML(essenceSources(m))}">only from ${escapeHTML(essenceSources(m))}</span>`:(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}`;
@@ -366,6 +370,7 @@ function renderMods(){
           <label class="uplab">I want <select class="uptier" data-id="${m.id}" title="the lowest tier you'll accept">${m.tiers.map((t,i)=>`<option value="${i}">${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select></label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="crafted"> Crafted</label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="fractured"> Fractured</label>
+          ${boneBox(m,"Desecrated","On your item: the game calls this mod a Desecrated modifier (it came from a bone). On a mod to add: get it through a bone, as a desecrated mod, with your chance for the reveal. An item holds one desecrated mod.")}
           ${mustBox(m)}
         </div></div></div>`;
     }
@@ -375,7 +380,7 @@ function renderMods(){
         ${perfect
           ? `<span class="t1tag">🎯 ${m.tiers[0].t} · ${m.tiers[0].val} · ilvl ${m.tiers[0].ilvl}</span>`
           : tierSelHtml(m,"the lowest tier you'll accept")}
-        ${mustBox(m)}
+        ${mustBox(m)}${boneBox(m,"🦴 through a bone","Get this mod from a bone, as a desecrated mod, and not by rolling it. Type your chance for the reveal below. An item holds one desecrated mod.")}
       </div></div>`;
   };
   const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each mod, then pick the tier it has)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier)";
@@ -527,19 +532,23 @@ function showGoal(){
 }
 function readModFlags(id){
   const flags=Object.assign({},importFlags[id]);
-  ["crafted","fractured"].forEach(flag=>{
+  ["crafted","fractured","desecrated"].forEach(flag=>{
     const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${flag}"]`);
     if(el) flags[flag]=!!el.checked;
   });
-  return {crafted:!!flags.crafted,fractured:!!flags.fractured};
+  // (desecrated: an ordinary mod that is a desecrated one on the item, or that is to come through a bone. Only where it is so.)
+  return {crafted:!!flags.crafted,fractured:!!flags.fractured,...(flags.desecrated?{desecrated:true}:{})};
 }
 function setModFlags(id,flags){
-  importFlags[id]={crafted:!!flags.crafted,fractured:!!flags.fractured};
-  ["crafted","fractured"].forEach(flag=>{
+  importFlags[id]={crafted:!!flags.crafted,fractured:!!flags.fractured,...(flags.desecrated?{desecrated:true}:{})};
+  ["crafted","fractured","desecrated"].forEach(flag=>{
     const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${flag}"]`);
     if(el) el.checked=!!flags[flag];
   });
 }
+// A row as a mod for the engine. A row of an ordinary mod that is flagged desecrated is that mod as a desecrated one: on the item, or
+// to come through a bone (craft-engine.js, flattenBone).
+function flatRow(mod,ti,flags){ return flags&&flags.desecrated&&!mod.des&&!mod.essOnly?flattenBone(mod,ti):flatten(mod,ti); }
 function rowIsSelected(id){
   const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`);
   if(rs) return rs.value!=="none";
@@ -558,7 +567,7 @@ function selectImportedMod(m,ti,flags){
   else if(cb) cb.checked=true;
   const ts=modcols.querySelector(`select.tiersel[data-id="${m.id}"]`);
   if(ts){ ts.value=String(ti); ts.dataset.chosen="1"; } // -1 is an explicit unresolved option, never a T1 fallback.
-  setModFlags(m.id,flags||{});
+  setModFlags(m.id,Object.assign({},flags,m.des?{desecrated:false}:{}));      // (a mod that only desecration gives needs no word for it)
   return ti;
 }
 function renderImportReview(){
@@ -733,7 +742,7 @@ function selected(){
     const id=cb.dataset.id, mod=b.mods.find(m=>m.id===id);
     let ti=0;
     if(mode!=="perfect"){ const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`); ti=ts&&ts.value!==""?+ts.value:-1; }
-    return Object.assign(flatten(mod,ti),readMust(id));   // perfect mode forces T1 (index 0)
+    return Object.assign(flatRow(mod,ti,readModFlags(id)),readMust(id));   // perfect mode forces T1 (index 0)
   });
 }
 
@@ -743,13 +752,13 @@ function selectedFinish(){
     if(rs.value==="none") return;
     const id=rs.dataset.id, mod=b.mods.find(m=>m.id===id);
     const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-    const f=flatten(mod, ts&&ts.value!==""?+ts.value:-1); f.role=rs.value;
+    const flags=readModFlags(id), f=flatRow(mod, ts&&ts.value!==""?+ts.value:-1, flags); f.role=rs.value;
     // "Have it, want it better" is a mod to remove and the better tier to add, for the planner as for the item.
     if(rs.value==="up"){
-      const better=flatten(mod,+modcols.querySelector(`select.uptier[data-id="${id}"]`).value);
-      rows.push(Object.assign(f,readModFlags(id),{role:"junk",up:true}),Object.assign(better,readMust(id),{role:"add"})); return;
+      const better=flatRow(mod,+modcols.querySelector(`select.uptier[data-id="${id}"]`).value,flags);
+      rows.push(Object.assign(f,flags,{role:"junk",up:true}),Object.assign(better,readMust(id),{role:"add"})); return;
     }
-    Object.assign(f,readModFlags(id),rs.value==="add"?readMust(id):{});   // a kept mod is always a must
+    Object.assign(f,flags,rs.value==="add"?readMust(id):{});   // a kept mod is always a must
     rows.push(f);
   });
   return rows;
@@ -918,7 +927,7 @@ function applyCraft(c){
     }
     const ts=modcols.querySelector(`select.tiersel[data-id="${p.id}"]`);
     if(ts){ ts.value=Number.isInteger(p.ti)&&m.tiers[p.ti]?String(p.ti):"-1"; ts.dataset.chosen="1"; }
-    setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true});
+    setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true,desecrated:p.desecrated===true&&!m.des&&!m.essOnly});
   });
   updateConflicts(); renderImportReview();
   return true;
@@ -1297,12 +1306,12 @@ function askFinish(source){
   if(!applyCraft(Object.assign({},goal,{base:ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
   // (Which base of its class the item is, a Penumbra Ring or a plain one, is the item's to say and not the old plan's.)
   { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
-  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true}));
+  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true,bone:p.desecrated===true}));
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
   modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
   for(const w of wanted){
     const rs=role(w.id), ts=tier(w.id); if(!rs) continue;
-    if(rs.value!=="keep"){ rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; }
+    if(rs.value!=="keep"){ rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; if(w.bone) setModFlags(w.id,Object.assign(readModFlags(w.id),{desecrated:true})); }      // (a mod that was asked for through a bone is still to come that way)
     else if(+ts.value>w.ti){ rs.value="up"; const up=modcols.querySelector(`select.uptier[data-id="${w.id}"]`); if(up) up.value=String(w.ti); }
     const must=flag(w.id,"must"); if(must) must.checked=w.must;
   }

@@ -21,7 +21,8 @@ function modText(base, m, R, quality) {
   const {ti} = m, raw = base.mods.find(x => x.id === m.id && x.type === m.type), own = lines(raw.tiers[ti].val, R); if (R() < 0.5) own.reverse();
   // (A modifier that the item's quality acts on says so at the end of its line in braces, after its kinds: "— Mana — 20% Increased".)
   const kinds = R() < 0.7 ? ' — Life, Attack' : '', acts = quality && quality.pct > 0 && (raw.tags || []).includes(quality.tag);
-  return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (raw.des ? 'Desecrated ' : ''), 'Any', `${raw.essOnly ? '' : ` (Tier: ${ti + 1})`}${acts ? ` — ${QUALITY[quality.tag]} — ${quality.pct}% Increased` : kinds}`), ...own];
+  // (Desecrated: a modifier that only desecration gives, or an ordinary one that came from a reveal, as on three of the real items below.)
+  return [brace((m.fractured ? 'Fractured ' : '') + (m.crafted ? 'Crafted ' : '') + (raw.des || m.des ? 'Desecrated ' : ''), 'Any', `${raw.essOnly ? '' : ` (Tier: ${ti + 1})`}${acts ? ` — ${QUALITY[quality.tag]} — ${quality.pct}% Increased` : kinds}`), ...own];
 }
 const CLASS = {Warstaff: 'Quarterstaves', Focus: 'Foci', Staff: 'Staves'}, WAND = {'': 'Attuned Wand', Chaos: 'Withered Wand', Physical: 'Bone Wand', Fire: 'Volatile Wand', Ice: 'Frigid Wand', Lightning: 'Galvanic Wand'}, STAFF = {'': 'Chiming Staff', Chaos: 'Rending Staff', Physical: 'Reaping Staff', Fire: 'Ashen Staff', Ice: 'Gelid Staff', Lightning: 'Voltaic Staff'};
 // The class, the name of the base and the lines that tell which kind of armour it is.

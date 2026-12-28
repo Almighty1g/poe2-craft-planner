@@ -140,6 +140,22 @@ const EXAMPLES = {
     const plan = E.solvePlan(C); show(E, C, plan, (w + h * again) / p, 5000);
     say(`   Without the omen: ${ex(E.solvePlan(C, {levels: false}).expected)}. The lower limit worked out first: however the omen is used, no plan costs less than ${ex(plan.whittling.atBest)}.`);
   },
+  'bone-ordinary'() {
+    // An ordinary modifier through a bone: a Rare amulet with three prefixes and two suffixes to keep and one suffix slot open. Wanted:
+    // the rarity suffix of amulets as a desecrated modifier, with a typed chance of 0.25 that one reveal offers it.
+    const bone = 10, omen = 5, orb = 2, light = 3, q = 0.25;
+    const E = engine({'Preserved Collarbone': bone, 'Omen of Dextral Necromancy': omen, 'Orb of Annulment': orb, 'Omen of Light': light}), amulet = baseNamed(E, 'Amulet');
+    const named = (name, side) => amulet.mods.find(m => m.name === name && !m.des && !m.essOnly && m.type === side), low = (name, side) => { const m = named(name, side); return E.flatten(m, m.tiers.length - 1); };
+    const keep = [low('+# to maximum Life', 'prefix'), low('+# to maximum Mana', 'prefix'), low('#% increased Rarity of Items found', 'prefix'), low('+#% to Fire Resistance', 'suffix'), low('+#% to Cold Resistance', 'suffix')];
+    const C = context(E, amulet, {keep, want: [E.flattenBone(named('#% increased Rarity of Items found', 'suffix'), 0)], rarity: 'rare', desChance: q});
+    say('An ordinary modifier through a bone: a Rare amulet with three prefixes and two suffixes to keep, one suffix slot open.',
+      '   Wanted: 15–18% increased Rarity of Items found (the plain rarity suffix, tier 1) as a desecrated modifier; one reveal offers it with the typed chance 0.25.',
+      `   One try: Preserved Collarbone with Omen of Dextral Necromancy, ${bone} + ${omen} = ${ex(bone + omen)}; the reveal costs nothing.`,
+      `   A miss (0.75) leaves a desecrated modifier that was not asked for. An Orb of Annulment with Omen of Light takes exactly that one: ${orb} + ${light} = ${ex(orb + light)}, and the amulet is where it was.`,
+      `   V = ${bone + omen} + 0.75 x (${orb + light} + V) = (${bone + omen} + ${0.75 * (orb + light)}) / 0.25`);
+    const plan = E.solvePlan(C); show(E, C, plan, (bone + omen + (1 - q) * (orb + light)) / q);
+    say(`   The plan's note: ${[...plan.caveats].find(c => /^Through a bone:/.test(c))}`);
+  },
 };
 
 const asked = process.argv.slice(2), unknown = asked.filter(n => !EXAMPLES[n]);

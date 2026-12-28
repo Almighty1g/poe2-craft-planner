@@ -914,3 +914,78 @@ Nothing for the cost: `plan.expected` is the number to give to a person. The res
 7. **A note is in `caveats`** where the cost was raised. `plan.calculated` and `plan.weighed` are there to show more of it.
 8. **The new values** (8.4) in pasted items: Perfect Essence of Sorcery gives a wand +2, no longer +3. One test of the page pastes the old line.
 9. **Time.** At a limit of six seconds the answer can take up to 9.7 s on this machine, and playing it out comes on top.
+
+## 9. An ordinary modifier through a bone
+
+Branch `feat/bones-and-bloodvials`, on `c1aa0e6`. Written for whoever takes the search's state next: 9.4 says what the full version needs there.
+
+### 9.1 What the game does, and how sure that is
+
+| Claim | Mark | Source |
+|---|---|---|
+| A reveal can offer a modifier of the item's ordinary list. The item then has it as a desecrated modifier, with the name, the tier and the numbers of the ordinary one. | [game text], first-hand | Three items copied from the game in patch 1.0.1 (`tests/support/item-text.cjs`, `REAL`): `{ Desecrated Suffix Modifier "of Archaeology" (Tier: 1) }` 17(15-18)% increased Rarity of Items found, on a Gold Amulet; `{ Desecrated Prefix Modifier "Cremating" (Tier: 1) — Damage, Elemental, Fire, Attack — 40% Increased }` Adds 27(25-29) to 43(37-45) Fire damage to Attacks, on a Penumbra Ring; `{ Desecrated Suffix Modifier "of Destruction" (Tier: 1) — Damage, Critical }` 39(35-39)% increased Critical Damage Bonus, on a Solar Amulet. Each is the first tier of a modifier that the base rolls. |
+| The item's quality acts on it as on any other modifier. | [game text], first-hand | The ring's line ends "— 40% Increased". |
+| How often a reveal offers a given ordinary modifier. | not published | The chance is the player's own (`desChance`), as for every desecrated modifier. |
+| It is the item's one desecrated modifier: no second bone, the Fracturing Orb passes over it, Omen of Light takes it off. | [game text] for desecrated modifiers (glossary, *Desecrated Modifiers*; patch notes 1.0.0), [assumed] for this kind | The game calls it a Desecrated modifier. That the rules for those hold for it is taken from that word; nobody has tested it. |
+| The bone's minimum modifier level and the item's level bound the tier that can come. | [assumed] | The client's table of the bones has a minimum modifier level for Ancient bones; it is taken to hold for an ordinary modifier as well. All three real ones are of tier 1. |
+| No lich omen brings it. | [game text] | The three omens guarantee a modifier of their lord. |
+
+### 9.2 What was built
+
+The small version: the modifier that is asked for through a bone is the craft's one desecrated modifier.
+
+- **Engine.** `flattenBone(mod, tier)` gives the wanted modifier: the id of the ordinary one with `des: true`. `boneOrdinary(base, m)` tells such a modifier, wanted or on an item. `desWantedLevel` finds its level in the ordinary list. Nothing else changed: the reveal already made `sMod(wanted, tier, {des: true})`, and every rule for desecrated modifiers goes by that flag on the item's modifier.
+- **Search.** Nothing changed. The wanted modifier is a `T[i]` with `des: true`, so `M.des` points at it and the bone, the reveal and Omen of Light work as for any desecrated modifier. Its ordinary self is in the pool as a blocker of its group, as an ordinary modifier of a desecrated one's group always was.
+- **Checker.** A named modifier can carry `desecrated: true`, and the reveal can give an ordinary modifier of the base (`wanted.ordinary`): on the hidden one's side, within the levels, of a group the item does not have, and never with a lich omen.
+- **Page and paste box.** A row of an ordinary modifier has a box: "Desecrated" on the Finish tab, "🦴 through a bone" on a picked modifier elsewhere. A pasted item sets it from the game's own word. `planItem` takes `{id, tier, bone: true}`.
+- **The plan says it** (`caveats`, "Through a bone: ..."): the chance is the player's, and the same modifier rolled by an orb is not counted.
+
+### 9.3 The limit, and what it costs on one amulet
+
+The same modifier rolled by an orb is another modifier to the planner. It is of the wanted one's group, so the plan takes it off again before the bone, where a player would keep it and be done.
+
+The amulet is the owner's (item level 81): "+20% to Maximum Quality" from Essence of the Breach, rarity and Spell Damage as prefixes at tier 1, "+3 to Level of all Spell Skills", Fire Resistance at tier 2, and the rarity suffix at tier 1, which on the real item is the desecrated one. Prices are the league's on 27 December 2026 (the feed the app uses; Omen of Light 6,732 ex, Preserved Collarbone 45 ex, Omen of Dextral Necromancy 80 ex, Orb of Annulment 142 ex). A fresh base is taken at 5 ex. None of these plans is proven the cheapest: Omen of Whittling is in them, and the lower limit is about a third below each.
+
+| The rarity suffix | Whole amulet from a fresh base | Of that, the rarity suffix |
+|---|---|---|
+| left out (the five others alone) | 131,961 ex | |
+| through a bone, chance 0.5 | 135,234 ex | 3,273 ex |
+| through a bone, chance 0.33 | 138,952 ex | 6,991 ex |
+| through a bone, chance 0.2 | 146,392 ex | 14,431 ex |
+| through a bone, chance 0.1 | 165,592 ex | 33,631 ex |
+| through a bone, chance 0.05 | 204,163 ex | 72,202 ex |
+| as an ordinary modifier (no bone) | 457,676 ex | 325,715 ex |
+
+So on this amulet the bone is the way, by a factor of four to a hundred, and what it costs is mostly Omen of Light after a miss.
+
+**What the missing half is worth here.** An estimate, not a bound. The bone plan at chance 0.2 was played out 1,500 times. Each time the rarity suffix came by itself at tier 1, the plan's own numbers were compared: what that item costs to finish as it is, with the modifier in the way, and what it would cost with the desecrated one in its place.
+
+- 19 times per craft it came on an item for which the plan has both numbers, nearly always on a base that is thrown away soon after. Counting only the first time in a craft the difference is 13 ex; counting every time it is 607 ex, or 0.4% of the plan's cost.
+- 28 times per craft it came on an item at an early stage: a Magic one, or between the modifiers of one Orb of Alchemy. The plan has no number for such an item with a desecrated modifier on it, because it never uses a bone that early. Those are not counted.
+- A rough ceiling for all of it: the bone costs 14,431 ex on the amulet that gets finished, and that amulet's suffix side sees a handful of rolls, each with about a 1.2% chance of this modifier (1,000 of 86,450 by weight). That is of the order of 1% of the plan's cost.
+
+So the full version would save about 1% or less on this amulet. It matters more where the bone is dear against a roll: a low chance, a common modifier, a cheap item.
+
+### 9.4 What the full version needs in the search's state
+
+The wanted modifier satisfied either way: by the ordinary one, however it came, or by the desecrated one.
+
+1. **The model.** One wanted modifier `T[i]` that has both: the weights of the ordinary one in `hit[i]` and `low[i]`, its essences where it has any, and `M.des.i === i`. Today `M.des.i` always points at a `T` with `des: true`, whose `hit` is zero everywhere, and `T[i].des` is read as "this one is desecrated when it is on".
+2. **One more bit in a position**: the wanted modifier `M.des.i` is on as a desecrated one. It is only meaningful while `s.t[i]` is set. It goes into `solverClone`, `solverKey`, `solverPosition` (from the item: the flag `des` on the modifier that satisfies `T[i]`), `solverPositionData` (the cards say "desecrated") and the paste box's reading. At most it doubles the positions in which that modifier is on.
+3. **Every place that reads `t.des && s.t[i]` reads the bit instead.** `solverDesecrated` (a second bone, Essence of the Abyss and the Mark are closed); the Fracturing Orb's count and choice ("desecrated modifiers do not count"); the Orb of Annulment with Omen of Light, which takes it only when it is the desecrated one; Omen of Whittling, where a desecrated modifier's level is one of the things not confirmed (`whittle_level`) and an ordinary one's is known; Forgemarks, which the checker calls unsettled on a desecrated modifier; `t.lost`, which stays false: it can be put back either way.
+4. **The reveal** sets `s.t[i]` and the bit. It is blocked by a modifier of the group on the item, and that now includes a worse tier of the same modifier (`lowType`), which a desecrated-only target never had.
+5. **The rule functions need one thing**: `simSatisfies` compares `des` exactly. A target that takes either needs a flag for that, and the goal's words with it.
+6. **The checker needs nothing**: it knows both kinds of item already, and `tests/bone-ordinary.test.cjs` holds the engine against it on both.
+7. **A test by hand**: the last open slot, an Exalted Orb with the side's omen against the bone. With `p` the modifier's share of that side and `q` the chance, each way alone is a geometric sum; the answer has to be the cheaper one, and with a removal that costs something a mix of the two.
+
+### 9.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs bone-ordinary`
+
+A Rare amulet with three prefixes and two suffixes to keep and one suffix slot open. Wanted: the rarity suffix at tier 1 as a desecrated modifier, typed chance 0.25. Preserved Collarbone 10 ex, Omen of Dextral Necromancy 5 ex, Orb of Annulment 2 ex, Omen of Light 3 ex.
+
+1. The bone with the omen (15 ex): an Unrevealed Desecrated suffix.
+2. The reveal (nothing): 0.25 finished; 0.75 a desecrated modifier that was not asked for.
+3. After a miss the Orb of Annulment with Omen of Light (5 ex) takes exactly that one, and the amulet is where it was.
+
+V = 15 + 0.75 x (5 + V), so V = 18.75 / 0.25 = **75 ex**. Solver: 75. Played out 20,000 times: 75.43, standard error 0.50.

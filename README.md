@@ -91,6 +91,18 @@ omen. That is how a full side takes the desecrated modifier. Without a chance th
 bone, ends with a slot open on that side, and `solver.desecration` says what one try costs and what clearing a miss
 costs (`perTry`, `undo`, `note`). The tested strategies price one attempt, as before.
 
+**An ordinary modifier through a bone.** A reveal can offer a modifier of the item's ordinary list, and the item then has it as a
+desecrated one: the game's text calls it "Desecrated Suffix Modifier", with the words and the tiers of the ordinary one. Three
+real items in the tests have one (the plain rarity suffix of an amulet, flat fire damage on a ring, critical damage on an amulet).
+So an ordinary modifier can be asked for through a bone: `{id, tier, bone: true}` among the targets of `planItem`
+(`E.flattenBone(mod, tier)` for `E.planContext`), "🦴 through a bone" on a picked mod on the page, "Desecrated" on a row of the
+Finish tab. It is then the craft's one desecrated modifier, with `desChance` as your estimate that a reveal offers it: no lich omen
+is used for it (those guarantee a lord's modifier), it cannot be fractured, and no essence gives it. A pasted item keeps such a
+modifier as what it is. **The small version:** the plan counts on the bone alone for it. The same modifier rolled by an orb is
+another modifier to the planner, in this one's way, and the plan takes it off again; every such plan says so. Where the bone is far
+the cheaper way, as on the last open slot of a good item, that loses little; `docs/review/remaining-mechanics.md` (section 9) has
+the numbers for one amulet and what the search's state needs to count both.
+
 ### The order of steps, worked out per craft
 `planItem` also answers under `solver`. Where the tested strategies above follow a fixed order of stages, the
 solver finds, for every item that can come up during the craft, the step that makes the expected total cost

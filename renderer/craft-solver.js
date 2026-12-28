@@ -2269,6 +2269,9 @@ function solverCaveats(C,R){
     if(menu.some(a=>a.kind==="desecrate" && a.side!=="mark")) out.push((onMark.length?"On an item without the Mark of the Abyssal Lord the plan":"The plan")+" names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented.");
     if(onMark.length || menu.some(a=>a.abyss)) out.push(abyssNote(onMark.some(a=>a.lord)));
     out.push("A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
+    // (An ordinary modifier that is asked for through a bone: craft-engine.js, flattenBone.)
+    const viaBone=craftDesWanted(C); if(boneOrdinary(C.base,viaBone)) out.push(`Through a bone: you asked for “${viaBone.name}” as a desecrated mod, from a bone. Reveals have offered ordinary mods like this one on real items; how often is not published, so the chance is yours. `
+      +"The plan counts on the bone alone for it: the same mod rolled by an orb is another mod to the planner, in this one's way, and the plan takes it off again. If it comes by itself and you are content with that, plan again without the bone.");
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
     if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
