@@ -2873,6 +2873,15 @@ function solverGoalContext(C,opts){
     return Object.assign({},t,flatten(C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type),x.loose),{name:t.name}); });
   return Object.assign({},C,{targets});
 }
+// The rule functions let a mark take the place of any ordinary modifier, a wanted one too. The search puts one only on modifiers that nobody asked for, and an
+// Upgrading Forgemark only where it is sure to give a wanted tier. On small rings of which every item was listed the missing steps made crafts cheaper: a Forgemark
+// on the wanted modifier brings it back, fractured, where nothing else can come, and an Upgrading one keeps a tier that was good enough. So where marks can be
+// used at all no plan is called the cheapest, and there is no lower limit. Which marks: "Forgemark" where a currency for one has a price and fits the item, "Bloodmark"
+// where the craft is after a Bloodforged modifier and a vial for it has a price; an empty list: none.
+function solverMarksUntried(C,opts){
+  const usable=a=>{ const g=MARK_GRADES[a.grade]; return a.kind==="mark" && !(g.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && C.itemLvl>g.maxItemLvl) && C.itemLvl>=g.minLvl && Object.keys(a.ledger).every(k=>toolAvailable(k,C.league||"challenge") && (opts&&opts.guessed || priceSource(keyName(k).name)!=="guess")); };
+  const blood=craftBloodWanted(C), marks=solverApart(()=>craftMenu(C).filter(usable)); return [marks.some(a=>a.grade!==BLOOD)?"Forgemark":"",blood && marks.some(a=>a.grade===BLOOD && blood.blood.includes(a.tool))?"Bloodmark":""].filter(Boolean);
+}
 function solvePlan(C,opts){ return solverRun(solvePlanWork(C,opts)); }
 function* solvePlanWork(C,opts){ return yield* solverApartWork(solverPlanWork(C,opts||{})); }
 function* solverPlanWork(asked,opts){
@@ -3002,6 +3011,7 @@ function* solverPlanWork(asked,opts){
   // the omen it is what the craft would cost if the omen always took what the plan would like to lose. The search with levels goes by what the planner notes
   // of the levels of the unwanted modifiers, which is not all a player can see. So a plan is only proven the cheapest where it costs no more than that limit.
   const bound=!every?null:every.G.whittles.length?every.whittling?every.whittling.atBest:null:every.plain.converged?every.plain.expected:null, within=more===1 && bound!=null && R.expected<=bound*(1+1e-9);
+  // (untried: marks that the rules allow in more places than the search puts them, see solverMarksUntried. Then nothing is proven, and no lower limit is stated.)
   // Where the marks per item were limited by the search (no room for all of them, or on request: opts.maxMarks), a plan with more of
   // them on an item can cost less. marksLimited: how many this search allowed, where that can keep a cheaper plan out: a Forgemark that takes a modifier's
   // place is a step of it (any number of those fit on an item), or more wanted modifiers can take an Upgrading Forgemark than the
@@ -3011,7 +3021,7 @@ function* solverPlanWork(asked,opts){
   const marked=G.menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD), lifted=new Set(marked.filter(a=>a.grade==="upgrading").map(a=>a.cls.up!=null?a.cls.up:a.cls.lock));
   const slots=solverSlots(C);
   const marksLimited=G.marksPerItem>0 && G.marksPerItem<slots && (marked.some(a=>a.grade!=="upgrading") || lifted.size>G.marksPerItem)?G.marksPerItem:null;
-  const provenCheapest=within && !marksLimited, least=marksLimited?null:bound;
+  const untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length, least=marksLimited || untried.length?null:bound;
   // (Of a plan from a smaller search: what the omen's search did without, against the largest one that was made.)
   const {way}=largest, runesDropped=stepsOf(way.craft)<stepsOf(full), lacks=best===largest?[]:[best.way.most<way.most?"Forgemarks":"",stepsOf(C)<stepsOf(way.craft)?"runes":"",way.has && !best.way.has?ABYSS_ESSENCE:""].filter(Boolean);
   let whittling=best.whittling||largest.whittling; if(whittling){ const without=best.whittling && best.whittling.searched?[...new Set((best.whittling.without||[]).concat(lacks))]:[]; whittling=Object.assign({},whittling,{atBest:least}); delete whittling.without; if(without.length) whittling.without=without; }
@@ -3034,8 +3044,10 @@ function* solverPlanWork(asked,opts){
     // converged: the search that the plan is from came to its end by itself. provenCheapest: and there is no cheaper plan. least: what no plan costs less than, null
     // where nobody knows (see above). stopped: somebody has ended the search before it was done.
     // marksLimited: the marks per item that the search allowed, where more of them could make a cheaper plan (absent where that cannot be).
-    // cheapestWithinMarks: the plan is proven the cheapest among those with that many marks at most.
-    converged:R.converged && !stopped,provenCheapest,least,...(marksLimited?{marksLimited,cheapestWithinMarks:within,...(opts.maxMarks!=null?{marksAsked:true}:{})}:{}),...(stopped?{stopped:true}:{}),
+    // cheapestWithinMarks: the plan is proven the cheapest among those with that many marks at most. (Never as long as marks are untried.)
+    // marksUntried: the marks that could also go on a wanted modifier, which the search does not try, by name (absent: none can be used). cheapestButForMarks: it is
+    // the cheapest of all plans that the search knows of.
+    converged:R.converged && !stopped,provenCheapest,least,...(marksLimited?{marksLimited,cheapestWithinMarks:within && !untried.length,...(opts.maxMarks!=null?{marksAsked:true}:{})}:{}),...(untried.length?{marksUntried:untried,cheapestButForMarks:within}:{}),...(stopped?{stopped:true}:{}),
     // memory: how many bytes the search could keep, how many it did at most, and short: whether that was too little for something it would have looked at.
     memory:{most:room.most,used:room.peak,short:room.short},
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
@@ -3075,7 +3087,7 @@ function* solverPlanWork(asked,opts){
     // For every tool of the plan, how many of it a finished craft has used on average (restarts included); exact,
     // from the plan itself. (solverSimulate counts the same by playing the plan out.)
     expectedCounts:counts,
-    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R,G).concat(more>1?[`The cost given is ${pctText(more-1)} above the plan's own calculation (${costDisp(R.expected)}). The planner does not know every modifier level, and where it has to guess it was too hopeful here: held against the rules on full items, step by step, the plan came out that much dearer.`]:[],omen?[omen]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[],simpler),
+    oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R,G).concat(more>1?[`The cost given is ${pctText(more-1)} above the plan's own calculation (${costDisp(R.expected)}). The planner does not know every modifier level, and where it has to guess it was too hopeful here: held against the rules on full items, step by step, the plan came out that much dearer.`]:[],omen?[omen]:[],untried.length?[`The game's rules let a ${untried.join(" or a ")} go on a modifier you want as well. The planner does not try that yet, and a craft that does could cost less. So this plan is not called the cheapest, and no lower limit is given.`]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[],simpler),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
     // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
     startOver:solverStartOver(C,R),
@@ -3094,7 +3106,7 @@ const solverPlainGraph=G=>{ const base=G.G||G, all=base.whole||base; return all.
 function solverBest(G,priceOf,opts){
   const clock=opts.now||Date.now, began=clock(), left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{};
   const R=solverSolve(G,priceOf,Object.assign({now:clock,from:opts.from},left())); if(!G.whittles || !G.whittles.length || opts.levels===false) return {R,whittling:null,plain:R};
-  return Object.assign(solverWithOmen(G,R,Object.assign({now:clock,priceOf,graphs:opts.graphs,used:clock()-began,maxStates:opts.maxStates},left())),{plain:R});
+  const S=Object.assign(solverWithOmen(G,R,Object.assign({now:clock,priceOf,graphs:opts.graphs,used:clock()-began,maxStates:opts.maxStates},left())),{plain:R}); if(S.whittling && solverMarksUntried(G.C,opts).length) S.whittling.atBest=null; return S;
 }
 // Which prices decide the plan. One tool at a time, its price is moved to half, double, a tenth and ten times and
 // the craft is solved again (the positions and chances do not change, only the costs). For each tool the nearest

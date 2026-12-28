@@ -249,13 +249,13 @@ test('a plain, Greater or Perfect Forgemark is named by its grade, and its Refor
   // (All three suffixes are marked: fractured, they are out of the way of whatever takes a modifier off afterwards. With two marks per item it was two.)
   assert.match(reforge, /3 Greater Forgemarks in place of suffixes/); assert.match(reforge, /Each Forgemark turns into a new random mod that is fractured: it stays for good\./);
   assert.match(reforge, /⚠ Not confirmed in game: that the new mod comes on the side of the mod you marked, and with the usual odds\./);
-  // The game sets no limit on Forgemarks and neither does the search: nothing about marks stands against the plan.
+  // The game sets no limit on Forgemarks and neither does the search. What stands against the plan is that it puts none on a wanted mod, and the page says that alone.
   const top = text(E.context.V.planViewHTML(view, {basePrice: 5})).split('After every step')[0];
   assert.deepEqual([view.plan.converged, view.plan.marksPerItem, view.plan.marksLimited, view.plan.cheapestWithinMarks], [true, 6, undefined, undefined]);
-  assert.doesNotMatch(top, /The game sets no limit on the Forgemarks|marks? on an item at most/);
+  assert.doesNotMatch(top, /The game sets no limit on the Forgemarks|marks? on an item at most|You can see more of the mod levels|Cheapest/); assert.match(top, /^Best plan found for this craft .*⚠ Not proven to be the cheapest\. The planner doesn't yet try putting a Forgemark on a mod you want to keep\. The rules allow it, and it could make the craft cheaper\. How much a better plan could save isn't known\./);
   // A plan from a search that had to place fewer is not headed "Cheapest", and a line says why. No other reason is given for it where
   // the search came to its end and nothing was left out. The check in the background changes the cost and nothing else.
-  const under = {...view.plan, provenCheapest: false, least: null, marksPerItem: 2, marksLimited: 2, cheapestWithinMarks: true}, low = text(E.context.V.planViewHTML({...view, plan: under}, {basePrice: 5})).split('After every step')[0];
+  const under = {...view.plan, marksUntried: undefined, cheapestButForMarks: undefined, provenCheapest: false, least: null, marksPerItem: 2, marksLimited: 2, cheapestWithinMarks: true}, low = text(E.context.V.planViewHTML({...view, plan: under}, {basePrice: 5})).split('After every step')[0];
   assert.match(low, /^Best plan found for this craft /); assert.match(low, /⚠ Not proven to be the cheapest\. The game sets no limit on the Forgemarks an item can carry\. The search had no room for more than two Forgemarks on one item, and a craft with more of them on one item could cost less\. How much a better plan could save isn't known\./);
   assert.doesNotMatch(low, /could save a little more|Cheapest goes by|Left out|You can see more of the mod levels|Some tools were left out/);
   for (const cost of [0.9, 1, 1.1]) { const plan = {...under, expected: cost * under.expected}, open = E.context.V.planOpen(plan); assert.match(open.why.join(' '), /^The game sets no limit on the Forgemarks/); assert.equal(open.most, "How much a better plan could save isn't known."); assert.match(E.context.V.planViewHTML({...view, plan}, {basePrice: 5}), /Best plan found for this craft/); }

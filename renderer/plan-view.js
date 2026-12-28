@@ -467,9 +467,12 @@ function planOpen(plan){
   if(plan.memory && plan.memory.short && !plan.stopped) why.push(`It could use ${pvBytes(plan.memory.most)} of memory on this PC. Close other programs and try again to let it look further.`);
   // (marksLimited: the search had Forgemarks as steps and placed that many per item at most, because it had no room for more or was asked to, marksAsked. The game sets no limit,
   // so a plan with more could cost less; cheapestWithinMarks: nothing else stands against this plan.)
-  if(!why.length && !(plan.marksLimited && (plan.cheapestWithinMarks || !(w.refused || w.searched)))) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
+  // (marksUntried: marks that the rules also allow on a wanted mod, which the search does not try; cheapestButForMarks: nothing else stands against this plan.)
+  const marks=plan.marksLimited || plan.marksUntried;
+  if(!why.length && !(marks && (plan.cheapestWithinMarks || plan.cheapestButForMarks || !(w.refused || w.searched)))) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
   if(plan.marksLimited){ const n=plan.marksLimited===1?"one Forgemark":`${["","one","two","three","four","five"][plan.marksLimited]||plan.marksLimited} Forgemarks`;
     why.push(`The game sets no limit on the Forgemarks an item can carry. ${plan.marksAsked?`This search was asked to put ${n} on an item at most`:`The search had no ${short} for more than ${n} on one item`}, and a craft with more of them on one item could cost less.`); }
+  if(plan.marksUntried) why.push(`The planner doesn't yet try putting a ${plan.marksUntried.join(" or a ")} on a mod you want to keep. The rules allow it, and it could make the craft cheaper.`);
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
   const save=least>0?1-least/expected:null, most=save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
   return {why,most};

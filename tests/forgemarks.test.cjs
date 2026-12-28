@@ -366,8 +366,8 @@ test('no limit of marks per item: the rules take any number and so does the sear
   // The plan under a limit says how many marks it allowed, and is not called the cheapest: not even among such plans, which nobody worked out.
   assert.deepEqual([two.converged, two.provenCheapest, two.marksLimited, two.cheapestWithinMarks, two.marksAsked, two.least], [true, false, 2, false, true, null]);
   assert.ok(two.caveats.some(c => /The game sets no limit on Forgemarks\. This search placed two Forgemarks per item at most\. A plan with more of them on one item can be cheaper, so this one is not called the cheapest\./.test(c)));
-  // With no limit in force nothing stands against the plan, and its note states none.
-  assert.deepEqual([all.converged, all.provenCheapest, all.marksLimited, all.marksAsked], [true, true, undefined, undefined]);
+  // With no limit in force nothing but the marks on wanted modifiers stands against the plan, which the search does not try. Its note states no limit.
+  assert.deepEqual([all.converged, all.provenCheapest, all.least, all.cheapestButForMarks, all.marksLimited, all.marksAsked], [true, false, null, true, undefined, undefined]);
   assert.ok(all.caveats.some(c => /The game sets no limit on Forgemarks, and neither does the planner: a plan puts as many on one item as is cheapest\./.test(c))); assert.ok(!all.caveats.some(c => /per item at most/.test(c)));
   // The cheaper plan does put more than two marks on an item.
   assert.ok(all.steps.some(x => x.position.marks && ['prefix', 'suffix'].reduce((n, side) => n + Object.values(x.position.marks[side]).reduce((a, b) => a + b, 0), 0) > 2), 'an item with three marks or more');

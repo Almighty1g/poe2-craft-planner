@@ -147,7 +147,7 @@ test('the mark first: it lifts Life past the ring\'s level and locks it, and eve
     // What is not the game's own text is marked on both steps and said in the notes: the fourth tier needs level 33, and a
     // Life of the fifth tier becomes one of the fourth. The page's data: Life is neither on nor missing while it is marked.
     assert.deepEqual([...plan.steps].slice(0, 3).map(s => [...(s.unconfirmed || [])]), [['upgrade_level'], ['upgrade_level'], []]);
-    const note = [...plan.caveats].filter(c => /Forgemark/.test(c)); assert.equal(note.length, 1); assert.match(note[0], /only from Acts 1 and 2 and works up to item level 35.*Not confirmed in game: that the better tier can be above the item's level/);
+    const note = [...plan.caveats].filter(c => /Forgemark/.test(c) && !/go on a modifier you want as well/.test(c)); assert.equal(note.length, 1); assert.match(note[0], /only from Acts 1 and 2 and works up to item level 35.*Not confirmed in game: that the better tier can be above the item's level/);
     assert.match(note[0], want === 3 ? /relies on it to reach \+60–79 to maximum Life \(modifier level 33\)\./ : /relies on it where it marks \+40–59 to maximum Life to lock a modifier that is already good enough\./);
     const wanted = want === 3 ? '+60–79 to maximum Life' : '+40–59 to maximum Life', marked = plan.steps[1].position; assert.ok(marked.blocked.includes(wanted) && !marked.on.includes(wanted) && !marked.missing.includes(wanted)); assert.deepEqual([...marked.marks.upgrading], [wanted]);
     assert.match(plan.steps[1].item, /maximum Life under an Upgrading Forgemark/); assert.equal(plan.steps[2].position.marks, undefined); assert.ok(plan.steps[2].position.fractured.includes(wanted));

@@ -47,8 +47,8 @@ test('stopped at any time it gives the best plan that it had in hand, and says s
   // What is there of the limit by then is told: after the search with everything, before the omen is worked out.
   const bare = () => armour({marks: false}), lowest = (() => { const {E, C} = bare(); return E.solvePlan(C).expected; })(); let looks = 0; { const {E, C} = bare(), work = E.context.V.planForPageWork(C, {trials: 0}); while (!work.next().done) looks++; }
   const known = [0.35, 0.6, 0.8, 0.95].map(x => stopAt(bare, Math.floor(looks * x))).filter(x => x && x.plan.ok && x.plan.least != null); assert.ok(known.length > 0); for (const {plan} of known) assert.ok(plan.least <= lowest * (1 + 1e-9));
-  // With Forgemarks as steps too, now that the search places every mark: a limit that is told is one for every plan. (None where the search placed fewer per item.)
-  const marked = [0.6, 0.95].map(x => stopAt(armour, Math.floor(all * x)).plan); assert.ok(marked.some(plan => plan.least != null)); for (const plan of marked) { assert.ok(plan.least == null || plan.least <= best.expected * (1 + 1e-9), `${plan.least} against ${best.expected}`); if (plan.marksLimited) assert.equal(plan.least, null); }
+  // With Forgemarks as steps none is told: the search puts none on a wanted modifier.
+  const marked = [0.6, 0.95].map(x => stopAt(armour, Math.floor(all * x)).plan); for (const plan of marked) assert.deepEqual([plan.least, plan.provenCheapest, [...plan.marksUntried]], [null, false, ['Forgemark']]);
 });
 
 test('stopped while the finished plan is played out: the plan is the finished one, checked by the tries that there were', () => {
