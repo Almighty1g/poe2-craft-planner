@@ -232,6 +232,9 @@ function solverFluxFamilies(C,T,els,blockerType,btypes,groupKey,gives){
     const chaos=fams.chaos, high=(e,ti)=>line.mods[e].tiers[fluxTier(line,ti,e)].ilvl>C.itemLvl, tiers=line.chaosTier.map((_,ti)=>ti), of=[], parts=part(tiers,ti=>use.map(e=>status(fams[e].i,fluxTier(line,ti,e))).join()+"|"+els.map(e=>high(e,ti)?1:0).join(""),of);
     for(const e of use) if(e!=="chaos") Object.assign(fams[e],{of,cls:Array.from({length:parts},(_,c)=>({tiers:tiers.filter(ti=>of[ti]===c),w:{}}))});
     if(chaos){ const m=part(chaos.raw.tiers.map((_,ti)=>ti),ti=>status(chaos.i,ti),chaos.of); chaos.cls=Array.from({length:m},(_,c)=>({tiers:chaos.of.map((x,ti)=>x===c?ti:-1).filter(ti=>ti>=0),w:{}})); }
+    // (Which classes can be there as a crafted one: those that an essence gives, or that the starting item has; a Flux keeps the class.)
+    const given=new Set(), chaosGiven=new Set(); for(const m of C.start.mods.filter(m=>m.crafted && !m.des).concat(gives,T.filter(t=>!t.des).flatMap(t=>t.essU.concat(t.essR).map(r=>Object.assign({},r.output,{ti:r.ti}))))){ const f=fluxOf(C.base,m); if(!f || f.line!==line) continue; if(f.element!=="chaos") given.add(of[m.ti]); else if(chaos) chaosGiven.add(chaos.of[m.ti]); }
+    if(chaos) for(const c of given) chaosGiven.add(chaos.of[line.chaosTier[of.indexOf(c)]]);
     // (above: for each class of the elements the Fluxes whose result has a higher level than the item.)
     F.lines.push({fams,chaosOf:chaos?Array.from({length:parts},(_,c)=>chaos.of[line.chaosTier[of.indexOf(c)]]):null,above:Array.from({length:parts},(_,c)=>els.filter(e=>high(e,of.indexOf(c))))});
     if(tiers.some(ti=>els.some(e=>high(e,ti) && ["fire","cold","lightning"].some(x=>x!==e && line.mods[x].tiers[ti].ilvl<=C.itemLvl)))) F.open.push("level");
@@ -241,7 +244,7 @@ function solverFluxFamilies(C,T,els,blockerType,btypes,groupKey,gives){
         const kind=(flag,own)=>{ const k=own!=null?own:blockerType(f.side,mask,flag,"",group,"f"+x); btypes[k].flux={at:f.at,c:x,crafted:flag==="c",label}; return k; };
         if(c.status==="g" || c.status==="q"){ good.push(x); f.k.push(null); f.ck.push(null); return; }
         f.k.push(kind("f",c.status==="n"?T[f.i].nextType:c.status==="l" && !low?T[f.i].lowType:null)); if(c.status==="l") low=true;
-        f.ck.push(crafted?kind("c",null):null); if(crafted) btypes[f.ck[x]].go=true; });
+        const own=(f.e==="chaos"?chaosGiven:given).has(x); f.ck.push(own?kind("c",null):null); if(own) btypes[f.ck[x]].go=true; });
       if(f.i>=0){ F.of[f.i]=f; F.only[f.i]=good.length?good[0]:0; if(good.length>1) F.slot[f.i]=slots++; f.good=good; }
     }
   });
@@ -1491,7 +1494,7 @@ function solverSize(M,menu){
         if(!bound(i)) btypes.forEach((b,k)=>{ if(b.side===x && b.mask[0]===i && (can(k) || k===t.lowType && M.low[i][0]>0)) options.push(as(b)); }); }
       choose(options); });
     // (Of a family that Fluxes follow one at most is there: of any class, crafted where an essence gives one, or fractured for good.)
-    if(M.flux) for(const f of M.flux.fams) if(f.side===x && f.i<0 && !(f.mask.length && T[f.mask[0]].side===x)) choose([none,...f.k.map(k=>as(btypes[k])),...f.ck.filter(k=>k!=null).map(k=>as(btypes[k])),...(M.leftovers && most>0 && !f.go?[[1,1,0,0,1]]:[])]);
+    if(M.flux) for(const f of M.flux.fams) if(f.side===x && f.i<0 && !(f.mask.length && T[f.mask[0]].side===x)) choose([none,...f.k.filter((k,c)=>f.e==="chaos" || M.flux.fams.some(g=>g.line===f.line && g.e!=="chaos" && g.cls[c].w[0]>0) || start.b[k]).map(k=>as(btypes[k])),...f.ck.filter(k=>k!=null).map(k=>as(btypes[k])),...(M.leftovers && most>0 && !f.go?[[1,1,0,0,1]]:[])]);
     btypes.forEach((b,k)=>{ if(b.side===x && can(k) && !(b.flux && M.flux.fams[b.flux.at].i<0) && !(b.mask.length && T[b.mask[0]].side===x)) choose(b.flag==="x"?upTo(start.b[k],[1,0,0,0]):[none,as(b)]); });      // (x: ones of the starting item that nobody can name; there can be several)
     if(M.junk[0][x]>0 || start.j[x]) choose(upTo(slots,[1,0,0,0])); if(start.jc[x]) choose(upTo(start.jc[x],[1,0,1,0])); if(M.leftovers && most>0) choose(upTo(most,[1,1,0,0]));
     // (A desecrated modifier that nobody asked for, and on the side of the wanted one a hidden one that can be it. The Mark of the Abyssal Lord counts as
