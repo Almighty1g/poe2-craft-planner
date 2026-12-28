@@ -265,7 +265,7 @@ test('a ring like the owner\'s with a suffix that the planner does not know, pas
   // It was pasted on the Custom tab. An item that is already made is one to finish, so the Finish tab is open now, and the box says so.
   assert.equal(h.context.mode, 'finish'); const review = () => h.element('#importreview').innerHTML, st = h.UI.state();
   assert.match(review(), /Your item is already made, so this is now <b>Finish My Item<\/b>: the mods on it are set to “keep”\. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead<\/button>/);
-  assert.equal(st.importIssues.length, 0, 'nothing is asked'); assert.match(h.element('#pastemsg').textContent, /^Matched 5 modifier\(s\) as existing keepers, and 1 that the planner doesn't know stays on the item\. Review the item/);
+  assert.equal(st.importIssues.length, 0, 'nothing is asked'); assert.match(h.element('#pastemsg').textContent, /^Read 5 mods, set to “keep”, and 1 that the planner doesn't know stays on the item\. They are first in the list/);
   assert.deepEqual(JSON.parse(JSON.stringify(st.importOthers)), [{line: 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances', type: 'suffix', fractured: true, crafted: false, des: false}]);
   // Every mod as it was read: its side and tier, Fractured, Crafted, Desecrated, and what the quality acts on.
   for (const line of [/✓ 18% increased Rarity of Items found <span class="legend">\(prefix · T1 · Fractured\)<\/span><\/li>/, /✓ \+107 to maximum Mana <span class="legend">\(prefix · T4 · 20% larger by the item&#39;s quality\)<\/span>/, /✓ 6% increased maximum Mana <span class="legend">\(prefix · T1 · Crafted · 20% larger by the item&#39;s quality\)<\/span>/,
@@ -297,7 +297,7 @@ const TREE_RINGS = [['Minions deal 49% increased Damage', 'Minions have 16% incr
 test('rings from the Genesis Tree, pasted: every mod is known and kept, with its roll without the quality; none of them can be asked for', () => {
   const tree = Object.fromEntries(engine.BASES['2'] ? Object.values(engine.BASES).find(b => b.name === 'Ring').mods.filter(m => m.tree).map(m => [m.id.slice(5), m]) : []), id = k => 'tree_Minion' + k;
   const h = loadUI(), review = () => h.element('#importreview').innerHTML, row = k => [h.row(id(k)).role.value, h.row(id(k)).tier.value, h.row(id(k)).fractured.checked];
-  h.paste(TREE_RINGS[0], 'Ring', 'custom'); assert.equal(h.context.mode, 'finish'); assert.equal(h.UI.state().importIssues.length + h.UI.state().importOthers.length, 0); assert.match(h.element('#pastemsg').textContent, /^Matched 5 modifier\(s\) as existing keepers\. Review the item/);
+  h.paste(TREE_RINGS[0], 'Ring', 'custom'); assert.equal(h.context.mode, 'finish'); assert.equal(h.UI.state().importIssues.length + h.UI.state().importOthers.length, 0); assert.match(h.element('#pastemsg').textContent, /^Read 5 mods, set to “keep”\. They are first in the list/);
   assert.deepEqual(['Damage', 'AttackSpeedAndCastSpeed', 'CriticalStrikeChanceRing', 'CriticalStrikeMultiplierRing'].map(row), [['keep', '0', false], ['keep', '0', false], ['keep', '1', false], ['keep', '0', false]]); assert.equal(h.row('5845').role.value, 'keep');
   for (const [line, roll] of [['Minions have 70% increased Critical Hit Chance', 44], ['Minions deal 49% increased Damage', 31], ['Minions have 51% increased Critical Damage Bonus', 32]]) assert.ok(review().includes(`✓ ${line} <span class="legend">(60% larger by the item&#39;s quality; without it: ${roll})</span>`), review());
   h.paste(TREE_RINGS[1], 'Ring', 'custom'); assert.equal(h.UI.state().importIssues.length, 0);
@@ -498,7 +498,7 @@ test('patch 1.0.1 in the review box: an item with the numbers from before the pa
 
 test('the owner\'s Penumbra Ring, pasted: the base is told by its name, five prefixes and one suffix are an item, and the plan is for that base', () => {
   const h = loadUI(); h.paste(REAL.penumbra, 'Ring', 'custom'); const kind = h.element('#basekind'), warned = () => h.element('#warn').textContent;
-  assert.equal(h.context.mode, 'finish'); assert.equal(kind.value, 'Penumbra Ring'); assert.match(h.element('#pastemsg').textContent, /^Matched 6 modifier\(s\) as existing keepers\. Review the item/); assert.equal(h.UI.state().importIssues.length, 0, 'nothing is asked');
+  assert.equal(h.context.mode, 'finish'); assert.equal(kind.value, 'Penumbra Ring'); assert.match(h.element('#pastemsg').textContent, /^Read 6 mods, set to “keep”\. They are first in the list/); assert.equal(h.UI.state().importIssues.length, 0, 'nothing is asked');
   const review = h.element('#importreview').innerHTML;
   for (const line of [/✓ Adds 4 to 68 Lightning damage to Attacks <span class="legend">\(prefix · T1 · Fractured · 40% larger by the item&#39;s quality\)<\/span>/, /✓ \+20% to Maximum Quality <span class="legend">\(prefix · T1 · Fractured · Crafted\)<\/span>/, /✓ Adds 18 to 30 Physical Damage to Attacks <span class="legend">\(prefix · T1 · 40% larger/,
     /✓ Adds 23 to 36 Cold damage to Attacks <span class="legend">\(prefix · T1 · 40% larger/, /✓ Adds 27 to 43 Fire damage to Attacks <span class="legend">\(prefix · T1 · Desecrated · 40% larger/, /✓ 17% increased Rarity of Items found <span class="legend">\(suffix · T1\)<\/span>/, /<p>Quality: \+40% \(Attack modifiers\)\.<\/p>/]) assert.match(review, line);

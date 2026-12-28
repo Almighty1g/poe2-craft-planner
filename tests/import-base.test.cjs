@@ -59,5 +59,5 @@ test('"Which one": the list under the base has the bases of that class that hold
   // A bow has two bases with more quality, where no catalyst works, and none with other limits; gloves and jewels have none at all: no list.
   for (const name of ['Bow', 'Gloves (STR)', 'Ruby']) { at.value = Object.keys(E.BASES).find(k => E.BASES[k].name === name); kindSel.value = 'Penumbra Ring'; showKinds(); assert.deepEqual([list().length, row.style.display, kindSel.value], [0, 'none', ''], name); }
   // The row is in the page, next to the base.
-  assert.match(html, /<select id="base"><\/select>\s*<label id="kindrow" class="ilvlrow" style="display:none"[^>]*>Which one <select id="basekind"/);
+  assert.match(html, /<select id="base"><\/select>\s*<\/div>\s*<label id="kindrow" class="ilvlrow" style="display:none"[^>]*>Which one <select id="basekind"/);
 });

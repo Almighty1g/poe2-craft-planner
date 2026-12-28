@@ -3,268 +3,121 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PoE2 Craft Planner — currency & omen recipe builder (1.0)</title>
-<style>
-  :root{
-    --bg:#0e0b07; --panel:#171109; --panel2:#1f1710; --line:#3a2c18;
-    --gold:#c9a24b; --gold2:#e6c878; --txt:#e8e0cf; --muted:#9a8d72;
-    --green:#7ec46b; --red:#d4694f; --blue:#6fa8d6; --purple:#b07fd0;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#22180c 0%,var(--bg) 60%);
-    color:var(--txt);font:15px/1.5 "Segoe UI",system-ui,sans-serif;padding:24px}
-  .wrap{max-width:1080px;margin:0 auto}
-  h1{font-size:26px;margin:0 0 2px;color:var(--gold2);letter-spacing:.3px}
-  h1 span{font-size:13px;color:var(--muted);font-weight:400;letter-spacing:0}
-  .sub{color:var(--muted);margin:0 0 20px;font-size:13.5px}
-  .panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
-    border-radius:12px;padding:18px;margin-bottom:18px}
-  label.lbl{display:block;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--gold);margin-bottom:8px}
-  select,button{font:inherit}
-  select{background:#120d07;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:100%}
-  .search{background:#120d07;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px 12px;
-    width:100%;margin-top:10px;font-size:14px}
-  .search:focus{outline:none;border-color:var(--gold)}
-  .search::placeholder{color:var(--muted)}
-  .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
-  @media(max-width:720px){.cols{grid-template-columns:1fr}}
-  .modcol h3{margin:0 0 10px;font-size:14px;color:var(--gold2);border-bottom:1px solid var(--line);padding-bottom:6px}
-  .mod{display:flex;align-items:flex-start;gap:9px;padding:7px 8px;border-radius:7px;cursor:pointer}
-  .mod:hover{background:#221910}
-  .mod input{margin-top:3px}
-  .mod .mt{font-weight:600;cursor:pointer}
-  .mod .mv{color:var(--muted);font-size:12.5px}
-  .modbody{display:flex;flex-direction:column;gap:4px;min-width:0}
-  select.tiersel{background:#120d07;color:var(--gold2);border:1px solid var(--line);border-radius:6px;
-    padding:3px 6px;font-size:11.5px;max-width:100%}
-  .finishrow{display:flex;gap:6px;flex-wrap:wrap} .finishrow select.tiersel:has(option[value="-1"]:checked){border-color:var(--gold)}
-  .uplab{display:none;font-size:12px;color:var(--gold2)} .finishrow:has(option[value="up"]:checked) .uplab{display:inline-block}
-  /* A value in place of a tier ("96 or more"): on a picked mod, or one to add or to make better. */
-  .vallab{display:none;font-size:12px;color:var(--gold2)} .mod:has(>input:checked) .vallab,.finishrow:has(select.rolesel option[value="add"]:checked) .vallab,.finishrow:has(select.rolesel option[value="up"]:checked) .vallab{display:inline-block}
-  input.minval{width:5.5em;background:#120d07;color:var(--gold2);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-size:11.5px}
-  .valhint{color:var(--muted)} .mod.byvalue:not(:has(.finishrow)) select.tiersel,.mod.byvalue .finishrow:has(select.rolesel option[value="add"]:checked) select.tiersel,.mod.byvalue select.uptier{opacity:.45}
-  select.rolesel,select.uptier{width:auto;background:#120d07;color:var(--txt);border:1px solid var(--line);border-radius:6px;
-    padding:3px 6px;font-size:11.5px}
-  .badge-keep{color:var(--green)} .badge-junk{color:var(--red)}
-  .pill{display:inline-block;font-size:10.5px;color:#0e0b07;background:var(--gold);border-radius:20px;padding:1px 7px;margin-left:6px;vertical-align:middle}
-  .btn{background:linear-gradient(180deg,var(--gold2),var(--gold));color:#1a1206;border:none;border-radius:9px;
-    padding:13px 18px;font-weight:700;cursor:pointer;letter-spacing:.3px}
-  .btn:hover{filter:brightness(1.07)}
-  .btn.sm{padding:7px 12px;font-size:13px}
-  .btn.ghost{background:#1a130a;color:var(--gold2);border:1px solid var(--line)}
-  .savebar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
-  .savebar .search{flex:1;min-width:140px;margin-top:0}
-  .savebar select{width:auto;flex:1;min-width:150px}
-  .sharebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;
-    padding-bottom:12px;border-bottom:1px solid var(--line)}
-  .copymsg{color:var(--green);font-size:13px}
-  .shoplist{margin-top:18px;background:#140f08;border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-  .shoplist h4{margin:0 0 10px;color:var(--gold2);font-size:15px}
-  .shopitem{display:flex;align-items:center;gap:9px;padding:5px 4px;font-size:14px;cursor:pointer;border-radius:6px}
-  .shopitem:hover{background:#1f1710}
-  .shopitem input:checked ~ span{opacity:.5;text-decoration:line-through}
-  .shopitem .qty{color:var(--gold2);font-weight:700;min-width:42px}
-  .shopitem .price{margin-left:auto;color:var(--green);font-size:13px;white-space:nowrap}
-  .shopitem .price.na{color:var(--muted)}
-  .shoptotal{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:15px;color:var(--gold2)}
-  .shoptotal b{font-size:18px}
-  .desblock{margin-top:18px;background:#130d1c;border:1px solid #3a2c52;border-left:3px solid #8a6fd6;border-radius:10px;padding:14px 16px}
-  .desblock h3{margin:0 0 8px;color:#c3a7ff;font-size:16px}
-  .dessteps{margin:6px 0 10px;padding-left:20px}
-  .dessteps li{margin:5px 0;font-size:13.5px;color:var(--txt)}
-  .destargets{margin:4px 0 10px;padding-left:20px}
-  .destargets li{margin:5px 0;font-size:13.5px;color:var(--txt)}
-  .despill{display:inline-block;font-size:10px;color:#e9dcff;background:#6a4bb3;border-radius:20px;padding:1px 7px;margin-left:6px;vertical-align:middle}
-  .mod.desmod{border-left:2px solid #6a4bb3}
-  .mod.conflict{opacity:.4;background:#170f0d}
-  .mod.conflict .mt::after{content:" · same group as a picked mod";color:var(--red);font-size:10px;font-style:italic}
-  .refwrap{grid-column:1 / -1}
-  .refsec{margin-bottom:16px}
-  .refsec h3{margin:0 0 6px;color:var(--gold2);font-size:15px}
-  .refwrap table{width:100%;border-collapse:collapse;font-size:13px}
-  .refwrap td{padding:6px 8px;border-top:1px solid var(--line);color:var(--muted);vertical-align:top}
-  .refwrap td.rn{color:var(--txt);width:40%}
-  .refwrap .price{color:var(--green)}
-  .step .num{cursor:pointer;user-select:none} .step .num:hover{box-shadow:0 0 0 2px var(--gold) inset}
-  .step.done{opacity:.5} .step.done h4{text-decoration:line-through}
-  .step.done .num::after{content:"✓"}
-  .simbox{margin-top:16px;background:#0c1410;border:1px solid #20402f;border-left:3px solid var(--green);border-radius:10px;padding:14px 16px}
-  .simbox h4{margin:0 0 10px;color:#9fe089;font-size:15px}
-  .simgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-  @media(max-width:620px){.simgrid{grid-template-columns:1fr 1fr}}
-  .simstat{background:#101a14;border:1px solid #20402f;border-radius:8px;padding:10px 12px;text-align:center}
-  .simstat b{display:block;color:#bdeead;font-size:18px} .simstat span{color:var(--muted);font-size:11.5px}
-  .simstat.hl{border-color:var(--green);background:#13241a}
-  #updbar{background:#16140a;border:1px solid var(--gold);border-radius:10px;padding:10px 14px;margin-bottom:14px;
-    display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13.5px}
-  #updbar b{color:var(--gold2)} #updbar a{cursor:pointer;text-decoration:underline}
-  #updbar .x{margin-left:auto;cursor:pointer;color:var(--muted)}
-  .itempreview{max-width:460px;margin:0 auto 18px;background:#0a0908;border:1px solid #4a4133;border-radius:4px;
-    overflow:hidden;box-shadow:0 8px 26px rgba(0,0,0,.55)}
-  .ip-head{background:linear-gradient(180deg,#2b2620,#191510);text-align:center;padding:8px 10px;border-bottom:1px solid #4a4133}
-  .ip-name{color:#ffff77;font-size:16px;font-weight:700;letter-spacing:.4px;text-shadow:0 1px 2px #000}
-  .ip-base{color:#ffec8a;font-size:13.5px}
-  .ip-body{padding:11px 14px;text-align:center;background:radial-gradient(120% 80% at 50% 0%,#16120c,#0a0908)}
-  .ip-mod{color:#8a8aff;font-size:13.5px;line-height:1.55;position:relative;padding:0 30px}
-  .ip-tier{position:absolute;right:2px;top:50%;transform:translateY(-50%);color:var(--gold2);font-size:11px;font-weight:700;letter-spacing:.3px}
-  .ip-val{color:#b8b8ff;font-weight:600}
-  .ip-des{color:#c69bff} .ip-des .ip-val{color:#dcc4ff}
-  .ip-tag{font-size:10px;color:#9a78d6;border:1px solid #5a4a86;border-radius:10px;padding:0 6px;vertical-align:middle}
-  .ip-corrupt{color:#d35a48;margin-top:7px;font-size:12.5px}
-  .desref table{width:100%;border-collapse:collapse;font-size:12.5px}
-  .desref td{padding:5px 8px;border-top:1px solid var(--line);color:var(--muted);vertical-align:middle}
-  .desref tr.hl td{background:#1d1430;color:var(--txt)}
-  .desref td:first-child{white-space:nowrap;color:var(--txt)}
-  .pricerow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07)}
-  .pricerow .pn{flex:1 1 210px}
-  .pricerow .pl{flex:0 1 112px;color:var(--muted);font-size:12.5px}
-  .pricerow input,#baseprice{width:110px;background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px;font:inherit}
-  .pricerow button:disabled{opacity:.35;cursor:default}
-  .pricerow select{width:auto}
-  .planview .step h4{color:var(--gold2)} .planview .notes{margin:12px 0 0;padding-left:18px} .notes li{margin:4px 0} .planwarn{margin:6px 0} details.oldplan{margin-top:18px} details.oldplan summary{cursor:pointer;color:var(--muted)}
-  .askbox{margin-top:14px;background:#13241a;border:1px solid var(--green);border-radius:10px;padding:12px 14px} .askbox label{display:block;font-size:14px} .askbox .search{margin-top:8px;font:12.5px ui-monospace,Consolas,monospace;resize:none}
-  .askbox .asked{padding:12px 0 0;border-bottom:none} .asked>div{flex:1;min-width:0} .planview .asked h4{font-size:17px} .asked .price{color:var(--green);font-weight:400;font-size:14px} .asked-done h4::before{content:"✓ "} .askoptions{display:flex;flex-wrap:wrap;gap:8px} .askoptions .btn{text-align:left}
-  .mustlab{display:none;font-size:12px;color:var(--gold2);margin-left:6px} .partial .mod:has(>input:checked) .mustlab,.partial .finishrow .mustlab{display:inline-block}
-  .bonelab{display:none;font-size:12px;color:var(--purple);margin-left:6px} .mod:has(>input:checked) .bonelab{display:inline-block}
-  .ilvlrow input[type=checkbox]{width:auto;margin:0 6px 0 0} #atleastrow{white-space:nowrap} #atleast{width:auto;display:inline-block} #musthint{white-space:normal}
-  .pricebar select{flex:0 1 auto;min-width:120px}
-  #pricestatus{font-size:12.5px}
-  .tabs{display:flex;gap:8px;margin-bottom:16px}
-  .tab{flex:1;text-align:center;padding:11px 14px;border:1px solid var(--line);border-radius:10px;
-    background:#140f08;color:var(--muted);cursor:pointer;font-weight:600;font-size:14px}
-  .tab:hover{color:var(--txt)}
-  .tab.active{background:linear-gradient(180deg,#2a1f10,#1c1409);color:var(--gold2);border-color:var(--gold)}
-  .t1tag{display:inline-block;font-size:11.5px;color:var(--gold2);background:#241a0d;border:1px solid var(--line);
-    border-radius:6px;padding:3px 8px;max-width:100%}
-  .banner{background:#1c130a;border:1px solid var(--gold);border-left:4px solid var(--gold);border-radius:10px;
-    padding:12px 14px;margin-bottom:14px;font-size:13.5px;color:var(--txt)}
-  .banner b{color:var(--gold2)}
-  .warn{color:var(--red);font-size:13px;margin-top:10px;min-height:18px}
-  /* steps */
-  .step{display:flex;gap:14px;padding:14px 0;border-bottom:1px dashed var(--line)}
-  .step:last-child{border-bottom:none}
-  .num{flex:0 0 34px;height:34px;border-radius:50%;background:#241a0d;border:1px solid var(--gold);
-    color:var(--gold2);display:flex;align-items:center;justify-content:center;font-weight:700}
-  .step h4{margin:2px 0 5px;font-size:16px;color:var(--gold2)}
-  .step p,.step-body{margin:0 0 6px}
-  .step .why{color:var(--muted);font-size:13px}
-  .step .unsure{font-size:13px;background:#1c130a;border-left:3px solid var(--gold);border-radius:6px;padding:6px 10px} .step .unsure b{color:var(--gold2)}
-  .tagline{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-  .chip{font-size:11px;background:#241a0d;border:1px solid var(--line);border-radius:20px;padding:2px 9px;color:var(--gold2);position:relative}
-  .chip[data-tip]{cursor:help;border-bottom:1px dotted var(--gold)}
-  .chip[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 9px);
-    transform:translateX(-50%);background:#0b0805;color:var(--txt);border:1px solid var(--gold);
-    padding:8px 11px;border-radius:8px;font-size:12px;font-weight:400;line-height:1.45;width:max-content;
-    max-width:250px;white-space:normal;box-shadow:0 8px 22px rgba(0,0,0,.55);z-index:60;pointer-events:none}
-  .chip[data-tip]:hover::before{content:"";position:absolute;left:50%;bottom:calc(100% + 3px);
-    transform:translateX(-50%);border:6px solid transparent;border-top-color:var(--gold);z-index:60;pointer-events:none}
-  .summary{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}
-  @media(max-width:720px){.summary{grid-template-columns:1fr}}
-  .stat{background:#120d07;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
-  .stat b{display:block;color:var(--gold2);font-size:22px}
-  .stat span{color:var(--muted);font-size:12px}
-  .legend{font-size:12.5px;color:var(--muted)}
-  .legend b{color:var(--gold2)}
-  a{color:var(--gold2)}
-  .note{font-size:12.5px;color:var(--muted);background:#140f08;border:1px solid var(--line);border-left:3px solid var(--gold);
-    border-radius:8px;padding:10px 12px;margin-top:14px}
-  code{background:#241a0d;padding:1px 5px;border-radius:4px;color:var(--gold2);font-size:12.5px}
-.ilvlrow{display:inline-flex;align-items:center;gap:6px;margin:6px 0 0 10px;color:var(--muted);font-size:13px}
-.ilvlrow input{width:62px}
-</style>
+<title>PoE2 Craft Planner</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="wrap">
-  <h1>🔨 PoE2 Craft Planner <span>· game data of patch <span id="datapatch" title="The planner's mod data is for this patch of the game. After a newer patch some numbers can differ until the planner is updated.">1.0.1</span> · currency &amp; omen recipe builder</span></h1>
-  <p class="sub">Pick a base, check the prefixes &amp; suffixes you want on the finished item, and get the step-by-step
-    orb&nbsp;+&nbsp;omen sequence to craft it — with the reasoning, rough odds, and a cost estimate.</p>
-
   <div id="updbar" style="display:none"></div>
-  <div class="tabs">
-    <div class="tab active" id="tab-custom">🎯 Custom Craft</div>
-    <div class="tab" id="tab-perfect">💎 Perfect Craft · all&nbsp;T1</div>
-    <div class="tab" id="tab-finish">🔍 Finish My Item</div>
-    <div class="tab" id="tab-jewel">💎 Jewels</div>
-    <div class="tab" id="tab-ref">📖 Currency &amp; Omens</div>
-  </div>
+  <header class="top">
+    <h1>PoE2 Craft Planner <span>game data of patch <span id="datapatch" title="The planner's mod data is for this patch of the game. After a newer patch some numbers can differ until the planner is updated.">1.0.1</span></span></h1>
+    <nav class="tabs" aria-label="What to plan">
+      <button type="button" class="tab active" id="tab-custom" aria-current="true">Custom Craft</button>
+      <button type="button" class="tab" id="tab-perfect" title="Every mod at its best tier (T1)">Perfect Craft</button>
+      <button type="button" class="tab" id="tab-finish">Finish My Item</button>
+      <button type="button" class="tab" id="tab-jewel">Jewels</button>
+      <button type="button" class="tab" id="tab-ref">Currency &amp; Omens</button>
+    </nav>
+  </header>
 
-  <div class="panel">
-    <label class="lbl" for="base">1 · Choose a base type</label>
-    <select id="base"></select>
-    <label id="kindrow" class="ilvlrow" style="display:none" title="Some rings and amulets hold another number of prefixes and suffixes than usual, or take more quality. The base says so in a line of its own, like “+2 Prefix Modifiers allowed” or “+20% to Maximum Quality”. Choose the base your item is. A pasted item sets this by itself.">Which one <select id="basekind" aria-label="Which base of this kind"></select></label>
-    <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
-    <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set" style="width:90px"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
-    <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
-    <label id="esslevelrow" class="ilvlrow" title="An essence's mod has a level of its own. On: the planner also uses an essence when that level is above your item's. One player saw this work in patch 0.5, but nobody has confirmed it for this patch, so the plan marks those steps. Off: it only uses essences whose mod fits your item's level."><input id="esslevel" type="checkbox" checked> Allow essences above my item's level (not confirmed in game)</label>
-    <span id="hasrunerow" class="ilvlrow" style="display:none" title="Tick a rune that is in your item now, so the plan doesn't pay for it again.">Already socketed in my item: <label><input id="hasserles" type="checkbox">Serle's Triumph</label> <label><input id="hasastrids" type="checkbox">Astrid's Creativity</label></span>
-    <label id="runerow" class="ilvlrow" title="On: the plan sockets Serle's Triumph (a 4th suffix) or Astrid's Creativity (a second mod from an essence) whenever that's cheaper. Off: only when your picks can't do without one. A rune is permanent, and players report that you can wear only one item with Serle's Triumph."><input id="anyrune" type="checkbox" checked> Socket Serle's Triumph or Astrid's Creativity whenever that's cheaper (a rune is permanent)</label>
-    <label id="leftrow" class="ilvlrow" title="Off: the finished item has only the mods you pick. On: random extra mods may stay, which is usually much cheaper. A mod you marked 'remove' always goes."><input id="leftovers" type="checkbox"> Extra mods may stay on the item (usually much cheaper)</label>
-    <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess: how often the Well of Souls shows the desecrated mod you want among its three choices. With it, the plan includes the desecration. Leave it empty and the plan stops before the bone and prices one try.">Chance a reveal offers my 🦴 mod <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess" style="width:90px"> %</label>
-    <label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: how often the Reforge turns the Bloodmark into a 🩸 mod you picked (any one of them, if you picked several). Leave it empty and the planner takes every mod of the vial as equally likely.">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n" style="width:90px"> %</label>
-    <label id="atleastrow" class="ilvlrow" title="Pick every mod you'd be happy with, then say how many you really need.">I need <select id="atleast"><option value="">all of my picks</option><option value="1">at least 1 of my picks</option><option value="2">at least 2 of my picks</option><option value="3">at least 3 of my picks</option><option value="4">at least 4 of my picks</option><option value="5">at least 5 of my picks</option></select> <span id="musthint" class="legend" style="display:none">Tick “must have” on any you can't do without.</span></label>
-    <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
-    <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
+  <div class="panel setup" id="setup">
+    <div class="startrow notref">
+      <div class="basepick"><label class="lbl" for="base">What are you making?</label>
+      <select id="base"></select></div>
+      <label id="kindrow" class="ilvlrow" style="display:none" title="Some rings and amulets hold another number of prefixes and suffixes than usual, or take more quality. The base says so in a line of its own, like “+2 Prefix Modifiers allowed” or “+20% to Maximum Quality”. Choose the base your item is. A pasted item sets this by itself.">Which one <select id="basekind" aria-label="Which base of this kind"></select></label>
+      <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
+      <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
+      <div id="pasterow"><button type="button" class="btn sm ghost" id="pasteitembtn" aria-expanded="false" aria-controls="pastebox" title="In the game, point at the item and press Ctrl+C. Then use this button.">Paste an item</button></div>
+    </div>
     <div id="pastebox" style="display:none">
-      <textarea id="pasteitem" class="search" style="min-height:96px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px" placeholder="Ctrl+C an item in-game, then paste its full text here — it'll auto-select the matching mods (and their tiers)…"></textarea>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
-        <button class="btn sm" id="pasteimport">Match mods →</button>
-        <span id="pastemsg" style="color:var(--muted);font-size:13px"></span>
-      </div>
+      <label class="lbl" for="pasteitem">In the game, point at the item and press Ctrl+C. Then paste it here.</label>
+      <textarea id="pasteitem" class="search" spellcheck="false" autocomplete="off"></textarea>
+      <button type="button" class="btn sm" id="pasteimport">Read this item</button>
     </div>
+    <p id="pastemsg" class="notref" role="status"></p>
     <div id="importreview" class="legend" style="display:none" aria-live="polite"></div>
-    <p id="valuehelp" class="legend" style="display:none">Want a number and not a tier? Pick the mod and type the number next to it: 96 means “96 or more”. It is the number the finished item shows. <span id="valuehelpq">On a ring or amulet that is with its quality: the plan adds catalysts when they are needed or cheaper. </span>A plan counts on the lowest roll of a tier, so your item can come out higher.</p>
-    <div class="cols" id="modcols"></div>
-    <div class="warn" id="warn"></div>
-    <div style="margin-top:16px"><button class="btn" id="go">Generate crafting plan →</button></div>
-    <div class="savebar">
-      <input id="craftname" class="search" placeholder="name to save this craft…" autocomplete="off">
-      <button class="btn sm" id="savecraft">💾 Save</button>
-      <select id="savedlist"><option value="">⤓ Saved crafts…</option></select>
-      <button class="btn sm ghost" id="loadcraft">Load</button>
-      <button class="btn sm ghost" id="delcraft">Delete</button>
+    <div class="goalrow notref">
+      <label id="atleastrow" class="ilvlrow" title="Pick every mod you'd be happy with, then say how many you really need.">I need <select id="atleast"><option value="">all of my picks</option><option value="1">at least 1 of my picks</option><option value="2">at least 2 of my picks</option><option value="3">at least 3 of my picks</option><option value="4">at least 4 of my picks</option><option value="5">at least 5 of my picks</option></select> <span id="musthint" class="legend" style="display:none">Tick “must have” on any you can't do without.</span></label>
+      <label id="leftrow" class="ilvlrow" title="Off: the finished item has only the mods you pick. On: random extra mods may stay, which is usually much cheaper. A mod you marked 'remove' always goes."><input id="leftovers" type="checkbox"> Extra mods may stay on the item (usually much cheaper)</label>
+      <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
+      <span id="hasrunerow" class="ilvlrow" style="display:none" title="Tick a rune that is in your item now, so the plan doesn't pay for it again.">Already socketed in my item: <label><input id="hasserles" type="checkbox">Serle's Triumph</label> <label><input id="hasastrids" type="checkbox">Astrid's Creativity</label></span>
     </div>
-    <div class="savebar">
-      <input id="importbox" class="search" placeholder="paste a shared craft code to import…" autocomplete="off">
-      <button class="btn sm ghost" id="importbtn">📥 Import code</button>
-    </div>
-    <div class="savebar pricebar">
-      <span style="color:var(--muted);font-size:13px">💰 Prices:</span>
-      <select id="leaguesel" title="your league">
+    <details class="more notref"><summary>More choices: essences, runes</summary><div>
+      <label id="esslevelrow" class="ilvlrow" title="An essence's mod has a level of its own. On: the planner also uses an essence when that level is above your item's. One player saw this work in patch 0.5, but nobody has confirmed it for this patch, so the plan marks those steps. Off: it only uses essences whose mod fits your item's level."><input id="esslevel" type="checkbox" checked> Allow essences above my item's level (not confirmed in game)</label>
+      <label id="runerow" class="ilvlrow" title="On: the plan sockets Serle's Triumph (a 4th suffix) or Astrid's Creativity (a second mod from an essence) whenever that's cheaper. Off: only when your picks can't do without one. A rune is permanent, and players report that you can wear only one item with Serle's Triumph."><input id="anyrune" type="checkbox" checked> Socket Serle's Triumph or Astrid's Creativity whenever that's cheaper (a rune is permanent)</label>
+    </div></details>
+    <div class="setupgrid" id="setupgrid">
+      <div class="modside">
+        <div class="finder notref"><input id="modsearch" class="search" aria-label="Find a mod" placeholder="Find a mod: life, fire, resist, crit" autocomplete="off" spellcheck="false"></div>
+        <p id="nomods" class="legend" role="status" hidden></p>
+        <details id="valuehelp" class="legend" style="display:none"><summary>Want a number and not a tier?</summary><p>Pick the mod and type the number next to it: 96 means “96 or more”. It is the number the finished item shows. <span id="valuehelpq">On a ring or amulet that is with its quality: the plan adds catalysts when they are needed or cheaper. </span>A plan counts on the lowest roll of a tier, so your item can come out higher.</p></details>
+        <div class="cols" id="modcols"></div>
+        <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess: how often the Well of Souls shows the desecrated mod you want among its three choices. With it, the plan includes the desecration. Leave it empty and the plan stops before the bone and prices one try.">Chance a reveal offers my 🦴 mod <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> %</label>
+        <label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: how often the Reforge turns the Bloodmark into a 🩸 mod you picked (any one of them, if you picked several). Leave it empty and the planner takes every mod of the vial as equally likely.">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n"> %</label>
+      </div>
+      <aside class="side notref">
+        <section aria-label="Prices">
+          <h3 class="sidehead">Prices</h3>
+          <div class="savebar pricebar">
+            <select id="leaguesel" title="your league">
         <option value="Conquerors of Wraeclast">Conquerors of Wraeclast</option>
         <option value="HC Conquerors of Wraeclast">HC Conquerors of Wraeclast</option>
         <option value="Standard">Standard</option>
         <option value="Hardcore">Hardcore</option>
       </select>
-      <select id="curdisplay" title="show costs in">
+            <select id="curdisplay" title="show costs in">
         <option value="exalted">in Exalted</option>
         <option value="divine">in Divine</option>
         <option value="chaos">in Chaos</option>
       </select>
-      <button class="btn sm ghost" id="getprices">🔄 Get prices</button>
-      <button class="btn sm ghost" id="myprices">✏️ My prices</button>
-      <span id="pricestatus" style="color:var(--muted)"></span>
+            <span id="pricestatus"></span>
+            <button type="button" class="btn sm ghost" id="getprices">Get prices</button>
+            <button type="button" class="btn sm ghost" id="myprices" aria-controls="pricebook">My prices</button>
+          </div>
+          <div class="savebar pricebar">
+            <label for="baseprice" title="Used when starting over beats fixing a bad item. Leave it empty and the planner never starts over.">A new <span id="basepricename">base</span> costs</label>
+            <input id="baseprice" type="number" min="0" step="any" placeholder="not set">
+            <select id="baseunit" aria-label="Currency for the base price"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select>
+            <span id="basewarn" role="status">Lets the planner start over when that's cheaper.</span>
+          </div>
+        </section>
+        <details id="saves"><summary>Saved crafts and craft codes</summary>
+          <div class="savebar">
+            <select id="savedlist" aria-label="Saved crafts"><option value="">Saved crafts…</option></select>
+            <button type="button" class="btn sm ghost" id="loadcraft">Load</button>
+            <button type="button" class="btn sm ghost" id="delcraft">Delete</button>
+          </div>
+          <div class="savebar">
+            <input id="craftname" class="search" aria-label="Name for this craft" placeholder="name for this craft" autocomplete="off">
+            <button type="button" class="btn sm ghost" id="savecraft">Save</button>
+          </div>
+          <div class="savebar">
+            <input id="importbox" class="search" aria-label="Craft code" placeholder="craft code from a friend" autocomplete="off">
+            <button type="button" class="btn sm ghost" id="importbtn">Import code</button>
+          </div>
+        </details>
+      </aside>
     </div>
-    <div class="savebar pricebar">
-      <label for="baseprice" style="font-size:13px" title="Used when starting over beats fixing a bad item. Leave it empty and the planner never starts over.">🧱 A new <span id="basepricename">base</span> costs</label>
-      <input id="baseprice" type="number" min="0" step="any" placeholder="not set" style="width:110px">
-      <select id="baseunit" aria-label="Currency for the base price"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select>
-      <span id="basewarn" style="color:var(--muted);font-size:12.5px" role="status">Lets the planner start over when that's cheaper.</span>
-    </div>
-    <div id="pricebook" style="display:none;margin-top:12px">
-      <p class="legend">Type what an item costs you in this league. Your price is used instead of the live one until you clear it.</p>
-      <div class="savebar">
-        <input id="pricesearch" class="search" placeholder="find an orb, omen, essence, bone, rune or Forgemark currency…" autocomplete="off">
-        <button class="btn sm ghost" id="clearmine">Clear all my prices</button>
-      </div>
-      <div id="pricerows"></div>
-      <p id="pricewarn" class="legend" role="status"></p>
+    <div class="pickbar notref">
+      <div class="warn" id="warn" role="alert"></div>
+      <div id="picks"></div>
+      <button type="button" class="btn" id="go">Generate plan</button>
     </div>
   </div>
 
   <div class="panel" id="out" style="display:none"></div>
 
-  <div class="note">
-    <b>About this build:</b> the crafting <b>logic</b> (every orb &amp; omen behavior + the recommended sequence) is
+  <div class="panel" id="pricebook" style="display:none">
+    <h3>My prices</h3>
+    <p class="legend">Type what an item costs you in this league. Your price is used instead of the live one until you clear it.</p>
+    <p id="pricewarn" class="legend" role="status"></p>
+    <input id="pricesearch" class="search" aria-label="Find an item to price" placeholder="find an orb, omen, essence, bone, rune…" autocomplete="off">
+    <div id="pricerows"></div>
+    <p><button type="button" class="btn sm ghost" id="clearmine">Clear all my prices</button></p>
+  </div>
+
+  <details class="note"><summary>About this build and its data</summary>
+    <p>the crafting <b>logic</b> (every orb &amp; omen behavior + the recommended sequence) is
     updated for <b>patch 1.0</b> (the 1.0 Fracturing rule: four fracturable mods, desecrated mods can't be fractured;
     Forgemarks and the Bloodmarks of the Bloodvials are planned too). The <b>mod data</b> — 61 gear bases with their real
     prefixes/suffixes (spawn weights, tiers, tags, Essence mappings) <b>plus 200+ desecrated mods</b>
@@ -274,10 +127,9 @@
     own, and the three mods that its notes say appear more or less often have their weights changed by that much (the game
     publishes no weights). An item from before the patch can still show the old numbers; the planner says so when you paste
     one. Odds shown are first-order (weight ÷ side pool); real crafting
-    also blocks already-present mods and group conflicts, so treat them as a strong guide.
-  </div>
+    also blocks already-present mods and group conflicts, so treat them as a strong guide.</p>
+  </details>
 </div>
-
 <script src="data.js"></script>
 <script src="client-facts.js"></script>
 <script src="craft-engine.js"></script>
@@ -321,13 +173,15 @@ function showKinds(){
   kindSel.innerHTML=""; for(const name of names.length?["",...names]:[]){ const o=document.createElement("option"); o.value=name; o.textContent=words(name); kindSel.appendChild(o); }
   kindSel.value=names.includes(cur)?cur:""; $("#kindrow").style.display=names.length&&mode!=="ref"?"":"none";
 }
-kindSel.addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); warn.textContent=""; });
+kindSel.addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); warn.textContent=""; if(typeof showPicks==="function") showPicks(); });
 // The base dropdown shows jewels only in the Jewels tab, gear bases everywhere else.
 function populateBases(){
   const jewelMode = mode==="jewel", cur=baseSel.value;
   baseSel.innerHTML="";
-  Object.keys(BASES).filter(k=>!!BASES[k].jewel===jewelMode).forEach(k=>{
-    const o=document.createElement("option");o.value=k;o.textContent=BASES[k].name;baseSel.appendChild(o);
+  const groups=new Map(), groupOf=n=>jewelMode?"Jewels":/^(Ring|Amulet|Belt)$/.test(n)?"Jewellery":/^(Helmet|Body Armour|Gloves|Boots|Shield|Focus|Quiver|Grasping)/.test(n)?"Armour and off-hand":"Weapons";
+  for(const g of jewelMode?["Jewels"]:["Jewellery","Armour and off-hand","Weapons"]){ const el=document.createElement("optgroup"); el.label=g; groups.set(g,el); baseSel.appendChild(el); }
+  Object.keys(BASES).filter(k=>!!BASES[k].jewel===jewelMode).sort((a,b)=>jewelMode?0:groupOf(BASES[a].name)==="Jewellery"&&groupOf(BASES[b].name)==="Jewellery"?a-b:BASES[a].name.localeCompare(BASES[b].name)).forEach(k=>{
+    const o=document.createElement("option");o.value=k;o.textContent=BASES[k].name;groups.get(groupOf(BASES[k].name)).appendChild(o);
   });
   if([...baseSel.options].some(o=>o.value===cur)) baseSel.value=cur;
 }
@@ -350,7 +204,7 @@ function renderMods(){
   const craftEls=[$("#base"), $("#kindrow"), $("#ilvlrow"), $("#esslevelrow"), $("#runerow"), $("#hasrunerow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
-  if(refMode) $("#pastebox").style.display="none";
+  if(refMode) showPasteBox(false);
   if(refMode){ $("#valuehelp").style.display="none"; modcols.innerHTML=renderReference(); warn.textContent=""; out.style.display="none"; return; }
 
   const b=BASES[baseSel.value];
@@ -372,17 +226,18 @@ function renderMods(){
     const pills=`${m.essOnly?`<span class="pill" title="It never rolls. It only comes from: ${escapeHTML(essenceSources(m))}">only from ${escapeHTML(essenceSources(m))}</span>`:(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}${
       m.blood?`<span class="pill" title="A Bloodforged mod. It never rolls: ${escapeHTML(m.blood.join(" or "))} puts a Bloodmark on a suffix, and the Reforge turns that into one of the vial's mods. Pick every one you'd be happy with: an item gets one. No price list has the vials, so type what yours costs under My prices.">🩸 only from ${escapeHTML(m.blood.join(" or "))}</span>`:""}${
       m.tree?`<span class="pill" title="Only an item made at the Genesis Tree has this mod. No orb, essence or bone adds it. If your item loses it, it is gone for good.">🌳 only from the Genesis Tree</span>`:""}`;
+    const best=perfect?"":`<span class="best">${bestOf(m)}</span>`;
     const dattr=`data-search="${sc}" data-id="${m.id}" data-groups="${(m.groups||[]).join(" ")}"${m.blood?' data-blood="1"':""}`;
     if(finish){
       return `<div class="mod${m.des?" desmod":""}" ${dattr}><div class="modbody">
-        <label class="mt">${m.name}${pills}</label>
+        <span class="mt">${m.name}${pills}</span>${best}
         <div class="finishrow">
-          <select class="rolesel" data-id="${m.id}" title="is this mod on your item, or a target to add?">
-            <option value="none">— not on item</option>
-            <option value="keep">✓ have it · keep</option>
-            <option value="junk">✕ have it · remove</option>
-            ${m.tree?"":`<option value="up">⬆ have it · want it better</option>
-            <option value="add">＋ want to add</option>`}
+          <select class="rolesel" data-id="${m.id}" aria-label="${escapeHTML(m.name)}: is it on your item?">
+            <option value="none">not on my item</option>
+            <option value="keep">have it, keep it</option>
+            <option value="junk">have it, remove it</option>
+            ${m.tree?"":`<option value="up">have it, want it better</option>
+            <option value="add">want to add it</option>`}
           </select>${tierSelHtml(m,"actual tier for existing mods, minimum accepted tier for targets")}
           <label class="uplab">I want <select class="uptier" data-id="${m.id}" title="the lowest tier you'll accept">${m.tiers.map((t,i)=>`<option value="${i}">${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select></label>
           ${valLab(m,b)}
@@ -394,17 +249,17 @@ function renderMods(){
     }
     return `<div class="mod${m.des?" desmod":""}" ${dattr}><input type="checkbox" id="cb_${m.id}" data-id="${m.id}">
       <div class="modbody">
-        <label for="cb_${m.id}" class="mt">${m.name}${pills}</label>
+        <label for="cb_${m.id}" class="mt">${m.name}${pills}</label>${best}
         ${perfect
-          ? `<span class="t1tag">🎯 ${m.tiers[0].t} · ${m.tiers[0].val} · ilvl ${m.tiers[0].ilvl}</span>`
+          ? `<span class="t1tag">${m.tiers[0].t} · ${m.tiers[0].val} · ilvl ${m.tiers[0].ilvl}</span>`
           : tierSelHtml(m,"the lowest tier you'll accept")+valLab(m,b)}
         ${mustBox(m)}${boneBox(m,"🦴 through a bone","Get this mod from a bone, as a desecrated mod, and not by rolling it. Type your chance for the reveal below. An item holds one desecrated mod.")}
       </div></div>`;
   };
-  const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each mod, then pick the tier it has)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier or type a value)";
+  const hint=perfect?"(up to 3, all T1)":finish?"(what is on your item, and what do you want?)":mode==="jewel"?"(up to 2)":"(up to 3)";
   shown("#valuehelp",!perfect&&b.mods.some(valueAskable)); shown("#valuehelpq",takesCatalysts(b));
-  const sufHint=canSocketAugment(b)?hint.replace("max 3","max 3, or 4 with Serle's Triumph"):hint;
-  const col=(title,arr,h=hint)=>`<div class="modcol"><h3>${title} <span style="color:var(--muted);font-weight:400">${h}</span></h3>`+
+  const sufHint=canSocketAugment(b)?hint.replace("up to 3","up to 3, or 4 with Serle's Triumph"):hint;
+  const col=(title,arr,h=hint)=>`<div class="modcol"><h3>${title} <span>${h}</span></h3>`+
     arr.map(row).join("")+`</div>`;
   modcols.innerHTML=col("Prefixes",pre)+col("Suffixes",suf,sufHint);
   applyFilter();   // re-apply any active search after a re-render (base/mode change)
@@ -414,6 +269,9 @@ function renderMods(){
 }
 $("#atleast").addEventListener("change",showGoal);
 baseSel.addEventListener("change",()=>{if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();renderMods();});
+
+// The best a mod can be, next to its name: the numbers of its first tier. (A mod with one tier and no number has none.)
+function bestOf(m){ const said=(m.tiers[0].val.match(/\d+(?:\.\d+)?(?:–\d+(?:\.\d+)?)?%?/g)||[]).join(", "); return m.tiers.length>1&&said?"best "+escapeHTML(said):""; }
 
 // Reference glossary — every currency/omen/bone the planner's logic uses (for coverage review).
 function renderReference(){
@@ -456,8 +314,10 @@ function applyFilter(){
   modcols.querySelectorAll(".mod").forEach(r=>{
     r.style.display = (!terms.length || terms.every(t=>r.dataset.search.includes(t))) ? "" : "none";
   });
+  const none=$("#nomods"), left=[...modcols.querySelectorAll(".mod")].some(r=>r.style.display!=="none"); none.hidden=mode==="ref"||left; none.textContent=left?"":`No mod of this base has “${$("#modsearch").value.trim()}” in it. Try one word, like “cold” or “speed”.`;
 }
 $("#modsearch").addEventListener("input",applyFilter);
+$("#modsearch").addEventListener("keydown",e=>{ if(e.key==="Escape"&&e.target.value){ e.preventDefault(); e.target.value=""; applyFilter(); } });
 
 // Mod-group conflict awareness — mods sharing a "group" can't coexist; grey-out/disable the rest.
 // Finish mode: junk is on the item NOW but gone in the goal, so it never blocks a target (it's removed first).
@@ -482,9 +342,32 @@ function updateConflicts(){
     if(cb) cb.disabled = conflict && !picked;   // block picking a 2nd of the group; still allow unpicking
     if(rs) rs.disabled = conflict && rs.value==="none"; // existing junk must remain editable
   });
+  showPicks();
 }
+// What is picked, in the bar that stays in sight: one button per mod, which goes to its row. It only shows what the rows say.
+function showPicks(){
+  const b=BASES[baseSel.value], bar=$("#picks"); if(mode==="ref"||!b){ bar.innerHTML=""; return; }
+  const said=[], n={prefix:0,suffix:0}; let gone=0;
+  modcols.querySelectorAll(".mod").forEach(row=>{
+    const rs=row.querySelector("select.rolesel"), m=b.mods.find(x=>x.id===row.dataset.id), junk=!!rs&&rs.value==="junk"; if(!m||!junk&&!isPicked(row)) return;
+    if(junk) gone++; else n[m.type]++;
+    const ts=row.querySelector(rs&&rs.value==="up"?"select.uptier":"select.tiersel"), t=mode==="perfect"?m.tiers[0]:ts?m.tiers[+ts.value]:null, field=row.querySelector("input.minval"), typed=!junk&&!(rs&&rs.value==="keep")&&field?field.value.trim():"";
+    const what=typed?`${m.name}, ${typed} or more`:t?`${t.val} (${t.t})`:`${m.name} (choose the tier)`;
+    said.push(`<button type="button" class="pick${junk?" junk":""}" data-id="${m.id}" title="Go to this mod in the list">${rs?`<b>${{keep:"keep",junk:"remove",up:"better",add:"add"}[rs.value]}</b> `:""}${escapeHTML(what)}</button>`);
+  });
+  const held=craftLimits(limitsWith(b,false,false,kindNow()),"rare"), side=(k,w)=>`${n[k]} of ${held[k]} ${w}`;
+  bar.innerHTML=said.length?`<span>${mode==="finish"?`${n.prefix+n.suffix} wanted${gone?`, ${gone} to remove`:""}`:`${side("prefix","prefixes")}, ${side("suffix","suffixes")}`}</span>`+said.join(""):`<span>${mode==="finish"?"Paste your item, or say in the list which mods it has.":"Nothing picked yet. Tick the mods you want."}</span>`;
+}
+$("#picks").addEventListener("click",e=>{
+  const pick=e.target.closest(".pick"), row=pick&&modcols.querySelector(`.mod[data-id="${pick.dataset.id}"]`); if(!row) return;
+  if(row.style.display==="none"){ $("#modsearch").value=""; applyFilter(); }
+  row.scrollIntoView({behavior:glide(),block:"center"}); row.querySelector("select.rolesel, input[type=checkbox]").focus({preventScroll:true});
+});
+// The mods of a pasted or loaded item come first in the list. (By the style sheet: the rows keep their order in the page, by which a craft is read.)
+function liftPicked(){ modcols.querySelectorAll(".mod").forEach(row=>{ const rs=row.querySelector("select.rolesel"); row.classList.toggle("onitem",isPicked(row)||!!rs&&rs.value==="junk"); }); }
+const glide=()=>typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth";
 modcols.addEventListener("change",updateConflicts);
-modcols.addEventListener("input",e=>{ if(e.target&&e.target.classList&&e.target.classList.contains("minval")){ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); showValueHints(); } });
+modcols.addEventListener("input",e=>{ if(e.target&&e.target.classList&&e.target.classList.contains("minval")){ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); showValueHints(); showPicks(); } });
 
 // Item imports preserve uncertainty and provenance instead of turning missing information into T1.
 // A value in place of a tier, for a mod whose text has one number: "96 or more" (craft-engine.js, wantValue). The number is the one
@@ -689,10 +572,10 @@ function renderImportReview(){
     return `<li>${inputEscape(issue.line)} <select class="importresolve" data-issue="${issue.key}" aria-label="Resolve imported line"><option value="">Choose ${mode==="perfect"?"a T1 target":"the modifier"}…</option>${candidates.map(m=>`<option value="${m.id}">${m.type}: ${inputEscape(m.name+(m.essOnly&&(m.ess||[]).length?` (only from ${essenceSources(m)})`:m.des?" (desecrated)":""))}</option>`).join("")}${
       sides.map(x=>`<option value="other:${x}">${candidates.length?"None of these: a":"A"} ${x} that the planner doesn't know</option>`).join("")}${issue.side?"":`<option value="ignore">This line is no mod of the item</option>`}</select></li>`;
   }).join("");
-  el.innerHTML=`<b>Imported item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${quality}${readRows?`<p>Read from your item:</p><ul>${readRows}</ul>`:""}${stays}${pending.length?`<p>${pending.length} line(s) can be more than one thing. Say which before Generate.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
+  el.innerHTML=`<b>Your item</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${quality}${readRows?`<p>Read from your item:</p><ul>${readRows}</ul>`:""}${stays}${pending.length?`<p>${pending.length} line(s) can be more than one thing. Say which before Generate.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
   el.style.display="block";
   el.querySelectorAll("select.importresolve").forEach(sel=>sel.addEventListener("change",()=>resolveImportIssue(+sel.dataset.issue,sel.value)));
-  el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); });
+  el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); $("#pasteitembtn").focus(); });
   const wish=el.querySelector("#importaswish"); if(wish) wish.addEventListener("click",()=>{ importAsWish=true; setMode("custom"); $("#pasteimport").click(); });
 }
 function resolveImportIssue(key,choice){
@@ -772,7 +655,8 @@ modcols.addEventListener("change",event=>{
   if(id && event.target.classList?.contains("modflag")) importFlags[id]=readModFlags(id);
   renderImportReview();
 });
-$("#pasteitembtn").addEventListener("click",()=>{ const pb=$("#pastebox"); const show=pb.style.display==="none"; pb.style.display=show?"block":"none"; if(show)$("#pasteitem").focus(); });
+function showPasteBox(yes){ $("#pastebox").style.display=yes?"block":"none"; const button=$("#pasteitembtn"); if(button.setAttribute) button.setAttribute("aria-expanded",String(yes)); }
+$("#pasteitembtn").addEventListener("click",()=>{ const show=$("#pastebox").style.display==="none"; showPasteBox(show); if(show)$("#pasteitem").focus(); });
 // The base that a pasted text belongs to: {id, jewel, kind}, or {stop: why it can't be taken}. The text decides, not what happens to be
 // chosen on the page: read against another base, a good mod looks like one that the planner doesn't know. A text without an item class
 // (bare lines) goes by the page.
@@ -807,7 +691,8 @@ $("#pasteimport").addEventListener("click",()=>{
   if(switched){ setMode("finish"); $("#pasteitem").value=txt; }
   const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length, unknown=importOthers.length;
   if(switched){ importMeta.note=`Your item is already made, so this is now <b>Finish My Item</b>: the mods on it are set to “keep”. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead</button>`; renderImportReview(); }
-  msg.textContent=`Matched ${n} modifier(s)${mode==="finish"?" as existing keepers":""}${unknown?`, and ${unknown} that the planner doesn't know stay${unknown>1?"":"s"} on the item`:""}. ${unresolved?"Say which mod the lines below are, and choose the tiers, before Generate.":mode==="finish"?"Review the item and mark any unwanted mods as remove.":"Review the picks."}`;
+  msg.textContent=`Read ${n} mod${n===1?"":"s"}${mode==="finish"?", set to “keep”":""}${unknown?`, and ${unknown} that the planner doesn't know stay${unknown>1?"":"s"} on the item`:""}. ${unresolved?"Say which mod the lines below are, and choose the tiers, before Generate.":mode==="finish"?"They are first in the list. Set the ones you don't want to “remove”, and pick what to add.":"Look over the picks."}`;
+  if(typeof liftPicked==="function") liftPicked(); showPasteBox(false);      // (the text is read: the list says what was in it)
 });
 
 renderMods();
@@ -816,14 +701,8 @@ renderMods();
 function setMode(m){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   mode=m;
-  $("#tab-custom").classList.toggle("active",m==="custom");
-  $("#tab-perfect").classList.toggle("active",m==="perfect");
-  $("#tab-finish").classList.toggle("active",m==="finish");
-  $("#tab-jewel").classList.toggle("active",m==="jewel");
-  $("#tab-ref").classList.toggle("active",m==="ref");
-  $("#go").textContent = m==="perfect" ? "Generate perfect (all-T1) plan →"
-    : m==="finish" ? "Generate finishing plan →"
-    : m==="jewel" ? "Generate jewel plan →" : "Generate crafting plan →";
+  document.body.dataset.mode=m; $("#setupgrid").classList.toggle("wide",m==="ref"); $("#pastemsg").textContent="";
+  for(const id of ["custom","perfect","finish","jewel","ref"]){ const tab=$("#tab-"+id); tab.classList.toggle("active",m===id); if(m===id) tab.setAttribute("aria-current","true"); else tab.removeAttribute("aria-current"); }
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
   showDesRow(); showBloodRow();
   $("#startrow").style.display = m==="finish" ? "" : "none"; clearStartPrice();   // another tab or item, another price
@@ -1054,14 +933,14 @@ function applyCraft(c){
       else importIssues.push({key:importIssues.length,line:`The saved value for ${m.name} can't be used here. Pick the mod again.`,candidates:[m.id],flags:{},resolution:null});
     }
   });
-  showValueHints(); updateConflicts(); renderImportReview();
+  showValueHints(); updateConflicts(); renderImportReview(); if(typeof liftPicked==="function") liftPicked();
   return true;
 }
 
 function refreshSavedList(){
   const o=loadSaved(), sl=$("#savedlist");
-  sl.innerHTML=`<option value="">⤓ Saved crafts…</option>`+
-    Object.keys(o).sort().map(n=>`<option value="${n.replace(/"/g,"&quot;")}">${n}</option>`).join("");
+  sl.innerHTML=`<option value="">Saved crafts…</option>`+
+    Object.keys(o).sort().map(n=>`<option value="${inputEscape(n)}">${inputEscape(n)}</option>`).join("");
 }
 
 $("#savecraft").addEventListener("click",()=>{
@@ -1124,8 +1003,9 @@ function planToText(){
 }
 function attachShareHandlers(){
   const cs=$("#copysteps"), cc=$("#copycode"), msg=$("#copymsg");
-  if(cs)cs.onclick=()=>{copyText(planToText()); if(msg){msg.textContent="Steps copied ✓"; setTimeout(()=>msg.textContent="",2200);}};
-  if(cc)cc.onclick=()=>{copyText(craftCode()); if(msg){msg.textContent="Craft code copied ✓ — paste it in someone's Import box"; setTimeout(()=>msg.textContent="",3500);}};
+  const back=$("#changecraft"); if(back)back.onclick=()=>{ $("#setup").scrollIntoView({behavior:glide(),block:"start"}); $("#modsearch").focus({preventScroll:true}); };
+  if(cs)cs.onclick=()=>{copyText(planToText()); if(msg){msg.textContent="Steps copied"; setTimeout(()=>msg.textContent="",2200);}};
+  if(cc)cc.onclick=()=>{copyText(craftCode()); if(msg){msg.textContent="Craft code copied. A friend can paste it under “Saved crafts and craft codes”."; setTimeout(()=>msg.textContent="",3500);}};
 }
 
 // Item preview — render the finished item as a PoE-style tooltip (screenshot-friendly).
@@ -1145,20 +1025,45 @@ function itemPreviewHTML(base, mods, any){
   </div>`;
 }
 function renderPlan(html){
-  out.innerHTML=`<div class="sharebar"><button class="btn sm" id="copysteps">📋 Copy steps</button>`+
-    `<button class="btn sm ghost" id="copycode">🔗 Copy craft code</button>`+
-    `<span class="copymsg" id="copymsg"></span></div>`+
-    itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)+planAnswerHTML(html,desecrationSection(lastBase,lastDesTargets),shoppingListHTML());
+  out.innerHTML=`<div class="sharebar"><button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
+    `<button type="button" class="btn sm ghost" id="copycode">Copy craft code</button>`+
+    `<span class="copymsg" id="copymsg" role="status"></span></div>`+
+    planAnswerHTML(html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),
+      itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0));
   out.style.display="block";
   seeAnswer();
-  attachShareHandlers();
-  // tick off steps as you craft — click a step's number to strike it through
-  out.querySelectorAll(".step .num").forEach(n=>n.onclick=()=>n.closest(".step").classList.toggle("done"));
+  attachShareHandlers(); setUpCards();
+  // The older fixed recipe is a sequence: its steps can be ticked off, by a click on the number or with the keyboard.
+  out.querySelectorAll(".step .num").forEach(n=>{ if(n.closest(".planview")) return; n.tabIndex=0; n.setAttribute("role","button"); n.setAttribute("aria-label",`Tick off step ${n.textContent}`);
+    n.onclick=()=>n.closest(".step").classList.toggle("done"); n.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); n.onclick(); } }; });
+}
+// The cards of a plan as a list to look an item up in: by its rarity and by which of the wanted mods are on it (planLookupHTML). A long list
+// shows the first ones until it is asked for the rest. Nothing is worked out here: a card is shown or not.
+const CARDS_FIRST=12;
+function setUpCards(){
+  const view=out.querySelector(".planview"), look=out.querySelector(".lookup"); if(!view) return;
+  const cards=[...view.querySelectorAll(".step>.card")]; let all=cards.length<=CARDS_FIRST+3;
+  const say=text=>{ const el=$("#lookupsays"); if(el) el.textContent=text; }, more=document.createElement("button"); more.type="button"; more.className="btn sm ghost"; more.id="morecards";
+  if(cards.length) cards[cards.length-1].parentNode.after(more);
+  const show=()=>{
+    const rarity=look?look.querySelector("input[name=lookrarity]:checked").value:"", on=look?[...look.querySelectorAll("input[name=lookon]:checked")].map(x=>x.value).join(" "):"", asks=!!(rarity||on); let shown=0;
+    cards.forEach((c,k)=>{ const fits=!asks||c.dataset.rarity==="dead"||(!rarity||c.dataset.rarity===rarity)&&c.dataset.on===on, yes=fits&&(asks||all||k<CARDS_FIRST); c.parentNode.classList.toggle("away",!yes); if(yes&&c.dataset.rarity!=="dead") shown++; });
+    more.hidden=asks||all; more.textContent=`Show the other ${cards.length-CARDS_FIRST} cards`; const clear=$("#lookupall"); if(clear) clear.hidden=!asks;
+    say(!asks?"":shown?`${shown} card${shown===1?"":"s"} for that.`:"No card for that. Paste your item above: the plan knows more items than it has cards.");
+  };
+  more.onclick=()=>{ all=true; show(); const next=cards[CARDS_FIRST].parentNode; next.tabIndex=-1; next.focus({preventScroll:true}); };
+  if(look){ look.addEventListener("change",show); $("#lookupall").onclick=()=>{ look.querySelectorAll("input").forEach(x=>{ x.checked=x.type==="radio"&&x.value===""; }); show(); look.querySelector("input").focus({preventScroll:true}); }; }
+  // A number of a card in the text goes to that card.
+  view.querySelectorAll(".tocard").forEach(b=>b.onclick=()=>{ if(look) look.querySelectorAll("input").forEach(x=>{ x.checked=x.type==="radio"&&x.value===""; }); all=true; show(); const card=cards[+b.dataset.n-1].parentNode; view.querySelectorAll(".found").forEach(x=>x.classList.remove("found")); card.classList.add("found"); card.tabIndex=-1; card.focus({preventScroll:true}); card.scrollIntoView({behavior:glide(),block:"center"}); });
+  show();
+  // The box for the item can be reached from every card.
+  const box=out.querySelector(".askbox"), jump=out.querySelector(".askjump"); if(box&&jump){ jump.querySelector("button").onclick=()=>{ box.scrollIntoView({behavior:glide(),block:"start"}); $("#askitem").focus({preventScroll:true}); };
+    if(typeof IntersectionObserver==="function"){ if(setUpCards.seen) setUpCards.seen.disconnect(); setUpCards.seen=new IntersectionObserver(list=>jump.classList.toggle("near",list[list.length-1].isIntersecting)); setUpCards.seen.observe(box); } }
 }
 // The auto-simulator's verdict describes a tested policy, including incomplete and unknown outcomes.
 let AUTOSIM=null, SOLVED=null, activeSimulation=null, planRun=0;   // SOLVED: the order worked out by craft-solver.js
 // The answer is further down than the button. Go there, whatever it is, but stay with someone who is typing prices.
-const seeAnswer=()=>{ if(!$("#pricebook").contains(document.activeElement)) out.scrollIntoView({behavior:"smooth",block:"start"}); };
+const seeAnswer=()=>{ if(!$("#pricebook").contains(document.activeElement)) out.scrollIntoView({block:"start"}); };
 function cancelPendingSimulation(){
   if(!activeSimulation)return;
   activeSimulation.abort(); activeSimulation=null; planRun++;
@@ -1186,17 +1091,19 @@ function autoSimHTML(res){
   </div>`;
 }
 // The worked-out plan leads. The older fixed recipe stays available, folded, or takes its place when there is no plan.
-function planAnswerHTML(recipe,desecration,shopping){
+// preview: the finished item, beside the plan.
+function planAnswerHTML(recipe,desecration,shopping,preview=""){
   const solved=SOLVED&&SOLVED.plan&&SOLVED.plan.ok, choice=AUTOSIM&&(AUTOSIM.best||AUTOSIM.bestConditional);
   // (The tested strategies cannot work without a rune that has no price: their table would only say so once more.)
   const noRune=SOLVED&&SOLVED.plan&&SOLVED.plan.detail==="needs_a_rune_without_a_price";
-  // (Under a craft that was too big, a table of what did not work is no answer: it is folded.)
-  const tooBig=SOLVED&&SOLVED.plan&&SOLVED.plan.reason==="search-limited"&&AUTOSIM&&!choice;
-  if(!solved) return (SOLVED?planNoneHTML(SOLVED,!!choice):"")+(noRune?"":tooBig?`<details class="oldplan"><summary>Show how the older fixed recipes did</summary>${autoSimHTML(AUTOSIM)}</details>`:autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
+  // (Under the reason why there is no plan, a table of what did not work either is no answer: it is folded.)
+  const noHelp=SOLVED&&SOLVED.plan&&AUTOSIM&&!choice;
+  if(!solved) return preview+(SOLVED?planNoneHTML(SOLVED,!!choice):"")+(noRune?"":noHelp?`<details class="oldplan"><summary>Show how the older fixed recipes did</summary>${autoSimHTML(AUTOSIM)}</details>`:autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about})+(planned?"":desecration)+planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)+
-    (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`);
+  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about})+(planned?"":desecration)+
+    (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`)+
+    `</div><aside class="planside" aria-label="The finished item and what to buy">${preview}${planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)}</aside></div>`;
 }
 // Works the order out in a background worker, so the window keeps responding. Where a worker can't run or fails, the page does the same work itself, a slice at a time: same answer.
 // told: gets a word now and then on how far the search is (planWord). Returns {answer, stop}: answer is a promise of the plan (null when signal has called it off), stop() ends the search, and
@@ -1247,7 +1154,7 @@ async function planWithSim(ctx){
   const controller=new AbortController(), request=++planRun, began=Date.now(), gone=()=>request!==planRun||controller.signal.aborted;
   activeSimulation=controller; STRAT=null; SIMRES=null; AUTOSIM=null; dropPlan(); resetLedger();
   out.style.display="block";
-  out.innerHTML=`<div class="simbox"><h4>Working out the cheapest plan…</h4><p id="simprogress">Checking what this craft can use.</p><p class="legend"><b id="simtime">0:00</b> so far. A big craft can take minutes. You get one plan, when it's done. Stop shows the best one found so far.</p><button class="btn sm ghost" id="stopsim" title="Ends the search and shows the best plan it has found so far. The plan says that the search wasn't finished.">⏹ Stop</button></div>`;
+  out.innerHTML=`<div class="simbox"><h4>Working out the cheapest plan…</h4><p id="simprogress">Checking what this craft can use.</p><p class="legend"><b id="simtime">0:00</b> so far. A big craft can take minutes. You get one plan, when it's done. Stop shows the best one found so far.</p><button class="btn sm ghost" id="stopsim" title="Ends the search and shows the best plan it has found so far. The plan says that the search wasn't finished.">Stop</button></div>`; seeAnswer();
   const say=(id,text)=>{ const node=$(id); if(node && !gone()) node.textContent=text; }, ticking=setInterval(()=>say("#simtime",clockText(Date.now()-began)),1000);
   // (The older fixed recipes are tested beside the search. Stopping ends that too: what is there of them by then is left out.)
   const strategies=new AbortController(); controller.signal.addEventListener("abort",()=>{ strategies.abort(); clearInterval(ticking); },{once:true});
@@ -1320,7 +1227,7 @@ function applyPrices(){
   Object.assign(PRICES,{byName:m.byName, meta:m.meta, rates:m.rates, loaded:m.loaded, ts:m.ts, league:lg, display:$("#curdisplay").value});
   applyBasePrice();
   const mine=Object.keys(manualAll[lg]||{}).length;
-  $("#pricestatus").textContent=[m.ts?`live prices ${ageText(Date.now()-m.ts)}`:"no live prices yet", mine?`${mine} of your own`:"", priceProblem].filter(Boolean).join(" · ");
+  $("#pricestatus").textContent=[m.ts?`live prices ${ageText(Date.now()-m.ts)}`:"no live prices yet", mine?`${mine} of your own`:"", priceProblem].filter(Boolean).join(", ");
   $("#pricewarn").textContent=m.unusable.length?`Can't use yet, no exchange rate: ${m.unusable.join(", ")}. Price Divine or Chaos in Exalted first.`:"";
 }
 // The typed price of a fresh base, kept per league and base type.
@@ -1421,10 +1328,10 @@ $("#myprices").addEventListener("click",()=>{ const p=$("#pricebook"); p.style.d
 out.addEventListener("click",e=>{
   if(e.target.closest(".typeprices")){
     $("#pricebook").style.display=""; $("#pricesearch").value=""; renderPriceRows();
-    $("#pricebook").scrollIntoView({behavior:"smooth",block:"start"}); const box=$("#pricerows input"); if(box) box.focus({preventScroll:true});
+    $("#pricebook").scrollIntoView({behavior:glide(),block:"start"}); const box=$("#pricerows input"); if(box) box.focus({preventScroll:true});
   }
   // (The price to start again with: another item like the starting one, or a fresh base.)
-  for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:"smooth",block:"center"}); box.focus({preventScroll:true}); }
+  for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:glide(),block:"center"}); box.focus({preventScroll:true}); }
 });
 // "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks
 // the plan that is shown. asked: what the last one came to.
@@ -1474,7 +1381,7 @@ function askFinish(source){
   }
   const never=wanted.filter(w=>!role(w.id)).length, goes=[...modcols.querySelectorAll("select.rolesel")].some(rs=>rs.value==="junk");
   importMeta.note=`This is the item you pasted, with the goal of your last plan. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}${sure?"":" <b>Check the base above:</b> the planner doesn't know the name of yours."}`;
-  showValueHints(); updateConflicts(); renderImportReview(); $("#importreview").scrollIntoView({behavior:"smooth",block:"center"}); $("#go").focus({preventScroll:true});
+  showValueHints(); updateConflicts(); renderImportReview(); if(typeof liftPicked==="function") liftPicked(); $("#importreview").scrollIntoView({behavior:typeof glide==="function"?glide():"auto",block:"center"}); $("#go").focus({preventScroll:true});
 }
 $("#getprices").addEventListener("click",()=>getPrices(true));
 $("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; replan(); });
@@ -1491,8 +1398,8 @@ setInterval(applyPrices,60000);   // keeps the age shown honest while the app st
     if(!u || u.state==="none" || !u.version || hidden===u.state+u.version) return;
     const say={downloading:"Downloading version ",ready:"Version ",failed:"There is a new version: "}[u.state]; if(!say) return;
     bar.textContent=""; const text=document.createElement("b"); text.textContent=say+u.version+(u.state==="downloading"?" …":u.state==="ready"?" is ready.":""); bar.append(text," ");
-    if(u.state!=="downloading"){ const a=document.createElement("a"); a.textContent=u.state==="ready"?"Restart and update":"Download it here"; a.onclick=()=>u.state==="ready"?window.poeapi.installUpdate():window.poeapi.openExternal(u.page); bar.append(a); }
-    const x=document.createElement("span"); x.className="x"; x.textContent="✕"; x.onclick=()=>{ hidden=u.state+u.version; bar.style.display="none"; }; bar.append(x);
+    if(u.state!=="downloading"){ const a=document.createElement("button"); a.type="button"; a.className="btn sm"; a.textContent=u.state==="ready"?"Restart and update":"Download it here"; a.onclick=()=>u.state==="ready"?window.poeapi.installUpdate():window.poeapi.openExternal(u.page); bar.append(a); }
+    const x=document.createElement("button"); x.type="button"; x.className="x linkish"; x.textContent="Later"; x.onclick=()=>{ hidden=u.state+u.version; bar.style.display="none"; }; bar.append(x);
     bar.style.display="flex";
   };
   window.poeapi.onUpdate(show);
