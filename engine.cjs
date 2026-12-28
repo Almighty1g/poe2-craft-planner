@@ -11,7 +11,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
   'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor','formerMod','currentCraft',
   // item state and rules
-  'CRAFT_KINDS','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
+  'CRAFT_KINDS','flattenBone','boneOrdinary','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
   'targetReachable','targetRollable','aboveItemLevel','weightsKnown','oddsCaveats','essenceRecipes','ORB_FAMILY','ORB_MIN_LVL',
   // the solver (renderer/craft-solver.js)
@@ -20,7 +20,9 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'solverSensitivity','solverEvaluate','solverPlanHTML','solverExactValues','keyName','solverForPage','solverPositionData','solverCompare','craftGoal','craftGoalNote','solverCheck','solverSpread',
   'solverFollow','craftDesWanted','DES_UNREVEALED','DES_OTHER','craftGoalError','craftMarkActions','MARK_TOOLS','MARK_GRADES','markToolsFor','augmentSockets','runeContext','solverContext',
   // quality (catalysts)
-  'CATALYSTS','wantValue','tierFloor','withQuality','craftQuality','takesCatalysts','unknownMod'];
+  'CATALYSTS','wantValue','tierFloor','withQuality','craftQuality','takesCatalysts','unknownMod',
+  // Bloodvials
+  'bloodVials','bloodPool','bloodTarget','craftBloodWanted'];
 
 function sources() {
   const data = fs.readFileSync(path.join(DIR, 'data.js'), 'utf8');
@@ -102,7 +104,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, qualityTag = null, solver = {}}) {
+function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, bloodChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, qualityTag = null, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -110,14 +112,18 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   // and one suffix). The names for a base: E.baseTypesOf(base). Without it the item is a plain one.
   const kind = baseType == null ? null : E.baseType(base, baseType);
   if (baseType != null && !kind) throw Error(E.baseTypesOf(base).length ? 'baseType must be one of: ' + E.baseTypesOf(base).join(', ') : `baseType: the planner knows no ${base.name} of another kind`);
-  const flat = ({id, tier = 0, crafted = false, fractured = false, must}) => {
+  // bone: true on a wanted or kept modifier: an ordinary modifier as a desecrated one, from a bone (see README, "An ordinary modifier
+  // through a bone"). It is then the craft's one desecrated modifier, and desChance is the chance that a reveal offers it.
+  const flat = ({id, tier = 0, crafted = false, fractured = false, must, bone}) => {
     // (The id of an entry that is gone, because an essence gives what another entry rolls: that one, at the tier with the same numbers.)
     const was = base.mods.some(m => m.id === id) ? null : E.formerMod(base, id, tier), raw = was ? was.mod : base.mods.find(m => m.id === id);
     if (!raw) throw Error(`No modifier ${id} on ${base.name}`);
     if (was) tier = was.ti;
     if (!Number.isInteger(tier) || tier < 0 || tier >= raw.tiers.length) throw Error(`Bad tier ${tier} for ${id}`);
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
-    return Object.assign(E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {}, must != null ? {must} : {});
+    if (bone != null && typeof bone !== 'boolean') throw Error('bone must be a boolean');
+    if (bone && (raw.des || raw.essOnly || raw.blood)) throw Error(`bone: true is for an ordinary modifier of the base; ${raw.name} is ${raw.des ? 'one that only desecration gives' : raw.blood ? 'one that only a Bloodvial gives' : 'one that only an essence gives'}`);
+    return Object.assign(bone ? E.flattenBone(raw, tier) : E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {}, must != null ? {must} : {});
   };
   // A wanted modifier can be asked for by value instead of by tier: {id, minValue: 120} is "+120 or more to maximum Life" (a modifier
   // whose text has one number). The lowest tier that always has the value is then the wanted tier; on a ring or amulet the solver
@@ -132,7 +138,9 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
     return E.wantValue(raw, minValue, must != null ? {must} : {});
   };
   if (qualityTag != null && !E.CATALYSTS[qualityTag]) throw Error('qualityTag must be one of: ' + Object.keys(E.CATALYSTS).join(', '));
-  const mods = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must}));
+  const asked = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must, bone: t.bone}));
+  // Bloodforged modifiers that are asked for are one target: an item gets one of them, and any will do (E.bloodTarget).
+  const vialOnes = asked.filter(m => m.blood), others_ = asked.filter(m => !m.blood), mods = vialOnes.length ? others_.concat([E.bloodTarget(base, vialOnes, others_)]) : asked;
   if (start != null && (typeof start !== 'object' || Array.isArray(start))) throw Error('start must be an object');
   // (Such an entry on the starting item: the essence put it there, so it is crafted.)
   const there = m => flat(!base.mods.some(x => x.id === m.id) && E.formerMod(base, m.id, 0) ? {...m, crafted: true} : m);
@@ -162,7 +170,11 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   if (atLeast != null && (!Number.isInteger(atLeast) || atLeast < 1 || atLeast > mods.length + keepers.length))
     throw Error('atLeast must be a whole number from 1 to the number of wanted modifiers');
   if (desChance != null && !(typeof desChance === 'number' && desChance > 0 && desChance <= 1)) throw Error('desChance must be a number above 0 and up to 1');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {}), ...(kind ? {baseType: kind.name} : {})};
+  // A wanted Bloodforged modifier (one that only a Bloodvial gives; several of them: any one will do, as an item gets one). bloodChance
+  // is the caller's own chance that the Reforge gives one of those asked for (above 0, up to 1). Without it every modifier of the
+  // vial is taken as equally likely. The vial needs a price: no price list has one (see README, Bloodvials).
+  if (bloodChance != null && !(typeof bloodChance === 'number' && bloodChance > 0 && bloodChance <= 1)) throw Error('bloodChance must be a number above 0 and up to 1');
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, ...(bloodChance != null ? {bloodChance} : {}), leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {}), ...(kind ? {baseType: kind.name} : {})};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored};
@@ -188,11 +200,17 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   if (start && E.simStateError(C.start, E.context.limitsWith(base, has('serles') || serlesTriumph, has('astrids') || astridsCreativity, kind)))
     return {ok: false, reason: 'invalid-item', message: `That is not an item a ${base.name} can be: too many modifiers on one side, or two that cannot be on one item.`};
   const solved = solver === false ? undefined : solverAnswer(E, C, seed, solver || {});
+  // A Bloodforged modifier: the tested strategies know no Bloodvials, so they have no plan for it. The solver's answer stands alone.
+  const bled = E.craftBloodWanted(C);
+  if (bled) return JSON.parse(JSON.stringify({ok: false, reason: 'needs-a-bloodvial', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
+    message: `${bled.name}: a Bloodforged modifier comes from the Reforge of a Bloodmark alone, and only the order worked out per craft plans with a Bloodvial: see solver.`,
+    targets: C.targets.filter(t => !t.isKeeper).map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.anyOf ? {anyOf: m.anyOf} : {}), ...(m.blood ? {bloodvials: m.blood} : {})})),
+    solver: solved, solverSha256: E.solverSha256, goal: E.craftGoal(C), engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
   // A value that no tier has without quality: the tested strategies know no catalysts, so they have no plan for it. The solver's answer stands alone.
   const needs = C.targets.filter(t => t.valueNeedsQuality);
   if (needs.length) return JSON.parse(JSON.stringify({ok: false, reason: 'value-needs-quality', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
     message: `${needs.map(t => t.name).join(' and ')}: no tier has that value by itself. Only quality (catalysts on a ring or amulet) can make it, and only the order worked out per craft plans with it: see solver.`,
-    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {})})),
+    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {}), ...(m.bone ? {bone: true} : {})})),
     solver: solved, solverSha256: E.solverSha256, goal: E.craftGoal(C), engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
   // The tested strategies know no sockets: they take a rune to be on every item or on none. For an item that has one they take it
   // to be there. (They work on that one item and never start over, so a fresh base, which has none, does not come up.)
@@ -214,9 +232,9 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
     excludedCostExalted: choice.excludedCost, excludedCounts: choice.excludedCounts,
     p10CostExalted: choice.p10, medianCostExalted: choice.median, p90CostExalted: choice.p90};
   // JSON round trip: callers get plain data, not objects tied to the engine's VM context.
-  const shown = m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.crafted ? {crafted: true} : {}), ...(m.fractured ? {fractured: true} : {})});
+  const shown = m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.crafted ? {crafted: true} : {}), ...(m.fractured ? {fractured: true} : {}), ...(m.bone ? {bone: true} : {})});
   return JSON.parse(JSON.stringify({ok: !!(choice && choice.qualified), reason: choice ? undefined : 'no-reliable-strategy', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
-    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {})})),
+    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {}), ...(m.bone ? {bone: true} : {})})),
     start: start ? {rarity, keep: keepers.map(shown), remove: junk.map(shown)} : undefined,
     strategy: summary, budgetExalted: E.finalBudget(), recipeHtml,
     // What the numbers rest on: 'community' weights (Craft of Exile's) or 'placeholder' (none known for this base),

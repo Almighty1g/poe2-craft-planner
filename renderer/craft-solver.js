@@ -23,7 +23,8 @@ function solverModel(C,opts){
   // either: one that rolls and that an essence gives, in a search that does not tell the two apart (solverSmallest). However it came, it counts
   // as crafted: so it can take the place of another crafted modifier for nothing, and never one that is not there.
   const want=(C.targets||[]).filter(t=>!t.des).map(t=>({id:t.id,side:t.type,tier:simTier(t),groups:t.groups||[],name:t.name,either:(C.either||[]).includes(t.id) && !t.crafted,
-    needsCrafted:!!t.crafted,needsFractured:!!t.fractured,source:t.source||null,des:false,must:t.must!=null?!!t.must:!!t.isKeeper,flat:t}));
+    needsCrafted:!!t.crafted,needsFractured:!!t.fractured,source:t.source||null,des:false,must:t.must!=null?!!t.must:!!t.isKeeper,flat:t,
+    blood:!!t.blood && !t.isKeeper}));      // (blood: the Bloodforged modifier the craft is after, bloodTarget: only a Bloodvial brings it)
   (C.des||[]).filter(d=>d.keeper).forEach(d=>{ const m=d.state||d; want.push({id:m.id,side:m.type,tier:simTier(m),groups:m.groups||[],name:m.name,
     needsCrafted:false,needsFractured:false,source:null,des:true,must:true,flat:m}); });
   // Desecration is part of the search when the user gave a chance for the reveal (C.desChance) and the craft wants
@@ -85,7 +86,7 @@ function solverModel(C,opts){
   // position does not record the tier: it is a step only where the highest tier cannot roll on this item.
   // (Only where the mark is a step of the search: telling the low tiers apart costs positions and is of no other use.)
   // (Not on one that is asked for by value: which tier the mark's better one is says nothing of the value without the quality.)
-  const lifts=!opts || opts.lifts!==false, markable=t=>lifts && !t.des && !t.needsCrafted && !t.needsFractured && !t.source && t.strict===t.tier && typeof t.flat.minValue!=="number";
+  const lifts=!opts || opts.lifts!==false, markable=t=>lifts && !t.des && !t.blood && !t.needsCrafted && !t.needsFractured && !t.source && t.strict===t.tier && typeof t.flat.minValue!=="number";
   T.forEach((t,i)=>{ t.nextType=markable(t) && targetUpgradable(C,t.flat)?blockerType(t.side,[i],"n","",groupKey(t)):null; t.lockable=markable(t) && targetLockable(C,t.flat); });
   // (One of them on the starting item that is to be removed: like any modifier marked for removal it has to go again in
   // whatever tier it comes back, so both kinds have to go.)
@@ -95,7 +96,7 @@ function solverModel(C,opts){
   levels.forEach(L=>{ junk[L]=W(); T.forEach((t,i)=>{ hit[i][L]=0; hitQ[i][L]=0; low[i][L]=0; }); });
   const weightAt=(m,L)=>eligibleTiers(m,L,ilvl).reduce((s,x)=>s+(x.t.weight>0?x.t.weight:0),0);
   for(const m of base.mods){
-    if(m.des || m.crafted) continue;
+    if(m.des || m.crafted || m.blood) continue;      // (a Bloodforged modifier never rolls: only its vial brings it)
     const ti=T.findIndex(t=>!t.des && t.id===m.id && t.side===m.type);
     if(ti>=0){
       // A target that must be crafted or fractured is never satisfied by a roll: every tier of it then only blocks.
@@ -172,6 +173,21 @@ function solverModel(C,opts){
     lines:null,notes:null,track:false,pool:{others,find,roots},kindMods,
     quality:catalysts?quality:null,
     des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?augmentSockets(base):0,runesFixed:C.runeSteps?solverRuneBits(C.runesFixed):0};
+  // The wanted Bloodforged modifier and the vials that can bring it (craft-engine.js, Bloodvials): for each vial its modifiers on
+  // this base. hit: one of those asked for. needed: the craft cannot be finished without it.
+  // A modifier of the vial cannot come while one of its group is on the item. off: the other wanted modifiers of its group. The kinds
+  // of modifier that a position follows (M.btypes) are looked at where the mark is turned. The other modifiers are only counted,
+  // so which of them are there is not known: by[side] holds, for each cluster of them that has one of the group, the share of
+  // the cluster's weight on that side that is of the group, and the chance that one is there follows from the count as it does for
+  // a roll (M.taken). A crafted or desecrated modifier that is only counted, and one that the planner does not know, is taken to be
+  // in no modifier's way.
+  // stays: as a miss it is in no wanted modifier's way (as solverPosition has it of any fractured modifier), so it can stay where
+  // other modifiers may.
+  const bt=T.findIndex(t=>t.blood), shares=m=>o=>(o.groups||[]).some(g=>(m.groups||[]).includes(g));
+  const byCluster=m=>Object.fromEntries(sides.map(x=>[x,roots.map((r,c)=>{ const all=cw[c][x][0], of=others.reduce((sum,o)=>sum+(o.type===x && find(o)===r && shares(m)(o)?weightAt(o,0):0),0); return [c,all>0?of/all:0]; }).filter(e=>e[1]>0)]));
+  M.blood=bt<0 || ilvl<MARK_GRADES.blood.minLvl?null:{i:bt,needed:!!T[bt].must || need>=n,vials:T[bt].flat.blood.map(tool=>({tool,pool:bloodPool(base,tool).map(m=>({id:m.id,name:m.tiers[0].val,groups:m.groups||[],hit:bloodAsked(T[bt].flat,m.id),
+    off:T.map((t,j)=>j!==bt && shares(m)(t)?j:-1).filter(j=>j>=0),by:byCluster(m),stays:!T.some(t=>shares(m)(t))}))})).filter(v=>v.pool.some(m=>m.hit))};
+  if(M.blood && !M.blood.vials.length) M.blood=null;
   // The starting item may carry blockers of a kind no roll produces (crafted or desecrated): give them their types
   // before solving. They were not asked for, so they have to go.
   for(const m of C.start.mods){ const mask=solverMask(M,m); if(mask && mask.length && (m.crafted||m.des)){ const k=blockerType(m.type,mask,m.crafted?"c":"d","",groupKey(m)); btypes[k].go=true; levels.forEach(L=>{ bw[k][L]=0; }); } }
@@ -224,7 +240,7 @@ function solverLines(M,most,rolls){
   // get it unfractured, it is held to a line that is too low, or to none, and then the omen is not used beside it.)
   const held=t=>start.some(m=>m.fractured && simSatisfies(m,t.flat));
   const between=(a,b)=>M.base.mods.reduce((n,m)=>m.des||m.crafted?n:n+eligibleTiers(m,0,ilvl).reduce((q,{t})=>t.ilvl>=a && t.ilvl<b?q+t.weight:q,0),0);
-  const lines=[...new Set(T.filter(t=>!held(t)).flatMap(t=>[lineOf(t),madeOf(t)]))].sort((a,b)=>a-b), all=lines.length;
+  const lines=[...new Set(T.filter(t=>!held(t) && !t.blood).flatMap(t=>[lineOf(t),madeOf(t)]))].sort((a,b)=>a-b), all=lines.length;
   // More lines than asked for: of two neighbours with the least weight between them the higher one goes, and its modifiers are
   // held to the lower one. The omen is then used too rarely, never wrongly, and the plan says that it was cut down.
   while(lines.length>(most||SOLVER_LINES)){ let at=1; for(let k=2;k<lines.length;k++) if(between(lines[k-1],lines[k])<between(lines[at-1],lines[at])) at=k; lines.splice(at,1); }
@@ -516,22 +532,23 @@ const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>
 //  note: what is known of the levels of its unwanted modifiers (only in a search with levels, see solverNotes),
 //  rn: the runes in the item's sockets, one bit each (only in a craft whose runes are steps; 0 otherwise),
 //  mk: {prefix, suffix} the Forgemarks on each side, by grade [plain, Greater, Perfect],
+//  bm: the Bloodmark on the item, always in place of a suffix: 0 for none, else the place of its vial in M.blood.vials plus one,
 //  up: the wanted modifiers with an Upgrading Forgemark on them (on the tier just below the wanted one, or on one that
 //  is good enough), one bit each (0: none). The Reforge gives the wanted modifier, fractured, in both cases,
 //  nq: the wanted modifiers that are on the item at a tier which only has the value asked for with the quality of the
 //  craft's catalysts, one bit each (0: none), q: 1 once those catalysts have been used (the last step of a craft)}
 const SOLVER_DEAD="dead";
 function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,hd:0,am:"",rn:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
-  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0,nq:0,q:0}; }
+  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0,bm:0,nq:0,q:0}; }
 function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,hd:s.hd,am:s.am,rn:s.rn,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
-  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,nq:s.nq,q:s.q}; }
+  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,bm:s.bm||0,nq:s.nq,q:s.q}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
 // How many Forgemarks a plan places on one item. The game sets no limit; each further mark multiplies the items the
 // search has to work out, and most of what marks save comes with the first. The search tries two; when that makes
 // it too large it tries one, and then none (solverPlanOf).
 const SOLVER_MAX_MARKS=2;
 const solverMarks=(s,side)=>s.mk[side][0]+s.mk[side][1]+s.mk[side][2];
-const solverMarked=s=>s.up>0 || solverMarks(s,"prefix")+solverMarks(s,"suffix")>0;
+const solverMarked=s=>s.up>0 || s.bm>0 || solverMarks(s,"prefix")+solverMarks(s,"suffix")>0;
 // The two steps that go with the Mark of the Abyssal Lord: the essence that gives it, and the bone that replaces it.
 const solverOnMark=a=>!!a.abyss || (a.kind==="desecrate" && a.side==="mark");
 const solverMarkCount=s=>{ let n=solverMarks(s,"prefix")+solverMarks(s,"suffix"); for(let u=s.up;u>0;u>>=1) n+=u&1; return n; };
@@ -543,7 +560,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":s.hd?"h":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:""):"")+(s.nq?"n"+s.nq:"")+(s.q?"Q":"")+(s.note?"~"+s.note:"");
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u":s.hd?"h":"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:"")+(s.bm?"B"+s.bm:""):"")+(s.nq?"n"+s.nq:"")+(s.q?"Q":"")+(s.note?"~"+s.note:"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -558,6 +575,8 @@ function solverPosition(M,st,odd){
     // An Unrevealed Desecrated modifier that can still become the wanted one (its side, the lord a lich omen named,
     // the minimum level of an Ancient bone); any other is a desecrated modifier that was not asked for.
     if(m.keeps){ const i=M.T.findIndex(t=>(t.nextType!=null || t.lockable) && t.id===m.keeps.id && t.side===m.type && m.keeps.ti-1<=t.tier); if(i>=0) s.up|=1<<i; else if(odd) odd.push(m); else return SOLVER_DEAD; continue; }
+    // (A Bloodmark of a vial that this craft has no use for: no plan from here.)
+    if(m.mark===BLOOD){ const v=M.blood?M.blood.vials.findIndex(x=>x.tool===m.vial):-1; if(v>=0 && !s.bm && m.type==="suffix") s.bm=v+1; else if(odd) odd.push(m); else return SOLVER_DEAD; continue; }
     if(m.mark){ s.mk[m.type][SOLVER_GRADES.indexOf(m.mark)]++; continue; }
     if(isAbyssMark(m) && !M.T.some(t=>t.id===m.id && t.side===m.type)){ if(m.fractured) return SOLVER_DEAD; s.am=m.type; continue; }
     if(m.unrevealed){ const D=M.des; if(D && m.type===D.side && (!m.lord || m.lord===T_LORD(M,D)) && D.level>=(m.minLvl||0)) s.u=1; else { s.jd[m.type]++; s.hd=1; } continue; }
@@ -584,13 +603,17 @@ function solverPosition(M,st,odd){
   // An item that has lost a must which cannot be put back is one that cannot be finished, as a removal that takes
   // such a modifier says (solverRemove).
   for(let i=0;i<M.n;i++) if(!s.t[i] && M.T[i].lost) return SOLVER_DEAD;
+  if(solverBloodless(M,s)) return SOLVER_DEAD;
   if(found && found.length) s.note=M.notes.read(found,solverCut(M,s)).note;
   return s;
 }
+// A craft that cannot do without its Bloodforged modifier (M.blood.needed): an item with a fractured modifier takes no mark, so one
+// that has neither that modifier nor its Bloodmark cannot be finished.
+function solverBloodless(M,s){ return !!M.blood && M.blood.needed && !s.t[M.blood.i] && !s.bm && (s.jf.prefix+s.jf.suffix>0 || s.f.some(x=>x)); }
 // The lord of the wanted desecrated modifier, whether or not the item takes that lord's omen.
 const T_LORD=(M,D)=>M.T[D.i].flat.faction||null;
 function solverCount(M,s,side){
-  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && M.des && M.des.side===side?1:0)+(s.am===side?1:0)+solverMarks(s,side);
+  let c=s.j[side]+s.jc[side]+s.jd[side]+s.jf[side]+(s.u && M.des && M.des.side===side?1:0)+(s.am===side?1:0)+solverMarks(s,side)+(s.bm && side==="suffix"?1:0);
   M.T.forEach((t,i)=>{ if((s.t[i] || s.up>>i&1) && t.side===side) c++; });
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
@@ -714,6 +737,12 @@ const solverWhittles=a=>a.kind==="chaos" && a.removal==="whittle";
 const SOLVER_NEEDS_QUALITY="at a tier that needs the quality: ";
 // What one of the engine's actions does to a position, or null when it cannot be used there.
 function solverOutcomes(M,s,a){
+  const out=solverOutcomesOf(M,s,a);
+  // (A result that leaves the item without a way to a Bloodforged modifier which the craft cannot do without: solverBloodless.)
+  if(out && M.blood && M.blood.needed) for(const r of out) if(r[1]!==SOLVER_DEAD && solverBloodless(M,r[1])){ r[1]=SOLVER_DEAD; r[2]+=", and an item with a fractured modifier takes no Bloodmark"; }
+  return out;
+}
+function solverOutcomesOf(M,s,a){
   const C=M.C, both=M.sides, sidesOf=x=>x==="any"?both:[x];
   // Modifiers the last orb still owes come first: the next one is drawn on the side and from the level noted.
   if(s!==SOLVER_DEAD && s.pend>0) return a.kind!=="roll"?null
@@ -733,9 +762,22 @@ function solverOutcomes(M,s,a){
   // each is drawn like an add on its side at its grade's level, and stays for good. A new modifier that is wanted is
   // a locked wanted modifier; one that has to go ends the craft; any other stays where other modifiers may stay and
   // ends the craft where none may. With a mark on the item nothing else is a step.
+  // A Bloodvial (grade "blood"): one Bloodmark per item, in place of a suffix that is not wanted, on a Rare item without a fractured
+  // modifier. It is one of the marks that the search allows per item (M.maxMarks, Forgemarks and the Bloodmark together); where it
+  // allows no Forgemark at all the Bloodmark still goes on, alone: the craft has no other way to its modifier.
+  if(s!==SOLVER_DEAD && a.kind==="mark" && a.grade===BLOOD){
+    const B=M.blood, v=B?B.vials.findIndex(x=>x.tool===a.tool):-1;
+    if(v<0 || !a.cls || solverLifts(a) || s.bm || s.t[B.i] || s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
+    if(solverMarkCount(s)>=Math.max(1,M.maxMarks)) return null;
+    const u=solverClone(s); u.bm=v+1;
+    if(a.cls.j){ if(a.cls.j!=="suffix" || !s.j.suffix) return null; u.j.suffix--; return [[1,u,"a Bloodmark in place of another suffix",M.track?{o:1,best:true}:null]]; }
+    const k=a.cls.b, b=M.btypes[k]; if(!b || b.side!=="suffix" || !s.b[k] || SOLVER_NO_LEVEL.includes(b.flag)) return null;
+    u.b[k]--;
+    return [[1,u,"a Bloodmark in place of "+(b.name||"a modifier that blocks "+b.mask.map(i=>M.T[i].name).join(" and ")),M.track?{o:k+2,best:true}:null]];
+  }
   if(s!==SOLVER_DEAD && a.kind==="mark"){
     if(!a.cls || solverLifts(a)!==(a.grade==="upgrading") || s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
-    if(solverMarkCount(s)>=M.maxMarks) return null;
+    if(solverMarkCount(s)+(s.bm?1:0)>=M.maxMarks) return null;      // (a Bloodmark on the item is one of its marks)
     const g=SOLVER_GRADES.indexOf(a.grade), grade=MARK_GRADES[a.grade], u=solverClone(s);
     if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>grade.maxItemLvl || M.ilvl<grade.minLvl) return null;
     // An Upgrading Forgemark goes on a wanted modifier, one tier too low or good enough, and keeps it there.
@@ -750,6 +792,32 @@ function solverOutcomes(M,s,a){
     if(!solverMarked(s)) return null;
     // The Upgrading ones first (the engine's order: by side, then by modifier): the wanted tier for certain, fractured.
     if(s.up){ const i=solverNextUpgrade(M,s), u=solverClone(s); u.up&=~(1<<i); u.t[i]=1; u.f[i]=1; if(M.T[i].either) u.c[i]=1; return [[1,u,"lifts a modifier to "+M.T[i].name+", fractured"]]; }
+    // The Bloodmark last, as in the rule functions: one of its vial's modifiers that can come, fractured. One that was asked for is the
+    // wanted modifier. Any other stays for good, and the item takes no second Bloodmark: where the craft needs the wanted one, or
+    // no other modifier may stay, or the new one is in another wanted modifier's way, the craft cannot be finished on this item.
+    if(s.bm && !solverMarks(s,"prefix") && !solverMarks(s,"suffix")){
+      const B=M.blood, u=solverClone(s); u.bm=0;
+      const can=B.vials[s.bm-1].pool.filter(m=>!m.off.some(j=>u.t[j]) && !M.btypes.some((b,k)=>u.b[k]>0 && b.groups.some(g=>m.groups.includes(g))));
+      if(!can.length) return null;
+      // (Which of the modifiers that are only counted are on the item is not known: the chance that one of them keeps a modifier of
+      // the vial out, and with it every set of modifiers that can then come. See M.blood.)
+      const count=x=>Math.min(M.most,u.j[x]+u.jf[x]), out_=m=>1-M.sides.reduce((free,x)=>free*(1-m.by[x].reduce((sum,[c,share])=>sum+M.taken[x][count(x)][c]*share,0)),1);
+      const odd=can.map(m=>[m,out_(m)]).filter(e=>e[1]>1e-12).slice(0,4), q=M.C.bloodChance;
+      let won=0, kept=0, lost=0;
+      for(let set=0;set<1<<odd.length;set++){
+        let chance=1; const gone=new Set(); odd.forEach(([m,pr],b)=>{ if(set>>b&1){ chance*=pr; gone.add(m); } else chance*=1-pr; });
+        if(!(chance>0)) continue;
+        const here=can.filter(m=>!gone.has(m)); if(!here.length){ lost+=chance; continue; }
+        const hits=here.filter(m=>m.hit).length, p=m=>q!=null && hits>0 && hits<here.length?(m.hit?q/hits:(1-q)/(here.length-hits)):1/here.length;
+        for(const m of here){ if(m.hit) won+=chance*p(m); else if(m.stays && M.leftovers && !B.needed) kept+=chance*p(m); else lost+=chance*p(m); }
+      }
+      // (In the words of the other steps: "hits" a wanted modifier, as a Forgemark's Reforge says it.)
+      const out=[];
+      if(won>0){ const v=solverClone(u); v.t[B.i]=1; v.f[B.i]=1; out.push([won,v,"hits "+M.T[B.i].name+", fractured"]); }
+      if(kept>0){ const v=solverClone(u); v.jf.suffix++; out.push([kept,v,"a Bloodforged modifier that was not asked for, fractured: it stays for good"]); }
+      if(lost>0) out.push([lost,SOLVER_DEAD,"a Bloodforged modifier that was not asked for, fractured: the item cannot be finished"]);
+      return out;
+    }
     const x=solverMarks(s,"prefix")?"prefix":"suffix", g=s.mk[x].findIndex(n=>n>0), u=solverClone(s); u.mk[x][g]--;
     const drawn=solverAdd(M,u,[x],MARK_GRADES[SOLVER_GRADES[g]].minLvl,"rare"); if(!drawn||!drawn.length) return null;
     const out=[]; let dead=0;
@@ -1032,12 +1100,12 @@ class SolverGraph{
   words(i,m,to){ const by=new Map(); for(const [,u,why] of solverMerge(solverOutcomes(this.M,this.stateAt(i),this.menu[m])||[])){ const j=this.index.get(solverKey(u)); by.set(j,by.has(j)?by.get(j)+" / "+why:why); } return to.map(j=>by.get(j)); }
 }
 // The item that a key stands for (solverKey).
-const SOLVER_KEY=/^(.)(\d)(?:(.)(\d+))?\|(\d*)\|(\d*)\|(\d{8})(u|h)?(?:a(.))?(?:r(\d+))?(?:m(\d{6})(?:\^(\d+))?)?(?:n(\d+))?(Q)?$/;
+const SOLVER_KEY=/^(.)(\d)(?:(.)(\d+))?\|(\d*)\|(\d*)\|(\d{8})(u|h)?(?:a(.))?(?:r(\d+))?(?:m(\d{6})(?:\^(\d+))?(?:B(\d+))?)?(?:n(\d+))?(Q)?$/;
 function solverOfKey(M,key){
-  if(key===SOLVER_DEAD) return SOLVER_DEAD; const [,r,pend,os,ol,t,b,n,u,am,rn,mk,up,nq,q]=SOLVER_KEY.exec(key), side=x=>x==="p"?"prefix":x==="s"?"suffix":"", s=solverFresh(M);
+  if(key===SOLVER_DEAD) return SOLVER_DEAD; const [,r,pend,os,ol,t,b,n,u,am,rn,mk,up,bm,nq,q]=SOLVER_KEY.exec(key), side=x=>x==="p"?"prefix":x==="s"?"suffix":"", s=solverFresh(M);
   s.r=r==="n"?"normal":r==="m"?"magic":"rare"; s.pend=+pend; if(s.pend){ s.os=os==="a"?"any":side(os); s.ol=+ol; } for(let i=0;i<t.length;i++){ const x=+t[i]; s.t[i]=x&1; s.f[i]=x>>1&1; s.c[i]=x>>2&1; } for(let k=0;k<b.length;k++) s.b[k]=+b[k];
   s.j.prefix=+n[0]; s.j.suffix=+n[1]; s.jc.prefix=+n[2]; s.jc.suffix=+n[3]; s.jd.prefix=+n[4]; s.jd.suffix=+n[5]; s.jf.prefix=+n[6]; s.jf.suffix=+n[7]; s.u=u==="u"?1:0; s.hd=u==="h"?1:0; s.am=am?side(am):""; s.rn=rn?+rn:0;
-  if(mk) for(let k=0;k<3;k++){ s.mk.prefix[k]=+mk[k]; s.mk.suffix[k]=+mk[k+3]; } s.up=up?+up:0; s.nq=nq?+nq:0; s.q=q?1:0; s.k=key; return s;
+  if(mk) for(let k=0;k<3;k++){ s.mk.prefix[k]=+mk[k]; s.mk.suffix[k]=+mk[k+3]; } s.up=up?+up:0; s.bm=bm?+bm:0; s.nq=nq?+nq:0; s.q=q?1:0; s.k=key; return s;
 }
 // A list of numbers that grows. (Twice as long each time: only for lists that stay small against the steps.)
 class SolverList{
@@ -1066,6 +1134,8 @@ function* solverListWork(C,opts){
     if(a.kind==="desecrate" && !solverBoneFits(M,a)) return false;
     if(a.kind==="annul" && a.side==="des" && !M.des && !C.start.mods.some(m=>m.des)) return false;
     // A Forgemark of a grade this item's level does not take is no step, and is not named as left out.
+    // A Bloodvial is a step only for a craft that is after one of its Bloodforged modifiers.
+    if(a.kind==="mark" && a.grade===BLOOD && !(M.blood && M.blood.vials.some(v=>v.tool===a.tool))) return false;
     if(a.kind==="mark"){ const g=MARK_GRADES[a.grade]; if(g.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && M.ilvl>g.maxItemLvl || M.ilvl<g.minLvl) return false;
       if(a.grade==="upgrading" && !M.T.some(t=>!t.des && (targetUpgradable(C,t.flat) || targetLockable(C,t.flat)))) return false; }      // no wanted modifier it could be put on
     // Essence of the Abyss serves the bone that follows it: only in a craft that is after a desecrated modifier. Its Mark
@@ -1087,12 +1157,15 @@ function* solverListWork(C,opts){
   });
   // A Forgemark is one step per class of modifier it can replace (the rule functions' menu holds the grades only),
   // and the Reforge is a step only where a mark is.
-  const marks=M.maxMarks>0 && offered.some(a=>a.kind==="mark"), classes=marks?solverMarkClasses(M):[];
-  const menu=offered.filter(a=>a.kind!=="reforge"||marks).flatMap(a=>a.kind!=="mark"?[a]:classes.filter(c=>solverLifts(c)===(a.grade==="upgrading")).map(c=>Object.assign({},a,c)));
+  // (A Bloodvial goes on a suffix that is not wanted. It is a step even where the search allows no Forgemark.)
+  const forge=a=>a.kind==="mark" && a.grade!==BLOOD, vial=a=>a.kind==="mark" && a.grade===BLOOD;
+  const marks=M.maxMarks>0 && offered.some(forge), bled=offered.some(vial), classes=marks||bled?solverMarkClasses(M):[];
+  const onSuffix=c=>c.cls.j==="suffix" || c.cls.b!=null && M.btypes[c.cls.b].side==="suffix";
+  const menu=offered.filter(a=>(a.kind!=="reforge"||marks||bled) && (!forge(a)||marks)).flatMap(a=>a.kind!=="mark"?[a]:vial(a)?classes.filter(onSuffix).map(c=>Object.assign({},a,c)):classes.filter(c=>solverLifts(c)===(a.grade==="upgrading")).map(c=>Object.assign({},a,c)));
   // (made: a wanted modifier can come from an essence in this craft, or is there as one: see solverLines.)
   M.T.forEach(t=>{ t.made=!t.des && (menu.some(a=>(a.kind==="essence_upgrade"||a.kind==="essence_replace") && !a.abyss && a.targetId===t.id) || C.start.mods.some(m=>m.crafted && simSatisfies(m,t.flat))); });
   // (marks: how many Forgemarks per item this search allows, or null when no mark is a step of it.)
-  const marksPerItem=marks?M.maxMarks:offered.some(a=>a.kind==="mark")?0:null;
+  const marksPerItem=marks?M.maxMarks:offered.some(forge)?0:null;
   // (abyss: whether Essence of the Abyss is a step of this search; false when it was left out for size.)
   const abyss=menu.some(a=>a.abyss)?true:opts.abyss===false?false:null;
   if(opts.count) return {size:solverSize(M,menu),marksPerItem,abyss};      // (only how large it would be)
@@ -1188,7 +1261,8 @@ function* solverSafeWork(flat,done,given,gone,down){
   }
 }
 // The tools that make a search large and that it can do without. Each multiplies the items, for it leaves something on them.
-const SOLVER_LARGE={Forgemarks:a=>a.kind==="mark"||a.kind==="reforge",runes:a=>a.kind==="socket","Essence of the Abyss":solverOnMark};
+// (A Bloodvial stays, and so does the Reforge: the craft has no other way to a Bloodforged modifier.)
+const SOLVER_LARGE={Forgemarks:a=>a.kind==="mark" && a.grade!==BLOOD,runes:a=>a.kind==="socket","Essence of the Abyss":solverOnMark};
 // Which of them does the plan R of the graph G use, from its start on?
 function solverUses(G,R){
   const used=new Set(), {flat}=G, seen=new Uint8Array(flat.places), queue=[G.start], entries=new Set(); seen[G.start]=1;
@@ -1237,7 +1311,8 @@ function solverSize(M,menu){
   const {T,btypes,sides}=M, start=M.startPosition===SOLVER_DEAD?solverFresh(M):M.startPosition, gives=new Set(menu.filter(a=>(a.kind==="essence_upgrade"||a.kind==="essence_replace") && !a.abyss).map(a=>a.targetId));
   // (kept: a fractured modifier of the starting item has to stay, and the craft never starts from a fresh base. Then it is on every item, no
   // other one is ever fractured, and no Forgemark goes on such an item. bound: a must that is on every item for the same reason.)
-  const fresh=menu.some(a=>a.kind==="restart"), bound=i=>T[i].lost && !fresh, kept=T.some((t,i)=>bound(i) && start.f[i]), orb=!kept && menu.some(a=>a.kind==="fracture"), abyss=menu.some(a=>a.abyss), grades=new Set(menu.filter(a=>a.kind==="mark").map(a=>a.grade)).size, marks=grades && !kept?M.maxMarks:0;
+  const fresh=menu.some(a=>a.kind==="restart"), bound=i=>T[i].lost && !fresh, kept=T.some((t,i)=>bound(i) && start.f[i]), orb=!kept && menu.some(a=>a.kind==="fracture"), abyss=menu.some(a=>a.abyss), grades=new Set(menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD).map(a=>a.grade)).size, marks=grades && !kept?M.maxMarks:0,
+    vials=kept?0:new Set(menu.filter(a=>a.kind==="mark" && a.grade===BLOOD).map(a=>a.tool)).size;
   const hidden=!!M.des && menu.some(a=>a.kind==="desecrate"), des=hidden || sides.some(x=>start.jd[x]) || T.some((t,i)=>t.des && start.t[i]), locked=start.f.reduce((n,x)=>n+x,start.jf.prefix+start.jf.suffix);
   // The ways to fill a side: a list of [slots taken, fractured, crafted, desecrated, how many ways]. Everything that can be on it is a choice of its own.
   const fill=(x,slots,most,crafted)=>{ let ways=[[0,0,0,0,1]];
@@ -1245,6 +1320,7 @@ function solverSize(M,menu){
     const none=[0,0,0,0,1], can=k=>M.bw[k][0]>0 || start.b[k]>0, as=b=>[1,0,b.flag==="c"?1:0,b.flag==="d"?1:0,1], upTo=(n,one)=>[...Array(n+1)].map((_,k)=>[...one.map(v=>k*v),1]);
     T.forEach((t,i)=>{ if(t.side!==x) return; const options=bound(i)?[]:[none];
       if(t.des){ if(des) options.push([1,0,0,1,1]); }
+      else if(t.blood){ if(most>0) options.push([1,1,0,0,1]); }      // (it only comes fractured)
       else { const has=M.hit[i][0]>0 || start.t[i] && !start.c[i], from=gives.has(t.id) || start.c[i], rolls=has || t.either && from, made=from && !t.either;
         // (loose: it can also be there at a tier that has the value asked for only with the quality of the catalysts.)
         const loose=M.hitQ[i][0]>0 || start.nq>>i&1?2:1; for(const f of bound(i) && start.f[i]?[1]:most>0?[0,1]:[0]){ if(rolls) options.push([1,f,0,0,loose]); if(made && !(f && !orb && !start.f[i])) options.push([1,f,1,0,t.essU.concat(t.essR).some(r=>r.ti<=t.strict) && t.essU.concat(t.essR).some(r=>r.ti>t.strict)?2:1]); }
@@ -1257,9 +1333,10 @@ function solverSize(M,menu){
     if(des) choose([none,[1,0,0,1,hidden && x===M.des.side?2:1]]); if(abyss) choose([none,[1,0,1,1,1]]); return ways; };
   let plain=0, marked=0; for(const cap of M.capOf) if(cap){ const slots=craftLimits(cap,"rare"), crafted=craftedCap(cap);
     const items=(most,put)=>{ const [a,b]=sides.map(x=>fill(x,slots[x],most,crafted)); let n=0; for(const u of a) for(const v of b) if(u[1]+v[1]<=most && u[2]+v[2]<=crafted && u[3]+v[3]<=1) n+=u[4]*v[4]*put(slots.prefix-u[0],slots.suffix-v[0]); return n; };
-    plain+=items(Math.max(orb?1:0,locked,marks),()=>1);
+    plain+=items(Math.max(orb?1:0,locked,marks,vials?1:0),()=>1);
     // (With Forgemarks on it: no fractured modifier, and a mark of one of the grades in one slot that is free, or two.)
-    if(marks>0 && (!locked || fresh)) marked+=items(0,(p,s)=>grades*((p>0)+(s>0))+(marks>1?grades*(grades+1)/2*((p>1)+(s>1))+grades*grades*(p>0 && s>0):0)); }
+    // A Bloodmark in the place of a suffix, alone or, where two marks may be on it, beside a Forgemark.
+    if((marks>0 || vials) && (!locked || fresh)) marked+=items(0,(p,s)=>(marks>0?grades*((p>0)+(s>0)):0)+(marks>1?grades*(grades+1)/2*((p>1)+(s>1))+grades*grades*(p>0 && s>0):0)+vials*((s>0)+(marks>1?grades*((p>0 && s>0)+(s>1)):0))); }
   return {items:plain+marked,work:plain+SOLVER_SIZE_MARKED*marked};
 }
 // ---------- the search with levels ----------
@@ -2053,6 +2130,7 @@ function solverDescribe(M,s){
   if(s.rn) parts.push(solverRunes(s).map(r=>AUGMENT_RUNES[r]).join(" and ")+" in a socket");
   const levels=solverNoteText(M,s); if(levels) parts.push(levels);
   for(const x of M.sides){ const n=solverMarks(s,x); if(n) parts.push(`${n} Forgemark${n>1?"s":""} in place of ${x}es`); }
+  if(s.bm) parts.push("a Bloodmark in place of a suffix");
   if(s.pend) parts.push(`${s.pend} more modifier${s.pend>1?"s":""} of the last orb to come`);
   return rarity+": "+(parts.length?parts.join("; "):"no modifiers");
 }
@@ -2123,7 +2201,9 @@ function solverPositionData(M,s){
     // {from, below}; for several unwantedLevels, that of the highest one on each side, as far as it is known.
     ...solverLevelData(M,s),
     // Forgemarks on the item, by side and grade (present only when there is one).
-    ...(solverMarked(s)?{marks:{prefix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.prefix[i]])),suffix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.suffix[i]])),...(s.up?{upgrading:M.T.filter((t,i)=>s.up>>i&1).map(t=>t.name)}:{})}}:{})};
+    ...(solverMarked(s)?{marks:{prefix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.prefix[i]])),suffix:Object.fromEntries(SOLVER_GRADES.map((g,i)=>[g,s.mk.suffix[i]])),...(s.up?{upgrading:M.T.filter((t,i)=>s.up>>i&1).map(t=>t.name)}:{}),
+      // (blood: the vial whose Bloodmark is on the item, in place of a suffix.)
+      ...(s.bm?{blood:M.blood.vials[s.bm-1].tool}:{})}}:{})};
 }
 function solverLevelData(M,s){
   const d=solverNoteData(M,s); if(!d) return {}; const out={levels:Object.assign({text:solverNoteText(M,s)},d)}, range=m=>({from:m.from,below:m.below});
@@ -2411,16 +2491,20 @@ function solverUnlike(R,steps){
 //                   passed over
 //   patch_weight    a step that rolls for a wanted modifier whose weight rests on the notes of patch 1.0.1 ("appear 25% more
 //                   often"): the game has no weights to check it against
+//   bloodmark       a Bloodvial, and the Reforge of its Bloodmark: which of the vial's modifiers comes (nobody has published the
+//                   odds), and that it is reforged together with the Forgemarks on the item
 function solverUnconfirmed(M,s,a,locks){
   const C=M.C, live=s!==SOLVER_DEAD, side=a.output&&a.output.type;
+  // (A Reforge turns every mark on the item: with Forgemarks and a Bloodmark on it, it rests on what is not known of either.)
+  const blood=a.kind==="mark"?a.grade===BLOOD:live && a.kind==="reforge" && !!s.bm, forge=a.kind==="mark"?a.grade!==BLOOD:a.kind==="reforge" && !(live && s.bm && !solverMarks(s,"prefix") && !solverMarks(s,"suffix"));
   // (The Reforge turns one mark after another: this step is about the first of those on the item.)
   const lifted=!live?-1:a.kind==="mark"&&solverLifts(a)?(a.cls.up!=null?a.cls.up:a.cls.lock):a.kind==="reforge"&&s.up?solverNextUpgrade(M,s):-1;
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
-  return [(a.kind==="mark"||a.kind==="reforge") && lifted<0?"forgemark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,a.kind==="quality"?"catalyst_quality":null,
+  return [forge && lifted<0?"forgemark":null,blood?"bloodmark":null,past?"upgrade_level":null,essenceAboveLevel(C,a)?"essence_level":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,a.kind==="quality"?"catalyst_quality":null,
     live && solverWaits(s,a)?"before_reveal":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null,
-    live && SOLVER_ROLLS.includes(a.kind) && M.T.some((t,i)=>t.w101 && !s.t[i])?"patch_weight":null].filter(Boolean);
+    live && SOLVER_ROLLS.includes(a.kind) && !(a.kind==="reforge" && !forge) && M.T.some((t,i)=>t.w101 && !s.t[i])?"patch_weight":null].filter(Boolean);
 }
 // The steps that draw a modifier from the pool of what can roll.
 const SOLVER_ROLLS=["transmute","augment","regal","exalt","alch","roll","chaos","reforge"];
@@ -2504,6 +2588,14 @@ function solverDesecration(C){
 }
 // What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
 // the solver's.
+// Said by a plan that uses a Bloodvial (craft-engine.js, Bloodvials): what the vial does, what the odds rest on, and why the marks go on together.
+function bloodNote(M,tools){
+  const q=M.C.bloodChance, said=M.blood.vials.filter(v=>tools.includes(v.tool)).map(v=>{ const n=v.pool.length, hits=v.pool.filter(m=>m.hit).length, yours=hits>1?`one of the ${hits} you asked for`:"the one you asked for";
+    return `${v.tool} puts a Bloodmark in place of a suffix, and the Reforge turns it into one of the vial's ${n} Bloodforged mods for this item, fractured. `
+      +(q!=null?`The plan uses the chance you typed: ${pctText(q)} that it is ${yours}.`:`Nobody has published the real odds. The planner takes the ${n} as equally likely: ${hits} in ${n} that it is ${yours}. Type your own chance to change that.`); });
+  return `Bloodvial: ${said.join(" ")} Any other result stays on the item for good. An item takes one Bloodmark, and no mark at all once it has a fractured mod, so the Bloodmark and any Forgemarks go on first and are reforged together. `
+    +"The game's glossary allows that, and a real ring with a Bloodforged mod and a second fractured mod fits it. Not confirmed in game: the order in which one Reforge turns the marks. The plan takes the Bloodmark last.";
+}
 const FORGEMARK_NOTE="Forgemarks, not confirmed in game: that the new modifier comes on the side of the modifier that was marked, and that the usual weights decide which modifier it is. The plan takes both as given; treat its numbers for these steps as a best reading. It marks ordinary modifiers on Rare items only, does nothing but mark and reforge while a mark is on the item, and takes several marks to be turned one after another.";
 // Said by a plan that uses an Upgrading Forgemark: what is the game's own text, and what only players report.
 // (steps: the mark steps of the plan that use one.)
@@ -2566,9 +2658,11 @@ function solverCaveats(C,R,G=R){
   if(menu.some(a=>a.kind==="essence_replace" && !a.emotion)) out.push(ESSENCE_REMOVAL_NOTE);
   if(menu.some(a=>a.emotion)) out.push(EMOTION_NOTE);
   const above=menu.filter(a=>essenceAboveLevel(C,a)); if(above.length) out.push(essenceLevelNote(C,above));
-  const lifts=menu.filter(a=>a.kind==="mark" && a.grade==="upgrading"), perItem=R.marksPerItem===1?" For this craft it places one mark per item at most: with two the search grows past its limit.":" It places two marks per item at most.";
+  const lifts=menu.filter(a=>a.kind==="mark" && a.grade==="upgrading"), vials=[...new Set(menu.filter(a=>a.kind==="mark" && a.grade===BLOOD).map(a=>a.tool))],
+    perItem=R.marksPerItem===1?` For this craft it places one mark per item at most${vials.length?", a Forgemark or the Bloodmark":""}: with two the search grows past its limit.`:` It places two marks per item at most${vials.length?", the Bloodmark among them":""}.`;
   // (Which of several like modifiers a mark goes on matters to a plan that follows their levels, see solverMarkTarget.)
-  if(menu.some(a=>a.kind==="mark" && a.grade!=="upgrading")) out.push(FORGEMARK_NOTE+perItem+(R.M.lines?" Where a mark can go on one of several modifiers alike to the plan, it goes on the one with the highest modifier level.":""));
+  if(vials.length) out.push(bloodNote(R.M,vials));
+  if(menu.some(a=>a.kind==="mark" && a.grade!=="upgrading" && a.grade!==BLOOD)) out.push(FORGEMARK_NOTE+perItem+(R.M.lines?" Where a mark can go on one of several modifiers alike to the plan, it goes on the one with the highest modifier level.":""));
   if(lifts.length) out.push(upgradeNote(R.M,lifts)+(lifts.length===menu.filter(a=>a.kind==="mark").length?perItem:""));
   if(G.abyss===false) out.push("Essence of the Abyss was not considered for this craft: with it it has more items to work out than the search allows. The plan is the best one without it.");
   if(G.marksPerItem===0) out.push("Forgemarks were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
@@ -2579,6 +2673,9 @@ function solverCaveats(C,R,G=R){
     if(menu.some(a=>a.kind==="desecrate" && a.side!=="mark")) out.push((onMark.length?"On an item without the Mark of the Abyssal Lord the plan":"The plan")+" names the side with a Necromancy omen every time and only desecrates with a slot open on that side: what a bone does without the omen, or on a full side, is not documented.");
     if(onMark.length || menu.some(a=>a.abyss)) out.push(abyssNote(onMark.some(a=>a.lord)));
     out.push("A revealed modifier that was not asked for is taken not to be in any other modifier's way.");
+    // (An ordinary modifier that is asked for through a bone: craft-engine.js, flattenBone.)
+    const viaBone=craftDesWanted(C); if(boneOrdinary(C.base,viaBone)) out.push(`Through a bone: you asked for “${viaBone.name}” as a desecrated mod, from a bone. Reveals have offered ordinary mods like this one on real items; how often is not published, so the chance is yours. `
+      +"The plan counts on the bone alone for it: the same mod rolled by an orb is another mod to the planner, in this one's way, and the plan takes it off again. If it comes by itself and you are content with that, plan again without the bone.");
     if(menu.some(a=>a.kind==="reveal"&&a.echoes)) out.push("With Omen of Abyssal Echoes a second set of three is taken to be as likely to hold the modifier as the first, and the omen is counted as used up at every reveal.");
     if(menu.some(a=>a.kind==="desecrate"&&a.grade==="Ancient")) out.push("An Ancient bone only offers modifiers of level 40 and above; the chance you typed is used for it unchanged.");
     // (A lich omen on a belt: the maintainer's word; the game's glossary names amulets and rings as Jewellery.)
@@ -2794,6 +2891,18 @@ function* solverPlanWork(asked,opts){
     if(!step || short.some(q=>q.loose<0) || !here) return Object.assign({ok:false,reason:"impossible-goal",detail:"value_out_of_reach"},setting);
     if(!priced) return Object.assign({ok:false,reason:"impossible-goal",detail:"needs_quality_without_a_price",leftOut:keys.map(k=>keyName(k).name)},setting);
   }
+  // A wanted Bloodforged modifier comes from its vial alone. Nobody publishes a price for the vials, so the player types one: without a
+  // price for any vial that brings it, the answer names them. On an item below level 65 no vial is used, and none on an item that
+  // starts with a fractured modifier.
+  const bled=craftBloodWanted(C);
+  if(bled && C.targets.some(t=>t.blood && t.isKeeper)) return Object.assign({ok:false,reason:"impossible-goal",detail:"one_bloodforged_modifier_per_item"},setting);
+  // (Only where the craft cannot do without it: with "at least N of the wanted modifiers" it may.)
+  if(bled && (bled.must===true || setting.goal.atLeast>=setting.goal.wanted)){
+    if(C.itemLvl<MARK_GRADES.blood.minLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"bloodvial_needs_item_level"},setting);
+    if(C.start.mods.some(m=>m.fractured) && C.basePrice==null) return Object.assign({ok:false,reason:"impossible-goal",detail:"bloodvial_not_on_a_fractured_item"},setting);
+    const here=bled.blood.filter(v=>toolAvailable("mark:"+v,C.league||"challenge"));
+    if(!here.some(v=>opts.guessed || priceSource(v)!=="guess")) return Object.assign({ok:false,reason:"impossible-goal",detail:"needs_a_bloodvial_without_a_price",leftOut:here},setting);
+  }
   // A desecrated modifier above the item's level cannot be revealed on it.
   const hoped=C.desChance!=null?craftDesToAdd(C):null;
   if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"},setting);
@@ -2859,7 +2968,10 @@ function* solverPlanWork(asked,opts){
   let best=searched.reduce((a,b)=>b.R.certain && (!a.R.certain || b.R.expected<=a.R.expected*(1+1e-9))?b:a), {R}=best; const largest=searched.reduce((a,b)=>b.way.lost<a.way.lost?b:a), {G}=largest, every=searched.find(whole)||null;
   // (detail: the price that would make a plan certain, where none was given: with it a craft that has gone wrong starts again.)
   const again=C.start.rarity==="normal" && !C.start.mods.length?(C.basePrice==null?"needs_a_base_price":null):C.startPrice==null?"needs_a_start_price":null;
-  if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",...(again?{detail:again}:{}),positions:R.positions,leftOut:G.leftOut,solution:R},setting);
+  // (A starting item with a fractured modifier takes no Bloodmark, and buying another one like it changes nothing: where the craft cannot
+  // do without its Bloodforged modifier, that is why there is no plan.)
+  const stuck=!!G.M.blood && G.M.blood.needed && C.start.mods.some(m=>m.fractured)?"bloodvial_not_on_a_fractured_item":again;
+  if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",...(stuck?{detail:stuck}:{}),positions:R.positions,leftOut:G.leftOut,solution:R},setting);
   // The number of a plan that goes by modifier levels rests on guesses where a note does not say them. So it is held against the rules on
   // full items (solverWeigh). Where the plan surely costs more than it says, the higher number is given out, and all that is still to
   // go on an item and every count of the plan with it. A plan that then costs more than the one without the omen is not used.

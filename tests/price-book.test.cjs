@@ -59,6 +59,8 @@ test('every tool that any step can use has a price box, with the kind the engine
   }
   assert.deepEqual([...missing], []);
   for (const n of ['Sanguar Resin', 'Sanguar Thread', 'Sanguar Oil', 'Vermilion Gold', 'Raw Bloodstone', "Artificer's Orb", "Serle's Triumph", "Astrid's Creativity", 'Essence of the Abyss', 'Liquid Disgust', 'Omen of Whittling']) assert.ok(names.has(n), n);
+  // The four Bloodvials: no price list has them, so a typed price is the only one a plan can have, and the box for it is there.
+  for (const n of ['Bloodvial of Komaki', 'Bloodvial of Eldra', 'Bloodvial of Rithva', 'Bloodvial of Sevira']) { assert.equal(tools.get(n), 'mark:' + n); assert.equal(E.priceSource(n), 'guess', `${n} has no price of its own`); }
 });
 test('nothing on screen names the old price site', () => {
   for (const f of ['../renderer/craft-engine.js', '../renderer/index.html', '../renderer/price-book.js', '../main.js', '../preload.js']) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /poe2scout/i, f);

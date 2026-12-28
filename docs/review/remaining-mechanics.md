@@ -1144,3 +1144,173 @@ The client's table has Forgemarks as modifiers without a name, **prefixes and su
 `solverPosition(M, st)` says `"dead"` to both. With a list as third argument it tells them apart: a modifier that the plan does not know is put on the list, and the answer is for the item without it. `"dead"` is then only an item that is lost. Without the list nothing has changed, so everything that asks as before gets the same answer. The page works it out by itself today (`planStepFor`); it can use the list, and name the modifier.
 
 Test: *an item that is lost and one with a modifier that the plan does not know are told apart*: by hand, and on 4,000 random rings against the page's own way.
+
+---
+
+## 13. An ordinary modifier through a bone
+
+Branch `feat/bones-and-bloodvials`, on `c1aa0e6`. Written for whoever takes the search's state next: 13.4 says what the full version needs there.
+
+### 13.1 What the game does, and how sure that is
+
+| Claim | Mark | Source |
+|---|---|---|
+| A reveal can offer a modifier of the item's ordinary list. The item then has it as a desecrated modifier, with the name, the tier and the numbers of the ordinary one. | [game text], first-hand | Three items copied from the game in patch 1.0.1 (`tests/support/item-text.cjs`, `REAL`): `{ Desecrated Suffix Modifier "of Archaeology" (Tier: 1) }` 17(15-18)% increased Rarity of Items found, on a Gold Amulet; `{ Desecrated Prefix Modifier "Cremating" (Tier: 1) — Damage, Elemental, Fire, Attack — 40% Increased }` Adds 27(25-29) to 43(37-45) Fire damage to Attacks, on a Penumbra Ring; `{ Desecrated Suffix Modifier "of Destruction" (Tier: 1) — Damage, Critical }` 39(35-39)% increased Critical Damage Bonus, on a Solar Amulet. Each is the first tier of a modifier that the base rolls. |
+| The item's quality acts on it as on any other modifier. | [game text], first-hand | The ring's line ends "— 40% Increased". |
+| How often a reveal offers a given ordinary modifier. | not published | The chance is the player's own (`desChance`), as for every desecrated modifier. |
+| It is the item's one desecrated modifier: no second bone, the Fracturing Orb passes over it, Omen of Light takes it off. | [game text] for desecrated modifiers (glossary, *Desecrated Modifiers*; patch notes 1.0.0), [assumed] for this kind | The game calls it a Desecrated modifier. That the rules for those hold for it is taken from that word; nobody has tested it. |
+| The bone's minimum modifier level and the item's level bound the tier that can come. | [assumed] | The client's table of the bones has a minimum modifier level for Ancient bones; it is taken to hold for an ordinary modifier as well. All three real ones are of tier 1. |
+| No lich omen brings it. | [game text] | The three omens guarantee a modifier of their lord. |
+
+### 13.2 What was built
+
+The small version: the modifier that is asked for through a bone is the craft's one desecrated modifier.
+
+- **Engine.** `flattenBone(mod, tier)` gives the wanted modifier: the id of the ordinary one with `des: true`. `boneOrdinary(base, m)` tells such a modifier, wanted or on an item. `desWantedLevel` finds its level in the ordinary list. Nothing else changed: the reveal already made `sMod(wanted, tier, {des: true})`, and every rule for desecrated modifiers goes by that flag on the item's modifier.
+- **Search.** Nothing changed. The wanted modifier is a `T[i]` with `des: true`, so `M.des` points at it and the bone, the reveal and Omen of Light work as for any desecrated modifier. Its ordinary self is in the pool as a blocker of its group, as an ordinary modifier of a desecrated one's group always was.
+- **Checker.** A named modifier can carry `desecrated: true`, and the reveal can give an ordinary modifier of the base (`wanted.ordinary`): on the hidden one's side, within the levels, of a group the item does not have, and never with a lich omen.
+- **Page and paste box.** A row of an ordinary modifier has a box: "Desecrated" on the Finish tab, "🦴 through a bone" on a picked modifier elsewhere. A pasted item sets it from the game's own word. `planItem` takes `{id, tier, bone: true}`.
+- **The plan says it** (`caveats`, "Through a bone: ..."): the chance is the player's, and the same modifier rolled by an orb is not counted.
+
+### 13.3 The limit, and what it costs on one amulet
+
+The same modifier rolled by an orb is another modifier to the planner. It is of the wanted one's group, so the plan takes it off again before the bone, where a player would keep it and be done.
+
+The amulet is the owner's (item level 81): "+20% to Maximum Quality" from Essence of the Breach, rarity and Spell Damage as prefixes at tier 1, "+3 to Level of all Spell Skills", Fire Resistance at tier 2, and the rarity suffix at tier 1, which on the real item is the desecrated one. Prices are the league's on 27 December 2026 (the feed the app uses; Omen of Light 6,732 ex, Preserved Collarbone 45 ex, Omen of Dextral Necromancy 80 ex, Orb of Annulment 142 ex). A fresh base is taken at 5 ex. None of these plans is proven the cheapest: Omen of Whittling is in them, and the lower limit is about a third below each.
+
+| The rarity suffix | Whole amulet from a fresh base | Of that, the rarity suffix |
+|---|---|---|
+| left out (the five others alone) | 131,961 ex | |
+| through a bone, chance 0.5 | 135,234 ex | 3,273 ex |
+| through a bone, chance 0.33 | 138,952 ex | 6,991 ex |
+| through a bone, chance 0.2 | 146,392 ex | 14,431 ex |
+| through a bone, chance 0.1 | 165,592 ex | 33,631 ex |
+| through a bone, chance 0.05 | 204,163 ex | 72,202 ex |
+| as an ordinary modifier (no bone) | 457,676 ex | 325,715 ex |
+
+So on this amulet the bone is the way, by a factor of four to a hundred, and what it costs is mostly Omen of Light after a miss.
+
+**What the missing half is worth here.** An estimate, not a bound. The bone plan at chance 0.2 was played out 1,500 times. Each time the rarity suffix came by itself at tier 1, the plan's own numbers were compared: what that item costs to finish as it is, with the modifier in the way, and what it would cost with the desecrated one in its place.
+
+- 19 times per craft it came on an item for which the plan has both numbers, nearly always on a base that is thrown away soon after. Counting only the first time in a craft the difference is 13 ex; counting every time it is 607 ex, or 0.4% of the plan's cost.
+- 28 times per craft it came on an item at an early stage: a Magic one, or between the modifiers of one Orb of Alchemy. The plan has no number for such an item with a desecrated modifier on it, because it never uses a bone that early. Those are not counted.
+- A rough ceiling for all of it: the bone costs 14,431 ex on the amulet that gets finished, and that amulet's suffix side sees a handful of rolls, each with about a 1.2% chance of this modifier (1,000 of 86,450 by weight). That is of the order of 1% of the plan's cost.
+
+So the full version would save about 1% or less on this amulet. It matters more where the bone is dear against a roll: a low chance, a common modifier, a cheap item.
+
+### 13.4 What the full version needs in the search's state
+
+The wanted modifier satisfied either way: by the ordinary one, however it came, or by the desecrated one.
+
+1. **The model.** One wanted modifier `T[i]` that has both: the weights of the ordinary one in `hit[i]` and `low[i]`, its essences where it has any, and `M.des.i === i`. Today `M.des.i` always points at a `T` with `des: true`, whose `hit` is zero everywhere, and `T[i].des` is read as "this one is desecrated when it is on".
+2. **One more bit in a position**: the wanted modifier `M.des.i` is on as a desecrated one. It is only meaningful while `s.t[i]` is set. It goes into `solverClone`, `solverKey`, `solverPosition` (from the item: the flag `des` on the modifier that satisfies `T[i]`), `solverPositionData` (the cards say "desecrated") and the paste box's reading. At most it doubles the positions in which that modifier is on.
+3. **Every place that reads `t.des && s.t[i]` reads the bit instead.** `solverDesecrated` (a second bone, Essence of the Abyss and the Mark are closed); the Fracturing Orb's count and choice ("desecrated modifiers do not count"); the Orb of Annulment with Omen of Light, which takes it only when it is the desecrated one; Omen of Whittling, where a desecrated modifier's level is one of the things not confirmed (`whittle_level`) and an ordinary one's is known; Forgemarks, which the checker calls unsettled on a desecrated modifier; `t.lost`, which stays false: it can be put back either way.
+4. **The reveal** sets `s.t[i]` and the bit. It is blocked by a modifier of the group on the item, and that now includes a worse tier of the same modifier (`lowType`), which a desecrated-only target never had.
+5. **The rule functions need one thing**: `simSatisfies` compares `des` exactly. A target that takes either needs a flag for that, and the goal's words with it.
+6. **The checker needs nothing**: it knows both kinds of item already, and `tests/bone-ordinary.test.cjs` holds the engine against it on both.
+7. **A test by hand**: the last open slot, an Exalted Orb with the side's omen against the bone. With `p` the modifier's share of that side and `q` the chance, each way alone is a geometric sum; the answer has to be the cheaper one, and with a removal that costs something a mix of the two.
+
+### 13.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs bone-ordinary`
+
+A Rare amulet with three prefixes and two suffixes to keep and one suffix slot open. Wanted: the rarity suffix at tier 1 as a desecrated modifier, typed chance 0.25. Preserved Collarbone 10 ex, Omen of Dextral Necromancy 5 ex, Orb of Annulment 2 ex, Omen of Light 3 ex.
+
+1. The bone with the omen (15 ex): an Unrevealed Desecrated suffix.
+2. The reveal (nothing): 0.25 finished; 0.75 a desecrated modifier that was not asked for.
+3. After a miss the Orb of Annulment with Omen of Light (5 ex) takes exactly that one, and the amulet is where it was.
+
+V = 15 + 0.75 x (5 + V), so V = 18.75 / 0.25 = **75 ex**. Solver: 75. Played out 20,000 times: 75.43, standard error 0.50.
+
+## 14. Bloodvials
+
+Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
+
+### 14.1 The rule
+
+| Claim | Mark | Source |
+|---|---|---|
+| Each vial puts a Bloodmark in place of a suffix, on its kinds of item. | [game text] | The vials' descriptions (client 1.0.1.2.2): "Applies a Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "on an Armour Item" (Bloodvial of Eldra), "on an Amulet or Ring" (Bloodvial of Rithva), "on an Amulet or Belt" (Bloodvial of Sevira). |
+| The item is Rare. | [game text] | The vials' directions for a controller: "on a rare weapon", "on a rare armour or belt", "on a rare amulet or ring", as for every Forgemark currency. |
+| A Bloodmark is a Forgemark in everything else, and an item takes one. | [game text] | Glossary, *Bloodmark*: "Bloodmarks behave identically to Forgemarks, but transform into exclusive Bloodforged Modifiers when the item is Reforged. An item may only have a single Bloodmark." The client's message: "Cannot have more than 1 Bloodmark modifier." |
+| Not on an item with a fractured modifier. Several Forgemarks beside it are allowed. | [game text], by "behave identically" | Glossary, *Forgemark*: "There is no limit to the number of Forgemarks an item can have, but you cannot Forgemark an item that already has a Fractured Modifier." |
+| The Reforge makes it a fractured modifier. | [game text] | The bench: "Place a Forgemarked item into the slot and Reforge it to Fracture its Forgemarks." |
+| Which modifiers a vial has, and on which kinds of item. | [game text]: the client's tables | `ConquerorsCurrencyTypes` gives each vial a tag; the modifiers of domain 30 that carry the tag are its Bloodforged modifiers, and the tags of their spawn weights are the kinds of item. 71 modifiers: Komaki 28, Eldra 21, Sevira 13, Rithva 11; two amulet modifiers are in both Rithva's and Sevira's list. All are suffixes of modifier level 65. The table also has a jewel's row, "Bloodstone of Sevira", whose tag no modifier carries: nothing to plan. |
+| The item's level has to be 65 or more. | [game text] for the rule, the client's table for the number | The same column of the table holds 35 and 50 for the Greater and Perfect Forgemark currencies, whose item boxes call it "Minimum Modifier Level"; for the four vials it holds 65. Glossary, *Minimum Modifier Level*: such a currency cannot be used on an item below that level. The column has no name in the community's schema, so that it is this property is a reading. |
+| What a vial's words are. | [players]: Path of Building | The client's export has the numbers of each modifier and no text. The texts are Path of Building's (v0.28.0, `ModBloodmarked`), by the modifier's id; `build_data.py` stops if a text's numbers are not the client's. |
+| How often each of a vial's modifiers comes. | not published | No text, no table: the modifiers' spawn weights in the client only say on which kind of item each can be. |
+| A modifier of a kind that is on the item cannot come. | [assumed] | The general rule ("This item already has a mod of this type"). On jewellery it matters for one modifier: the amulet's "+2–3 to Level of all Warcry Skill Gems" is of the family of the "+# to Level of all ... Skills" suffixes. |
+| In one Reforge the Forgemarks are turned before the Bloodmark. | [assumed] | No text gives an order. It matters only where the new modifier of one mark keeps a result of another out. |
+| A Bloodmark on a copied item reads "Bloodmarked by Rithva". | [game text] for the name, [assumed] for the place | The table's name for the mark is "[Bloodmark\|Bloodmarked] by Rithva"; the notes of patch 1.0.1: 'Fixed a bug where Sceptres with the "Bloodmarked by Komaki" Forgemark could not be Reforged.' No copied item with one has been seen; the line is read where a Forgemark's stands (the real maul of the tests: `{ Fractured Suffix Modifier "" (Tier: 1) }`, "Greater Forgemark — Unscalable Value"). |
+| An item can have a Bloodforged modifier and a second fractured one. | [game text], first-hand | The owner's ring (`tests/support/item-text.cjs`, `REAL.ring`): `{ Fractured Suffix Modifier "of Blood" (Tier: 1) }` Enemies in your Storms have -23(-25--15)% to all Elemental Resistances, and `{ Fractured Prefix Modifier "Hoarder's" (Tier: 1) }` 18(16-19)% increased Rarity of Items found. |
+| The vials have no public price. | observed | The price feed that the app uses had none of the four on 27 December 2026 (517 names), and none of the Forgemark currencies. |
+
+### 14.2 What was built
+
+- **Facts and data.** `build_client_facts.py` derives `bloodvials`: for each vial its item classes, the name of its mark, the minimum modifier level, and its modifiers by id with the kinds of item, the families and the ranges of the values. No table is in the repository. `build_data.py` (`add_bloodforged`) puts each modifier on the bases it can be on: a suffix of one tier, level 65, weight 0, `blood: [vials]`, id `blood_` and the client's id. 257 entries on 56 bases; the one modifier for traps has no base here.
+- **Rule functions** (`craft-engine.js`, "Bloodvials"). The mark is grade `blood` of the step `mark`, with the vial as its tool; `forgeMark(chosen, "blood", vial)`. Refused on a prefix, on a second Bloodmark, on a Magic item, below level 65, on an item with a fractured modifier, on a crafted or desecrated suffix, and for a vial that has nothing for the base. The Reforge takes the Bloodmark last and gives `add.options`: every modifier of the vial that `legalAdd` lets on the item, each with its chance. `C.bloodChance` is the typed chance for the modifiers that were asked for; they share it, and the others share the rest.
+- **One target for several.** `bloodTarget(base, list, others)` makes the Bloodforged modifiers that were asked for one wanted modifier with `anyOf`, and `simSatisfies` takes any of them. `simCtx` does it for every craft, so no caller has to. One of them that is of a wanted ordinary modifier's family is dropped where another is left. Two asked-for Bloodforged modifiers are no conflict in `findConflict`.
+- **Search** (`craft-solver.js`). A position has `bm`: the vial whose Bloodmark is on the item. The vial is a step for every class of unwanted suffix; the Reforge of a lone Bloodmark has three results: the wanted modifier (fractured), a suffix that stays for good, or an item that cannot be finished. `M.blood` holds the pools, which wanted modifiers keep each member out (`off`), and for the modifiers that are only counted the clusters that would (`by`). `solverBloodless`: an item with a fractured modifier that has neither the needed Bloodforged modifier nor its mark is lost, in `solverPosition` and in every step's results. The Bloodmark is one of the marks the search allows per item.
+- **What the plan says.** The note "Bloodvial: ..." with the odds it used; code `bloodmark` on the vial's step and on every Reforge of an item with a Bloodmark; four answers without a plan (14.3).
+- **Checker** (`tests/checker/rules.cjs`). Its own table of the four vials from their texts, the same refusals from the glossary, and the Reforge with every modifier that can come and `oddsUnknown`. `problems` knows an item with two Bloodforged modifiers and one that is not fractured.
+- **Reader, paste box, page.** A line "Bloodmarked by ..." is a mark with its vial. A Bloodforged row has the pill "🩸 only from Bloodvial of ..." and no bone box; several can be picked; the chance has its own field; the vials have price boxes. `planItem` takes Bloodforged targets and `bloodChance`.
+
+### 14.3 Design choices
+
+1. **1 in n, said aloud.** With no odds published, the modifiers that can come are taken as equally likely. The plan's note says so and says that the typed chance replaces it. The weights could go into the facts the day somebody measures them.
+2. **The chance is for the set.** With several asked for, the typed chance is that the Reforge gives any of them, as the player would estimate it from a trade site. Inside the set and outside it the shares are even.
+3. **A miss ends the item where the modifier is needed.** The item takes no second Bloodmark and no mark at all, so the plan starts over (or buys the found item again). Where the craft can do without it ("at least N of my picks") and other modifiers may stay, the miss is a suffix that stays for good.
+4. **No built-in order.** The search places the vial where it is cheapest. On a fresh base that is the first Rare item, before anything is worked for (14.4). On a found item with the other modifiers on it, it is that item.
+5. **Two marks per item, the Bloodmark among them.** The paste box works the Reforge of two marks out on the very item; with three it would be an average. The owner's ring needs two.
+6. **What the search only counts.** A suffix that it only counts may be one that keeps a member of the vial out. Its chance for the Reforge is the average over what those suffixes can be, by the same clusters and weights that it uses for a roll. With one such suffix that is exact (a test compares it with the rule functions on every suffix of amulets). A crafted or desecrated modifier that is only counted, and one that the planner does not know, is taken to be in no member's way.
+7. **Answers without a plan** name the reason: `needs_a_bloodvial_without_a_price` (with the vials), `bloodvial_needs_item_level`, `bloodvial_not_on_a_fractured_item`, `one_bloodforged_modifier_per_item`.
+
+### 14.4 Order of operations
+
+The glossary fixes one thing: once an item has a fractured modifier it takes no mark, and a Fracturing Orb is "not for Fractured items". So everything that fractures comes in one Reforge: the Bloodmark and any Forgemark go on first, in either order, and the bench turns them together. Essences, bones and orbs work on the item afterwards as before.
+
+When to do that is the search's choice. A ring that wants the Bloodforged suffix and a prefix that takes about a hundred Chaos Orbs (`tests/bloodvials.test.cjs`): the vial goes on the first Rare ring, one vial per ring and five rings on average, and before the Bloodforged modifier is on the ring no step is dearer than the orbs that make it Rare. The Chaos Orbs come afterwards, on the one ring in five that has it.
+
+The owner's ring as the goal from a fresh base, with every tool priced in the test: the plan puts a Greater Forgemark on a prefix and the Bloodmark on a suffix and reforges them together, which is how the ring's two fractured modifiers came. The same test makes the ring by seven legal steps that the checker agrees with, and shows that every other order is refused.
+
+### 14.5 Worked example
+
+`node docs/review/reproduce-remaining-mechanics.cjs bloodvial`
+
+A fresh ring of item level 82, a new one for 5 ex. Bloodvial of Rithva has five modifiers for rings. Wanted: "Enemies in your Storms have -(15–25)% to all Elemental Resistances"; other modifiers may stay. Orb of Alchemy 1 ex, the vial 50 ex.
+
+1. Orb of Alchemy (1 ex): a Rare ring. Four modifiers, at most three of them prefixes, so there is a suffix.
+2. The vial on a suffix (50 ex), then the Reforge (nothing): with chance p the wanted modifier, fractured, and the ring is finished.
+3. Any other result stays for good and the ring takes no second Bloodmark: a fresh ring (5 ex), and again.
+
+V = (1 + 50) / p + 5 x (1 / p - 1).
+
+| | p | By hand | Solver | Played out 20,000 times |
+|---|---|---|---|---|
+| no chance typed: 1 in 5 | 0.2 | 275 ex | 275 | 276.39, standard error 1.76 |
+| a typed chance of 0.25 | 0.25 | 219 ex | 219 | 220.13, standard error 1.39 |
+| two of the five would do: 2 in 5 | 0.4 | 135 ex | 135 | 134.53, standard error 0.76 |
+
+### 14.6 Tests
+
+`tests/bloodvials.test.cjs`:
+
+- the data: the vials of each base, their modifiers, the name of each mark, and that no table an orb draws from has one;
+- the rule functions: every refusal, the Reforge with 1 in n, with a typed chance, with two asked for, with a chance of 1; the amulet's Warcry modifier beside a level of all Spell Skills; a Forgemark and a Bloodmark in either order of placing, and what is refused afterwards;
+- the checker: more than 3,000 comparisons of marks and Reforges on eleven bases and levels, with and without wanted modifiers and a typed chance; what it refuses, by rule; the items it does not allow;
+- the owner's ring: read from its text; made by seven legal steps; the other orders refused;
+- the search: every vial step and Reforge against the rule functions on hand-made items, with four settings of the goal; the average over counted suffixes against the rule functions; the three costs of 14.5 and one without leftovers, each played out; the answers without a plan and the page's words for them; a Bloodforged modifier beside an essence's crafted one; when the vial is used; a plan with a Forgemark and the Bloodmark in one Reforge; the owner's ring from a fresh base;
+- `planItem`: targets, chance, the answers.
+
+In other files: the reader (`tests/item-reader.test.cjs`), the page (`tests/input-state.test.cjs`, `tests/plan-view.test.cjs`), the cards (`tests/plan-new-steps.test.cjs`), the price boxes (`tests/price-book.test.cjs`). The craft "a Bloodvial beside a Forgemark" is one of the page kit's crafts, so the paste box walks along its plan with every item written as the game's text (`tests/plan-ask.test.cjs`).
+
+### 14.7 Weak points, and what only the game can settle
+
+1. **The odds.** Everything the plan says about cost scales with 1 / p. A player who has used ten vials knows more than the planner.
+2. **Item level 65.** A reading of an unnamed column (14.1). If a vial works on a lower item the planner is too strict, never wrong about what it plans.
+3. **Three modifiers that go by the kind of defence** ("100% reduced Armour Break taken" on armour, "10–15% of Evasion Rating also grants Elemental Damage reduction" on evasion, "15–20% of Elemental Damage taken Recouped as Life" on energy shield; the client's ids call them "BodyArmour...") are on every armour piece of that defence by the table's tags: gloves, boots, helmets, shields and foci too. Not seen in game.
+4. **One helmet modifier** has a range across zero: "Curse Skills have (-50–30)% reduced Skill Effect Duration". The reader knows the "reduced" wording; what the game writes for a roll on the other side of zero is not known.
+5. **The mark's line in a copied item** (14.1). If it reads otherwise, a pasted item with a Bloodmark is not recognised and its line is taken for a modifier that the planner does not know.
+6. **A kept fractured modifier and a wanted Bloodforged one.** The item takes no vial, and the search never makes a modifier again that has to be fractured, so there is no plan; the answer says so and points to the Custom tab, where the same modifiers are a goal like the owner's ring.
+7. **Three marks.** Two Forgemarks beside the Bloodmark could be cheaper still (two fractured suffixes leave only prefixes for the orbs that follow). The search stops at two marks per item.
+8. **A Bloodforged modifier of the wanted one's family** (four of the amulet's are "Grants Skill: ..."). As a miss it is taken to end the item even where the craft could do without the Bloodforged modifier; that is the cautious side.

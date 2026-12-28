@@ -32,7 +32,7 @@ const socket = (E, C, rune) => E.craftMenu(C).find(a => a.kind === 'socket' && a
 const item = (rarity, mods, runes = []) => ({rarity, mods, runes, corrupted: false, sanctified: false, mirrored: false});
 // n prefixes and n suffixes of a base that share no group with each other or with the modifiers given.
 function apart(base, avoid, n) {
-  const taken = new Set(avoid.flatMap(m => m.groups)), some = side => base.mods.filter(m => !m.des && !m.essOnly && m.type === side).filter(m => {
+  const taken = new Set(avoid.flatMap(m => m.groups)), some = side => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side).filter(m => {
     if (m.groups.some(g => taken.has(g))) return false; m.groups.forEach(g => taken.add(g)); return true; }).slice(0, n);
   return {prefixes: some('prefix'), suffixes: some('suffix')};
 }
@@ -151,7 +151,7 @@ function gloves(prices = {}, {want = WANT, again = 20, ...opts} = {}) {
   const base = baseNamed(E, 'Gloves (STR)'), named = n => base.mods.find(m => m.name === n && !m.des), low = m => E.flatten(m, m.tiers.length - 1);
   const C = Object.assign(E.planContext(base, KEEP.map(named).map(low), [], want.map(n => low(named(n))), 82, 'rare', 'finish', {leftovers: true, startPrice: again, ...opts}), {league: 'challenge'});
   // What an Exalted Orb can add beside the modifiers named: the weight of every suffix whose group is free.
-  const weight = on => { const taken = new Set(on.map(named).flatMap(m => m.groups)); return base.mods.filter(m => !m.des && !m.essOnly && m.type === 'suffix' && !m.groups.some(g => taken.has(g))).flatMap(m => m.tiers).filter(t => t.ilvl <= 82).reduce((n, t) => n + t.weight, 0); };
+  const weight = on => { const taken = new Set(on.map(named).flatMap(m => m.groups)); return base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === 'suffix' && !m.groups.some(g => taken.has(g))).flatMap(m => m.tiers).filter(t => t.ilvl <= 82).reduce((n, t) => n + t.weight, 0); };
   const of = n => named(n).tiers.filter(t => t.ilvl <= 82).reduce((sum, t) => sum + t.weight, 0);
   return {E, C, base, weight, of, plan: more => E.solvePlan(C, more)};
 }
@@ -271,7 +271,7 @@ test('an item that holds a rune takes an essence, the Essence of the Abyss and a
 
 test('two wanted modifiers that both come crafted, one because its tier lies above the item\'s level: the plan sockets Astrid\'s Creativity by itself', () => {
   // Armour T5 on a shield of item level 30 has modifier level 46: no orb gives it there, an essence does, and that one is crafted.
-  const E = createEngine(), shield = baseNamed(E, 'Shield (STR)'), armour = shield.mods.find(m => !m.des && !m.essOnly && (m.ess || []).some(e => e.kind === 'u' && !e.alt && m.tiers[e.ti].ilvl > 35)), up = armour.ess.find(e => e.kind === 'u' && !e.alt && armour.tiers[e.ti].ilvl > 35), only = shield.mods.find(m => m.essOnly && !m.groups.includes('EssenceAbyss') && !m.groups.some(g => armour.groups.includes(g)) && (m.ess || []).some(e => e.kind === 'r' && !e.alt));
+  const E = createEngine(), shield = baseNamed(E, 'Shield (STR)'), armour = shield.mods.find(m => !m.des && !m.essOnly && !m.blood && (m.ess || []).some(e => e.kind === 'u' && !e.alt && m.tiers[e.ti].ilvl > 35)), up = armour.ess.find(e => e.kind === 'u' && !e.alt && armour.tiers[e.ti].ilvl > 35), only = shield.mods.find(m => m.essOnly && !m.groups.includes('EssenceAbyss') && !m.groups.some(g => armour.groups.includes(g)) && (m.ess || []).some(e => e.kind === 'r' && !e.alt));
   setPrices(E, {...MARKETS.LIVE_LIKE, ...RUNES, [up.n]: 6, [only.ess.find(e => e.kind === 'r').n]: 9}); const make = (level, tier, opts = {}) => Object.assign(E.planContext(shield, [], [], [E.flatten(armour, tier), E.flatten(only, 0)], level, 'normal', 'custom', {basePrice: 5, leftovers: true, ...opts}), {league: 'challenge'});
   const own = E.solvePlan(make(30, up.ti)), asked = E.solvePlan(make(30, up.ti, {runeSteps: true})); assert.equal(own.ok, true, own.reason); near(own.expected, asked.expected); assert.ok(own.tools.includes(ASTRID) && own.tools.includes(up.n)); assert.deepEqual([...own.runes], [ASTRID]);
   assert.equal(E.solvePlan(make(30, up.ti, {runeSteps: false})).reason, 'impossible-goal', 'without the rune the two are not on one item');

@@ -121,6 +121,7 @@
   .askbox{margin-top:14px;background:#13241a;border:1px solid var(--green);border-radius:10px;padding:12px 14px} .askbox label{display:block;font-size:14px} .askbox .search{margin-top:8px;font:12.5px ui-monospace,Consolas,monospace;resize:none}
   .askbox .asked{padding:12px 0 0;border-bottom:none} .asked>div{flex:1;min-width:0} .planview .asked h4{font-size:17px} .asked .price{color:var(--green);font-weight:400;font-size:14px} .asked-done h4::before{content:"✓ "} .askoptions{display:flex;flex-wrap:wrap;gap:8px} .askoptions .btn{text-align:left}
   .mustlab{display:none;font-size:12px;color:var(--gold2);margin-left:6px} .partial .mod:has(>input:checked) .mustlab,.partial .finishrow .mustlab{display:inline-block}
+  .bonelab{display:none;font-size:12px;color:var(--purple);margin-left:6px} .mod:has(>input:checked) .bonelab{display:inline-block}
   .ilvlrow input[type=checkbox]{width:auto;margin:0 6px 0 0} #atleastrow{white-space:nowrap} #atleast{width:auto;display:inline-block} #musthint{white-space:normal}
   .pricebar select{flex:0 1 auto;min-width:120px}
   #pricestatus{font-size:12.5px}
@@ -195,6 +196,7 @@
     <label id="runerow" class="ilvlrow" title="On: the plan sockets Serle's Triumph (a 4th suffix) or Astrid's Creativity (a second mod from an essence) whenever that's cheaper. Off: only when your picks can't do without one. A rune is permanent, and players report that you can wear only one item with Serle's Triumph."><input id="anyrune" type="checkbox" checked> Socket Serle's Triumph or Astrid's Creativity whenever that's cheaper (a rune is permanent)</label>
     <label id="leftrow" class="ilvlrow" title="Off: the finished item has only the mods you pick. On: random extra mods may stay, which is usually much cheaper. A mod you marked 'remove' always goes."><input id="leftovers" type="checkbox"> Extra mods may stay on the item (usually much cheaper)</label>
     <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess: how often the Well of Souls shows the desecrated mod you want among its three choices. With it, the plan includes the desecration. Leave it empty and the plan stops before the bone and prices one try.">Chance a reveal offers my 🦴 mod <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess" style="width:90px"> %</label>
+    <label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: how often the Reforge turns the Bloodmark into a 🩸 mod you picked (any one of them, if you picked several). Leave it empty and the planner takes every mod of the vial as equally likely.">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n" style="width:90px"> %</label>
     <label id="atleastrow" class="ilvlrow" title="Pick every mod you'd be happy with, then say how many you really need.">I need <select id="atleast"><option value="">all of my picks</option><option value="1">at least 1 of my picks</option><option value="2">at least 2 of my picks</option><option value="3">at least 3 of my picks</option><option value="4">at least 4 of my picks</option><option value="5">at least 5 of my picks</option></select> <span id="musthint" class="legend" style="display:none">Tick “must have” on any you can't do without.</span></label>
     <input id="modsearch" class="search" placeholder="🔎 Filter mods…  (e.g. life, fire, resist, crit)" autocomplete="off" spellcheck="false">
     <div id="pasterow"><button class="btn sm ghost" id="pasteitembtn">📋 Paste an item</button></div>
@@ -259,7 +261,7 @@
   <div class="note">
     <b>About this build:</b> the crafting <b>logic</b> (every orb &amp; omen behavior + the recommended sequence) is
     updated for <b>patch 1.0</b> (the 1.0 Fracturing rule: four fracturable mods, desecrated mods can't be fractured;
-    Forgemarks are planned too, Bloodmarks not yet). The <b>mod data</b> — 61 gear bases with their real
+    Forgemarks and the Bloodmarks of the Bloodvials are planned too). The <b>mod data</b> — 61 gear bases with their real
     prefixes/suffixes (spawn weights, tiers, tags, Essence mappings) <b>plus 200+ desecrated mods</b>
     (Amanamu/Ulaman/Kurgal) — is generated from
     <a href="https://www.craftofexile.com/?game=poe2" target="_blank" rel="noopener">Craft of Exile</a>'s 1.0 dataset,
@@ -348,10 +350,16 @@ function renderMods(){
   const pre=b.mods.filter(m=>m.type==="prefix"), suf=b.mods.filter(m=>m.type==="suffix");
   const perfect=mode==="perfect", finish=mode==="finish";
   const mustBox=m=>m.des?"":`<label class="mustlab"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="must"> must have</label>`;
+  // An ordinary mod as a desecrated one, from a bone (craft-engine.js, flattenBone): on bases that take bones. On the Finish tab the box
+  // says what the mod on the item is, or how a mod to add is to come; on the other tabs it is "through a bone".
+  // (A Bloodforged mod comes from its vial alone: no bone gives it.)
+  const bones=b.mods.some(m=>m.des), boneBox=(m,words,title)=>!bones||m.des||m.essOnly||m.blood?"":`<label${finish?"":' class="bonelab"'} title="${title}"><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="desecrated"> ${words}</label>`;
   const row=m=>{
-    const sc=(m.name+" "+m.tags.join(" ")+(m.essOnly?" "+essenceSources(m):"")+(m.des?" desecrated "+(m.faction||""):"")).toLowerCase();
-    const pills=`${m.essOnly?`<span class="pill" title="It never rolls. It only comes from: ${escapeHTML(essenceSources(m))}">only from ${escapeHTML(essenceSources(m))}</span>`:(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}`;
-    const dattr=`data-search="${sc}" data-id="${m.id}" data-groups="${(m.groups||[]).join(" ")}"`;
+    const sc=(m.name+" "+m.tags.join(" ")+(m.essOnly?" "+essenceSources(m):"")+(m.des?" desecrated "+(m.faction||""):"")+(m.blood?" bloodforged bloodmark "+m.blood.join(" "):"")).toLowerCase();
+    // (A Bloodforged mod: it never rolls. The Reforge turns a Bloodmark into one of its vial's mods, and the plan needs a price for the vial.)
+    const pills=`${m.essOnly?`<span class="pill" title="It never rolls. It only comes from: ${escapeHTML(essenceSources(m))}">only from ${escapeHTML(essenceSources(m))}</span>`:(m.ess||[]).some(e=>!e.alt)?`<span class="pill">essence</span>`:""}${m.des?`<span class="despill">🦴 ${m.faction||"desecrated"}</span>`:""}${
+      m.blood?`<span class="pill" title="A Bloodforged mod. It never rolls: ${escapeHTML(m.blood.join(" or "))} puts a Bloodmark on a suffix, and the Reforge turns that into one of the vial's mods. Pick every one you'd be happy with: an item gets one. No price list has the vials, so type what yours costs under My prices.">🩸 only from ${escapeHTML(m.blood.join(" or "))}</span>`:""}`;
+    const dattr=`data-search="${sc}" data-id="${m.id}" data-groups="${(m.groups||[]).join(" ")}"${m.blood?' data-blood="1"':""}`;
     if(finish){
       return `<div class="mod${m.des?" desmod":""}" ${dattr}><div class="modbody">
         <label class="mt">${m.name}${pills}</label>
@@ -366,6 +374,7 @@ function renderMods(){
           <label class="uplab">I want <select class="uptier" data-id="${m.id}" title="the lowest tier you'll accept">${m.tiers.map((t,i)=>`<option value="${i}">${t.t} · ${t.val} · ilvl ${t.ilvl}</option>`).join("")}</select></label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="crafted"> Crafted</label>
           <label><input type="checkbox" class="modflag" data-id="${m.id}" data-flag="fractured"> Fractured</label>
+          ${boneBox(m,"Desecrated","On your item: the game calls this mod a Desecrated modifier (it came from a bone). On a mod to add: get it through a bone, as a desecrated mod, with your chance for the reveal. An item holds one desecrated mod.")}
           ${mustBox(m)}
         </div></div></div>`;
     }
@@ -375,7 +384,7 @@ function renderMods(){
         ${perfect
           ? `<span class="t1tag">🎯 ${m.tiers[0].t} · ${m.tiers[0].val} · ilvl ${m.tiers[0].ilvl}</span>`
           : tierSelHtml(m,"the lowest tier you'll accept")}
-        ${mustBox(m)}
+        ${mustBox(m)}${boneBox(m,"🦴 through a bone","Get this mod from a bone, as a desecrated mod, and not by rolling it. Type your chance for the reveal below. An item holds one desecrated mod.")}
       </div></div>`;
   };
   const hint=perfect?"(max 3 · all chased at T1)":finish?"(tag each mod, then pick the tier it has)":mode==="jewel"?"(max 2 · jewel cap)":"(max 3 · choose a tier)";
@@ -445,13 +454,14 @@ function isPicked(row){
 }
 function updateConflicts(){
   const taken={};   // group → id of the mod that already claimed it (first one wins). A mod can be in several groups.
-  const gs=row=>(row.dataset.groups||"").split(" ").filter(Boolean);
+  const gs=row=>(row.dataset.groups||"").split(" ").filter(Boolean), blood=new Set();
   modcols.querySelectorAll(".mod").forEach(row=>{
-    if(isPicked(row)) gs(row).forEach(g=>{ if(!taken[g]) taken[g]=row.dataset.id; });
+    if(isPicked(row)){ gs(row).forEach(g=>{ if(!taken[g]) taken[g]=row.dataset.id; }); if(row.dataset.blood) blood.add(row.dataset.id); }
   });
   modcols.querySelectorAll(".mod").forEach(row=>{
     const picked=isPicked(row);
-    const conflict = gs(row).some(g=>taken[g] && taken[g]!==row.dataset.id);
+    // (Two Bloodforged mods are no conflict: an item gets one of those that were picked, and either will do.)
+    const conflict = gs(row).some(g=>taken[g] && taken[g]!==row.dataset.id && !(row.dataset.blood && blood.has(taken[g])));
     row.classList.toggle("conflict", conflict);
     const cb=row.querySelector('input[type=checkbox]:not(.modflag)'), rs=row.querySelector('select.rolesel');
     if(cb) cb.disabled = conflict && !picked;   // block picking a 2nd of the group; still allow unpicking
@@ -506,7 +516,21 @@ function wantsDesecrated(list){ return list.some(m=>m.des); }
 // count: the ordinary picks. A desecrated mod to add counts as a pick once its chance is typed.
 function goalOptions(count,desToAdd){
   const n=$("#atleast").value===""?null:+$("#atleast").value, desChance=desToAdd?readDesChance().chance:null, all=count+(desChance!=null?1:0);
-  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance,essencesBelowLevel:$("#esslevel").checked};
+  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance,essencesBelowLevel:$("#esslevel").checked,bloodChance:readBloodChance().chance};
+}
+// Bloodforged mods (craft-engine.js, Bloodvials). The row for the player's own chance shows on a base that has some.
+function showBloodRow(){ $("#bloodrow").style.display=(BASES[baseSel.value]||{mods:[]}).mods.some(m=>m.blood)?"":"none"; }
+// The player's guess that the Reforge gives a Bloodforged mod that was picked, as a fraction; null when nothing is typed.
+function readBloodChance(){
+  const field=$("#bloodchance"), raw=field.value.trim(), bad=!!(field.validity&&field.validity.badInput);
+  if(raw===""&&!bad) return {chance:null};
+  const pct=bad?NaN:Number(raw);
+  return pct>0&&pct<=100?{chance:pct/100}:{why:"Enter a chance above 0 and up to 100 for the Bloodvial, or leave it empty."};
+}
+// Bloodforged mods that are picked to add are one pick: an item gets one of them, and any will do (bloodTarget).
+function oneBloodPick(b,list){
+  const asked=list.filter(m=>m.blood && (!m.role||m.role==="add")), rest=list.filter(m=>!asked.includes(m)), one=asked.length?bloodTarget(b,asked,rest):null;
+  return one?rest.concat([Object.assign(one,asked[0].role?{role:"add"}:{})]):rest;
 }
 // The two runes. The plan sockets one by itself where the picks need it, and with #anyrune wherever that is cheaper; on the
 // Finish tab the ones in the item can be ticked. suffixes: the most the item has or gets. The tested strategies know Serle's
@@ -527,19 +551,23 @@ function showGoal(){
 }
 function readModFlags(id){
   const flags=Object.assign({},importFlags[id]);
-  ["crafted","fractured"].forEach(flag=>{
+  ["crafted","fractured","desecrated"].forEach(flag=>{
     const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${flag}"]`);
     if(el) flags[flag]=!!el.checked;
   });
-  return {crafted:!!flags.crafted,fractured:!!flags.fractured};
+  // (desecrated: an ordinary mod that is a desecrated one on the item, or that is to come through a bone. Only where it is so.)
+  return {crafted:!!flags.crafted,fractured:!!flags.fractured,...(flags.desecrated?{desecrated:true}:{})};
 }
 function setModFlags(id,flags){
-  importFlags[id]={crafted:!!flags.crafted,fractured:!!flags.fractured};
-  ["crafted","fractured"].forEach(flag=>{
+  importFlags[id]={crafted:!!flags.crafted,fractured:!!flags.fractured,...(flags.desecrated?{desecrated:true}:{})};
+  ["crafted","fractured","desecrated"].forEach(flag=>{
     const el=modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${flag}"]`);
     if(el) el.checked=!!flags[flag];
   });
 }
+// A row as a mod for the engine. A row of an ordinary mod that is flagged desecrated is that mod as a desecrated one: on the item, or
+// to come through a bone (craft-engine.js, flattenBone).
+function flatRow(mod,ti,flags){ return flags&&flags.desecrated&&!mod.des&&!mod.essOnly?flattenBone(mod,ti):flatten(mod,ti); }
 function rowIsSelected(id){
   const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`);
   if(rs) return rs.value!=="none";
@@ -558,7 +586,7 @@ function selectImportedMod(m,ti,flags){
   else if(cb) cb.checked=true;
   const ts=modcols.querySelector(`select.tiersel[data-id="${m.id}"]`);
   if(ts){ ts.value=String(ti); ts.dataset.chosen="1"; } // -1 is an explicit unresolved option, never a T1 fallback.
-  setModFlags(m.id,flags||{});
+  setModFlags(m.id,Object.assign({},flags,m.des?{desecrated:false}:{}));      // (a mod that only desecration gives needs no word for it)
   return ti;
 }
 function renderImportReview(){
@@ -568,7 +596,7 @@ function renderImportReview(){
   // What was read of the item, mod by mod, with what the game's text says of each: so the player sees that it was understood.
   const said=r=>[r.side||"",r.tier?"T"+r.tier:"",r.fractured?"Fractured":"",r.crafted?"Crafted":"",r.desecrated?"Desecrated":"",r.increased?`${r.increased}% larger by the item's quality`:""].filter(Boolean).join(" · ");
   const readRows=importRead.map(r=>`<li>${r.unknown?"•":r.kind?"!":"✓"} ${inputEscape(r.line.replace(/(\d)\([^)]*\)/g,"$1"))}${said(r)?` <span class="legend">(${inputEscape(said(r))})</span>`:""}${
-    r.kind==="unrevealed"?" — not revealed yet: reveal it at the Well of Souls first, which costs nothing":r.kind==="mark"?" — a Forgemark: reforge the item first":
+    r.kind==="unrevealed"?" — not revealed yet: reveal it at the Well of Souls first, which costs nothing":r.kind==="mark"?` — a ${/^Bloodmark/i.test(r.line)?"Bloodmark":"Forgemark"}: reforge the item first`:
     r.unknown?` — the planner doesn't know this mod. It stays on your item as it is${r.fractured?"":", and it can be removed like any other mod"}.`:
     r.old?` — these are the numbers from before patch 1.0.1. A Divine Orb brings the new ones: ${inputEscape(r.now)}.`:
     r.other?` — <b>the game shows other numbers than the planner has</b>${r.now?` (${inputEscape(r.now)})`:""}. The planner's data may be older than the game.`:""}</li>`).join("");
@@ -715,7 +743,7 @@ function setMode(m){
     : m==="finish" ? "Generate finishing plan →"
     : m==="jewel" ? "Generate jewel plan →" : "Generate crafting plan →";
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
-  showDesRow();
+  showDesRow(); showBloodRow();
   $("#startrow").style.display = m==="finish" ? "" : "none"; clearStartPrice();   // another tab or item, another price
   populateBases();
   renderMods();
@@ -733,7 +761,7 @@ function selected(){
     const id=cb.dataset.id, mod=b.mods.find(m=>m.id===id);
     let ti=0;
     if(mode!=="perfect"){ const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`); ti=ts&&ts.value!==""?+ts.value:-1; }
-    return Object.assign(flatten(mod,ti),readMust(id));   // perfect mode forces T1 (index 0)
+    return Object.assign(flatRow(mod,ti,readModFlags(id)),readMust(id));   // perfect mode forces T1 (index 0)
   });
 }
 
@@ -743,13 +771,14 @@ function selectedFinish(){
     if(rs.value==="none") return;
     const id=rs.dataset.id, mod=b.mods.find(m=>m.id===id);
     const ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
-    const f=flatten(mod, ts&&ts.value!==""?+ts.value:-1); f.role=rs.value;
+    const flags=readModFlags(id); if(mod.blood && rs.value!=="add") flags.fractured=true;      // (a Bloodforged mod on an item is always fractured)
+    const f=flatRow(mod, ts&&ts.value!==""?+ts.value:-1, flags); f.role=rs.value;
     // "Have it, want it better" is a mod to remove and the better tier to add, for the planner as for the item.
     if(rs.value==="up"){
-      const better=flatten(mod,+modcols.querySelector(`select.uptier[data-id="${id}"]`).value);
-      rows.push(Object.assign(f,readModFlags(id),{role:"junk",up:true}),Object.assign(better,readMust(id),{role:"add"})); return;
+      const better=flatRow(mod,+modcols.querySelector(`select.uptier[data-id="${id}"]`).value,flags);
+      rows.push(Object.assign(f,flags,{role:"junk",up:true}),Object.assign(better,readMust(id),{role:"add"})); return;
     }
-    Object.assign(f,readModFlags(id),rs.value==="add"?readMust(id):{});   // a kept mod is always a must
+    Object.assign(f,flags,rs.value==="add"?readMust(id):{});   // a kept mod is always a must
     rows.push(f);
   });
   return rows;
@@ -778,13 +807,15 @@ $("#go").addEventListener("click",()=>{
   if(unresolvedTierIds().length){warn.textContent="Choose an actual tier for every selected modifier before Generate.";return;}
   const reveal=readDesChance();
   if(reveal.why){warn.textContent=reveal.why;return;}
+  const vial=readBloodChance();
+  if(vial.why){warn.textContent=vial.why;return;}
   const itemLvl=+$("#ilvl").value;
   if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100){warn.textContent="Enter an item level from 1 to 100; a found item needs its actual level.";return;}
   // Above the item's level: a desecrated mod by its tier's level (e.g. 65); any other only when nothing the engine knows gets it there.
   const essences=$("#esslevel").checked, tooHigh=list=>list.find(m=>m.des?m.ilvl>itemLvl:aboveItemLevel(m,itemLvl,essences));
 
   if(mode==="finish"){
-    const rows=selectedFinish();
+    const rows=oneBloodPick(b,selectedFinish());
     let keepers=rows.filter(r=>r.role==="keep"), junk=rows.filter(r=>r.role==="junk"); const targets=rows.filter(r=>r.role==="add");
     // A fractured mod can never leave the item. One that was set to “remove” stays: it is kept, and the review box says so.
     const stuck=junk.filter(m=>m.fractured&&!m.up);
@@ -819,7 +850,7 @@ $("#go").addEventListener("click",()=>{
     planWithSim(ctx); return;
   }
 
-  const sel=selected();
+  const sel=oneBloodPick(b,selected());
   const pre=sel.filter(m=>m.type==="prefix"), suf=sel.filter(m=>m.type==="suffix");
   // (What a Rare item of this base holds: three and three, two and two on a jewel, or the numbers of the base's own kind.)
   const held=craftLimits(limitsWith(b,false,false,kindNow()),"rare"), cap=held.prefix, rune=canSocketAugment(b), sufCap=held.suffix+(rune?1:0), ofKind=kindNow()?kindNow().name:mode==="jewel"?"jewel":"Rare item";   // a 4th suffix needs Serle's Triumph, and the plan sockets it
@@ -862,7 +893,7 @@ function captureCraft(){
   }
   return {version:2,base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
-    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value),
+    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value), ...($("#bloodchance").value.trim()===""?{}:{bloodChance:Number($("#bloodchance").value)}),
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))}};
 }
 
@@ -882,6 +913,7 @@ function applyCraft(c){
   $("#anyrune").checked=c.anyRune!==false;
   $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
   $("#deschance").value=typeof c.desChance==="number"&&c.desChance>0&&c.desChance<=100?String(c.desChance):"";
+  $("#bloodchance").value=typeof c.bloodChance==="number"&&c.bloodChance>0&&c.bloodChance<=100?String(c.bloodChance):"";
   setMode(nextMode);          // re-renders rows and clears provenance from the previous item
   { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=k&&(k.prefix||k.suffix)?c.kind:""; }      // (a Penumbra Ring, or a plain one)
   setOwnRunes(runes);
@@ -919,7 +951,7 @@ function applyCraft(c){
     }
     const ts=modcols.querySelector(`select.tiersel[data-id="${p.id}"]`);
     if(ts){ ts.value=Number.isInteger(p.ti)&&m.tiers[p.ti]?String(p.ti):"-1"; ts.dataset.chosen="1"; }
-    setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true});
+    setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true,desecrated:p.desecrated===true&&!m.des&&!m.essOnly});
   });
   updateConflicts(); renderImportReview();
   return true;
@@ -1196,7 +1228,7 @@ function saveBasePrice(){
 }
 $("#baseprice").addEventListener("change",saveBasePrice);
 $("#baseunit").addEventListener("change",()=>{ if($("#baseprice").value.trim()!=="") saveBasePrice(); });
-baseSel.addEventListener("change",()=>{ clearStartPrice(); $("#deschance").value=""; showDesRow(); applyBasePrice(); });
+baseSel.addEventListener("change",()=>{ clearStartPrice(); $("#deschance").value=""; $("#bloodchance").value=""; showDesRow(); showBloodRow(); applyBasePrice(); });
 let priceCall=0;
 async function getPrices(force){
   const lg=league(), call=++priceCall;
@@ -1314,12 +1346,12 @@ function askFinish(source){
   if(!applyCraft(Object.assign({},goal,{base:ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
   // (Which base of its class the item is, a Penumbra Ring or a plain one, is the item's to say and not the old plan's.)
   { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
-  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true}));
+  importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true,bone:p.desecrated===true}));
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
   modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
   for(const w of wanted){
     const rs=role(w.id), ts=tier(w.id); if(!rs) continue;
-    if(rs.value!=="keep"){ rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; }
+    if(rs.value!=="keep"){ rs.value="add"; ts.value=String(w.ti); ts.dataset.chosen="1"; if(w.bone) setModFlags(w.id,Object.assign(readModFlags(w.id),{desecrated:true})); }      // (a mod that was asked for through a bone is still to come that way)
     else if(+ts.value>w.ti){ rs.value="up"; const up=modcols.querySelector(`select.uptier[data-id="${w.id}"]`); if(up) up.value=String(w.ti); }
     const must=flag(w.id,"must"); if(must) must.checked=w.must;
   }

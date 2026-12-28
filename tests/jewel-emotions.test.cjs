@@ -30,7 +30,7 @@ const DISGUST = 'Liquid Disgust', REGEN = '#% increased Life Regeneration rate',
 // Two prefixes and two suffixes of a jewel that share no group with each other or with the modifiers named.
 function apart(E, base, avoid = [], n = 2) {
   const taken = new Set(base.mods.filter(m => avoid.includes(m.name)).flatMap(m => m.groups));
-  const some = side => base.mods.filter(m => !m.des && !m.essOnly && m.type === side && !avoid.includes(m.name)).filter(m => {
+  const some = side => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side && !avoid.includes(m.name)).filter(m => {
     if (m.groups.some(g => taken.has(g))) return false; m.groups.forEach(g => taken.add(g)); return true; }).slice(0, n);
   return {prefixes: some('prefix'), suffixes: some('suffix')};
 }
@@ -159,7 +159,7 @@ test('the order matters: with a suffix slot open the plan fills it first, becaus
   const first = plan.steps[0], next = plan.steps.find(s => s.kind === 'essence_replace');
   assert.equal(first.step, 'Exalted Orb'); assert.equal(next.step, DISGUST);
   // By hand: the orb gives the wanted modifier itself with chance h (every suffix weighs the same on a jewel).
-  const groups = new Set([...prefixes, S[0]].flatMap(m => m.groups)), pool = base.mods.filter(m => !m.des && !m.essOnly && m.type === 'suffix' && !m.groups.some(g => groups.has(g)));
+  const groups = new Set([...prefixes, S[0]].flatMap(m => m.groups)), pool = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === 'suffix' && !m.groups.some(g => groups.has(g)));
   const blocks = pool.filter(m => m !== target && m.groups.some(g => target.groups.includes(g))).length, h = 1 / pool.length;
   assert.equal(blocks, 0, 'no other suffix of its group'); assert.ok(Math.abs(plan.expected - (1 + (1 - h) * price)) < 1e-9, `${plan.expected} against ${1 + (1 - h) * price}, ${pool.length} suffixes`);
   // The emotion used at once, and everything else as the plan does it, costs more: a kept prefix has to be rolled again.
@@ -208,7 +208,7 @@ test('on random jewels that are after what an emotion adds, the solver\'s number
     tally.drawn++;
     const E = createEngine(), base = pick(R, Object.values(E.BASES).filter(b => b.jewel)), given = base.mods.filter(m => (m.ess || []).length), raw = R() < 0.35 && given.some(m => m.essOnly) ? pick(R, given.filter(m => m.essOnly)) : pick(R, given), emotion = raw.ess[0].n;
     setPrices(E, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'CHEAP_OMENS'])], [emotion]: pick(R, [1, 20, 200])});
-    const targets = [E.flatten(raw, 0)], others = base.mods.filter(m => !m.des && !m.essOnly && !m.groups.some(g => raw.groups.includes(g)));
+    const targets = [E.flatten(raw, 0)], others = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.groups.some(g => raw.groups.includes(g)));
     if (R() < 0.6) targets.push(E.flatten(pick(R, others), 0));
     const start = R() < 0.6 ? randomStart(E, R, base, 82, {}) : null, usable = start && !start.mods.some(m => m.crafted || targets.some(x => x.id === m.id || x.groups.some(g => (m.groups || []).includes(g))));
     const opts = {basePrice: pick(R, [null, 1, 5, 40]), leftovers: R() < 0.6};

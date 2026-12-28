@@ -49,7 +49,9 @@ function loadUI() {
       up: {value: '0', dataset: {id: m.id}},
       pick: {checked: false, dataset: {id: m.id}},
       crafted: {checked: false, dataset: {id: m.id, flag: 'crafted'}},
-      fractured: {checked: false, dataset: {id: m.id, flag: 'fractured'}}
+      fractured: {checked: false, dataset: {id: m.id, flag: 'fractured'}},
+      // (The box of an ordinary mod that is a desecrated one, or is to come through a bone. A mod that only desecration, an essence or a Bloodvial gives has none.)
+      ...(m.des || m.essOnly || m.blood ? {} : {desecrated: {checked: false, dataset: {id: m.id, flag: 'desecrated'}}})
     }]));
   }
   ctx.modcols = {
@@ -57,7 +59,7 @@ function loadUI() {
     querySelector(selector) {
       const id = /data-id="([^"]+)"/.exec(selector)?.[1];
       const row = rows[id]; if (!row) return null;
-      if (selector.includes('modflag')) return ctx.mode === 'finish' ? row[/data-flag="([^"]+)"/.exec(selector)[1]] : null;
+      if (selector.includes('modflag')) { const flag = /data-flag="([^"]+)"/.exec(selector)[1]; return flag === 'desecrated' ? row.desecrated || null : ctx.mode === 'finish' ? row[flag] : null; }
       if (selector.includes('rolesel')) return ctx.mode === 'finish' ? row.role : null;
       if (selector.includes('tiersel')) return ctx.mode === 'perfect' ? null : row.tier;
       if (selector.includes('uptier')) return ctx.mode === 'finish' ? row.up : null;
@@ -67,7 +69,7 @@ function loadUI() {
     querySelectorAll(selector) {
       if (selector === 'select.rolesel') return ctx.mode === 'finish' ? Object.values(rows).map(r => r.role) : [];
       if (selector === 'select.tiersel') return ctx.mode === 'perfect' ? [] : Object.values(rows).map(r => r.tier);
-      if (selector === 'input[type=checkbox]') return Object.values(rows).flatMap(r => [r.pick, r.crafted, r.fractured]);
+      if (selector === 'input[type=checkbox]') return Object.values(rows).flatMap(r => [r.pick, r.crafted, r.fractured, ...(r.desecrated ? [r.desecrated] : [])]);
       if (selector.startsWith('input[type=checkbox]:checked')) return Object.values(rows).map(r => r.pick).filter(x => x.checked);
       throw new Error(`Unimplemented selector list: ${selector}`);
     }
@@ -253,17 +255,17 @@ test('an item with an unrevealed desecrated mod or a Forgemark on it is not plan
   }
 });
 
-test('the owner\'s ring, pasted as it is: no question, all six places taken, both fractured mods and the quality shown, and the suffix that the planner does not know stays', () => {
-  const h = loadUI(); h.paste(REAL.ring, 'Ring', 'custom');
+test('a ring like the owner\'s with a suffix that the planner does not know, pasted as it is: no question, all six places taken, both fractured mods and the quality shown, and that suffix stays', () => {
+  const h = loadUI(); h.paste(REAL.strange, 'Ring', 'custom');
   // It was pasted on the Custom tab. An item that is already made is one to finish, so the Finish tab is open now, and the box says so.
   assert.equal(h.context.mode, 'finish'); const review = () => h.element('#importreview').innerHTML, st = h.UI.state();
   assert.match(review(), /Your item is already made, so this is now <b>Finish My Item<\/b>: the mods on it are set to “keep”\. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead<\/button>/);
   assert.equal(st.importIssues.length, 0, 'nothing is asked'); assert.match(h.element('#pastemsg').textContent, /^Matched 5 modifier\(s\) as existing keepers, and 1 that the planner doesn't know stays on the item\. Review the item/);
-  assert.deepEqual(JSON.parse(JSON.stringify(st.importOthers)), [{line: 'Enemies in your Storms have -23(-25--15)% to all Elemental Resistances', type: 'suffix', fractured: true, crafted: false, des: false}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(st.importOthers)), [{line: 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances', type: 'suffix', fractured: true, crafted: false, des: false}]);
   // Every mod as it was read: its side and tier, Fractured, Crafted, Desecrated, and what the quality acts on.
   for (const line of [/✓ 18% increased Rarity of Items found <span class="legend">\(prefix · T1 · Fractured\)<\/span><\/li>/, /✓ \+107 to maximum Mana <span class="legend">\(prefix · T4 · 20% larger by the item&#39;s quality\)<\/span>/, /✓ 6% increased maximum Mana <span class="legend">\(prefix · T1 · Crafted · 20% larger by the item&#39;s quality\)<\/span>/,
-    /• Enemies in your Storms have -23% to all Elemental Resistances <span class="legend">\(suffix · T1 · Fractured\)<\/span> — the planner doesn't know this mod\. It stays on your item as it is\.<\/li>/, /✓ 18% increased Rarity of Items found <span class="legend">\(suffix · T1\)<\/span>/, /✓ 12% increased Cooldown Recovery Rate <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/,
-    /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/, /<p><b>This mod is fractured, so it stays:<\/b> Enemies in your Storms have -23% to all Elemental Resistances\. The plan goes around it\.<\/p>/]) assert.match(review(), line);
+    /• Enemies in your Mists have -23% to all Umbral Resistances <span class="legend">\(suffix · T1 · Fractured\)<\/span> — the planner doesn't know this mod\. It stays on your item as it is\.<\/li>/, /✓ 18% increased Rarity of Items found <span class="legend">\(suffix · T1\)<\/span>/, /✓ 12% increased Cooldown Recovery Rate <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/,
+    /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/, /<p><b>This mod is fractured, so it stays:<\/b> Enemies in your Mists have -23% to all Umbral Resistances\. The plan goes around it\.<\/p>/]) assert.match(review(), line);
   assert.doesNotMatch(review(), /importresolve|need a decision|can be more than one thing/);
   assert.deepEqual(['5058', '5043', '5699', '5057', '5850'].map(id => [h.row(id).role.value, h.row(id).tier.value, h.row(id).fractured.checked, h.row(id).crafted.checked]), [['keep', '0', true, false], ['keep', '3', false, false], ['keep', '0', false, true], ['keep', '0', false, false], ['keep', '0', false, false]]);
   // Everything is kept and nothing is asked for: that is said, not "tag the mods".
@@ -272,15 +274,15 @@ test('the owner\'s ring, pasted as it is: no question, all six places taken, bot
   h.tag('5057', 'junk'); h.tag('5037', 'add', 3); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1);
   const C = h.calls[0], sides = side => C.start.mods.filter(m => m.type === side).length; assert.deepEqual([sides('prefix'), sides('suffix')], [3, 3]);
   assert.deepEqual(JSON.parse(JSON.stringify(C.start.mods.filter(m => m.fractured).map(m => [m.id, m.type, !!m.unknown]))), [['5058', 'prefix', false], ['unknown:0', 'suffix', true]]);
-  assert.equal(C.start.mods.find(m => m.unknown).name, 'Enemies in your Storms have -23(-25--15)% to all Elemental Resistances'); assert.deepEqual(JSON.parse(JSON.stringify([C.plan.junk.map(m => m.id), C.plan.targets.map(m => m.id)])), [['5057'], ['5037']]);
+  assert.equal(C.start.mods.find(m => m.unknown).name, 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances'); assert.deepEqual(JSON.parse(JSON.stringify([C.plan.junk.map(m => m.id), C.plan.targets.map(m => m.id)])), [['5057'], ['5037']]);
   // "Extra mods may stay" was not ticked. The fractured suffix that the planner does not know can never leave, so the plan allows for it.
   assert.equal(h.element('#leftovers').checked, undefined); assert.equal(C.leftovers, true);
   // Saved and loaded again, the item is whole.
   h.shareReload(); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].start.mods.length, 6); assert.equal(h.calls[1].start.mods.filter(m => m.unknown && m.fractured).length, 1);
-  assert.match(review(), /• Enemies in your Storms have -23% to all Elemental Resistances/); assert.match(review(), /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/);
+  assert.match(review(), /• Enemies in your Mists have -23% to all Umbral Resistances/); assert.match(review(), /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/);
   // The other way: the same text as a wish list for a new item. The planner can't ask for a mod it does not know, and says so.
-  const w = loadUI(); w.context.mode = 'custom'; vm.runInContext('importAsWish=true', w.context); w.paste(REAL.ring, 'Ring');
-  assert.equal(w.context.mode, 'custom'); assert.equal(w.row('5043').pick.checked, true); assert.match(w.element('#importreview').innerHTML, /• Enemies in your Storms have -23% to all Elemental Resistances/);
+  const w = loadUI(); w.context.mode = 'custom'; vm.runInContext('importAsWish=true', w.context); w.paste(REAL.strange, 'Ring');
+  assert.equal(w.context.mode, 'custom'); assert.equal(w.row('5043').pick.checked, true); assert.match(w.element('#importreview').innerHTML, /• Enemies in your Mists have -23% to all Umbral Resistances/);
 });
 
 for (const status of ['Corrupted', 'Sanctified', 'Mirrored']) {
@@ -364,7 +366,7 @@ test('a fourth suffix goes through where a rune fits, and the options say what t
   h.price({"Serle's Triumph": 170, "Artificer's Orb": 1});
   h.generate(); assert.equal(last().extraSuffix, true); h.element('#anyrune').checked = true; h.generate(); assert.equal(last().runes, true);
   h.element('#anyrune').checked = false; pick(h, GLOVES, four.slice(0, 3)); h.generate(); assert.deepEqual([last().extraSuffix, last().runes], [false, null]);
-  const fifth = engine.BASES[GLOVES].mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly && !four.includes(m.name)).name, before = h.calls.length;
+  const fifth = engine.BASES[GLOVES].mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly && !m.blood && !four.includes(m.name)).name, before = h.calls.length;
   pick(h, GLOVES, [...four, fifth]); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 4 suffixes, and the 4th needs Serle's Triumph/);
   // A ring takes no rune, and is not told of one either.
   pick(h, '1', ['+#% to Fire Resistance', '+#% to Cold Resistance', '+#% to Lightning Resistance', '+#% to Chaos Resistance']); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 3 suffixes\. Or keep/);
@@ -393,7 +395,7 @@ test('planning from a pasted item: the Finish tab holds it, with the goal of the
   assert.match(h.element('#importreview').innerHTML, /This is the item you pasted, with the goal of your last plan\. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate\. \(One set to “remove” has to go, even though extra mods may stay\. That can cost more\.\)</); assert.equal(h.calls.length, 0, 'the plan is only made when the player asks for it');
   h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1); assert.deepEqual([...h.calls[0].start.mods].map(m => m.id).sort(), [life, cold, dex, mana].sort());
   // Another base: what cannot be on it is said.
-  const amulet = '2', g = loadUI(), own = byName(amulet, '+# to maximum Life'), only = engine.BASES[RING].mods.find(m => !m.des && !m.essOnly && !engine.BASES[amulet].mods.some(x => x.id === m.id)); assert.ok(only);
+  const amulet = '2', g = loadUI(), own = byName(amulet, '+# to maximum Life'), only = engine.BASES[RING].mods.find(m => !m.des && !m.essOnly && !m.blood && !engine.BASES[amulet].mods.some(x => x.id === m.id)); assert.ok(only);
   g.UI.planned({version: 2, base: RING, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 2}, {id: only.id, ti: 0}]}); g.UI.askFinish(item(amulet, 82, [own, 2])); assert.equal(g.element('#base').value, amulet); assert.equal(g.row(own).role.value, 'keep'); assert.match(g.element('#importreview').innerHTML, /then press Generate\. \(1 of your mods can't be on this base\.\)</);
   // A wand of an unknown name can be of six kinds: the one that is filled in is not made out to be right.
   const w = loadUI(), WAND = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Fire Wand'); w.UI.planned({version: 2, base: WAND, mode: 'custom', ilvl: 82, picks: []}); w.UI.askFinish(item(WAND, 82, [byName(WAND, '+# to maximum Mana'), 2]).replace('Volatile Wand', 'Unheard-of Wand')); assert.match(w.element('#importreview').innerHTML, /<b>Check the base above:<\/b> the planner doesn't know the name of yours\./);
@@ -413,7 +415,7 @@ test('saved crafts keep the new settings, and older ones load: a rune is used wh
 
 test('a mod that rolls and that an essence gives stood twice in the list once: a craft saved with the essence\'s entry opens and means the same, and a pasted item has one mod', () => {
   // On a wand Perfect Essence of Sorcery gives the +2 to Level of all Spell Skills that also rolls, as T2.
-  const WAND = '18', was = '5707', now = '7094', base = engine.BASES[WAND], own = base.mods.find(m => m.id === now), at = (type, n) => base.mods.filter(m => m.type === type && !m.des && !m.essOnly && !m.groups.some(g => own.groups.includes(g))).slice(0, n).map(m => m.id);
+  const WAND = '18', was = '5707', now = '7094', base = engine.BASES[WAND], own = base.mods.find(m => m.id === now), at = (type, n) => base.mods.filter(m => m.type === type && !m.des && !m.essOnly && !m.blood && !m.groups.some(g => own.groups.includes(g))).slice(0, n).map(m => m.id);
   assert.equal(base.mods.some(m => m.id === was), false); assert.deepEqual([own.type, own.tiers[1].val], ['prefix', '+2 to Level of all Spell Skills']);
   const h = loadUI(), saved = (mode, picks) => ({version: 2, base: WAND, mode, ilvl: 82, rarity: 'rare', picks: picks.map(p => typeof p === 'string' ? {id: p, ti: 0} : p)}), goal = () => { const c = h.calls.at(-1); return [...c.targets].map(t => [t.id, t.tierIdx, !!t.isKeeper]).sort(); };
   h.UI.applyCraft(saved('custom', [was, ...at('suffix', 3)])); assert.equal(h.UI.state().importIssues.length, 0); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.deepEqual(goal(), [[now, 1, false], ...at('suffix', 3).map(id => [id, 0, false])].sort());
@@ -508,4 +510,82 @@ test('"Plan from this item" takes which base the item is from the item: a Penumb
   h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1); assert.equal(h.calls[0].baseType, 'Penumbra Ring'); assert.equal(h.calls[0].start.mods.filter(m => m.type === 'prefix').length, 5);
   // The other way round: the last plan was for a Penumbra Ring, and a plain ring is pasted.
   const g = loadUI(); g.UI.planned({version: 2, base: RING, kind: 'Penumbra Ring', mode: 'custom', ilvl: 82, picks: [{id: life, ti: 4}]}); g.UI.askFinish(REAL.ring); assert.equal(g.element('#basekind').value, '');
+});
+
+// ---------- an ordinary mod that is a desecrated one: on the item, or to come through a bone ----------
+
+test('the owner\'s amulet, pasted: its desecrated rarity suffix stays a desecrated mod, through Generate, save and load', () => {
+  const AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), h = loadUI(); h.paste(REAL.amulet, 'Amulet', 'custom'); const warned = () => h.element('#warn').textContent;
+  assert.equal(h.context.mode, 'finish'); assert.match(h.element('#importreview').innerHTML, /✓ 17% increased Rarity of Items found <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/);
+  // The row of the rarity suffix is ticked "Desecrated"; the rarity prefix beside it is not. A mod that only an essence gives has no such box.
+  assert.deepEqual([h.row('5057').role.value, h.row('5057').desecrated.checked, h.row('5058').desecrated.checked, h.row('7028').desecrated], ['keep', true, false, undefined]);
+  // The rarity prefix is to go: the plan is asked for the amulet with the desecrated suffix as the one desecrated mod that it keeps.
+  h.tag('5058', 'junk'); h.generate(); assert.equal(warned(), ''); assert.equal(h.calls.length, 1);
+  const C = h.calls[0], kept = C.start.mods.find(m => m.id === '5057'); assert.deepEqual(JSON.parse(JSON.stringify([kept.des, kept.type, kept.ti, kept.crafted, kept.fractured])), [true, 'suffix', 0, false, false]);
+  assert.deepEqual(JSON.parse(JSON.stringify(C.des.map(d => [d.id, d.keeper, d.state.des]))), [['5057', true, true]]); assert.equal(C.start.mods.filter(m => m.des).length, 1); assert.ok(!C.targets.some(t => t.id === '5057'), 'it is no ordinary target');
+  assert.equal(vm.runInContext('craftDesWanted', h.context)(C).id, '5057'); assert.equal(vm.runInContext('boneOrdinary', h.context)(C.base, C.start.mods.find(m => m.id === '5057')), true);
+  // A second desecrated mod beside it is refused, whichever kind: one that only desecration gives, or another ordinary one through a bone.
+  // (Fire Resistance goes, to make room on the suffix side.)
+  h.tag('5037', 'junk'); h.tag('5075', 'add', 0); h.row('5075').desecrated.checked = true; h.generate(); assert.match(warned(), /can have only 1 desecrated modifier/); assert.equal(h.calls.length, 1);
+  // With the rarity suffix set to go, the critical damage is the one: wanted through a bone, with the chance that was typed.
+  h.tag('5057', 'junk'); h.element('#deschance').value = '30'; h.generate(); assert.equal(warned(), ''); assert.equal(h.calls.length, 2);
+  const D = h.calls[1], wanted = vm.runInContext('craftDesWanted', h.context)(D); assert.deepEqual(JSON.parse(JSON.stringify([wanted.id, wanted.des, wanted.bone, wanted.type, wanted.tierIdx])), ['5075', true, true, 'suffix', 0]); assert.equal(D.desChance, 0.3);
+  assert.ok(D.start.mods.find(m => m.id === '5057').des, 'the one on the item is still a desecrated mod, to be taken off'); assert.ok(!D.targets.some(t => t.id === '5075'));
+  // Saved and loaded again: both boxes are as they were.
+  const code = h.UI.craftCode(), g = loadUI(); g.element('#importbox').value = code; g.element('#importbtn').click(); assert.deepEqual([g.row('5057').desecrated.checked, g.row('5075').desecrated.checked, g.row('5058').desecrated.checked, g.row('5057').role.value, g.row('5075').role.value], [true, true, false, 'junk', 'add']);
+  assert.equal(g.calls.length, 1); assert.equal(vm.runInContext('craftDesWanted', g.context)(g.calls[0]).id, '5075');
+  // A saved craft cannot tick the box of a mod that has none.
+  const odd = loadUI(); odd.UI.applyCraft({version: 2, base: AMULET, mode: 'finish', rarity: 'rare', ilvl: 81, picks: [{id: '7028', role: 'keep', ti: 0, crafted: true, fractured: true, desecrated: true}]}); assert.equal(JSON.stringify(odd.UI.selectedFinish().map(f => [f.id, !!f.des])), '[["7028",false]]');
+});
+
+test('a new item on the Custom tab: one ordinary mod can be asked for through a bone, with the chance for the reveal', () => {
+  const AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), crit = byName(AMULET, '#% increased Critical Damage Bonus'), life = byName(AMULET, '+# to maximum Life'), fire = byName(AMULET, '+#% to Fire Resistance'), lich = engine.BASES[AMULET].mods.find(m => m.des && m.type === 'prefix').id;
+  const ask = (bones, chance, more = []) => { const h = loadUI(); pick(h, AMULET, ['+# to maximum Life', '+#% to Fire Resistance', '#% increased Critical Damage Bonus'], 0); for (const id of bones) h.row(id).desecrated.checked = true; for (const id of more) { h.row(id).pick.checked = true; h.row(id).tier.value = '0'; }
+    h.element('#deschance').value = chance; h.generate(); return {h, warn: h.element('#warn').textContent, C: h.calls[0]}; };
+  const one = ask([crit], '25'); assert.equal(one.warn, ''); const wanted = vm.runInContext('craftDesWanted', one.h.context)(one.C);
+  assert.deepEqual(JSON.parse(JSON.stringify([wanted.id, wanted.des, wanted.bone, wanted.essence, wanted.faction])), [crit, true, true, null, null]); assert.equal(one.C.desChance, 0.25);
+  assert.deepEqual(JSON.parse(JSON.stringify(one.C.targets.map(t => t.id).sort())), [life, fire].sort(), 'the two others are ordinary targets');
+  // Without a chance the plan is still asked for; it stops before the bone, as for every desecrated mod.
+  const open = ask([crit], ''); assert.equal(open.warn, ''); assert.equal(open.C.desChance, null); assert.equal(vm.runInContext('craftDesWanted', open.h.context)(open.C).id, crit);
+  // Two through a bone, or one beside a mod that only desecration gives: an item holds one desecrated mod.
+  assert.equal(ask([crit, fire], '25').warn, 'An item can hold only 1 desecrated mod — pick just one desecrated target.'); assert.equal(ask([crit], '25', [lich]).warn, 'An item can hold only 1 desecrated mod — pick just one desecrated target.');
+  // Unticked, all three are ordinary targets and nothing is desecrated.
+  const none = ask([], '25'); assert.equal(none.C.targets.length, 3); assert.equal(vm.runInContext('craftDesWanted', none.h.context)(none.C), null);
+  // The box is in both kinds of row, on bases that take bones, and the page's words for it.
+  assert.match(html, /\$\{boneBox\(m,"Desecrated","On your item: the game calls this mod a Desecrated modifier \(it came from a bone\)\. On a mod to add: get it through a bone, as a desecrated mod, with your chance for the reveal\. An item holds one desecrated mod\."\)\}/);
+  assert.match(html, /\$\{mustBox\(m\)\}\$\{boneBox\(m,"🦴 through a bone","Get this mod from a bone, as a desecrated mod, and not by rolling it\. Type your chance for the reveal below\. An item holds one desecrated mod\."\)\}/);
+  assert.match(html, /const bones=b\.mods\.some\(m=>m\.des\), boneBox=\(m,words,title\)=>!bones\|\|m\.des\|\|m\.essOnly\|\|m\.blood\?"":/);
+});
+
+test('Bloodforged mods on the page: several can be picked and are one pick, the chance for the Reforge is passed on and saved, and one on a found item is fractured', () => {
+  const RING = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Ring'), AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), plain = x => JSON.parse(JSON.stringify(x));
+  const bloody = (base, words) => engine.BASES[base].mods.find(m => m.blood && m.tiers[0].val.includes(words)).id, [storms, wind, armour] = ['Storms', 'Wind Skill Gems', 'Break'].map(w => bloody(RING, w));
+  const ask = (base, ids, chance, names = ['+# to maximum Life']) => { const h = loadUI(); pick(h, base, names, 0); for (const id of ids) { h.row(id).pick.checked = true; h.row(id).tier.value = '0'; }
+    h.element('#bloodchance').value = chance; h.generate(); return {h, warn: h.element('#warn').textContent, C: h.calls[0]}; };
+  const wanted = x => vm.runInContext('craftBloodWanted', x.h.context)(x.C);
+  // One: a wanted modifier beside the Life, with the vial that gives it. No chance typed: none passed on.
+  const one = ask(RING, [storms], ''); assert.equal(one.warn, ''); assert.equal(one.C.targets.length, 2); assert.deepEqual(plain([wanted(one).id, wanted(one).anyOf, wanted(one).blood, one.C.bloodChance]), [storms, [storms], ['Bloodvial of Rithva'], null]);
+  // Three that would do are one pick, in one suffix's place: with two more suffixes that is three suffixes, which a ring holds.
+  const three = ask(RING, [storms, wind, armour], '40', ['+# to maximum Life', '+#% to Fire Resistance', '+#% to Cold Resistance']); assert.equal(three.warn, '');
+  assert.equal(three.C.targets.length, 4); assert.deepEqual(plain(wanted(three).anyOf.slice().sort()), [storms, wind, armour].sort()); assert.equal(three.C.bloodChance, 0.4); assert.match(wanted(three).name, / or .+ or /);
+  // (With "I need 3 of my picks" they count as one of them.)
+  { const h = loadUI(); pick(h, RING, ['+# to maximum Life', '+#% to Fire Resistance', '+#% to Cold Resistance'], 0); for (const id of [storms, wind]) { h.row(id).pick.checked = true; h.row(id).tier.value = '0'; } h.element('#atleast').value = '3'; h.generate();
+    assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls[0].atLeast, 3); assert.equal(h.calls[0].targets.length, 4); }
+  // Two of one family on an amulet are no conflict: either will do.
+  const pair = ask(AMULET, [bloody(AMULET, 'Impurity'), bloody(AMULET, 'Unleash')], ''); assert.equal(pair.warn, ''); assert.equal(wanted(pair).anyOf.length, 2); assert.deepEqual(plain(wanted(pair).blood), ['Bloodvial of Rithva', 'Bloodvial of Sevira']);
+  // What is no chance is said, and nothing is planned.
+  for (const bad of ['0', '-5', '101']) { const x = ask(RING, [storms], bad); assert.equal(x.warn, 'Enter a chance above 0 and up to 100 for the Bloodvial, or leave it empty.'); assert.equal(x.h.calls.length, 0); }
+  // Below item level 65 the pick is refused with the level it needs.
+  { const h = loadUI(); pick(h, RING, [], 0); h.row(storms).pick.checked = true; h.row(storms).tier.value = '0'; h.element('#ilvl').value = '60'; h.generate(); assert.match(h.element('#warn').textContent, /needs item level 65, but you set 60/); }
+  // Saved with the craft, and loaded again; an older craft without it loads with the field empty.
+  const saved = three.h.UI.captureCraft(); assert.equal(saved.bloodChance, 40); assert.deepEqual(plain(saved.picks.map(p => p.id).filter(id => /^blood_/.test(id)).sort()), [storms, wind, armour].sort());
+  const again = loadUI(); again.element('#base').value = RING; again.context.setMode('custom'); assert.equal(again.UI.applyCraft(plain(saved)), true); assert.equal(again.element('#bloodchance').value, '40'); assert.ok([storms, wind, armour].every(id => again.row(id).pick.checked));
+  const {bloodChance, ...older} = plain(saved); assert.equal(again.UI.applyCraft(older), true); assert.equal(again.element('#bloodchance').value, '');
+  // On the Finish tab: one that is on the item is kept as a fractured mod whether the box is ticked or not, and another one can't be added to it.
+  const h = loadUI(); h.element('#base').value = RING; h.context.setMode('finish'); h.tag(storms, 'keep', 0); h.tag(byName(RING, '+#% to Fire Resistance'), 'junk', 6); h.tag(byName(RING, '+# to maximum Life'), 'add', 3); h.element('#startprice').value = ''; h.generate();
+  assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls[0].start.mods.find(m => m.id === storms).fractured, true); assert.equal(h.calls[0].targets.find(t => t.id === storms).isKeeper, true);
+  // The page's own words: the pill of such a row, the field for the chance, and no bone box on it (checked with the bone's test).
+  assert.match(html, /🩸 only from \$\{escapeHTML\(m\.blood\.join\(" or "\)\)\}<\/span>/); assert.match(html, /A Bloodforged mod\. It never rolls: \$\{escapeHTML\(m\.blood\.join\(" or "\)\)\} puts a Bloodmark on a suffix, and the Reforge turns that into one of the vial's mods\. Pick every one you'd be happy with: an item gets one\. No price list has the vials, so type what yours costs under My prices\./);
+  assert.match(html, /<label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: [^"]+">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n"/);
+  assert.match(html, /r\.kind==="mark"\?` — a \$\{\/\^Bloodmark\/i\.test\(r\.line\)\?"Bloodmark":"Forgemark"\}: reforge the item first`/);
 });

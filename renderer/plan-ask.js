@@ -43,6 +43,8 @@ function askRead(source,about){
     // (It makes a modifier one tier better. So it helps a wanted one that is at most one tier short.)
     else if(entry.mark==="upgrading") put("under",about.targets.filter(t=>!t.des && sides.includes(t.type)).map(t=>{ const {tiers}=base.mods.find(m=>m.id===t.id && m.type===t.type), ti=Math.min(t.ti+1,tiers.length-1);
       return {side:t.type,mark:"upgrading",name:`the one for ${t.name}`,label:`${tiers[ti].val} (${tiers[ti].t})${ti?" or a better tier":""}`,keeps:{id:t.id,ti}}; }).concat({side:sides[0],mark:"upgrading",other:true,label:"Another one, or a lower tier"}));
+    // (A Bloodmark stands in place of a suffix, and what it becomes depends on its vial.)
+    else if(entry.mark==="blood") put("side",[{side:"suffix",mark:"blood",vial:entry.vial}]);
     else if(entry.mark) put("side",sides.map(side=>({side,mark:entry.mark})));
     else {
       const found=readMatches(base,entry,text.told);
@@ -52,11 +54,12 @@ function askRead(source,about){
       if(!found.length) return stop("One mod is new to the planner",`It doesn't know ${askSaid(entry.text)} on this base, so it can't tell what comes next.`);
       // (old: the text has the numbers that the tier had before patch 1.0.1. other: it has numbers that the planner's list does not have at all.)
       const odd=found.some(x=>x.old)?{old:true}:text.told&&!found.some(x=>x.exact)?{other:true}:{};
-      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.increased?{increased:entry.increased}:{}),...odd}), [{m,tiers}]=found, twin=found.length===1&&tiers.length===1?readTwin(base,m,tiers[0],x=>about.targets.some(t=>t.id===x.id && t.type===x.type)):null;
+      // (des: an ordinary mod that the game's text calls a desecrated one: it came from a bone. craft-engine.js, flattenBone.)
+      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd}), [{m,tiers}]=found, twin=found.length===1&&tiers.length===1?readTwin(base,m,tiers[0],x=>about.targets.some(t=>t.id===x.id && t.type===x.type)):null;
       if(twin) parts.push({ask:"mod",entry,twin:true,options:[as(twin.m,twin.ti),as(m,tiers[0])]}); else put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
     }
   }
-  const had=[]; if(about.conditional) for(const p of parts.filter(p=>p.entry && (p.entry.unrevealed || p.options.some(o=>o.id && askMod(base,o).des)))){
+  const had=[]; if(about.conditional) for(const p of parts.filter(p=>p.entry && (p.entry.unrevealed || p.options.some(o=>o.id && (o.des || askMod(base,o).des))))){
     if(p.entry.unrevealed || !p.options.every(o=>about.targets.some(t=>t.des && t.id===o.id))) return stop("This plan stops before the desecration","No reveal chance was typed for it, so it has no step for an item with a desecrated mod.");
     parts.splice(parts.indexOf(p),1); had.push(p); }
   return {text,source,parts,had};
@@ -108,7 +111,7 @@ function askTold(base,{entry,options},about){
   const [o]=options, open=options.length>1; if(o.unrevealed) return `an unrevealed desecrated ${entry.side||"mod"}${open||o.outside||about.conditional?"":", from this plan's bone"}`;
   if(o.unknown) return `${askPlain(entry)} (${[o.side,o.fractured?"fractured":"",o.crafted?"crafted":"",o.desecrated?"desecrated":"","not known to the planner"].filter(Boolean).join(", ")})`;
   if(!o.id) return `${entry.text}${open?"":o.name?` on ${o.name}`:o.other?" on another mod":""}`;
-  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des?"desecrated":"",open||base.jewel?"":`level ${tierLevel(m,o.ti,o.crafted)}`,
+  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des||o.des?"desecrated":"",open||base.jewel?"":`level ${tierLevel(m,o.ti,o.crafted)}`,
     o.old&&!open?`the numbers from before patch 1.0.1; a Divine Orb brings ${(ranges=>ranges.length===1?ranges[0]:t.val)(t.val.match(/[\d.]+(?:–[\d.]+)?/g)||[])}`:"",o.other?"the game shows other numbers than the planner has":""].filter(Boolean).join(", ");
   return askPlain(entry)+(more&&` (${more})`);
 }

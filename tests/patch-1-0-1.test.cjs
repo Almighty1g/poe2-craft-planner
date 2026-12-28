@@ -14,7 +14,7 @@ const {MARKETS} = require('./support/markets.cjs'), {setPrices} = require('./sup
 const bridge = require('./checker/bridge.cjs');
 
 const repo = path.resolve(__dirname, '..'), SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
-const E = createEngine(), named = (X, name) => Object.values(X.BASES).find(b => b.name === name), mod = (base, name, side) => base.mods.find(m => m.name === name && !m.des && !m.essOnly && (!side || m.type === side));
+const E = createEngine(), named = (X, name) => Object.values(X.BASES).find(b => b.name === name), mod = (base, name, side) => base.mods.find(m => m.name === name && !m.des && !m.essOnly && !m.blood && (!side || m.type === side));
 const DAMAGE = ['Fire', 'Cold', 'Lightning', 'Chaos'].map(x => `#% increased ${x} Damage`), SPELL = '#% increased Spell Damage', CAST = '#% increased Cast Speed', REGEN = '# Life Regeneration per second';
 const short = text => text.replace(/% .*$| .*$/, '');
 
@@ -97,9 +97,9 @@ test('a plan that rolls for one of the three says what its odds rest on, on the 
   const fire = P.solvePlan(craft([P.flatten(mod(ring, DAMAGE[0]), 3), P.flatten(mod(ring, REGEN), 4)]), {maxMs: 0}), told = fire.caveats.find(c => /^Patch 1\.0\.1 weights:/.test(c)); assert.match(told, /Fire Damage” can roll roughly 50% more often; “[^”]*Life Regeneration per second” appears 20% less often since patch 1\.0\.1/);
   // The four kinds of damage grew together: with a weight of one and a half times each comes about 40% more often. The note says so, and only where one of them is wanted.
   assert.match(told, /The four kinds of damage on a ring grew together, and the pool with them, so with that weight each comes about 40% more often, not 50%; if the notes mean 50% for each, this one comes a little more often still than the planner says\. How often a modifier appears is not quite its weight, and the notes give no more than these words: the odds of these mods are that uncertain\.$/); assert.doesNotMatch(note, /four kinds of damage/);
-  { const share = (X, level) => { const r = named(X, 'Ring'), w = m => m.tiers.filter(t => t.ilvl <= level).reduce((n, t) => n + t.weight, 0), all = r.mods.filter(m => !m.des && !m.essOnly && m.type === 'prefix'); return w(mod(r, DAMAGE[0])) / all.reduce((n, m) => n + w(m), 0); };
+  { const share = (X, level) => { const r = named(X, 'Ring'), w = m => m.tiers.filter(t => t.ilvl <= level).reduce((n, t) => n + t.weight, 0), all = r.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === 'prefix'); return w(mod(r, DAMAGE[0])) / all.reduce((n, m) => n + w(m), 0); };
     // By hand, from the weights: before the patch each damage weighed 500 a tier, now 750; the other prefixes are as they were.
-    const before = level => { const r = named(P, 'Ring'), w = m => m.tiers.filter(t => t.ilvl <= level).reduce((n, t) => n + t.weight / (m.w101 || 1), 0), all = r.mods.filter(m => !m.des && !m.essOnly && m.type === 'prefix'); return w(mod(r, DAMAGE[0])) / all.reduce((n, m) => n + w(m), 0); };
+    const before = level => { const r = named(P, 'Ring'), w = m => m.tiers.filter(t => t.ilvl <= level).reduce((n, t) => n + t.weight / (m.w101 || 1), 0), all = r.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === 'prefix'); return w(mod(r, DAMAGE[0])) / all.reduce((n, m) => n + w(m), 0); };
     for (const level of [30, 60, 82]) { const times = share(P, level) / before(level); assert.ok(times > 1.37 && times < 1.41, `level ${level}: ${times}`); } }
   // Life on a ring: none of the three is wanted. They are in the pool like every other modifier, and the plan does not make a note of that.
   const life = P.solvePlan(craft([P.flatten(mod(ring, '+# to maximum Life'), 4)]), {maxMs: 0}); assert.equal(life.ok, true); assert.ok(!life.caveats.some(c => /Patch 1\.0\.1/.test(c))); assert.ok(life.steps.every(s => !(s.unconfirmed || []).includes('patch_weight')));

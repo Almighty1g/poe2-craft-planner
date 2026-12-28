@@ -10,10 +10,15 @@ const bridge = require('./checker/bridge.cjs');
 const E = createEngine();
 const baseNamed = name => Object.entries(E.BASES).find(([, b]) => b.name === name);
 
-test('every modifier tier that can roll has a spawn weight above zero on its base; a modifier that only an essence or alloy gives has none', () => {
-  let tiers = 0, essenceOnly = 0;
+test('every modifier tier that can roll has a spawn weight above zero on its base; a modifier that only an essence or alloy gives has none, nor has one that only a Bloodvial gives', () => {
+  let tiers = 0, essenceOnly = 0, bloodforged = 0;
   for (const base of Object.values(E.BASES)) for (const m of base.mods) {
     assert.ok(m.tiers.length > 0, `${base.name}: ${m.name} has no tier`);
+    // A Bloodforged modifier: one tier of modifier level 65, a suffix, and the vials that give it on this base.
+    if (m.blood) {
+      assert.ok(!m.des && !m.essOnly && !m.ess && m.type === 'suffix' && m.blood.length > 0 && m.blood.every(v => E.CLIENT_FACTS.bloodvials[v]), `${base.name}: ${m.name}`);
+      assert.equal(JSON.stringify(m.tiers.map(t => [t.t, t.ilvl, t.weight])), '[["T1",65,0]]', `${base.name}: ${m.name}`); bloodforged++; continue;
+    }
     if (m.essOnly) {
       assert.ok(!m.des && (m.ess || []).length > 0, `${base.name}: ${m.name} names the essence or alloy that gives it`);
       for (const t of m.tiers) assert.equal(t.weight, 0, `${base.name}: ${m.name} ${t.t} cannot roll`);
@@ -21,7 +26,7 @@ test('every modifier tier that can roll has a spawn weight above zero on its bas
     }
     for (const t of m.tiers) { assert.ok(Number.isFinite(t.weight) && t.weight > 0, `${base.name}: ${m.name} ${t.t} has weight ${t.weight}`); tiers++; }
   }
-  assert.ok(tiers > 10000, `${tiers} tiers checked`); assert.equal(essenceOnly, 625, '613 of essences and alloys (26 more roll as well and are one entry with the roll; 40 of them from the client\'s table: Essence of Hysteria on six gloves, nine on Grasping Mail, and the two essences of patch 1.0.1 on 12 wands and staves and 13 martial weapons), 12 of Liquid Emotions');
+  assert.equal(bloodforged, 257, '70 modifiers on 56 bases'); assert.ok(tiers > 10000, `${tiers} tiers checked`); assert.equal(essenceOnly, 625, '613 of essences and alloys (26 more roll as well and are one entry with the roll; 40 of them from the client\'s table: Essence of Hysteria on six gloves, nine on Grasping Mail, and the two essences of patch 1.0.1 on 12 wands and staves and 13 martial weapons), 12 of Liquid Emotions');
 });
 
 test('the two-hand mace offers "increased Critical Hit Chance" and no flat critical chance suffix', () => {
@@ -94,6 +99,6 @@ test('a plan says what its odds rest on, and on a base without weights that they
 
 test('known defect: 15 bases carry one placeholder weight for every tier, so their odds are not real',
   {todo: 'no source of real weights is known (the game client only says whether a modifier can roll); until one is, a plan on these bases says that its odds are not known'}, () => {
-    const flat = Object.values(E.BASES).filter(b => new Set(b.mods.filter(m => !m.des && !m.essOnly).flatMap(m => m.tiers.map(t => t.weight))).size === 1).map(b => b.name);
+    const flat = Object.values(E.BASES).filter(b => new Set(b.mods.filter(m => !m.des && !m.essOnly && !m.blood).flatMap(m => m.tiers.map(t => t.weight))).size === 1).map(b => b.name);
     assert.deepEqual(flat, [], 'bases whose ordinary tiers all share one weight');
   });

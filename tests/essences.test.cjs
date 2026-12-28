@@ -29,7 +29,7 @@ const total = list => list.reduce((n, o) => n + o.p, 0);
 // A two-handed mace: three prefixes and three suffixes that share no group, and the essence's own suffix.
 function maceSet(E) {
   const mace = baseNamed(E, 'Two Hand Mace'), skills = mace.mods.find(m => m.name === SKILLS && m.essOnly), taken = new Set(skills.groups);
-  const apart = side => mace.mods.filter(m => !m.des && !m.essOnly && m.type === side).filter(m => {
+  const apart = side => mace.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side).filter(m => {
     if (m.groups.some(g => taken.has(g))) return false; m.groups.forEach(g => taken.add(g)); return true; });
   const [p1, p2, p3, spare] = apart('prefix'), suffixes = apart('suffix').slice(0, 3);
   assert.ok(spare); assert.equal(suffixes.length, 3);
@@ -127,7 +127,7 @@ test('a Perfect Essence on a Rare item: one of the modifiers it can remove goes,
 
 test('Essence of the Breach adds a modifier that is crafted and fractured: it uses the crafted slot, is never removed, and closes the Fracturing Orb', () => {
   const E = createEngine(), ring = baseNamed(E, 'Ring'), C = Object.assign(E.planContext(ring, [], [], [], 82, 'normal', 'custom', {}), {league: 'challenge'});
-  const plainMods = side => ring.mods.filter(m => !m.des && !m.essOnly && m.type === side).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 3);
+  const plainMods = side => ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 3);
   const mod = raw => E.sMod(raw, raw.tiers.length - 1), [p1, p2] = plainMods('prefix').map(mod), [s1, s2, s3] = plainMods('suffix').map(mod);
   const breach = stepFor(E, C, BREACH, 'suffix'), st = item('rare', [p1, p2, s1, s2]);
   const out = E.craftOutcomes(C, st, breach);
@@ -269,7 +269,7 @@ test('on random crafts that are after a modifier only an essence or alloy gives,
     if (!given.length) continue;
     const raw = pick(R, given), essence = raw.ess.find(e => e.kind === 'r' && !e.alt).n;
     setPrices(E, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'CHEAP_OMENS'])], [essence]: pick(R, [6, 60, 300]), [DEXTRAL]: pick(R, [2, 40, 400]), [SINISTRAL]: pick(R, [2, 40, 400])});
-    const targets = [E.flatten(raw, raw.ess.find(e => e.n === essence).ti)], others = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(x => x.ilvl <= ilvl) && !m.groups.some(g => raw.groups.includes(g)));
+    const targets = [E.flatten(raw, raw.ess.find(e => e.n === essence).ti)], others = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(x => x.ilvl <= ilvl) && !m.groups.some(g => raw.groups.includes(g)));
     for (let k = pick(R, [0, 1, 1, 2]); k > 0 && others.length; k--) {
       const m = pick(R, others), tiers = m.tiers.map((x, i) => i).filter(i => m.tiers[i].ilvl <= ilvl);
       if (targets.some(x => x.id === m.id || x.groups.some(g => m.groups.includes(g)))) continue;
@@ -327,7 +327,7 @@ test('two modifiers that only essences give: not on one item, unless Astrid\'s C
 test('the search follows Essence of the Breach: its modifier is locked in the position too, and a plan that is after it plays out as the solver says', () => {
   const E = createEngine(); setPrices(E, {...MARKETS.CHEAP_OMENS, [BREACH]: 50, [DEXTRAL]: 40, [SINISTRAL]: 40});
   const ring = baseNamed(E, 'Ring'), quality = ring.mods.find(m => m.name === QUALITY && m.essOnly);
-  const apart = side => ring.mods.filter(m => !m.des && !m.essOnly && m.type === side).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i);
+  const apart = side => ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i);
   const low = raw => E.sMod(raw, raw.tiers.length - 1), [p1] = apart('prefix').map(low), [s1, s2] = apart('suffix').map(low);
   const C = Object.assign(E.planContext(ring, [], [], [Object.assign(E.flatten(quality, 0), {must: true})], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'}), M = E.solverModel(C);
   let compared = 0;
@@ -453,7 +453,7 @@ test('benchmark from the owner\'s build, a one-hand mace with +4 melee skills an
   assert.ok(Math.abs(Math.min(...chances) - 0.2) < 1e-12);
   // With three prefixes the essence without an omen is no step: players report that the removal then comes from the
   // prefixes, which would make the omen needless here, but the planner does not rely on it.
-  const threePrefixes = {rarity: 'rare', mods: [E.sMod(raw(MELEE), 0)].concat(mace.mods.filter(m => !m.des && !m.essOnly && m.type === 'prefix').filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 3).map(m => E.sMod(m, m.tiers.length - 1)))};
+  const threePrefixes = {rarity: 'rare', mods: [E.sMod(raw(MELEE), 0)].concat(mace.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === 'prefix').filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 3).map(m => E.sMod(m, m.tiers.length - 1)))};
   assert.equal(w.E.craftRefusal(w.C, threePrefixes, stepFor(w.E, w.C, ABRASION, 'any')), 'essence_needs_room_on_its_side');
   // The route without the omen (the essence as soon as the +4 is there) is expressible and costs more than the plan.
   const plain = w.E.solverFollow(w.S, routeOf(w, 'any'));
@@ -682,7 +682,7 @@ test('on random crafts on items of low level, after a tier that only an essence 
     if (!given.length) continue;
     const {m: raw, e} = pick(R, given);
     setPrices(E, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'CHEAP_OMENS'])], [e.n]: pick(R, [6, 60, 300]), [DEXTRAL]: pick(R, [2, 40]), [SINISTRAL]: pick(R, [2, 40])});
-    const targets = [E.flatten(raw, e.ti)], others = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0) && !m.groups.some(g => raw.groups.includes(g)));
+    const targets = [E.flatten(raw, e.ti)], others = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(x => x.ilvl <= ilvl && x.weight > 0) && !m.groups.some(g => raw.groups.includes(g)));
     if (R() < 0.6 && others.length) { const m = pick(R, others), tiers = m.tiers.map((x, i) => i).filter(i => m.tiers[i].ilvl <= ilvl); targets.push(E.flatten(m, tiers[tiers.length - 1])); }
     const opts = {basePrice: pick(R, [1, 5, 40]), leftovers: R() < 0.6}, C = Object.assign(E.planContext(base, [], [], targets, ilvl, 'normal', 'custom', opts), {league: 'challenge'});
     if (E.craftGoalError(C)) continue;
@@ -748,7 +748,7 @@ test('Essence of Hysteria on gloves: a suffix that gloves cannot roll, on all si
   assert.ok(plan.tools.includes(HYSTERIA) && plan.provenCheapest, plan.tools.join()); assert.equal(E.targetRollable(C, C.targets[0]), false); assert.equal(E.targetReachable(C, C.targets[0]), true);
   const sim = E.solverSimulate(C, plan.solution, 2000, 9 + SHIFT, GUARD); assert.equal(sim.completed, sim.trials); assert.ok(agrees(plan.expected, sim), `solver ${plan.expected.toFixed(2)}, played out ${sim.mean.toFixed(2)} ± ${sim.standardError.toFixed(2)}`);
   // The step on a Rare pair of gloves with two suffixes: one of them goes, at even chances, and the new one is the crafted modifier.
-  const suffixes = gloves.mods.filter(m => !m.des && !m.essOnly && m.type === 'suffix').filter((m, i, list) => !list.slice(0, i).some(x => x.groups.some(g => m.groups.includes(g)))).slice(0, 2), prefix = gloves.mods.find(m => !m.des && !m.essOnly && m.type === 'prefix');
+  const suffixes = gloves.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === 'suffix').filter((m, i, list) => !list.slice(0, i).some(x => x.groups.some(g => m.groups.includes(g)))).slice(0, 2), prefix = gloves.mods.find(m => !m.des && !m.essOnly && !m.blood && m.type === 'prefix');
   const st = item('rare', [prefix, ...suffixes].map(m => E.sMod(m, m.tiers.length - 1))), step = stepFor(E, C, HYSTERIA, 'suffix'), outs = E.craftOutcomes(C, st, step);
   assert.ok(step && Math.abs(total(outs) - 1) < 1e-12); assert.deepEqual(plainly(outs.map(o => [o.p, o.removed.type, o.added.id, o.added.crafted])), [0, 1].map(() => [0.5, 'suffix', crit.id, true]));
   // The independent checker, from the same modifier data: the same results at the same chances, with the omen and without.
@@ -781,7 +781,7 @@ test('two fractured modifiers, as on the owner\'s amulets: the Fracturing Orb or
   // REAL.amulet (tests/support/item-text.cjs): a fractured "+3 to Level of all Spell Skills" beside the fractured and crafted "+20% to Maximum
   // Quality" of Essence of the Breach. The orb takes no item that has a fractured modifier, so the essence came second.
   const E = createEngine(); setPrices(E, {...MARKETS.LIVE_LIKE, 'Fracturing Orb': 20, [BREACH]: 6});
-  const amulet = baseNamed(E, 'Amulet'), named = (n, side) => amulet.mods.find(m => m.name === n && !m.des && !m.essOnly && (!side || m.type === side));
+  const amulet = baseNamed(E, 'Amulet'), named = (n, side) => amulet.mods.find(m => m.name === n && !m.des && !m.essOnly && !m.blood && (!side || m.type === side));
   const spell = named('+# to Level of all Spell Skills'), damage = named('#% increased Spell Damage'), rarity = named('#% increased Rarity of Items found', 'prefix'), fire = named('+#% to Fire Resistance'), quality = amulet.mods.find(m => m.name === QUALITY && m.essOnly);
   const C = fresh(E, amulet, [E.flatten(spell, 0), Object.assign(E.flatten(quality, 0), {must: true}), E.flatten(damage, 0)], {level: 81, basePrice: 10});
   const menu = E.craftMenu(C), orb = menu.find(a => a.kind === 'fracture'), swaps = menu.filter(a => a.kind === 'essence_replace' && a.random && a.essence === BREACH); assert.ok(orb && swaps.length === 3);

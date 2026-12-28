@@ -375,7 +375,7 @@ function compareItems(seed, count) {
     const base = pick(R, bases), plus = R() < 0.2 && E.canSocketAugment(base), astrid = R() < 0.15 && E.canSocketAugment(base), itemLvl = pick(R, [35, 64, 82, 86]);
     const C = Object.assign(E.planContext(base, [], [], [], itemLvl, 'normal', 'custom', {extraSuffix: plus, extraCrafted: astrid}), {league: 'challenge'});
     const rarity = pick(R, ['normal', 'magic', 'rare', 'rare', 'rare']), n = rarity === 'normal' ? (R() < 0.1 ? 1 : 0) : Math.floor(R() * (rarity === 'magic' ? 4 : 8));
-    const usable = base.mods.filter(m => !m.essOnly && m.tiers.some(t => t.ilvl <= itemLvl)), mods = [];
+    const usable = base.mods.filter(m => !m.essOnly && !m.blood && m.tiers.some(t => t.ilvl <= itemLvl)), mods = [];
     for (let k = 0; k < n && usable.length; k++) {
       const raw = pick(R, usable), tiers = raw.tiers.map((t, ti) => ti).filter(ti => raw.tiers[ti].ilvl <= itemLvl);
       mods.push(E.sMod(raw, pick(R, tiers), {crafted: !raw.des && R() < 0.12, fractured: !raw.des && R() < 0.15}));

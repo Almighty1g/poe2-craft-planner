@@ -92,7 +92,7 @@ function planDraw(M,s,step,st,seen,goes,id){
 function planStepFor(kept,item){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
   // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
-  const real=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured}));
+  const real=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark,x.vial):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,...(x.des?{des:true}:{})}));      // (x.des: an ordinary modifier that is a desecrated one on the item)
   // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
   const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   // (A rune that the plan takes to be in every item is no news to it.)
@@ -157,6 +157,7 @@ function pvExtras(p,named,short){
     const mark=(grade==="plain"?"":pvBig(grade)+" ")+"Forgemark"; out.push(many(n,`a ${mark} in place of a ${side}`,`${mark}s in place of ${side}es`));
   }
   for(const name of p.marks&&p.marks.upgrading||[]) out.push(`an Upgrading Forgemark on ${name}`);
+  if(p.marks&&p.marks.blood) out.push("a Bloodmark in place of a suffix");
   if((p.toRemove||[]).length) out.push(`${pvJoin(p.toRemove)} (marked to remove)`);
   const blockers=pvBlocking(p); if(named) for(const b of blockers) out.push(b.blocks.length===1&&short&&short.has(b.blocks[0])?`a mod one tier short of ${b.blocks[0]}`:many(b.count,"a mod","mods")+` in the way of ${pvJoin(b.blocks)}`);
   else if(blockers.length) out.push(many(blockers.reduce((n,b)=>n+(b.count||1),0),"1 mod in the way of one you want","mods in the way of ones you want"));
@@ -263,7 +264,8 @@ function pvTellApart(cards,short){
 const pvAlsoText=c=>c.any?"anything else":c.extras.join(", or ");
 // How an item gets to where nothing can finish it any more, from the results that lead there. (The engine keeps no more of
 // such an item than that.)
-const pvLost=what=>/^loses /.test(what)?`${what.slice(6)} is gone and can't be put back`:/modifier that has to go$/.test(what)?"a mod you can't keep is fractured, so it stays for good":what;
+const pvLost=what=>/^loses /.test(what)?`${what.slice(6)} is gone and can't be put back`:/modifier that has to go$/.test(what)?"a mod you can't keep is fractured, so it stays for good"
+  :/^a Bloodforged modifier that was not asked for/.test(what)?"the Bloodmark turns into a Bloodforged mod you didn't ask for, which stays for good":what;
 // Positions that show the same wanted modifiers and call for the same step are one card: the player reads
 // "none of your mods > start over" once, not once for every kind of miss. (With Omen of Whittling only where the same mod
 // goes, so that the card can name it.)
@@ -331,11 +333,15 @@ function pvReason(c){
   }
   if(c.kind==="mark" && Object.values(MARK_TOOLS).some(g=>g.upgrading && pvUses(c,"mark:"+g.upgrading))) return "At the Reforge this mod comes back one tier better and fractured, so nothing can remove it any more.";
   // (A plan that goes by mod levels counts on the lower ones staying, for Omen of Whittling.)
-  const side=pvSide((/ on (another (?:prefix|suffix))$/.exec(c.step)||[])[1]); if(c.kind==="mark" && c.items.some(({position:q})=>q.levels && (side?q.others[side].plain:Math.max(0,...q.blockers.map(b=>b.count)))>1)) return "If there is more than one, mark the one with the highest mod level.";
+  const side=pvSide((/ on (another (?:prefix|suffix))$/.exec(c.step)||[])[1]), highest=c.kind==="mark" && c.items.some(({position:q})=>q.levels && (side?q.others[side].plain:Math.max(0,...q.blockers.map(b=>b.count)))>1)?"If there is more than one, mark the one with the highest mod level.":"";
+  // A Bloodvial: what its mark is for, and that the item gets one try.
+  if(c.kind==="mark" && pvVial(c)) return ["The Bloodmark takes that suffix's place. At the Reforge it turns into one of the vial's Bloodforged mods, fractured. An item gets one try: it takes one Bloodmark, and no mark at all once it has a fractured mod.",highest].filter(Boolean).join(" ");
+  if(highest) return highest;
   if(c.kind==="reforge"){
-    const kept=p.marks&&p.marks.upgrading||[], rolled=["prefix","suffix"].some(x=>p.marks && Object.values(p.marks[x]).some(n=>n>0));
+    const kept=p.marks&&p.marks.upgrading||[], rolled=["prefix","suffix"].some(x=>p.marks && Object.values(p.marks[x]).some(n=>n>0)), blood=!!(p.marks&&p.marks.blood);
     return [kept.length?`${pvJoin(kept)} ${kept.length>1?"come":"comes"} back fractured, so nothing can remove ${kept.length>1?"them":"it"} any more.`:"",
-      rolled?`Each ${kept.length?"other ":""}Forgemark turns into a new random mod that is fractured: it stays for good.`:""].filter(Boolean).join(" ");
+      rolled?`Each ${kept.length?"other ":""}Forgemark turns into a new random mod that is fractured: it stays for good.`:"",
+      blood?`The Bloodmark turns into one of the Bloodforged mods of ${p.marks.blood}, fractured${kept.length||rolled?"":": it stays for good"}. If that isn't one you asked for, this item can't get one any more.`:""].filter(Boolean).join(" ");
   }
   return "";
 }
@@ -344,6 +350,8 @@ const pvWhy=c=>[!pvWaits(c)?"":c.position.unrevealedWanted===false?"You don't ne
 // code that is not in this list still gets a line.
 const PV_UNSURE={
   forgemark:()=>"that the new mod comes on the side of the mod you marked, and with the usual odds.",
+  bloodmark:c=>c.kind==="reforge"?"how often the Bloodmark turns into each of the vial's mods. Nobody has published those odds; the notes under the plan say what it counts on."
+    :"what the Reforge then gives. Nobody has published the odds of a Bloodvial; the notes under the plan say what it counts on.",
   essence_level:c=>`that ${(Object.keys(c.ledger).find(k=>k.startsWith("ess:"))||"ess:an essence").slice(4)} works on an item whose level is too low for its mod. One player saw a Greater Essence do that in patch 0.5. To plan without it, untick “Allow essences above my item's level”.`,
   upgrade_level:()=>"that the better tier can be one your item's level is too low for. Players say it can.",
   abyss_mark:c=>c.kind==="desecrate"?"that the desecrated mod comes on the Mark's side, and that the reveal then offers yours as often as you typed."
@@ -366,7 +374,9 @@ function pvResults(c){
   for(const r of c.results){ const what=r.to===c.items[0].id?"back to this card":(told?r.what.replace(/(^| \/ )removes .+?, the lowest in level, then /g,"$1"):r.what).replace(/ \/ /g,", or "); by.set(what,(by.get(what)||0)+r.chance); }
   return [...by].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([what,chance])=>`${pvChance(chance)} ${what}`);
 }
-const pvMarks=p=>p.marks?(p.marks.upgrading||[]).length+["prefix","suffix"].reduce((n,x)=>n+Object.values(p.marks[x]).reduce((a,b)=>a+b,0),0):0;
+const pvMarks=p=>p.marks?(p.marks.upgrading||[]).length+(p.marks.blood?1:0)+["prefix","suffix"].reduce((n,x)=>n+Object.values(p.marks[x]).reduce((a,b)=>a+b,0),0):0;
+// The Bloodvial that a step uses (its name; "" for any other step).
+const pvVial=c=>(Object.keys(c.ledger).find(k=>k.startsWith("mark:") && Object.prototype.hasOwnProperty.call(CLIENT_FACTS.bloodvials||{},k.slice(5)))||"").slice(5);
 // Results are exact for one position; a merged card has several, so it only says what comes next. A Reforge of several
 // Forgemarks has more to it than the one the engine takes first. One certain result that the reason tells is not said twice.
 const pvOneResult=c=>c.merged===1 && !PV_AGAIN[c.kind] && c.results.length>0 && !(c.results.length===1 && pvReason(c)) && !(c.kind==="reforge" && pvMarks(c.position)>1);
@@ -481,6 +491,18 @@ function planNoneHTML(view,recipe){
   // nothing makes it that large.
   if(plan.detail==="needs_quality_without_a_price") return box("Your value needs catalysts",`Only quality makes that mod as large as you asked for on this item, and there's no price for ${escapeHTML(pvJoin(left))}. Type what it costs under My prices and the plan will include it.`)
     +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+  // A Bloodforged mod comes from its vial alone (craft-engine.js, Bloodvials), and nobody publishes a price for the vials.
+  if(plan.detail==="needs_a_bloodvial_without_a_price") return box("Your pick needs a Bloodvial",`Only ${escapeHTML(pvJoin(left).replace(/ and (?=[^,]*$)/," or "))} gives that Bloodforged mod, and there's no price for ${left.length>1?"either":"it"}: no price list has the Bloodvials. Type what ${left.length>1?"one of them":"it"} costs under My prices and the plan will include it.`)
+    +'<p><button class="btn sm ghost typeprices" type="button">✏️ Type prices</button></p></div>';
+  if(plan.detail==="bloodvial_needs_item_level") return box("A Bloodvial needs item level 65","A Bloodforged mod has modifier level 65, so the planner uses a Bloodvial only on an item of level 65 or higher.")+"</div>";
+  // (With a price for a fresh base the search has tried one: it never makes a mod again that has to be fractured, so a fractured mod that
+  // is kept leaves it without a plan. As picks for a new item the same mods are a craft it can plan.)
+  if(plan.detail==="bloodvial_not_on_a_fractured_item"){ const tried=plan.reason==="no-certain-plan";
+    return box("This item can't take a Bloodvial","It has a fractured mod, and an item with a fractured mod takes no mark (the game's glossary says so of Forgemarks, and that Bloodmarks behave the same). "
+      +(tried?"A fresh base doesn't help either: the planner can't make the fractured mod you keep a second time. To plan a new item with both, pick the mods under Custom Craft, where none of them has to be fractured."
+        :"Type what a fresh base costs, under “A new base costs” in the price bar, and the planner starts on a new one."))
+      +(tried?"":'<p><button class="btn sm ghost typebase" type="button">✏️ Type that price</button></p>')+"</div>"; }
+  if(plan.detail==="one_bloodforged_modifier_per_item") return box("One Bloodforged mod per item","Your item has a Bloodforged mod already. An item takes one Bloodmark, and none once it has a fractured mod, so it can't get a second one. Drop the one you picked.")+"</div>";
   if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item).")+"</div>";
   if(plan.reason==="stopped") return box("Stopped before there was a plan","The search hadn't found one yet. Press Generate to start it again.")+below+"</div>";
   // No plan is sure to finish, because a step can take a mod that can't be put back, and nothing says what starting again costs.

@@ -12,7 +12,7 @@ const {asker, pasteAlong} = require('./support/paste-along.cjs'), {itemText} = r
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 // The live-like market of the solver's tests; a catalyst has a price only where a test names one.
 const engine = (extra = {}) => { const E = createEngine(); market(E, 'LIVE_LIKE'); for (const [n, p] of Object.entries(extra)) { E.PRICES.byName[n] = p; E.PRICES.meta[n] = {source: 'manual', ts: 0}; } return E; };
-const named = (E, name) => Object.values(E.BASES).find(b => b.name === name), mod = (base, name) => base.mods.find(m => m.name === name && !m.des && !m.essOnly);
+const named = (E, name) => Object.values(E.BASES).find(b => b.name === name), mod = (base, name) => base.mods.find(m => m.name === name && !m.des && !m.essOnly && !m.blood);
 const craft = (E, base, {keep = [], remove = [], want = [], level = 82, rarity = 'normal', ...opts}) => Object.assign(E.planContext(base, keep, remove, want, level, rarity, rarity === 'normal' ? 'custom' : 'finish', opts), {league: 'challenge'});
 const item = (rarity, mods, more) => Object.assign({rarity, mods, corrupted: false, sanctified: false, mirrored: false}, more || {});
 const LIFE = '+# to maximum Life', MANA = '+# to maximum Mana', COLD = '+#% to Cold Resistance', FIRE = '+#% to Fire Resistance', SPELL = '+# to Level of all Spell Skills';
@@ -103,7 +103,7 @@ test('engine and checker say the same about the catalysts on random rings and am
   for (let n = 0; n < 240; n++) {
     const amulet = R() < 0.4, base = named(E, amulet ? 'Amulet' : 'Ring'), C = amulet ? spellAmulet(E, R() < 0.7, {startPrice: 4}) : lifeRing(E, pick(R, [96, 135]), {startPrice: 4, basePrice: R() < 0.5 ? 1 : null});
     // A random legal item of the base, sometimes with the modifier that raises the most quality, sometimes with quality on it already.
-    const mods = [], groups = new Set(), room = {prefix: 3, suffix: 3}, pool = base.mods.filter(m => !m.des && (!m.essOnly || (m.groups || []).includes(BREACH)));
+    const mods = [], groups = new Set(), room = {prefix: 3, suffix: 3}, pool = base.mods.filter(m => !m.des && (!m.essOnly && !m.blood || (m.groups || []).includes(BREACH)));
     for (let k = 0, want = Math.floor(R() * 7); k < 40 && mods.length < want; k++) { const m = pick(R, pool); if (room[m.type] <= 0 || m.groups.some(g => groups.has(g)) || (m.essOnly && mods.some(x => x.crafted))) continue;
       m.groups.forEach(g => groups.add(g)); room[m.type]--; mods.push(E.sMod(m, Math.floor(R() * m.tiers.length), m.essOnly ? {crafted: true, fractured: true} : undefined)); }
     const rarity = mods.length ? 'rare' : pick(R, ['normal', 'rare']), kind = amulet ? 'caster' : 'life', quality = R() < 0.4 ? {tag: R() < 0.8 ? kind : 'mana', pct: pick(R, [5, 20, 40])} : null;
@@ -285,9 +285,9 @@ test('random rings and amulets with a value asked for: the plan played out agree
   for (let n = 0; n < 60 && plans < 14; n++) {
     const amulet = R() < 0.4, name = amulet ? 'Amulet' : 'Ring', price = pick(R, [0.02, 0.2, 1]);
     const make = withPrice => { const E = engine(withPrice ? Object.fromEntries(Object.values(createEngine().CATALYSTS).map(c => [c, price])) : {}), base = named(E, name);
-      const pool = base.mods.filter(m => !m.des && !m.essOnly && E.tierFloor(m, 0) != null && m.tiers.length > 2 && m.tags.some(t => t in E.CATALYSTS)), R2 = prng(SHIFT + 1000 + n), m = pick(R2, pool), ti = 1 + Math.floor(R2() * Math.min(3, m.tiers.length - 2));
+      const pool = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && E.tierFloor(m, 0) != null && m.tiers.length > 2 && m.tags.some(t => t in E.CATALYSTS)), R2 = prng(SHIFT + 1000 + n), m = pick(R2, pool), ti = 1 + Math.floor(R2() * Math.min(3, m.tiers.length - 2));
       // A value between the lowest rolls of two neighbouring tiers that the better one has and the worse one reaches with 20%: the worse tier's lowest roll and a fifth.
-      const value = E.withQuality(E.tierFloor(m, ti), 20), others = base.mods.filter(x => !x.des && !x.essOnly && x.type !== m.type && !x.groups.some(g => m.groups.includes(g))), second = pick(R2, others);
+      const value = E.withQuality(E.tierFloor(m, ti), 20), others = base.mods.filter(x => !x.des && !x.essOnly && !x.blood && x.type !== m.type && !x.groups.some(g => m.groups.includes(g))), second = pick(R2, others);
       return {E, C: craft(E, base, {want: [E.wantValue(m, value), E.flatten(second, second.tiers.length - 1 - Math.floor(R2() * 2))], leftovers: R2() < 0.7, basePrice: pick(R2, [1, 5])}), m, value, ti}; };
     const a = make(true), b = make(false), q = a.E.craftQuality(a.C); if (!q.tag) continue;                   // (rounding: the worse tier does not reach the value)
     const plan = a.E.solvePlan(a.C, {maxMs: 0}), bare = b.E.solvePlan(b.C, {maxMs: 0}); if (!plan.ok || !bare.ok || plan.expected > 4000) continue; plans++;

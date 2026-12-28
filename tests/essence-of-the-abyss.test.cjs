@@ -35,7 +35,7 @@ const onMark = (E, C, grade = 'Preserved', lord = null) => E.craftMenu(C).find(a
 const after = (E, C, st, a, n = 0) => E.craftResultState(st, E.craftOutcomes(C, st, a)[n]);
 // n prefixes and n suffixes of a base that share no group with each other or with the modifiers given, at their lowest tier.
 function apart(E, base, avoid, n) {
-  const taken = new Set(avoid.flatMap(m => m.groups)), some = side => base.mods.filter(m => !m.des && !m.essOnly && m.type === side).filter(m => {
+  const taken = new Set(avoid.flatMap(m => m.groups)), some = side => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side).filter(m => {
     if (m.groups.some(g => taken.has(g))) return false; m.groups.forEach(g => taken.add(g)); return true; }).slice(0, n);
   return {prefixes: some('prefix'), suffixes: some('suffix')};
 }
@@ -232,7 +232,7 @@ test('on random crafts that are after a desecrated modifier, the solver\'s numbe
     const E = createEngine(), base = pick(R, Object.values(E.BASES).filter(b => !b.jewel && E.weightsKnown(b) && b.mods.some(m => m.des))), des = pick(R, base.mods.filter(m => m.des)), bone = E.context.desOmenFor(base, null).sk;
     setPrices(E, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS'])], [ABYSS]: pick(R, [1, 12, 80]), 'Omen of Sinistral Necromancy': pick(R, [2, 150]), [NECRO]: pick(R, [2, 150])});
     const start = R() < 0.7 ? randomStart(E, R, base, 82, {}) : null, usable = !!start && start.rarity === 'rare' && !start.mods.some(m => m.crafted || m.fractured || m.groups.some(g => des.groups.includes(g)));
-    const targets = [E.flatten(des, 0)], others = base.mods.filter(m => !m.des && !m.essOnly && !m.groups.some(g => des.groups.includes(g)) && !(usable && start.mods.some(x => x.id === m.id || x.groups.some(g => m.groups.includes(g))))), more = pick(R, others); if (R() < 0.5) targets.push(E.flatten(more, Math.floor(R() * more.tiers.length)));
+    const targets = [E.flatten(des, 0)], others = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.groups.some(g => des.groups.includes(g)) && !(usable && start.mods.some(x => x.id === m.id || x.groups.some(g => m.groups.includes(g))))), more = pick(R, others); if (R() < 0.5) targets.push(E.flatten(more, Math.floor(R() * more.tiers.length)));
     const keep = usable ? start.mods.slice(0, pick(R, [1, 2])) : [], junk = usable ? start.mods.slice(keep.length) : [], opts = {desChance: pick(R, [0.2, 0.5]), leftovers: R() < 0.7, basePrice: usable ? pick(R, [null, 5]) : 5, startPrice: usable ? pick(R, [null, 30]) : null};
     const C = Object.assign(usable ? E.planContext(base, keep, junk, targets, 82, 'rare', 'finish', opts) : E.planContext(base, [], [], targets, 82, 'normal', 'custom', opts), {league: 'challenge'}); if (E.craftGoalError(C) || !bone) continue;
     const plan = E.solvePlan(C, {maxStates: 8000, maxMs: 20000}), what = `${base.name}, ${targets.map(x => x.name).join(' + ')}, ${usable ? 'from a Rare item, kept ' + keep.map(x => x.name).join(' + ') + ', to remove ' + junk.map(x => x.name).join(' + ') : 'from a fresh one'}, ${JSON.stringify(opts)}`;

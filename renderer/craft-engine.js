@@ -214,7 +214,7 @@ function flatten(mod,ti){
           essLevel:up||rp?Math.min(up?up.lvl:Infinity,rp?rp.lvl:Infinity):null,                       // the lower modifier level of the two
           name:tier.val, weight:tier.weight, ilvl:tier.ilvl,
           tierLabel:tier.t, tierIdx:ti, tiers:mod.tiers,
-          des:!!mod.des, faction:mod.faction||null, groups:mod.groups||[]};
+          des:!!mod.des, faction:mod.faction||null, groups:mod.groups||[], ...(mod.blood?{blood:mod.blood}:{})};      // (blood: a Bloodforged modifier, with the vials that give it)
 }
 
 // ---------- entries that are gone ----------
@@ -240,13 +240,27 @@ function currentCraft(c,base){
   return Object.assign({},c,{picks:one,mode:c.mode==="perfect"?"custom":c.mode},
     c.importState?{importState:Object.assign({},c.importState,{issues:issues.map(x=>Object.assign({},x,{resolution:today(x.resolution)},Array.isArray(x.candidates)?{candidates:[...new Set(x.candidates.map(today))]}:{}))})}:{});
 }
+// ---------- an ordinary modifier through a bone ----------
+// A reveal at the Well of Souls can offer a modifier of the item's ordinary list, and the item then has it as a desecrated one. Three
+// of the owner's items have one: "{ Desecrated Suffix Modifier "of Archaeology" (Tier: 1) } 17(15-18)% increased Rarity of Items
+// found" on an amulet, the plain rarity suffix of amulets; flat fire damage on a ring; critical damage on another amulet.
+// So an ordinary modifier can be asked for through a bone. It is then the craft's one desecrated modifier: the id of the ordinary one
+// with des: true. As a desecrated modifier it is not crafted, cannot be fractured, no essence gives it, and no lich omen names it
+// (those guarantee a lord's modifier). How often a reveal offers it is not published: the chance is the player's own, as for every
+// desecrated modifier (C.desChance).
+// Not modelled: the same modifier that an orb rolls is another one to the planner. It is of the wanted one's group, so the plan takes
+// it off again before the bone. (To count both the search's state would have to say of a wanted modifier which of the two it is.)
+function flattenBone(mod,ti){ return Object.assign(flatten(mod,ti),{des:true,bone:true,faction:null,essence:null,essTi:null,essTier:null,replEssence:null,replEssTi:null,replEssTier:null}); }
+// Is this desecrated modifier (a wanted one, or one on an item) an ordinary modifier of the base that came through a bone?
+function boneOrdinary(base,m){ return !!m && !!m.des && !m.unrevealed && !m.unknown && !base.mods.some(x=>x.id===m.id && x.des) && base.mods.some(x=>x.id===m.id && !x.des && x.type===m.type); }
 
 // Two mods sharing ANY mod group can't be on one item — return the offending pair (or null).
 // Groups are checked across both affix sides and every group a mod belongs to.
+// (Two Bloodforged modifiers that are asked for are no conflict: an item gets one of them, and either will do. See bloodTarget.)
 function findConflict(mods){
-  const seen={};
+  const seen={}, either=(a,b)=>!!a.blood && !!b.blood && !a.isKeeper && !b.isKeeper;
   for(const m of mods){
-    for(const g of (m.groups||[])){ if(seen[g] && seen[g]!==m) return [seen[g],m]; }
+    for(const g of (m.groups||[])){ if(seen[g] && seen[g]!==m && !either(seen[g],m)) return [seen[g],m]; }
     for(const g of (m.groups||[])) seen[g]=m;
   }
   return null;
@@ -543,7 +557,13 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   const typedChance=opts&&opts.desChance, desChance=typeof typedChance==="number"&&typedChance>0&&typedChance<=1?typedChance:null;
   // Essences on an item whose level is below that of their modifier (essenceLevelNote): used unless this is set to false.
   const essencesBelowLevel=!(opts&&opts.essencesBelowLevel===false);
-  const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
+  // Bloodforged modifiers that were asked for are one target: an item holds one Bloodmark, so any one of them is what the craft is
+  // after (bloodTarget). opts.bloodChance: the player's own chance that the Reforge gives one of them, above 0 and up to 1. Without
+  // it every modifier of the vial that can come is taken as equally likely.
+  const asked=(targets||[]).filter(t=>t.blood && !t.isKeeper), plain=(targets||[]).filter(t=>!(t.blood && !t.isKeeper)), one=asked.length?bloodTarget(base,asked,plain.concat((des||[]).map(d=>d.state||d))):null;
+  targets=one?plain.concat([one]):plain;
+  const typedBlood=opts&&opts.bloodChance, bloodChance=typeof typedBlood==="number"&&typedBlood>0&&typedBlood<=1?typedBlood:null;
+  const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,bloodChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
   return C;
 }
 // ---------- the runes as steps ----------
@@ -606,8 +626,9 @@ function sMod(mod,ti,extra){
     source:mod.source||null},mod.unknown?{unknown:true}:{},extra||{});      // (unknown: one that the planner does not know stays that, unknownMod)
 }
 function simTier(t){ return Number.isInteger(t.tierIdx)?t.tierIdx:Number.isInteger(t.ti)?t.ti:0; }
+// (t.anyOf: a wanted Bloodforged modifier where any of several would do, bloodTarget.)
 function simSatisfies(x,t){
-  return x.id===t.id && x.type===t.type && !!x.des===!!t.des && x.ti<=simTier(t)
+  return (x.id===t.id || !!t.anyOf && t.anyOf.includes(x.id)) && x.type===t.type && !!x.des===!!t.des && x.ti<=simTier(t)
     && (!t.crafted || !!x.crafted) && (!t.fractured || !!x.fractured)
     && (!t.source || x.source===t.source);
 }
@@ -763,7 +784,7 @@ function craftQuality(C){
 // the item it does nothing but mark and reforge. (A mark is shown as a Fractured modifier, and such a one "cannot be removed or
 // altered". So a Chaos Orb, an Annulment or an essence should leave it alone, and a Fracturing Orb should refuse the item. Nobody
 // has shown that, and no plan needs it.) That an item takes a second mark rests on "no limit" in the glossary: the
-// first one is a Fractured modifier as well, and in the client's table the marks of a side are of one family. Bloodmarks are not modelled.
+// first one is a Fractured modifier as well, and in the client's table the marks of a side are of one family. Bloodmarks are a grade of their own: see Bloodvials, below.
 //
 // Upgrading Forgemarks (grade "upgrading"). Glossary: they "are type of Forgemark that do not roll a new modifier when
 // Reforging the item, but instead upgrades the tier of the Forgemarked modifiers by 1 level. They are only available
@@ -775,21 +796,55 @@ const MARK_TOOLS={weapon:{plain:"Crimson Iron",greater:"Sanguine Iron",perfect:"
   armour:{plain:"Scarlet Hide",greater:"Incurable Hide",perfect:"Undying Hide",upgrading:"Sanguar Thread"},
   jewellery:{plain:"Vermilion Gold",greater:"Auric Gold",perfect:"Eternal Gold",upgrading:"Sanguar Oil"},
   jewel:{plain:"Raw Bloodstone"}};
-const MARK_GRADES={plain:{minLvl:0,maxItemLvl:64},greater:{minLvl:35},perfect:{minLvl:50},upgrading:{minLvl:0,maxItemLvl:35}};
+const MARK_GRADES={plain:{minLvl:0,maxItemLvl:64},greater:{minLvl:35},perfect:{minLvl:50},upgrading:{minLvl:0,maxItemLvl:35},blood:{minLvl:65}};
+// ---------- Bloodvials ----------
+// The vials' own texts: "Applies a Bloodmark in place of a suffix modifier of your choice on a Weapon" (Bloodvial of Komaki), "on an
+// Armour Item" (Eldra), "on an Amulet or Ring" (Rithva), "on an Amulet or Belt" (Sevira); for a controller "on a rare weapon", "a rare
+// armour or belt", "a rare amulet or ring". The glossary: "Bloodmarks behave identically to Forgemarks, but transform into exclusive
+// Bloodforged Modifiers when the item is Reforged. An item may only have a single Bloodmark." (The game's message: "Cannot have more
+// than 1 Bloodmark modifier.") And of Forgemarks: "There is no limit to the number of Forgemarks an item can have, but you cannot
+// Forgemark an item that already has a Fractured Modifier." So a Bloodmark and Forgemarks go on one item and one Reforge turns them
+// all. No other order leaves an item with a Bloodforged modifier and a second fractured one that no essence put there, and one real
+// ring in the tests is such an item.
+// The client's table has, for each vial, its item classes, a minimum modifier level of 65 (taken as for a Greater or Perfect
+// Forgemark: not on an item below that level), and its Bloodforged modifiers by the kind of item (CLIENT_FACTS.bloodvials). The
+// data has them on each base: a suffix of one tier that never rolls, with blood: the vials that give it there.
+// What the Reforge gives: one of the vial's modifiers for the base that can be on the item, fractured. Nobody has published the
+// odds. Each one that can come is taken as equally likely; or, with the player's own chance for the ones that were asked for
+// (C.bloodChance), those share that chance and the others share the rest. Every plan with a vial says which.
+const BLOOD="blood";
+function bloodVials(base){ return [...new Set(base.mods.flatMap(m=>m.blood||[]))].sort(); }
+function bloodPool(base,vial){ return base.mods.filter(m=>(m.blood||[]).includes(vial)); }
+// The wanted Bloodforged modifier of a craft: one target, however many were asked for. An item holds one Bloodmark, so of several
+// that would do it gets one: anyOf has their ids, in the base's order, and any of them on the item is the target (simSatisfies).
+// One of them that is of a wanted ordinary modifier's group could never be on the finished item and is left out, where another is left.
+// (groups: of one modifier its own. Of several, only what they all share: which of them the item has is not part of the target, so a
+// modifier in the way of one of them is not taken to be in the target's way.)
+function bloodTarget(base,list,others){
+  const taken=new Set((others||[]).flatMap(t=>t.groups||[])), ids=new Set(list.flatMap(t=>t.anyOf||[t.id])), all=base.mods.filter(m=>m.blood && ids.has(m.id)), free=all.filter(m=>!(m.groups||[]).some(g=>taken.has(g))), of=free.length?free:all;
+  if(!of.length) return null;
+  const must=list.some(t=>t.must===true)?{must:true}:list.every(t=>t.must===false)?{must:false}:{};
+  return Object.assign(flatten(of[0],0),{anyOf:of.map(m=>m.id),blood:[...new Set(of.flatMap(m=>m.blood))].sort(),groups:(of[0].groups||[]).filter(g=>of.every(m=>(m.groups||[]).includes(g))),
+    name:of.map(m=>m.tiers[0].val).join(" or ")},must);
+}
+function craftBloodWanted(C){ return (C.targets||[]).find(t=>t.blood && !t.isKeeper)||null; }
+const bloodAsked=(t,id)=>!!t && (t.anyOf?t.anyOf.includes(id):t.id===id);
 // The currency of each grade for this base. A belt takes the armour's, by the currencies' own texts. (The client's
 // table lists belts with amulets and rings as well; the planner keeps to the text.)
 function markToolsFor(base){ return MARK_TOOLS[/\bbelt\b/i.test(base.name)?"armour":desOmenFor(base,null).sk]||{}; }
 // A Forgemark on the item, in place of the modifier it was put on: it holds that modifier's slot, is a Fractured modifier and belongs to no
 // modifier group. (Its id names the modifier, which tells the marks of one item apart: an item can hold several of one
 // grade.) An Upgrading one keeps the modifier (keeps: its id and tier), and so its group stays taken.
-function forgeMark(chosen,grade){
+// (A Bloodmark, grade "blood", is such a mark too. It remembers its vial: that decides what it can become.)
+function forgeMark(chosen,grade,vial){
   const keeps=grade==="upgrading";
   return Object.assign({id:"forgemark:"+grade+":"+chosen.id,type:chosen.type,ti:0,tierIdx:0,groups:keeps?[...(chosen.groups||[])]:[],tags:[],des:false,crafted:false,fractured:!keeps,faction:null,source:null,
-    mark:grade,name:(grade==="plain"?"":grade[0].toUpperCase()+grade.slice(1)+" ")+"Forgemark"},keeps?{keeps:{id:chosen.id,ti:chosen.ti}}:{});
+    mark:grade,name:grade===BLOOD?"Bloodmark":(grade==="plain"?"":grade[0].toUpperCase()+grade.slice(1)+" ")+"Forgemark"},keeps?{keeps:{id:chosen.id,ti:chosen.ti}}:{},grade===BLOOD?{vial}:{});
 }
 // The order in which the planner takes the marks of one Reforge. Upgrading ones first: their results are certain. Then
 // prefixes before suffixes, and on a side plain before Greater before Perfect.
-const markRank=m=>(m.mark==="upgrading"?-10:0)+(m.type==="prefix"?0:4)+["plain","greater","perfect","upgrading"].indexOf(m.mark);
+// (The Bloodmark last. No text gives an order; it matters only where one new modifier keeps another out.)
+const markRank=m=>m.mark===BLOOD?20:(m.mark==="upgrading"?-10:0)+(m.type==="prefix"?0:4)+["plain","greater","perfect","upgrading"].indexOf(m.mark);
 const markBefore=(a,b)=>markRank(a)<markRank(b) || (a.mark==="upgrading" && markRank(a)===markRank(b) && a.id<b.id);
 // A mark step for every modifier on this item, one per grade the base has a currency for. Whether each can be used
 // is for craftRefusal to say. (The menu holds the grades only: which modifier is marked depends on the item.)
@@ -840,7 +895,8 @@ function craftDesWanted(C){
 // The same, when it is still to be added (not on the starting item as a keeper); else null.
 function craftDesToAdd(C){ const w=craftDesWanted(C); return w && !(C.des||[]).some(d=>d.keeper && (d.state||d).id===w.id)?w:null; }
 // The level of the wanted desecrated modifier at its tier (Infinity when the data has none).
-function desWantedLevel(C,t){ const raw=C.base.mods.find(x=>x.id===t.id && x.des), tier=raw&&raw.tiers[simTier(t)]; return tier&&Number.isFinite(tier.ilvl)?tier.ilvl:Infinity; }
+// (An ordinary modifier that is wanted through a bone, flattenBone, has the level of the ordinary one's tier.)
+function desWantedLevel(C,t){ const raw=C.base.mods.find(x=>x.id===t.id && x.des)||C.base.mods.find(x=>x.id===t.id && !x.des && x.type===t.type), tier=raw&&raw.tiers[simTier(t)]; return tier&&Number.isFinite(tier.ilvl)?tier.ilvl:Infinity; }
 // Is this modifier, or one of its group, among these modifiers?
 function sharesGroup(mods,mod){ const g=mod.groups||[]; return mods.some(x=>x.id===mod.id || (x.groups||[]).some(gg=>g.includes(gg))); }
 // The level of a modifier of the data at one of its tiers. A crafted modifier is one that an essence or alloy gave, and has the level of what
@@ -945,8 +1001,8 @@ function craftSpec(C,st,a,keep){
       return {rarity:st.rarity,quality:{tag:a.tag,pct:a.to}};
     }
     case "mark": {
-      const tools=markToolsFor(C.base), grade=MARK_GRADES[a.grade];
-      if(!grade || !tools[a.grade] || a.tool!==tools[a.grade]) return {refusal:"wrong_mark_for_item"};
+      const tools=markToolsFor(C.base), grade=MARK_GRADES[a.grade], blood=a.grade===BLOOD;
+      if(!grade || (blood?!bloodPool(C.base,a.tool).length:!tools[a.grade] || a.tool!==tools[a.grade])) return {refusal:"wrong_mark_for_item"};
       if(st.rarity!=="rare") return {refusal:"mark_needs_rare_item"};
       if(grade.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && C.itemLvl>grade.maxItemLvl) return {refusal:"item_level_above_mark"};
       if(C.itemLvl<grade.minLvl) return {refusal:"ineligible_currency"};
@@ -956,7 +1012,10 @@ function craftSpec(C,st,a,keep){
       if(chosen.mark) return {refusal:"already_marked"};                        // "Cannot be applied to Forgemark modifiers."
       if(chosen.crafted||chosen.des) return {refusal:"mark_not_planned_on_this_modifier"};
       if(a.grade==="upgrading" && chosen.ti===0) return {refusal:"mark_at_highest_tier"};
-      return {rarity:st.rarity,remove:{fixed:chosen},add:{fixed:forgeMark(chosen,a.grade)}};
+      // A Bloodmark: "in place of a suffix modifier of your choice", and "An item may only have a single Bloodmark".
+      if(blood && chosen.type!=="suffix") return {refusal:"bloodmark_needs_a_suffix"};
+      if(blood && st.mods.some(m=>m.mark===BLOOD)) return {refusal:"second_bloodmark"};
+      return {rarity:st.rarity,remove:{fixed:chosen},add:{fixed:forgeMark(chosen,a.grade,blood?a.tool:null)}};
     }
     case "reforge": {
       // One Reforge turns every mark into a Fractured modifier. The planner takes them one after another (markRank),
@@ -965,6 +1024,14 @@ function craftSpec(C,st,a,keep){
       if(!next) return {refusal:"nothing_to_reforge"};
       // An Upgrading Forgemark gives the modifier it is on, one tier better. Nothing is rolled but its numbers.
       if(next.keeps) return {rarity:st.rarity,remove:{fixed:next},add:{fixed:sMod(C.base.mods.find(x=>x.id===next.keeps.id),next.keeps.ti-1,{fractured:true})}};
+      // A Bloodmark becomes one of its vial's Bloodforged modifiers for this base: those that can be on the item as it then stands.
+      if(next.mark===BLOOD){
+        const rest={rarity:st.rarity,mods:st.mods.filter(m=>m!==next)}, can=bloodPool(C.base,next.vial).map(m=>sMod(m,0,{fractured:true})).filter(m=>legalAdd(rest,m,itemCap(C,st)));
+        if(!can.length) return {refusal:"bloodmark_has_no_modifier"};
+        const want=craftBloodWanted(C), hit=m=>bloodAsked(want,m.id), hits=can.filter(hit).length, q=C.bloodChance;
+        const p=m=>q!=null && hits>0 && hits<can.length?(hit(m)?q/hits:(1-q)/(can.length-hits)):1/can.length;
+        return {rarity:st.rarity,remove:{fixed:next},add:{options:can.map(m=>[p(m),m]).filter(o=>o[0]>0)}};
+      }
       return {rarity:st.rarity,remove:{fixed:next},add:{table:C.table(next.type,MARK_GRADES[next.mark].minLvl)},locked:true};
     }
     case "chaos": {   // removes one modifier, then adds one where there is room, on either side
@@ -1159,6 +1226,9 @@ const CRAFT_REFUSAL_TEXT={
   already_marked:"A Forgemark cannot be applied to a Forgemark.",
   mark_not_planned_on_this_modifier:"The planner does not place a Forgemark on a crafted or desecrated modifier.",
   nothing_to_reforge:"There is no Forgemark on the item to reforge.",
+  bloodmark_needs_a_suffix:"A Bloodvial applies its Bloodmark in place of a suffix.",
+  second_bloodmark:"An item may only have a single Bloodmark.",
+  bloodmark_has_no_modifier:"None of the vial's Bloodforged modifiers can be on this item: each is of the kind of a modifier that is on it.",
   catalyst_not_for_item:"Catalysts add quality to rings and amulets, each kind with its own catalyst.",
   quality_already_there:"The item already has that much quality of this kind.",
   quality_above_maximum:"The item does not take that much quality: 20% at most, 40% with \"+20% to Maximum Quality\" on it.",
@@ -1304,7 +1374,9 @@ function craftMenu(C){
   // craftMarkActions), and the Reforge, which costs nothing.
   const marks=markToolsFor(C.base);
   Object.keys(MARK_GRADES).forEach(grade=>{ if(marks[grade]) menu.push({kind:"mark",grade,tool:marks[grade],ledger:{["mark:"+marks[grade]]:1}}); });
-  if(Object.keys(marks).length) menu.push({kind:"reforge",ledger:{}});
+  // The Bloodvials that have a Bloodforged modifier for this base (bloodVials): each puts a Bloodmark on a suffix.
+  bloodVials(C.base).forEach(vial=>menu.push({kind:"mark",grade:BLOOD,tool:vial,ledger:{["mark:"+vial]:1}}));
+  if(Object.keys(marks).length || bloodVials(C.base).length) menu.push({kind:"reforge",ledger:{}});
   // A rune in a new socket, in a craft whose runes are steps.
   (C.runeSteps||[]).forEach(rune=>menu.push({kind:"socket",rune,ledger:{"orb:artificer":1,["rune:"+AUGMENT_RUNES[rune]]:1}}));
   if(C.basePrice!=null) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});
@@ -1346,7 +1418,7 @@ function targetLockable(C,t){
 // Can this target come onto the item at all: by a roll, by an essence, alloy or Liquid Emotion, or by an Upgrading
 // Forgemark? Desecrated targets come from bones.
 function targetReachable(C,t){
-  if(!t || t.des) return true;
+  if(!t || t.des || t.blood) return true;      // (a Bloodforged modifier: its vial gives it, where the vial has a price)
   return targetRollable(C,t) || essenceRecipes(C,t,"u").length>0 || essenceRecipes(C,t,"r").length>0 || targetUpgradable(C,t);
 }
 // (b) Where the odds come from. The game publishes no spawn weights (its data only says whether a modifier can roll on
@@ -1380,7 +1452,8 @@ function craftGoalError(C){
   // with Astrid's Creativity). That is also so for one whose wanted tier lies above this item's level: no orb gives it there.
   // The check of the tested strategies does not know that; this one does.
   const wanted=policy.all.concat(policy.desTargets), must=m=>m.des?m.must!==false:(m.must!=null?!!m.must:!!m.isKeeper);
-  const byEssence=t=>(C.made||[]).includes(t.id) || (C.base.mods.find(x=>x.id===t.id && !x.des)||{}).essOnly || (!t.isKeeper && !targetRollable(C,t) && !targetUpgradable(C,t) && targetReachable(C,t));
+  // (A Bloodforged modifier never rolls either, but its vial brings it and it is no crafted one: it is fractured.)
+  const byEssence=t=>(C.made||[]).includes(t.id) || (C.base.mods.find(x=>x.id===t.id && !x.des)||{}).essOnly || (!t.isKeeper && !t.blood && !targetRollable(C,t) && !targetUpgradable(C,t) && targetReachable(C,t));
   const onItem=t=>sMod(t,simTier(t),!t.des && !t.crafted && byEssence(t)?{crafted:true}:undefined);
   const together=!simStateError({rarity:"rare",mods:wanted.map(onItem)},C.cap);
   // The bone that brings the desecrated modifier always takes the Mark of the Abyssal Lord away.
@@ -1810,7 +1883,9 @@ function* searchCraftStrategies(C,opts){
   finals.sort((a,b)=>Number(b.qualified)-Number(a.qualified)||score(a)-score(b)||b.rate-a.rate);
   const cancelled=!!(opts.signal&&opts.signal.aborted);
   return {best:cancelled?null:finals.find(r=>r.qualifiesFull)||null,bestConditional:cancelled?null:finals.find(r=>r.qualifiesConditional)||null,
-    finals,screened,tried:screened.filter(r=>r.n>0).length,candidates:cands.length,screenN,finalN,minTrials:minN,cancelled};
+    finals,screened,tried:screened.filter(r=>r.n>0).length,candidates:cands.length,screenN,finalN,minTrials:minN,cancelled,
+    // (The tested strategies know no Bloodvials: a craft that is after a Bloodforged modifier has the order worked out per craft alone.)
+    ...(craftBloodWanted(C)?{reason:"The fixed recipes know no Bloodvials, so they have none for a Bloodforged mod."}:{})};
 }
 function autoSimulate(C,opts){ const steps=searchCraftStrategies(C,opts); let r=steps.next(); while(!r.done) r=steps.next(); return r.value; }
 async function autoSimulateAsync(C,opts){
@@ -1931,6 +2006,8 @@ function buildPolicyPlan(C, result){
 }
 // Compatibility entry points also use the shared simulator/policy; no separate analytic recipe exists.
 function planContext(base, keepers, junk, targets, itemLvl, rarity, mode, opts){
+  // (A Bloodforged modifier on an item is always fractured: the Reforge that makes it says so.)
+  const bled=m=>m.blood && !m.fractured?Object.assign({},m,{fractured:true}):m; keepers=keepers.map(bled); junk=junk.map(bled);
   const ordinary=targets.filter(m=>!m.des).concat(keepers.filter(m=>!m.des).map(m=>Object.assign({},m,{isKeeper:true})));
   // opts.others: modifiers of the starting item that the planner does not know (unknownMod), [{type, fractured, crafted, des, name}].
   const others=(opts&&opts.others||[]).map((o,n)=>unknownMod(o.type||o.side,o,n));

@@ -34,7 +34,7 @@ test('one plan per kind of step: the Abyss and its Mark, a bone, a reveal, a run
   for (const kind of ['omen', 'mark', 'reforge', 'socket', 'desecrate', 'reveal', 'essence_replace', 'essence_upgrade', 'rebuy', 'completed', 'mark', 'unrevealed', 'hidden: maybe yours', 'hidden: not yours', 'unknown', 'fractured', 'crafted', 'rune']) assert.ok(seen[kind] > 0, `${kind}: ${JSON.stringify(seen)}`);
 });
 
-const clash = (a, b) => a.id === b.id || a.groups.some(g => b.groups.includes(g)), usual = base => base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(t => t.weight > 0)), worst = m => m.tiers.length - 1;
+const clash = (a, b) => a.id === b.id || a.groups.some(g => b.groups.includes(g)), usual = base => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(t => t.weight > 0)), worst = m => m.tiers.length - 1;
 const FEW = {'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1, 'Orb of Alchemy': 0.5, 'Exalted Orb': 1, 'Chaos Orb': 12, 'Orb of Annulment': 20, 'Omen of Light': 15, 'Omen of Sinistral Necromancy': 9, 'Omen of Dextral Necromancy': 9, 'Omen of the Sovereign': 20, 'Omen of the Liege': 20, 'Omen of the Blackblooded': 20};
 
 test('a reveal that missed: with any desecrated mod of any base on the item the page goes on as the solver does, unless that mod keeps a wanted one off', async t => {
@@ -101,7 +101,7 @@ test('an item is only said to be lost when it is: one with a mod that an orb can
   for (const base of Object.values(E.BASES)) for (const leftovers of [true, false]) {
     const o = usual(base).find(m => base.mods.some(x => x !== m && clash(x, m))) || usual(base)[0], other = usual(base).find(m => !clash(m, o)), C = craft(E, base, {want: [o, other].map(m => E.flatten(m, worst(m))), basePrice: 50, leftovers}), plan = E.solvePlan(C, {maxStates: 3000}); assert.ok(plan.ok, base.name); const kept = V.planKeep(plan);
     for (const m of base.mods) for (const more of [[], [other]]) {
-      if (m === o || m === other || more.some(x => clash(x, m))) continue; items++; const said = V.planStepFor(kept, {rarity: 'rare', runes: [], mods: [m, ...more].map(x => ({id: x.id, side: x.type, ti: worst(x), crafted: !!x.essOnly}))});
+      if (m === o || m === other || m.blood || more.some(x => clash(x, m))) continue; items++; const said = V.planStepFor(kept, {rarity: 'rare', runes: [], mods: [m, ...more].map(x => ({id: x.id, side: x.type, ti: worst(x), crafted: !!x.essOnly}))});
       if (said.step) steps++; assert.ok(!said.step || !said.position.dead, `${base.name}: ${m.name}`); assert.ok(said.step || said.outside === 'unknown', `${base.name}: ${m.name}`);
     }
   }
@@ -167,7 +167,7 @@ test('another item level fits where nothing starts or stops in between, and the 
   assert.deepEqual([V.askSameLevel(ring, 81, 82), V.askSameLevel(ring, 82, 81), V.askSameLevel(jewel, 70, 100), V.askSameLevel(jewel, 69, 70)], [false, false, true, false], 'a jewel has only mods of level 1, but Perfect Orbs of Transmutation start at 70');
   let pairs = 0; for (let k = 0; k < 60 && pairs < 8; k++) {
     const base = pick(R, Object.values(E.BASES)), a = 1 + Math.floor(R() * 82), same = Array.from({length: 100}, (_, i) => i + 1).filter(b => b !== a && V.askSameLevel(base, a, b)); if (!same.length) continue;
-    const taken = new Set(), want = []; for (let i = 0; i < 30 && want.length < 2; i++) { const m = pick(R, base.mods.filter(m => !m.essOnly && !/Mark of the Abyssal Lord/.test(m.name) && m.tiers.some(x => x.ilvl <= a))), ti = m.tiers.findIndex(x => x.ilvl <= a); if (m.groups.some(g => taken.has(g)) || m.des && want.some(w => w.des)) continue; m.groups.forEach(g => taken.add(g)); want.push(E.flatten(m, Math.min(m.tiers.length - 1, ti + Math.floor(R() * 2)))); }
+    const taken = new Set(), want = []; for (let i = 0; i < 30 && want.length < 2; i++) { const m = pick(R, base.mods.filter(m => !m.essOnly && !m.blood && !/Mark of the Abyssal Lord/.test(m.name) && m.tiers.some(x => x.ilvl <= a))), ti = m.tiers.findIndex(x => x.ilvl <= a); if (m.groups.some(g => taken.has(g)) || m.des && want.some(w => w.des)) continue; m.groups.forEach(g => taken.add(g)); want.push(E.flatten(m, Math.min(m.tiers.length - 1, ti + Math.floor(R() * 2)))); }
     const solve = level => E.solvePlan(craft(E, base, {want, level, leftovers: true, basePrice: 5, runeSteps: true, ...(want.some(m => m.des) ? {desChance: 0.3} : {})}), {maxStates: 4000}), x = solve(a), y = solve(pick(R, same)); pairs++;
     assert.equal(y.ok, x.ok, `${base.name} ${a}`); if (x.ok) { assert.equal(y.expected, x.expected, `${base.name} ${a}`); assert.deepEqual(plain(y.steps), plain(x.steps), `${base.name} ${a}`); }
   }

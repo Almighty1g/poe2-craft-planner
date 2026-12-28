@@ -31,7 +31,7 @@ const craft = (E, base, {keep = [], remove = [], want = [], level = 82, rarity =
 // The answer for a craft, as the page gives it, played out fewer times.
 const answer = (E, C, trials = 40) => E.context.V.planForPage(C, {trials});
 // n modifiers per side that share no group with each other or with those in taken.
-const apart = (base, side, n, taken) => base.mods.filter(m => !m.des && !m.essOnly && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n);
+const apart = (base, side, n, taken) => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n);
 const lowest = (E, m, more) => Object.assign(E.flatten(m, m.tiers.length - 1), more || {});
 
 // One craft per kind of step: () => {E, C, basePrice, startPrice, finish}.
@@ -94,6 +94,14 @@ const CRAFTS = {
     const E = priced({'Preserved Cranium': 3, 'Diluted Liquid Ire': 6, 'Omen of Abyssal Echoes': 40, 'Omen of Light': 40, 'Omen of Sinistral Necromancy': 40, 'Orb of Alchemy': 0.5, 'Orb of Annulment': 123.9, 'Orb of Augmentation': 0.3, 'Chaos Orb': 12.1, 'Fracturing Orb': 20, 'Regal Orb': 1.5, 'Orb of Transmutation': 0.4}), jewel = baseNamed(E, 'Sapphire');
     const want = ['5732', '5267', '5263', '7085'].map(id => E.flatten(jewel.mods.find(m => m.id === id), 0));      // (the first one is desecrated)
     return {E, C: craft(E, jewel, {want, level: 75, basePrice: 5, desChance: 0.05, leftovers: false}), basePrice: 5};
+  },
+  // Bloodvials (README, "Bloodvials"): a ring that wants a Bloodforged suffix of Bloodvial of Rithva, Life and a suffix Rarity. The vial has
+  // a typed price, as no price list has it. The Greater Forgemark's currency is cheap here, so the plan puts Forgemarks on beside the
+  // Bloodmark and one Reforge turns them all.
+  'a Bloodvial beside a Forgemark'() {
+    const E = priced({'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1, 'Orb of Alchemy': 1, 'Chaos Orb': 5, 'Greater Exalted Orb': 5, 'Orb of Annulment': 100, 'Bloodvial of Rithva': 50, 'Auric Gold': 0.1}), ring = baseNamed(E, 'Ring');
+    const storms = ring.mods.find(m => m.blood && /Storms/.test(m.tiers[0].val)), rarity = ring.mods.find(m => m.name === '#% increased Rarity of Items found' && m.type === 'suffix' && !m.des);
+    return {E, C: craft(E, ring, {want: [E.flatten(storms, 0), E.flatten(modNamed(ring, '+# to maximum Life'), 2), E.flatten(rarity, 1)], basePrice: 5, leftovers: true}), basePrice: 5};
   },
   // Quality (no section of that document; README, "Quality on rings and amulets"): a ring that wants "+96 or more to maximum Life" and a
   // Cold Resistance. Life of 80 to 99 has the value with 20% quality, so the plan can end on twenty Flesh Catalysts.

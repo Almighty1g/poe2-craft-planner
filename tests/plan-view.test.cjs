@@ -202,7 +202,13 @@ test('the reveal chance is a percentage the user types: checked, sent, saved, an
   for (const bad of ['0', '-5', '101', 'abc']) assert.match(read(bad).why, /above 0 and up to 100/, bad);
   field.validity.badInput = true; assert.match(read('').why, /above 0/);
   assert.match(html, /desChance:\$\("#deschance"\)\.value\.trim\(\)===""\?null/);
-  assert.match(html, /clearStartPrice\(\); \$\("#deschance"\)\.value=""; showDesRow\(\); applyBasePrice\(\);/);
+  assert.match(html, /clearStartPrice\(\); \$\("#deschance"\)\.value=""; \$\("#bloodchance"\)\.value=""; showDesRow\(\); showBloodRow\(\); applyBasePrice\(\);/);
+  // The chance for a Bloodvial's Reforge is typed, checked and forgotten in the same way; it is shown on a base that has Bloodforged mods.
+  field.validity.badInput = false; const vial = v => { field.value = v; return plain(new Function('$', cut('function readBloodChance', '// Bloodforged mods that are picked to add') + '; return readBloodChance();')(() => field)); };
+  assert.deepEqual(vial(''), {chance: null}); assert.deepEqual(vial('20'), {chance: 0.2}); assert.deepEqual(vial('100'), {chance: 1});
+  for (const bad of ['0', '-5', '101', 'abc']) assert.match(vial(bad).why, /above 0 and up to 100 for the Bloodvial/, bad);
+  const row = {style: {}}, shown = (mods, base = '7') => { new Function('$', 'BASES', 'baseSel', cut('function showBloodRow', '// The player\'s guess that the Reforge gives') + '; showBloodRow();')(() => row, {[base]: {mods}}, {value: '7'}); return row.style.display; };
+  assert.equal(shown([{blood: ['Bloodvial of Rithva']}]), ''); assert.equal(shown([{}]), 'none'); assert.equal(shown([], '8'), 'none');
 });
 
 test('a price that rests on few trades is named only when it matters to the cost and is not the user\'s own', () => {
@@ -252,7 +258,7 @@ test('a mod that only an essence or alloy gives says so in the picker, and two o
   const low = E.planContext(ring, [], [], [['+# to maximum Life', 2], ['+# to maximum Mana', 5]].map(([name, tier]) => E.flatten(ring.mods.find(m => m.name === name && !m.des), tier)), 30, 'normal', 'custom', {leftovers: true});
   assert.match(goalProblem(low), /^Too many of your picks only come from essences or alloys at this item level\. An item holds one of those\. Drop one, or pick a lower tier\.$/);
   // A fourth suffix as well: the mace has room for one rune, body armour for both.
-  const both = base => { const taken = new Set(), free = (type, n, list) => list.filter(m => m.type === type && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n); return [...free('prefix', 1, known(base)), ...free('suffix', 1, known(base)), ...free('suffix', 3, base.mods.filter(m => !m.des && !m.essOnly))]; };
+  const both = base => { const taken = new Set(), free = (type, n, list) => list.filter(m => m.type === type && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n); return [...free('prefix', 1, known(base)), ...free('suffix', 1, known(base)), ...free('suffix', 3, base.mods.filter(m => !m.des && !m.essOnly && !m.blood))]; };
   assert.match(goalProblem(ctx(b, both(b))), /need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune/);
   const body = Object.values(E.BASES).find(x => x.name === 'Body Armour (STR)'); assert.equal(goalProblem(ctx(body, both(body))), null);
   // What an essence gives only as one of several: the Mark of the Abyssal Lord, and the attributes of Perfect Essence of the Infinite.

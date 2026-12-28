@@ -15,7 +15,7 @@ const rules = require('./rules.cjs');
 // an Exalted Orb with Omen of Greater Exaltation and its second modifier).
 // A modifier as one word: its id and tier, or which of the two unnamed desecrated modifiers it is (rules.cjs).
 const key = m => !m ? '-' : m.mark || /^forgemark:/.test(m.id || '') ? 'mark:' + (m.mark || m.id.split(':')[1]) : m.unrevealed || m.id === 'desecrated:unrevealed' ? 'unrevealed' : m.unknownDesecrated || m.id === 'desecrated:other' ? 'not-asked-for' : `${m.id}|${m.tier}`;
-const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
+const itemModKey = m => (m.mark ? `mark ${m.side} ${m.mark}${m.keeps ? ` on ${m.keeps.id}|${m.keeps.tier}` : ''}${m.vial ? ` of ${m.vial}` : ''}` : m.unrevealed ? `unrevealed ${m.side} ${m.lord || ''} ${m.minLevel || 0}` : m.unknownDesecrated ? `not-asked-for ${m.side}` : `${m.id}|${m.tier}`) + `|${m.crafted ? 'c' : ''}${m.fractured ? 'f' : ''}`;
 // (A step that sockets a rune has one result and leaves the rarity what it is, so its line does not name the rarity.)
 // (So does a step with catalysts.)
 const resultKey = r => [r.socketed ? 'rune' : r.quality ? 'quality' : r.rarity, key(r.removed), key(r.added), r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ');
@@ -31,8 +31,8 @@ const flat = units => units.flatMap(stepsOf);
 function replay(start, steps, opts) {
   let item = start; const shapes = [], items = [];
   for (let i = 0; i < steps.length; i++) {
-    // (A Forgemark replaces the modifier the player chose: the one the recorded step removed, if the item has it.)
-    const s = steps[i], mark = s.tools.some(t => rules.MARKS[t]), chosen = mark && s.removed ? item.mods.find(m => !m.mark && m.id === s.removed.id) || null : null;
+    // (A Forgemark or a Bloodmark replaces the modifier the player chose: the one the recorded step removed, if the item has it.)
+    const s = steps[i], mark = s.tools.some(t => rules.MARKS[t] || rules.VIALS[t]), chosen = mark && s.removed ? item.mods.find(m => !m.mark && m.id === s.removed.id) || null : null;
     // (Catalysts: the quality that the recorded step brought the item to.)
     const verdict = rules.use(item, s.tools, mark ? Object.assign({}, opts, {chosen}) : s.quality != null ? Object.assign({}, opts, {quality: s.quality}) : opts);
     if (verdict.refused) return {ok: false, at: i, why: 'refused', rule: verdict.rule, text: verdict.refused};

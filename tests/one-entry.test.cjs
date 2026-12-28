@@ -144,7 +144,7 @@ test('a plan that counts it as crafted however it came: worked out on full items
 
 test('on random crafts: a search that does not tell the two ways apart foresees every result, and its count of what it will have in it holds', () => {
   const E = createEngine(), R = prng(4300 + SHIFT), rows = joined(E); setPrices(E, {...MARKETS.CHEAP_OMENS, [OMEN]: 5, 'Crimson Iron': 10}); let plans = 0, rolled = 0, sure = 0; for (let k = 0; k < 400 && plans < 14; k++) {
-    const r = pick(R, rows), other = r.base.mods.filter(m => !m.des && !m.essOnly && !m.groups.some(g => r.m.groups.includes(g))), own = pick(R, other), junk = pick(R, other.filter(m => m !== own && !m.groups.some(g => own.groups.includes(g)))), low = m => E.flatten(m, m.tiers.length - 1);
+    const r = pick(R, rows), other = r.base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.groups.some(g => r.m.groups.includes(g))), own = pick(R, other), junk = pick(R, other.filter(m => m !== own && !m.groups.some(g => own.groups.includes(g)))), low = m => E.flatten(m, m.tiers.length - 1);
     const C = Object.assign(E.planContext(r.base, [low(own)], [low(junk)], [E.flatten(r.m, r.ti)], 82, 'rare', 'finish', {leftovers: R() < 0.5, basePrice: 1, startPrice: 60}), {league: 'challenge'}), D = E.context.solverSmallest(C, {}); if (!(D.either || []).length) continue;
     const p = E.solvePlan(D, {maxStates: 12000, levels: false}); if (!p.ok) { assert.ok(['no-certain-plan', 'search-limited'].includes(p.reason), p.reason); continue; } plans++; const seen = foreseen(assert, E, D, p, {steps: 80, seed: k + SHIFT, what: r.on}); assert.ok(seen.items > 0);
     // (The item with one that rolled is an item of the plan: it is on it, and not in the way.)

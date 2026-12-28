@@ -22,7 +22,10 @@ function judge(E, plan) {
   const keptOff = (m, x, all) => M.T.filter(t => (all || !t.des) && !on(t, x) && E.context.addRefusal({rarity: 'rare', mods: [m]}, E.sMod(t.flat, t.tier), 3) === 'modifier_group_taken').map(t => t.name);
   // Lost for good: a mod that has to stay is gone and nothing puts it back, or one that has to go is fractured. (Where extra mods may stay that is one
   // in a wanted one's way, one that the player set to go, and to the solver a crafted or a desecrated one.)
-  const lost = x => M.T.some(t => t.lost && !on(t, x)) || x.mods.some(m => m.fractured && !wanted(m) && (!C.leftovers || m.crafted || m.des || M.mustGo.has(m.id) || keptOff(m, x, true).length > 0));
+  // (And an item with a fractured mod that has neither the Bloodforged mod which the craft cannot do without nor its Bloodmark: the
+  // glossary lets no mark onto an item with a fractured modifier.)
+  const bloodless = x => !!M.blood && M.blood.needed && !on(M.T[M.blood.i], x) && !x.mods.some(m => m.mark === 'blood') && x.mods.some(m => m.fractured);
+  const lost = x => M.T.some(t => t.lost && !on(t, x)) || bloodless(x) || x.mods.some(m => m.fractured && !wanted(m) && (!C.leftovers || m.crafted || m.des || M.mustGo.has(m.id) || keptOff(m, x, true).length > 0));
   // Some modifiers are in the planner's list twice, as one that rolls and as one that an essence gives. In the game they are the same, so an
   // item that has the other entry has what was asked for: where the plan knows such an item, that is what it has to go by.
   const raw = m => C.base.mods.find(x => x.id === m.id && x.type === m.type), twin = m => {

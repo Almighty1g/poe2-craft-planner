@@ -30,7 +30,7 @@ const context = (base, itemLvl = 82, opts = {}) => Object.assign(E.planContext(b
 const item = (rarity, mods = [], flags = {}) => ({rarity, mods, corrupted: false, sanctified: false, mirrored: false, ...flags});
 // Modifiers of a base that share no group: n prefixes and n suffixes, each at its lowest tier.
 function apart(base, n) {
-  const taken = new Set(), pick = side => base.mods.filter(m => !m.des && !m.essOnly && m.type === side).filter(m => {
+  const taken = new Set(), pick = side => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side).filter(m => {
     if (m.groups.some(g => taken.has(g))) return false; m.groups.forEach(g => taken.add(g)); return true; }).slice(0, n).map(m => E.sMod(m, m.tiers.length - 1));
   return {prefixes: pick('prefix'), suffixes: pick('suffix')};
 }
@@ -42,7 +42,8 @@ const sum = list => list.reduce((n, o) => n + o.p, 0);
 // ---------- 1. the rule functions ----------
 
 test('each kind of item has its own Forgemark currency, one per grade; a jewel has one', () => {
-  const tools = name => [...E.craftMenu(context(baseNamed(name)))].filter(a => a.kind === 'mark').map(a => `${a.grade}: ${a.tool}`);
+  // (The Bloodvials are marks of a grade of their own, "blood": tests/bloodvials.test.cjs.)
+  const tools = name => [...E.craftMenu(context(baseNamed(name)))].filter(a => a.kind === 'mark' && a.grade !== 'blood').map(a => `${a.grade}: ${a.tool}`);
   assert.deepEqual(tools('Ring'), ['plain: Vermilion Gold', 'greater: Auric Gold', 'perfect: Eternal Gold', 'upgrading: Sanguar Oil']);
   assert.deepEqual(tools('Amulet'), tools('Ring'));
   // "on an Armour or Belt": a belt takes the Hides, like body armour and shields.
@@ -52,7 +53,7 @@ test('each kind of item has its own Forgemark currency, one per grade; a jewel h
   for (const name of ['One Hand Mace', 'Quiver', 'Staff', 'Wand']) assert.deepEqual(tools(name), ['plain: Crimson Iron', 'greater: Sanguine Iron', 'perfect: Sovereign Iron', 'upgrading: Sanguar Resin'], name);
   assert.deepEqual(tools('Ruby'), ['plain: Raw Bloodstone']);
   for (const base of Object.values(E.BASES)) {
-    const menu = [...E.craftMenu(context(base))], marks = menu.filter(a => a.kind === 'mark');
+    const menu = [...E.craftMenu(context(base))], marks = menu.filter(a => a.kind === 'mark' && a.grade !== 'blood');
     assert.ok(marks.length === (base.jewel ? 1 : 4) && menu.filter(a => a.kind === 'reforge').length === 1, base.name);
     for (const a of marks) assert.deepEqual(Object.keys(a.ledger), ['mark:' + a.tool], 'a mark uses up its currency');
     assert.deepEqual(Object.keys(REFORGE(context(base)).ledger), [], 'the Reforge uses up nothing');
@@ -100,9 +101,9 @@ test('a mark replaces the chosen modifier and holds its slot; what it is refused
   assert.equal(refusal(item('rare', [p1, E.sMod(s1, s1.ti, {fractured: true})]), markStep(C, 'greater', p1)), 'item_has_fractured_modifier');
   assert.equal(refusal(item('rare', [p1], {corrupted: true}), markStep(C, 'greater', p1)), 'item_cannot_be_modified');
   assert.equal(refusal(st, Object.assign({}, markStep(C, 'greater', p1), {tool: 'Sanguine Iron', ledger: {'mark:Sanguine Iron': 1}})), 'wrong_mark_for_item');
-  // legalCraftActions lists a mark for every modifier and grade that can be used.
+  // legalCraftActions lists a mark for every modifier and grade that can be used; and the ring's vial on its suffix.
   const legal = [...E.legalCraftActions(C, st)].filter(a => a.kind === 'mark');
-  assert.deepEqual(legal.map(a => `${a.grade} ${a.modId}`).sort(), ['greater', 'perfect'].flatMap(g => [p1, p2, s1].map(m => `${g} ${m.id}`)).sort());
+  assert.deepEqual(legal.map(a => `${a.grade} ${a.modId}`).sort(), ['greater', 'perfect'].flatMap(g => [p1, p2, s1].map(m => `${g} ${m.id}`)).concat([`blood ${s1.id}`]).sort());
 });
 
 test('with a mark on the item only marks and the Reforge are steps; the Reforge needs a mark', () => {
@@ -244,7 +245,7 @@ test('the search\'s summary of a mark and of the Reforge agrees with the rule fu
   assert.deepEqual([...new Set(marks.map(a => a.tool))].sort(), ['Auric Gold', 'Eternal Gold']);
   assert.ok(marks.every(a => a.cls && a.what) && reforge);
   const sm = (name, tier, extra) => P.sMod(ring.mods.find(m => m.name === name && !m.des), tier, extra);
-  const other = side => ring.mods.filter(m => !m.des && !m.essOnly && m.type === side && ![LIFE, FIRE, COLD].includes(m.name)).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 2).map(m => P.sMod(m, m.tiers.length - 1));
+  const other = side => ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side && ![LIFE, FIRE, COLD].includes(m.name)).filter((m, i, list) => list.findIndex(x => x.groups.some(g => m.groups.includes(g))) === i).slice(0, 2).map(m => P.sMod(m, m.tiers.length - 1));
   const [op1] = other('prefix'), [os1] = other('suffix'), life = sm(LIFE, 2), fire = sm(FIRE, 2), cold = sm(COLD, 6), lowFire = sm(FIRE, 7);
   const rare = mods => ({rarity: 'rare', mods});
   // Every mark step on rings with and without modifiers of each class.
@@ -395,7 +396,7 @@ test('on random crafts with the Forgemark currencies priced, the solver\'s numbe
     const tools = Object.values(P.context.markToolsFor(base)), price = Object.fromEntries(tools.map(n => [n, pick(R, [3, 15, 60])]));
     setPrices(P, {...MARKETS[pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS'])], ...price});
     const start = randomStart(P, R, base, ilvl, {}); if (!start || start.rarity !== 'rare' || start.mods.some(m => m.crafted || m.fractured)) continue;
-    const usable = base.mods.filter(m => !m.des && !m.essOnly && m.tiers.some(x => x.ilvl <= ilvl) && !start.mods.some(x => x.id === m.id || (x.groups || []).some(g => m.groups.includes(g))));
+    const usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.tiers.some(x => x.ilvl <= ilvl) && !start.mods.some(x => x.id === m.id || (x.groups || []).some(g => m.groups.includes(g))));
     const targets = [];
     for (let k = pick(R, [0, 1, 1, 2]); k > 0 && usable.length; k--) {
       const m = pick(R, usable), tiers = m.tiers.map((x, i) => i).filter(i => m.tiers[i].ilvl <= ilvl);
