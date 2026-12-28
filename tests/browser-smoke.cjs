@@ -83,7 +83,9 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     await page.screenshot({path: destination});
     console.log(`SCREENSHOT ${destination}`);
   }
+  // Six T1 mods on an amulet, with a price for Omen of Whittling: some ten seconds of searching. (Without that price it is over before anybody can press Stop.)
   async function expensiveCraft() {
+    await page.evaluate(() => { manualAll = {...manualAll, [league()]: {...manualAll[league()], 'Omen of Whittling': {amount: 5, unit: 'exalted'}}}; applyPrices(); });
     await page.locator('#tab-perfect').click();
     await page.locator('#base').selectOption('2');
     await page.locator('#modsearch').fill('');
@@ -137,8 +139,8 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#importbtn').click();
       assert.equal(await page.locator(flag('5034', 'fractured')).isChecked(), true);
       assert.equal(await page.locator('#rarity').inputValue(), 'magic');
-      // The fixture has no new target; its expected validation message is not a simulation failure.
-      assert.match(await page.locator('#warn').innerText(), /Tag the mods already on your item/);
+      // The fixture has no new target, and nothing to remove: the page says so.
+      assert.match(await page.locator('#warn').innerText(), /^Nothing is left to do/);
     });
 
     await check('unknown lines and unmatched tiers require visible, explicit resolution', async () => {
@@ -149,7 +151,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.equal(await page.locator(role('5058')).inputValue(), 'none');
       await select('5037', 'add');
       await page.locator('#go').click();
-      assert.match(await page.locator('#warn').innerText(), /Resolve every imported line/);
+      assert.match(await page.locator('#warn').innerText(), /Say which mod each line below is before Generate/);
       await page.locator('#importreview select[data-issue="0"]').selectOption('5058');
       await page.locator('#importreview select[data-issue="1"]').selectOption('ignore');
       await page.locator('#go').click();
@@ -189,13 +191,13 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await screenshot('desecration-conditional.png', '#out');
     });
 
-    await check('fractured removal is rejected before any simulation starts', async () => {
+    await check('a fractured mod that is set to go stays, and the page says so before any simulation starts', async () => {
       await finish();
       await select('5034', 'junk');
       await page.locator(flag('5034', 'fractured')).check();
       const before = await page.evaluate(() => window.__smokeRuns.length);
       await page.locator('#go').click();
-      assert.match(await page.locator('#warn').innerText(), /fractured modifier cannot be removed/);
+      assert.match(await page.locator('#warn').innerText(), /^Nothing is left to do/); assert.match(await page.locator('#importreview').innerText(), /This mod is fractured, so it stays/);
       assert.equal(await page.evaluate(() => window.__smokeRuns.length), before);
     });
 
