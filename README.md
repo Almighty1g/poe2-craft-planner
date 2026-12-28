@@ -152,7 +152,8 @@ that the goal can do without, no Forgemark, no Essence of the Abyss, and a wante
 crafted however it came (`either` in the plan). Its plan is in hand whatever becomes of the rest. Then comes the search with everything, which begins with that plan, and
 then the one that follows the modifier levels for Omen of Whittling. **Without a limit of time (`maxMs: 0`, what the page does) nothing goes by the clock: the
 answer is the same on every computer.** With one, and with too little memory, the search has less in it: no rune that the goal can do without, one Forgemark per
-item in place of two, none, no Essence of the Abyss, fewer levels. The plan says what was left out, and states no lower limit then (`least: null`). How large a search
+item in place of two, none, no Essence of the Abyss, fewer levels. Where only the omen's search has no room for everything, every smaller search has its turn with it and
+the cheapest plan counts. The plan says what was left out, and states no lower limit then (`least: null`). How large a search
 will be is counted beforehand (`solverSize`), so one that cannot fit is not begun.
 - `solver: {maxBytes}`: how much a search may keep in memory, 3 GB unless given. The steps are kept in flat arrays outside of the heap; `plan.memory` says how much there
   was, how much was used, and whether that was too little for something. Without enough for even the smallest search there is no plan (`search-limited`, `memory`).
@@ -475,8 +476,8 @@ box. Everything is in one search.
 
 **One plan, when it is done.** While the search runs the page shows what it works on, for how long, and a Stop button, and no plan or cost (`planDrive`, `planWord`). There is no
 limit of time. Stopping shows the best plan that the search had in hand, labelled as that. The worker runs beside the test of the older strategies, and stays: it answers for
-pasted items, and goes on playing the plan. When that says that the plan costs something else than it claims (by over half a percent, and surely), the page corrects the number
-(`planCheckWork`). Do not give a search a second worker: all workers of a page share one heap of about 4 GB.
+pasted items, and goes on playing the plan. When that says that the plan costs something else than it claims (by over half a percent, and surely), the page corrects the number,
+and says from what to what (`planCheckWork`, `showChecked`). That never changes the heading. Do not give a search a second worker: all workers of a page share one heap of about 4 GB.
 
 **Memory.** The page asks the app how much memory the computer has (`poeapi.memory`), and a search may keep half of what is free, at most half of all there is (`searchRoom`). `main.js`
 gives the heap its full 4 GB with `--max-old-space-size`; that reaches the worker, in the packaged app too. The large tables are not in that heap.

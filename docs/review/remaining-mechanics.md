@@ -13,6 +13,8 @@ For the engineer who built the stack up to `f0ef7f6b` (`feat/forgemarks`, #30) a
 | 4 to 6 | Fixes after the review of #34 to #36 (section 7) | branch `fix/review-of-runes-and-whittling`, on #36 | `078ade8` | sound plans with Forgemarks and the omen, "proven" only where it is, runes and sockets, essence data | what the page has to change (7.7, 8.8) |
 | 4 to 6 | Fixes after the second review (section 8) | the same branch | `8234ebe` | the number of a plan with the omen is held against the rules before it is given out; no impossible costs; the limit of time; values of four essences and alloys | what the page has to change (8.8) |
 | 1 to 6 | One entry for one modifier, what goes first when the time is short, a real item with a Forgemark (sections 9 to 12) | branch `feat/double-entries`, on the page's branch | `312e2b2` | 26 modifiers that stood twice are one; heavy crafts get better plans in the same time | what the page has to change (9.9); 10.7; 11 |
+| more | An ordinary modifier through a bone, Bloodvials (sections 13 and 14) | branch `feat/bones-and-bloodvials`, on beta 3's line | `be75290` | built, planned when the player types a chance or a price; the odds are the player's or equal | the odds of a vial; more than two marks per item (14.8) |
+| 1 to 6 | One finished plan, the search in flat arrays, exact costs group by group, measurements (sections 15 to 18) | branch `feat/accurate-plan`, on `feat/double-entries`, with `feat/quality-catalysts`, beta 3 and `feat/bones-and-bloodvials` merged | `44dd72a` | every search ends, with everything in it: 217 crafts in 0.5 s (half of them), 7 s (nine of ten), two and a half minutes (the longest); the mace goal costs 2,968 ex in place of 6,446 | how far a plan with the omen is from the best at most (15.4, 15.5); less room than 3 GB (18.2) |
 
 A pull request cannot contain its own last commit hash. The table and the sections name the last commit that changes code or tests; the commit after it only touches this file.
 
@@ -1025,7 +1027,7 @@ In the page's tests: a saved craft with the old entry in every tab, with both en
 
 Asked: the engine gives up levels for Omen of Whittling before the last Forgemark. A bow cost 43,056 ex that way and 23,590 without Forgemarks (in a search of a minute). Is there a better order, or a cheap way to choose, without a longer wait?
 
-There is a better one, and most of what a heavy craft lost, it did not lose by the order. But an order alone is not the answer (10.5): the smallest search has to come first. That is the next branch.
+There is a better one, and most of what a heavy craft lost, it did not lose by the order. But an order alone is not the answer (10.5): the smallest search has to come first. That is section 15. (There the page has no limit of time any more, and most of this section only matters to callers who set one.)
 
 ### 10.1 What was wrong
 
@@ -1067,7 +1069,7 @@ So "does the plan in hand use a mark?" is the cheap way to choose.
 - **What is learned on the way is used.** A list with levels that had too many items shows how many of the counted ones come up, and the next number of levels is judged by that. And when a plan with some of the levels is there and time is left, the search is made once more with as many levels as that time is enough for, by what the last list has taken.
 - **The solving goes on where it pays**: as long as every round makes the plan cheaper by over a hundredth, up to 1.3 times the whole limit of time and two seconds over it at most.
 - `whittling.without` names what the search with levels did without, and the plan says it in a sentence.
-- `keepRunes`: a caller that has the plan without runes already can ask for one with them or none. The page does: its second search is over at once where the runes are too much for it. Before, it worked out the first one's craft again.
+- `keepRunes`: a caller that has the plan without runes already can ask for one with them or none. The page does: its second search is over at once where the runes are too much for it. Before, it worked out the first one's craft again. (Gone again since section 15: everything is in one search.)
 
 ### 10.4 Costs that cannot be told
 
@@ -1346,3 +1348,205 @@ What the plan says since this section. A plan whose search had Forgemarks as ste
 A search with Upgrading Forgemarks alone is limited only where more wanted modifiers can take one than the limit. A craft with a vial and no Forgemark currency priced has no limit in force: one Bloodmark is the game's own.
 
 Still open: to lift the limit. The search copes; the paste box has to work a Reforge out for any number of marks, or say that it cannot, and the tests that pin costs at two marks get new values.
+
+---
+
+## 15. One finished plan
+
+Asked: the smallest search first, so that a plan is always in hand; no early plan on the page, only how far the search is, and one plan when it is done; if nothing can prove it the cheapest, say so and say how far off it can be. Branch `feat/accurate-plan`, on `feat/double-entries`, with `feat/quality-catalysts`, beta 3 and `feat/bones-and-bloodvials` (`8d49553`) merged.
+
+### 15.1 The rule now
+
+- **The smallest search comes first** (`solverPlanWork`): no rune that the goal can do without, no Forgemark, no Essence of the Abyss, and one entry for a modifier with two ways (`solverSmallest`). On the heavy crafts it is a twentieth to a third of the whole. Its plan is in hand whatever becomes of the rest. A craft of no more than 2,500 items is searched with everything at once.
+- **Then the search with everything.** It begins with the plan of the smallest one (`solverCarry`: the same steps on the same items), so it can only get cheaper. When it does not fit, the next one that has less in it, by what each thing is worth (10.2).
+- **Then the omen**, on the largest search that was made, whenever it could save anything at all (with a limit of time: one part in a hundred).
+- **Where there is no room for all of that**, every smaller search has its turn with the omen. Passed over are those that are a part of one that had everything, and those that are no cheaper without the omen than such a one. The cheapest plan counts. Of the searches that are done only the plans are kept (`lighten`), so the next one has the rest of the room. Before, the search stopped at the first one that fitted: the crossbow of six cost 41,995 ex with 1 or 2 GB, and now 30,311.
+- **Nothing in the answer goes by the clock** where there is no limit of time. A slow computer takes longer and comes to the same plan.
+- `least`: no plan costs less than this, by the planner's averages. Where the omen is a step it is what the craft would cost if the omen always took what the plan would like to lose. That is a true limit and often a weak one (15.4).
+
+### 15.2 The page
+
+- While it searches: what it works on (the items listed so far, of about how many), the round that the solving is in, the time, and Stop, with what Stop gives written beside it. No plan and no cost.
+- One plan at the end. "Cheapest plan" only when that is proven. Else "Best plan found", why it is not proven, and how much could be saved at most.
+- Stop shows the best plan that was in hand, labelled as that. Before there is one it says so.
+- The tools that were skipped for want of a price stand right under the heading.
+- After the plan is up, it is played on in the background, on full items. When that says that it costs something else (by over half a percent, and surely), the page corrects the number and says so: "⚠ Corrected from 730,360 ex. Played ... times on full items, this plan costs ...". How much could be saved at most goes by the new number.
+- "Search longer", the limit of six seconds, `keepRunes`, `planBoth` and `planCheaper` are gone.
+
+### 15.3 Design choices
+
+- **Generators, not callbacks.** Whatever takes long is a `function*` whose name ends in `Work`; the function without `Work` runs it to its end. The page drives it in slices from a worker, which so can answer in between. To stop it, `SOLVER_STOP` is thrown in at every step until it is done. The input and the output stay plain data, with nothing of the page in them.
+- **Dropped: a search led by the omen's limit** (only the items that the best plans can come to). It needed over half of the items and was slower than all of them. **Dropped: leaving out steps by such limits.** Hardly any item goes.
+- **Dropped: a plan shown early.** It was there for one version (H1) and is not any more.
+
+### 15.4 Weak points
+
+- **The limit is weak where the omen is in the plan.** "At most 40% could be saved" is true and says little. The search with levels has come to its end then; what is left is that a player sees the very levels and the planner notes only how they compare. A better limit is possible (15.5).
+- **Two searches that tell different numbers of levels apart do not measure with the same ruler** (18.3).
+- Stop during the last checks can take a few seconds on the largest crafts.
+- **With Forgemarks as steps no limit is stated** (`marksLimited`, 14.8). `least` is null then, with the omen or without, and `cheapestWithinMarks` says whether the plan is proven among those with two marks per item at most.
+
+### 15.5 A better limit, tried and not built
+
+The search with levels once more, with one change: whatever a note does not say, the player may choose. Such a graph can be cheaper than any real craft and never dearer, so its cost would be a limit. Tried in a scratch copy:
+
+| | the plan | the limit now | the better one | at most to save |
+|---|---|---|---|---|
+| a ring with five prefixes and one suffix, all tier 1 | 730,360 | 324,156 | 652,808 | 11% in place of 56 |
+| an amulet, all six modifiers | 458,101 | 139,527 | 452,163 | 1.3% in place of 70 |
+| `general-1045` | 249.55 | 156.85 | 207.53 | 17% in place of 37 |
+| `general-1048` | 999.66 | 561.95 | 759.11 | 24% in place of 44 |
+| `general-1088` | 188.38 | 74.85 | 133.34 | 29% in place of 60 |
+| `general-1052` | 150.57 | 136.47 | 143.05 | 5% in place of 9 |
+
+It takes one to two times as long as the omen's search. The first draft gave far better numbers still and was wrong: it had the omen only where the plan has it. What it needs to be a limit:
+
+1. **The omen wherever the rules allow it**, also where it would take a wanted modifier, or one whose level nobody knows. What it can take there: every modifier that, by all the note says, can be the lowest.
+2. **Of modifiers with the same level any one goes, by chance.** That chance has to be in the graph, or the limit of every craft after tier 1 modifiers falls back to the old one. For that the notes need a line just above each wanted modifier's level, so that "the same level" is a class of its own.
+3. **Every level that can come**, and not only those that the plan's orbs give (`rolls: null`).
+4. **The same averages on both sides.** What an orb adds goes by averages, and the two searches do not use the same ones: the one with levels also goes by what the notes say of the other modifiers on the item. With those chances the limit lay above the price on 61 of 110 crafts that are proven, by up to 3.4%. With the chances of the search without levels (the table) it lay above none of 105. A plan that goes by levels has its number from the other averages, so it has to be worked out by these before the two are compared.
+
+Before anything shows it, it has to be shown to be one: by an argument for each stage of a step (what goes, what is left, what comes), on made-up rings whose items can all be listed with their levels and solved exactly, and on all crafts that are proven, where it may never be above the price. Where a wanted modifier may have several tiers ("T3 or better") it stays weak: the notes do not say which one is on the item.
+
+## 16. What a search keeps
+
+Asked: flat arrays in place of objects, nothing kept that is not needed, a budget by the memory that the computer really has, and an end that says "too large" in place of a crash.
+
+### 16.1 How it is kept
+
+| | before | now |
+|---|---|---|
+| an item | an object with a dozen lists, and its key | its key only (some 30 characters); read again when it is looked at (`solverOfKey`) |
+| a step | an object with two arrays and a text for every result | 12 bytes: entry of the menu, how many results, where they and their chances stand (`SolverFlat`) |
+| a result | 12 bytes and its text | 4 bytes: which item |
+| the chances of a step | a list of their own | a row that all steps with these chances share; the largest craft has 119 million results and keeps 0.4 million chances for them |
+| what an orb adds to an item | in every step that ends with it | once per item, side and lowest level (a draw); an Exalted Orb and a Chaos Orb lead to it |
+| the results in words | made for every step | made for the steps that somebody reads |
+
+Steps and results are in blocks, so nothing is copied to make room. `states`, `acts` and `choice` look as before and make their objects when they are read.
+
+### 16.2 The room
+
+- `SolverRoom` counts the bytes of everything that belongs to one plan. Where there is no room for something, the search that wanted it is given up and its bytes are free again. A plan in hand is never lost: the solving stops with its last one.
+- How large a search will be is counted before (`solverSize`, `solverLevelSize`); one that surely does not fit is not begun.
+- **The page gives half of what is free, and at most half of all there is** (`searchRoom`, `poeapi.memory`). The process can take up to twice what the search counts (arrays that have been outgrown are only collected now and then, and the heap comes on top), so this is what is free, not half of it. Without a number (an older app, a browser): 3 GB.
+- What was left out for want of room is said in the plan, with the advice to close other programs (`plan.memory.short`).
+- `main.js` sets `--max-old-space-size=4096`. Checked in the packaged app on a Mac: the switch is on the process of the page, and its worker ends at that limit and not before (tried with 700 MB, where it fails, and without). The flat arrays are outside of that heap.
+- When the plan is there, the worker keeps it without the steps it does not take (`solverSlim`), a third of the room or less, and works out what it says of a pasted item when it is asked. What the notes of the levels had worked out on the way goes as well, and so does the plan without the omen.
+
+### 16.3 Limits per side, and modifiers that nobody can name
+
+- **Rings of five and one, four and two, or the other way round.** The search takes the limits of each side from the craft (`cap`); nothing in its keys, notes, counts or arrays is made for three. Tested with made-up rings (`tests/side-limits.test.cjs`). The bases themselves, Penumbra Ring and the others, came with beta 3.
+- **A modifier of the starting item that the planner does not know** is a kind of its own with the flag `x` (beta 3). It fits: no level is followed for it, the omen is closed while one that can go is on the item, a fractured one stays. Its eleven tests pass on this search.
+- **A Bloodmark** (section 14) is one more digit in an item's key, `B` and the number of its vial, and one of the marks when a search is counted beforehand. A search that leaves out Forgemarks keeps the vial and the Reforge: the craft has no other way to its modifier. The Bloodforged modifier has no line among the levels, because it only comes fractured and the omen passes over it. On an item the mark counts as fractured, as a Forgemark does.
+
+### 16.4 Weak points
+
+- The number that Windows gives as free changes while the search runs. There is no margin for a game that is started in the middle of it.
+- One worker, one core. See 18.4.
+
+## 17. Exact costs, group by group
+
+Asked: the same answers, sooner.
+
+**What was slow.** After the items are listed, the plan is made better in rounds: work out what the plan in hand costs from every item, then let every item take its cheapest step by these costs. The costs were worked out exactly for the items on the plan only, because all of them took too long, and so the others went by old numbers. The largest craft took 60 rounds and more.
+
+**What changed.**
+
+- **Most items lead on and never come back.** So the equations fall into groups of items that lead back to each other, and each group is solved by itself after the groups that it leads to (`solverGroupsWork`, Tarjan's way of finding them). One item: a sum. A few: elimination without a single subtraction (`solverFew`, after Grassmann, Taksar and Heyman), so costs of 10^12 lose nothing. More: passes, as before. Now the costs of all items take about as long as two looks at every step.
+- **Every round has the exact costs of every item.** Five to eleven rounds in place of sixty.
+- The rows of the plan are kept from round to round; most items keep their step.
+- **A fault found on the way:** two kinds of modifier in the way of the same wanted one, each by another of its groups, were taken for one when a plan was carried over. The larger search then began without a plan. On the mace goal it never found one that it could tell the cost of.
+- **A fault of the first draft, found by comparing answers:** the search with levels begins with the costs of the plan without them. Those are none of a plan in its own graph, and the first plan made from them can go round for ever between two items that both look cheap. With exact costs for every item both then cost Infinity, and neither saw a way out: on one staff of 445 crafts the omen's savings were lost. Now such items take a step towards an end first (`mend`).
+- Without words for every result, how often a craft passes through its items takes a third of the time.
+
+The Node wrapper gives the engine a global object of its own (`DONT_CONTEXTIFY`, Node 22.8 and later), as a page has one. In the kind of context that it used before, every use of a global name goes through a slow path: the same search took two to three times as long as on the page. **All times from Node in sections 1 to 12 are too high by that.**
+
+## 18. Measured: before and after
+
+The 217 crafts of `tests/bench/crafts.json`: the heavy ones of the review (a crossbow of six wanted modifiers, four bows with the omen, another crossbow), a two-hand mace after a desecrated modifier, and 210 general ones, each with its prices. Every craft in a process of its own, in processor time. Now is `ed269b0`, on the same data. Before is the page as it was at `50b5934`, at six seconds and with "Search longer"; its times are on the global object that a page has (17), so they can be compared. Two crafts at a time on a Mac that was busy with other work: the times are rather too high.
+
+### 18.1 The table
+
+`node tests/bench/table.cjs` prints it from `tests/bench/results.json`; `run.cjs` measures, and `table.cjs <file>` holds new measurements against the best price that is known.
+
+| | proven the cheapest | time: half of them, nine of ten, the longest | memory of the process: nine of ten, the most | at the best price that is known | over 1% dearer | on average |
+|---|---|---|---|---|---|---|
+| before, 6 s | 144 of 217 | 0.6, 6.9, 15.7 s | 1,152, 2,256 MB | 191 | 12 | 1.031 times |
+| before, 60 s | 144 of 217 | 0.6, 17.6, 64.1 s | 1,659, 3,546 MB | 201 | 5 | 1.007 times |
+| **now, to its end** | 151 of 217 | 0.6, 8.7, 251.4 s | 631, 4,367 MB | 206 | 2 | 1.000 times |
+| now, limited to 6 s | 144 of 217 | 0.6, 5.8, 8.8 s | 441, 848 MB | 186 | 18 | 1.035 times |
+| now, limited to 60 s | 151 of 217 | 0.5, 8.6, 65.0 s | 717, 2,811 MB | 206 | 4 | 1.003 times |
+
+- All 217 were measured again on the last code, with beta 3's data, bones and vials in it, one craft at a time: 212 cost the same to the last digit, and the other 5 are on bases whose data beta 3 changed (three Grasping Mails, an amulet and a ring; their prices were the same before the bones and vials came in). 151 are proven. Half of them took 0.5 s, nine of ten under 6.5, 3 over a minute, the longest 150; the most memory was 4,087 MB.
+- **Every craft has a plan, and every search came to its end.** None needed more than 3 GB of room.
+- **151 plans are proven the cheapest.** (Where Forgemarks have a price that means among plans with two marks per item at most, and the page does not call them the cheapest, 14.8.) The 66 others: 52 use the omen, 14 could at most gain by it. The search was finished there too; what cannot be told is what a player gains who sees the very levels (15.4). At most to be saved, by the limit: under 1 per cent on 11 of them, under 20 on 31, over 50 on 16, 29 in the middle.
+- The heavy ones, price and time to the end:
+
+| | before, 6 s | before, 60 s | now | none below | items, with the levels for the omen | time | arrays |
+|---|---|---|---|---|---|---|---|
+| crossbow, six wanted modifiers | 300,555 | 30,243 | **30,304 ex** | 10,848 | 2,858,709 | 251 s | 2,243 MB |
+| two-hand mace, a desecrated one among them | 6,773 | 6,446 | **2,968 ex** | 2,612 | 3,520,741 | 105 s | 2,028 MB |
+| bow 8 | 20,106 | 10,990 | **6,749 ex** | 2,665 | 1,557,527 | 148 s | 1,638 MB |
+| bow 7 | 7,681 | 5,169 | **4,398 ex** | 2,879 | 785,431 | 63 s | 920 MB |
+| bow 4 | 1,544 | 892 | **839 ex** | 509 | 913,815 | 52 s | 917 MB |
+| bow 2 | 14,255 | 13,158 | **13,144 ex** | 4,762 | 928,049 | 36 s | 811 MB |
+| crossbow 9 | 4,292 | 4,286 | **4,286 ex** | 2,982 | 774,805 | 24 s | 578 MB |
+
+- **Where the time goes** (all 217 together): solving 44 per cent, listing the items for the omen 26 per cent, listing all others 15 per cent, checking the number on full items 8 per cent, the smallest search 4 per cent, the rest 2 per cent. On the crossbow of six it is three quarters solving.
+
+### 18.2 With less room
+
+The crafts that use the most, with less room than they want. (The page gives a search half of the free memory: 2 GB with 4 GB free.)
+
+| | with 3 GB | 2 GB | 1 GB | 0.5 GB |
+|---|---|---|---|---|
+| crossbow-huge-6 | 30,304 ex, 2,243 MB | 30,311 (the omen without runes) | 30,311 (the omen without runes) | 30,311 (no runes) |
+| mace | 2,968 ex, 2,028 MB | 2,968 (4 of 5 levels) | 3,034 (2 of 5 levels, the omen without Forgemarks) | 3,865 (no runes) |
+| bow-omen-8 | 6,749 ex, 1,638 MB | the same | 6,689 (2 of 4 levels) | 7,773 (1 of 4 levels, the omen without Forgemarks) |
+| bow-omen-7 | 4,398 ex, 920 MB | the same | the same | 5,036 (the omen without runes) |
+| bow-omen-4 | 839 ex, 917 MB | the same | the same | 892 (the omen without runes) |
+| bow-omen-2 | 13,144 ex, 811 MB | the same | the same | 13,138 (the omen without runes) |
+| crossbow-9 | 4,286 ex, 578 MB | the same | the same | 4,292 (2 of 3 levels) |
+| general-1033 | 335 ex, 565 MB | the same | the same | 335 (4 of 5 levels) |
+| general-1020 | 6,170 ex, 484 MB | the same | the same | the same |
+
+### 18.3 No craft is dearer than the best price that any version found, but for seven
+
+210 cost the same as the best or less. The seven:
+
+- **Two have the same plan and a truer number.** `general-1088` and `general-1155`: the plan's own calculation is what it was, 183.99 and 521.27 ex. The number is held against the rules on full items for longer now, and that says 2.4 and 1.4 per cent more.
+- **Five are up to 0.2 per cent dearer than an answer that told fewer levels apart**, `crossbow-huge-6` the most (30,303.76 against 30,243.14). With fewer levels the planner averages over more, and its number is off a little, either way. That is no cheaper plan. On `general-1076` both plans, played step by step on full items: 814.47 ± 0.65 with three levels, 814.49 ± 0.65 with two, where the numbers are 815.22 and 815.18. On the crossbow the finished plan comes to 30,556 ± 18 on full items and the one with four of five levels to 30,652 ± 18: the finished one is the cheaper of the two, and its number the truer one.
+
+### 18.4 Rust
+
+The question was whether crafts still end well above the best known price for lack of time or room. They don't: the search with everything finishes, so **the answers would be the same in Rust**. What it could give is time. Half of the crafts take half a second and nine of ten under 7 s; three take over a minute, the longest two and a half (four on a computer that is busy with other work). The two parts that take most of it, listing items and solving, can be shared out over cores. My advice: not now. The search has plain data on both ends, so the way stays open.
+
+### 18.5 With a limit of time
+
+Only a caller of the Node API sets one now. At six seconds the new search is dearer than the old page by over 1 per cent on nine crafts (eight by 2 to 14 per cent; `general-1169` costs ten times as much, because the omen's search does not get its turn) and cheaper on four (by 24 to 49), at 60 seconds dearer on two and cheaper on four. The shares of the time in `solverOmenWork` and `solverPlanWork` are still those of the slower search; they are on the safe side.
+
+### 18.6 Same answers
+
+The search as it was before the flat arrays (with sections 9 to 12 and 15) against the one at `ed269b0`, on random crafts with marks, runes, the Abyss, quality and the omen: 1,096 graphs of up to 3,000 items, 603 lower limits and 565 searches with levels. The same items, the same cost from every item, the same limit, the same number of items and cost with the levels. **None differs.** (Before section 17 the same on 1,337 others.)
+
+### 18.7 Tests
+
+| Test | |
+|---|---|
+| `tests/search-stop.test.cjs` | the same answer on a slow clock and on one that jumps; driven in slices; stopped at any time, before there is a plan, and while the plan is played out |
+| `tests/search-memory.test.cjs` | the flat arrays give back what was put in; every item is read from its key as it was; with less and less room a plan with less in it, or none, and never an error; what is given up is free again; where the omen's search has no room the smaller ones have their turn; a plan whose search was let go can still be asked about other prices, and says which tools it had no room for; a plan kept for single items gives the same answers and holds nothing large; what the page asks for |
+| `tests/side-limits.test.cjs` | rings of five and one, four and two, and the other way round: full on both sides and never over, every step by the rules, the cost on full items, notes of the levels |
+| *the costs of a plan group by group are those of all equations at once* | groups of one, a few, many and thousands, some hardly ever left, some never |
+| *a larger search begins with the plan of the smaller one* | fails without the fix of 17, on the first random craft already |
+| *the smallest search comes first, and no plan costs more than its plan* | whatever the time |
+| `tests/plan-ui.test.cjs`, `plan-view`, `browser-smoke` | the page: progress, Stop, one plan, the check behind it, what is said of a plan that is not proven |
+
+Not covered: a computer with 8 GB, and Windows. The app was tried on a Mac only: packaged before beta 3 came in, and started from its files after that (the memory it reports, the flag on the page's process, two crafts in the worker).
+
+### 18.8 For the page and for others
+
+- `solverSolve` does not read a replaced `acts` list any more: the steps are in `flat`. A test that wants fewer steps uses `onlySteps` of `tests/support/solver-kit.cjs`.
+- `readTwin` and the `twin` parts (9.9) are still there.
+- `solverSensitivity` and `solverCompare` list a craft again when its plan was kept without its search. `solverCompare` gives `expected: null` for a table that there is no room for.
+- `solverSmallest` counts one modifier as crafted however it came. A plan that is stopped early can come from it; it says so.
