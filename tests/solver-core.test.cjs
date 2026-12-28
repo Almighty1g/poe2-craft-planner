@@ -61,7 +61,7 @@ test('a budget of work: both end at the same place, in the middle of a round too
   for (let k = 0; k < 120; k++) {
     const G = madeUpGraph(E, R, {n: pick(R, [60, 400, 1500]), loops: pick(R, [0.05, 1]), leveled: k % 2 === 0, walk: k % 4 === 0 ? 0.97 : 0}), {got} = solved(JS.rounds, G, () => ({})); if (!got.certain) continue;
     for (const part of [0, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99, 1]) {
-      const counts = [], {a, why} = both(G, () => { const work = {done: 7, most: 7 + Math.floor(got.work * part)}; counts.push(work); return {work}; }); assert.equal(why, null, `graph ${k}, ${part}`); assert.equal(counts[0].done, counts[1].done);
+      const counts = [], {a, why} = both(G, () => { const work = {done: 7, most: 7 + (part === 1 ? got.work : Math.floor(got.work * part))}; counts.push(work); return {work}; }); assert.equal(why, null, `graph ${k}, ${part}`); assert.equal(counts[0].done, counts[1].done);
       if (part === 1){ assert.deepEqual([a.got.spent, a.got.work, counts[0].done], [undefined, got.work, 7 + got.work]); assert.ok(same(a.got.V, got.V)); whole++; } else if (a.thrown) none++; else if (a.got.spent) { held++; assert.ok(!a.got.converged && a.got.expected >= got.expected * (1 - 1e-9)); }
     }
   }

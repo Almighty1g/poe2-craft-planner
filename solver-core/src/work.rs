@@ -16,9 +16,9 @@ pub trait Host {
 }
 
 /// SOLVER_LOOK and SOLVER_WEIGHTS.
-const LOOK: f64 = 1e8;
-pub const MERGE: f64 = 4.0;
-pub const FULL: f64 = 1.0;
+const LOOK: f64 = 5e7;
+pub const MERGE: f64 = 0.5;
+pub const FULL: f64 = 0.125;
 pub const EXACT: f64 = 6.0;
 
 /// What the work and its driver tell each other.

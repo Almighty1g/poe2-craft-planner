@@ -1879,10 +1879,10 @@ function solverUnrevealed(G){ if(!G.base) return i=>{ const s=G.stateAt(i); retu
 // The same work outside of JavaScript (solver-core.js, where it could be loaded), with the same results to the last bit: {rounds, safe}, which stand in for solverRoundsWork and solverSafeWork.
 // The JavaScript here is the reference, and what is used where there is no core.
 let solverCore=null;
-// How much work the solving is, as a number that is the same on every computer (and in the core): about one for every result that is looked at, SOLVER_WEIGHTS for what takes longer. opts.work: {done, most}, a count that
+// How much work the solving is, as a number that is the same on every computer (and in the core): about one for every result that is looked at, SOLVER_WEIGHTS for what takes longer or less long (measured roughly; parts of 2, so that the sums are exact). opts.work: {done, most}, a count that
 // several solvings can share. Where done gets above most the solving ends at once, in the middle of a round too: SOLVER_SPENT. As when it is stopped, the plan in hand is the answer then (spent), and
 // where there is none yet, SOLVER_SPENT is thrown on. solverSpend: a function that adds to the count, and says when it is time for a look at who drives the search.
-const SOLVER_SPENT=Symbol("spent"), SOLVER_LOOK=1e8, SOLVER_WEIGHTS={merge:4,full:1,exact:6};
+const SOLVER_SPENT=Symbol("spent"), SOLVER_LOOK=5e7, SOLVER_WEIGHTS={merge:0.5,full:0.125,exact:6};
 // (most: can be set higher on the function, for what has to be done all the same.)
 function solverSpend(work){ let since=0; const spend=n=>{ work.done+=n; if(work.done>spend.most) throw SOLVER_SPENT; since+=n; if(since<SOLVER_LOOK) return false; since=0; return true; }; spend.most=work.most; return spend; }
 const solverUncounted=()=>false;
