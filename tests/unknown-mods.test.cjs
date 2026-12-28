@@ -17,9 +17,9 @@ const named = (E, name) => Object.values(E.BASES).find(b => b.name === name), mo
 const item = (rarity, mods, more) => Object.assign({rarity, mods, corrupted: false, sanctified: false, mirrored: false}, more || {});
 const plain = x => JSON.parse(JSON.stringify(x));
 const RARITY = '#% increased Rarity of Items found', MANA = '+# to maximum Mana', MANA_PCT = '#% increased maximum Mana', COOLDOWN = '#% increased Cooldown Recovery Rate', FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance', LIFE = '+# to maximum Life';
-const STORMS = 'Enemies in your Storms have -23(-25--15)% to all Elemental Resistances', WHITTLE = 'Omen of Whittling';
+const STORMS = 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances', WHITTLE = 'Omen of Whittling';
 
-// The owner's ring (tests/support/item-text.cjs, REAL.ring), as the planner holds it: five modifiers that it knows and one that it
+// A ring like the owner's (tests/support/item-text.cjs, REAL.strange: its Bloodforged suffix swapped for a line that no list has), as the planner holds it: five modifiers that it knows and one that it
 // does not, a fractured suffix. All six places are taken.
 function theRing(E, {change = false, others = [{type: 'suffix', fractured: true, name: STORMS}], ...opts} = {}) {
   const ring = named(E, 'Ring'), F = (m, ti, more) => Object.assign(E.flatten(m, ti), more || {});
@@ -73,7 +73,7 @@ test('Omen of Whittling: refused while a modifier that can go has no known level
 test('engine and checker say the same of every step on random items with modifiers that nobody could name', () => {
   const E = engine(), R = prng(SHIFT + 41), seen = {}; let compared = 0, items = 0;
   for (let n = 0; n < 160; n++) {
-    const base = named(E, pick(R, ['Ring', 'Amulet', 'Gloves (STR)', 'Wand', 'Body Armour (DEX)'])), pool = base.mods.filter(m => !m.des && !m.essOnly), room = {prefix: 3, suffix: 3}, groups = new Set(), mods = [], others = [];
+    const base = named(E, pick(R, ['Ring', 'Amulet', 'Gloves (STR)', 'Wand', 'Body Armour (DEX)'])), pool = base.mods.filter(m => !m.des && !m.essOnly && !m.blood), room = {prefix: 3, suffix: 3}, groups = new Set(), mods = [], others = [];
     for (let k = 0, want = 1 + Math.floor(R() * 2); k < want; k++) { const side = pick(R, ['prefix', 'suffix']); if (room[side] <= 0) continue; room[side]--; const kind = R();
       others.push({type: side, fractured: kind < 0.35, crafted: kind >= 0.35 && kind < 0.5 && !others.some(o => o.crafted), des: kind >= 0.5 && kind < 0.6 && !others.some(o => o.des), name: 'a line ' + k}); }
     for (let k = 0, want = Math.floor(R() * 5); k < 40 && mods.length < want; k++) { const m = pick(R, pool); if (room[m.type] <= 0 || m.groups.some(g => groups.has(g))) continue; m.groups.forEach(g => groups.add(g)); room[m.type]--; mods.push(E.flatten(m, Math.floor(R() * m.tiers.length))); }
@@ -145,7 +145,7 @@ test('the owner\'s ring with one suffix to change: a plan around the fractured s
   const walk = foreseen(assert, E, C, plan, {steps: 120, seed: 3 + SHIFT, what: 'the ring'}); assert.ok(walk.items > 20, JSON.stringify(walk));
   const sim = E.solverSimulate(C, plan.solution, 1500, 7 + SHIFT, GUARD); assert.equal(sim.completed, sim.trials, JSON.stringify(sim.reasons)); assert.ok(agreesWithPlan(E, plan, sim).ok, `solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
   // The plan says what it rests on: the mod is out of the odds, and it could be in a wanted one's way without the planner knowing.
-  const note = plan.caveats.find(c => /^Unknown mod:/.test(c)); assert.match(note, /^Unknown mod: your item has a mod that the planner does not know: “Enemies in your Storms have -23% to all Elemental Resistances”\. It keeps its place on the item, and being fractured never leaves\. The plan takes it to be in no other mod's way and leaves it out of the odds, which can only make a mod you want a little likelier than said\. But if it is of the same kind as a mod you want, the game never adds that mod while it is on the item: if a mod you want does not come after many more tries than the plan counts, that is the likely reason, and no more tries will help\.$/);
+  const note = plan.caveats.find(c => /^Unknown mod:/.test(c)); assert.match(note, /^Unknown mod: your item has a mod that the planner does not know: “Enemies in your Mists have -23% to all Umbral Resistances”\. It keeps its place on the item, and being fractured never leaves\. The plan takes it to be in no other mod's way and leaves it out of the odds, which can only make a mod you want a little likelier than said\. But if it is of the same kind as a mod you want, the game never adds that mod while it is on the item: if a mod you want does not come after many more tries than the plan counts, that is the likely reason, and no more tries will help\.$/);
   // Every finished ring still has the suffix that the planner does not know, and both fractured modifiers.
   const policy = E.solverPolicy(C, plan.solution), rng = E.mulberry(11);
   for (let i = 0; i < 40; i++) { const done = E.simTrial(C, policy, rng, {maxActions: 100000}); assert.equal(done.status, 'completed'); assert.equal(done.terminalState.mods.filter(m => m.unknown && m.fractured).length, 1); assert.equal(done.terminalState.mods.filter(m => m.fractured).length, 2); }
@@ -182,17 +182,17 @@ const words = (V, r, about) => V.askHTML(r, about, true).replace(/<[^>]*>/g, ' '
 
 test('paste the owner\'s ring into the plan that was made from it: the step for that very ring, with the unknown suffix named as what it is; and along the whole plan', async () => {
   const E = pageEngine(), V = E.context.V, {C} = theRing(E, {change: true, leftovers: true, startPrice: 5000}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason);
-  const p = asker(E, C, plan), read = await p.paste(REAL.ring); assert.equal(read.problem, undefined, read.problem); assert.equal(read.question, undefined, 'nothing is asked');
+  const p = asker(E, C, plan), read = await p.paste(REAL.strange); assert.equal(read.problem, undefined, read.problem); assert.equal(read.question, undefined, 'nothing is asked');
   assert.equal(read.answer.step, plan.steps[0].step); assert.equal(read.answer.id, plan.steps[0].id); const said = words(V, read, p.about);
   assert.match(said, /^Use Greater Chaos Orb with Omen of Whittling/); assert.match(said, /The omen makes the orb take the mod with the lowest level\. On your item that is “18% increased Rarity of Items found” \(level 40\)\./);
-  assert.match(said, /Read from your item: Rare item\. Yours: .*Also on it: .*Enemies in your Storms have -23% to all Elemental Resistances \(suffix, fractured, not known to the planner\)/);
+  assert.match(said, /Read from your item: Rare item\. Yours: .*Also on it: .*Enemies in your Mists have -23% to all Umbral Resistances \(suffix, fractured, not known to the planner\)/);
   // The plan's own card for the starting item counts it among the others, as a fractured suffix.
   assert.match(V.planViewHTML({plan, sim: null, check: null}, {startPrice: 5000, finish: true}).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '), /Also on it: #% increased Rarity of Items found \(marked to remove\) and 1 other suffix \(fractured/);
   // Played along: every ring that the plan comes to is written as the game writes it, pasted, and gets the plan's own step.
   const seen = await pasteAlong(E, C, plan, {seed: SHIFT + 5, moves: 300, what: 'the owner\'s ring'}); assert.ok(seen.items > 30 && seen.completed > 0 && seen.omen > 0, JSON.stringify(seen));
   // The ring as it is when everything on it is wanted: finished.
   const kept = theRing(E, {leftovers: true}).C, done = V.planForPage(kept, {maxMs: 0, simMs: 0, trials: 0}).plan;
-  if (done.ok) { const r = await asker(E, kept, done).paste(REAL.ring); assert.equal(r.answer.done, true); }
+  if (done.ok) { const r = await asker(E, kept, done).paste(REAL.strange); assert.equal(r.answer.done, true); }
   // Without a price for another such ring no plan is sure to finish: the page says which price is missing, and where to type it.
   const stuck = V.planForPage(theRing(E, {change: true, leftovers: true}).C, {maxMs: 0, simMs: 0, trials: 0}); assert.deepEqual([stuck.plan.ok, stuck.plan.reason, stuck.plan.detail], [false, 'no-certain-plan', 'needs_a_start_price']);
   const none = V.planNoneHTML(stuck); assert.equal((none.match(/<div/g) || []).length, (none.match(/<\/div>/g) || []).length); assert.doesNotMatch(none, /undefined|NaN|\[object/);

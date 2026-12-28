@@ -255,17 +255,17 @@ test('an item with an unrevealed desecrated mod or a Forgemark on it is not plan
   }
 });
 
-test('the owner\'s ring, pasted as it is: no question, all six places taken, both fractured mods and the quality shown, and the suffix that the planner does not know stays', () => {
-  const h = loadUI(); h.paste(REAL.ring, 'Ring', 'custom');
+test('a ring like the owner\'s with a suffix that the planner does not know, pasted as it is: no question, all six places taken, both fractured mods and the quality shown, and that suffix stays', () => {
+  const h = loadUI(); h.paste(REAL.strange, 'Ring', 'custom');
   // It was pasted on the Custom tab. An item that is already made is one to finish, so the Finish tab is open now, and the box says so.
   assert.equal(h.context.mode, 'finish'); const review = () => h.element('#importreview').innerHTML, st = h.UI.state();
   assert.match(review(), /Your item is already made, so this is now <b>Finish My Item<\/b>: the mods on it are set to “keep”\. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead<\/button>/);
   assert.equal(st.importIssues.length, 0, 'nothing is asked'); assert.match(h.element('#pastemsg').textContent, /^Matched 5 modifier\(s\) as existing keepers, and 1 that the planner doesn't know stays on the item\. Review the item/);
-  assert.deepEqual(JSON.parse(JSON.stringify(st.importOthers)), [{line: 'Enemies in your Storms have -23(-25--15)% to all Elemental Resistances', type: 'suffix', fractured: true, crafted: false, des: false}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(st.importOthers)), [{line: 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances', type: 'suffix', fractured: true, crafted: false, des: false}]);
   // Every mod as it was read: its side and tier, Fractured, Crafted, Desecrated, and what the quality acts on.
   for (const line of [/✓ 18% increased Rarity of Items found <span class="legend">\(prefix · T1 · Fractured\)<\/span><\/li>/, /✓ \+107 to maximum Mana <span class="legend">\(prefix · T4 · 20% larger by the item&#39;s quality\)<\/span>/, /✓ 6% increased maximum Mana <span class="legend">\(prefix · T1 · Crafted · 20% larger by the item&#39;s quality\)<\/span>/,
-    /• Enemies in your Storms have -23% to all Elemental Resistances <span class="legend">\(suffix · T1 · Fractured\)<\/span> — the planner doesn't know this mod\. It stays on your item as it is\.<\/li>/, /✓ 18% increased Rarity of Items found <span class="legend">\(suffix · T1\)<\/span>/, /✓ 12% increased Cooldown Recovery Rate <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/,
-    /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/, /<p><b>This mod is fractured, so it stays:<\/b> Enemies in your Storms have -23% to all Elemental Resistances\. The plan goes around it\.<\/p>/]) assert.match(review(), line);
+    /• Enemies in your Mists have -23% to all Umbral Resistances <span class="legend">\(suffix · T1 · Fractured\)<\/span> — the planner doesn't know this mod\. It stays on your item as it is\.<\/li>/, /✓ 18% increased Rarity of Items found <span class="legend">\(suffix · T1\)<\/span>/, /✓ 12% increased Cooldown Recovery Rate <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/,
+    /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/, /<p><b>This mod is fractured, so it stays:<\/b> Enemies in your Mists have -23% to all Umbral Resistances\. The plan goes around it\.<\/p>/]) assert.match(review(), line);
   assert.doesNotMatch(review(), /importresolve|need a decision|can be more than one thing/);
   assert.deepEqual(['5058', '5043', '5699', '5057', '5850'].map(id => [h.row(id).role.value, h.row(id).tier.value, h.row(id).fractured.checked, h.row(id).crafted.checked]), [['keep', '0', true, false], ['keep', '3', false, false], ['keep', '0', false, true], ['keep', '0', false, false], ['keep', '0', false, false]]);
   // Everything is kept and nothing is asked for: that is said, not "tag the mods".
@@ -274,15 +274,15 @@ test('the owner\'s ring, pasted as it is: no question, all six places taken, bot
   h.tag('5057', 'junk'); h.tag('5037', 'add', 3); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1);
   const C = h.calls[0], sides = side => C.start.mods.filter(m => m.type === side).length; assert.deepEqual([sides('prefix'), sides('suffix')], [3, 3]);
   assert.deepEqual(JSON.parse(JSON.stringify(C.start.mods.filter(m => m.fractured).map(m => [m.id, m.type, !!m.unknown]))), [['5058', 'prefix', false], ['unknown:0', 'suffix', true]]);
-  assert.equal(C.start.mods.find(m => m.unknown).name, 'Enemies in your Storms have -23(-25--15)% to all Elemental Resistances'); assert.deepEqual(JSON.parse(JSON.stringify([C.plan.junk.map(m => m.id), C.plan.targets.map(m => m.id)])), [['5057'], ['5037']]);
+  assert.equal(C.start.mods.find(m => m.unknown).name, 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances'); assert.deepEqual(JSON.parse(JSON.stringify([C.plan.junk.map(m => m.id), C.plan.targets.map(m => m.id)])), [['5057'], ['5037']]);
   // "Extra mods may stay" was not ticked. The fractured suffix that the planner does not know can never leave, so the plan allows for it.
   assert.equal(h.element('#leftovers').checked, undefined); assert.equal(C.leftovers, true);
   // Saved and loaded again, the item is whole.
   h.shareReload(); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].start.mods.length, 6); assert.equal(h.calls[1].start.mods.filter(m => m.unknown && m.fractured).length, 1);
-  assert.match(review(), /• Enemies in your Storms have -23% to all Elemental Resistances/); assert.match(review(), /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/);
+  assert.match(review(), /• Enemies in your Mists have -23% to all Umbral Resistances/); assert.match(review(), /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/);
   // The other way: the same text as a wish list for a new item. The planner can't ask for a mod it does not know, and says so.
-  const w = loadUI(); w.context.mode = 'custom'; vm.runInContext('importAsWish=true', w.context); w.paste(REAL.ring, 'Ring');
-  assert.equal(w.context.mode, 'custom'); assert.equal(w.row('5043').pick.checked, true); assert.match(w.element('#importreview').innerHTML, /• Enemies in your Storms have -23% to all Elemental Resistances/);
+  const w = loadUI(); w.context.mode = 'custom'; vm.runInContext('importAsWish=true', w.context); w.paste(REAL.strange, 'Ring');
+  assert.equal(w.context.mode, 'custom'); assert.equal(w.row('5043').pick.checked, true); assert.match(w.element('#importreview').innerHTML, /• Enemies in your Mists have -23% to all Umbral Resistances/);
 });
 
 for (const status of ['Corrupted', 'Sanctified', 'Mirrored']) {
@@ -366,7 +366,7 @@ test('a fourth suffix goes through where a rune fits, and the options say what t
   h.price({"Serle's Triumph": 170, "Artificer's Orb": 1});
   h.generate(); assert.equal(last().extraSuffix, true); h.element('#anyrune').checked = true; h.generate(); assert.equal(last().runes, true);
   h.element('#anyrune').checked = false; pick(h, GLOVES, four.slice(0, 3)); h.generate(); assert.deepEqual([last().extraSuffix, last().runes], [false, null]);
-  const fifth = engine.BASES[GLOVES].mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly && !four.includes(m.name)).name, before = h.calls.length;
+  const fifth = engine.BASES[GLOVES].mods.find(m => m.type === 'suffix' && !m.des && !m.essOnly && !m.blood && !four.includes(m.name)).name, before = h.calls.length;
   pick(h, GLOVES, [...four, fifth]); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 4 suffixes, and the 4th needs Serle's Triumph/);
   // A ring takes no rune, and is not told of one either.
   pick(h, '1', ['+#% to Fire Resistance', '+#% to Cold Resistance', '+#% to Lightning Resistance', '+#% to Chaos Resistance']); h.generate(); assert.equal(h.calls.length, before); assert.match(h.element('#warn').textContent, /at most 3 suffixes\. Or keep/);
@@ -395,7 +395,7 @@ test('planning from a pasted item: the Finish tab holds it, with the goal of the
   assert.match(h.element('#importreview').innerHTML, /This is the item you pasted, with the goal of your last plan\. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate\. \(One set to “remove” has to go, even though extra mods may stay\. That can cost more\.\)</); assert.equal(h.calls.length, 0, 'the plan is only made when the player asks for it');
   h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1); assert.deepEqual([...h.calls[0].start.mods].map(m => m.id).sort(), [life, cold, dex, mana].sort());
   // Another base: what cannot be on it is said.
-  const amulet = '2', g = loadUI(), own = byName(amulet, '+# to maximum Life'), only = engine.BASES[RING].mods.find(m => !m.des && !m.essOnly && !engine.BASES[amulet].mods.some(x => x.id === m.id)); assert.ok(only);
+  const amulet = '2', g = loadUI(), own = byName(amulet, '+# to maximum Life'), only = engine.BASES[RING].mods.find(m => !m.des && !m.essOnly && !m.blood && !engine.BASES[amulet].mods.some(x => x.id === m.id)); assert.ok(only);
   g.UI.planned({version: 2, base: RING, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 2}, {id: only.id, ti: 0}]}); g.UI.askFinish(item(amulet, 82, [own, 2])); assert.equal(g.element('#base').value, amulet); assert.equal(g.row(own).role.value, 'keep'); assert.match(g.element('#importreview').innerHTML, /then press Generate\. \(1 of your mods can't be on this base\.\)</);
   // A wand of an unknown name can be of six kinds: the one that is filled in is not made out to be right.
   const w = loadUI(), WAND = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Fire Wand'); w.UI.planned({version: 2, base: WAND, mode: 'custom', ilvl: 82, picks: []}); w.UI.askFinish(item(WAND, 82, [byName(WAND, '+# to maximum Mana'), 2]).replace('Volatile Wand', 'Unheard-of Wand')); assert.match(w.element('#importreview').innerHTML, /<b>Check the base above:<\/b> the planner doesn't know the name of yours\./);
@@ -414,7 +414,7 @@ test('saved crafts keep the new settings, and older ones load: a rune is used wh
 });
 
 test('Perfect Essence of Sorcery is a prefix on wands and staves: crafts saved when it stood with the suffixes load there, and so does a pasted item', () => {
-  const WAND = '18', sorcery = '5707', plain = '7094', at = (type, n) => engine.BASES[WAND].mods.filter(m => m.type === type && !m.des && !m.essOnly && !m.groups.some(g => engine.BASES[WAND].mods.find(x => x.id === sorcery).groups.includes(g))).slice(0, n).map(m => m.id);
+  const WAND = '18', sorcery = '5707', plain = '7094', at = (type, n) => engine.BASES[WAND].mods.filter(m => m.type === type && !m.des && !m.essOnly && !m.blood && !m.groups.some(g => engine.BASES[WAND].mods.find(x => x.id === sorcery).groups.includes(g))).slice(0, n).map(m => m.id);
   assert.deepEqual([sorcery, plain].map(id => engine.BASES[WAND].mods.find(m => m.id === id).type), ['prefix', 'prefix']);
   // A saved craft names the mod by its id, not by its side.
   const h = loadUI(), saved = (mode, ids, more = {}) => ({version: 2, base: WAND, mode, ilvl: 82, rarity: 'rare', picks: ids.map(id => ({id, ti: 0, ...more}))});

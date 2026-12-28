@@ -31,7 +31,7 @@ const craft = (E, base, {keep = [], remove = [], want = [], level = 82, rarity =
 // The answer for a craft with no limit of time, so that a test says the same on every computer.
 const answer = (E, C, trials = 40) => E.context.V.planForPage(C, {maxMs: 0, simMs: 0, trials});
 // n modifiers per side that share no group with each other or with those in taken.
-const apart = (base, side, n, taken) => base.mods.filter(m => !m.des && !m.essOnly && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n);
+const apart = (base, side, n, taken) => base.mods.filter(m => !m.des && !m.essOnly && !m.blood && m.type === side && !m.groups.some(g => taken.has(g)) && (m.groups.forEach(g => taken.add(g)), true)).slice(0, n);
 const lowest = (E, m, more) => Object.assign(E.flatten(m, m.tiers.length - 1), more || {});
 
 // One craft per kind of step: () => {E, C, basePrice, startPrice, finish}.

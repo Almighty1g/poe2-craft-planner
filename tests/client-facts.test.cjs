@@ -18,7 +18,7 @@ test('the facts file says where it came from: generator, patch and tables', () =
   assert.match(text, /Do not edit by hand/);
   assert.equal(F.patch, '1.0.1.2.2');      // (the client after patch 1.0.1; the facts of 1.0.0.5.3 are all in it, and two essences more)
   assert.ok(text.includes('Patch ' + F.patch + '.'), 'the header names the same patch as the data');
-  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily', 'Essences', 'EssenceMods', 'EssenceTargetItemCategories', 'Stats']));
+  assert.deepEqual(sorted(F.tables), sorted(['CurrencyExchange', 'BaseItemTypes', 'ItemClasses', 'TieredCurrency', 'AbyssBenchTicketTypes', 'LiquidEmotionOutcomes', 'Mods', 'ModFamily', 'Essences', 'EssenceMods', 'EssenceTargetItemCategories', 'Stats', 'Tags', 'ConquerorsCurrencyTypes']));
   assert.ok(fs.existsSync(path.join(repo, 'build_client_facts.py')), 'the generator is in the repository');
 });
 
@@ -150,7 +150,7 @@ test('and base by base: what an essence or alloy gives a class of items it gives
   // An essence with one modifier for the class gives it on every base, whether that modifier rolls there or not. One with several gives
   // the one that the base can have: Essence of the Infinite gives a body armour of Strength its Strength, and a base with all three any of
   // them. (So an attribute that a base cannot roll is no gap.)
-  const missing = [], rolls = (base, side, level, families) => base.mods.some(m => !m.des && !m.essOnly && m.type === side && [...m.groups].sort().join(' + ') === families && m.tiers.some(t => t.ilvl === level));
+  const missing = [], rolls = (base, side, level, families) => base.mods.some(m => !m.des && !m.essOnly && !m.blood && m.type === side && [...m.groups].sort().join(' + ') === families && m.tiers.some(t => t.ilvl === level));
   let pairs = 0;
   for (const base of Object.values(E.BASES)) { if (base.jewel) continue;
     for (const [name, rows] of Object.entries(F.essences)) for (const [on, adds] of Object.entries(rows)) { if (!on.split(', ').some(c => clientClass(base.name).includes(c))) continue;
@@ -178,7 +178,7 @@ test('and base by base: what an essence or alloy gives a class of items it gives
 
 test('build_data.py holds those modifiers against the client facts itself, so a refresh keeps them right', {skip: spawnSync('python3', ['--version']).status !== 0 && 'no Python here'}, () => {
   // (The script's own functions on a text given to it; nothing is written.)
-  const code = 'import sys, build_data as B\nsys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")\ntext = sys.stdin.read()\nprint("=====" + B.render(B.add_essences(B.fix_essences(B.add_emotions(B.bases_of(text)))), text.split("downloaded on ")[1][:10]), end="")';
+  const code = 'import sys, build_data as B\nsys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")\ntext = sys.stdin.read()\nprint("=====" + B.render(B.add_bloodforged(B.add_essences(B.fix_essences(B.add_emotions(B.bases_of(text))))), text.split("downloaded on ")[1][:10]), end="")';
   const data = fs.readFileSync(path.join(repo, 'renderer/data.js'), 'utf8'), again = text => { const r = spawnSync('python3', ['-B', '-c', code], {cwd: repo, encoding: 'utf8', input: text, maxBuffer: 1 << 26}); assert.equal(r.status, 0, r.stderr); const [out, made] = r.stdout.split('====='); return {out, text: made}; };
   assert.ok(again(data).text === data, 'the data in the repository is what the script makes of it');
   // What Craft of Exile's file has wrong, put back as it is there.

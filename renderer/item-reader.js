@@ -35,7 +35,9 @@ function readItem(text){
     if(flags.rune) runes.push(...Object.keys(RUNE_LINES).filter(r=>RUNE_LINES[r].test(bare)));
     // (The base's own line that it holds another number of modifiers: "+2 Prefix Modifiers allowed". A rune's line of that kind is not the base's.)
     const more=!flags.rune && (flags.implicit || open&&open.implicit)?/^([+-]\d+) (Prefix|Suffix) Modifiers? allowed$/i.exec(bare):null; if(more) allowed[more[2].toLowerCase()]=(allowed[more[2].toLowerCase()]||0)+parseInt(more[1],10);
-    if(open&&open.skip || /^\(.*\)$/.test(bare) || READ_META.test(bare) || flags.implicit||flags.rune||flags.enchant) continue;
+    // (A skill that the item itself grants is a line of its head. One under a modifier's line in braces is that modifier: some Bloodforged
+    // ones grant a skill.)
+    if(open&&open.skip || /^\(.*\)$/.test(bare) || READ_META.test(bare) && !(open && !open.skip && !open.lines.length && /^Grants Skill:/.test(bare)) || flags.implicit||flags.rune||flags.enchant) continue;
     const hidden=(/^Desecrated (Prefix|Suffix)$/i.exec(bare)||[])[1], mark=READ_GRADE.exec(bare), odd=hidden?{unrevealed:true,desecrated:true}:mark?{mark:(mark[1]||"plain").trim().toLowerCase()}:null;
     // (These two may come without a line in braces of their own.)
     if(open && !(odd && open.lines.length)){ open.lines.push(bare); if(odd) Object.assign(open,odd); }
@@ -60,8 +62,11 @@ const READ_SAME=[[/\ban additional attack\b(?!s)/,"1 additional attacks"],[/spir
 // A text without its numbers, and the numbers: {v} the roll, {lo, hi} its range, given when the text itself has the range.
 function readWords(s){
   let t=String(s).replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g,"$1").toLowerCase(); for(const [a,b] of READ_SAME) t=t.replace(a,b);
-  const nums=[]; t=t.replace(/(\d+(?:\.\d+)?)\(([-+]?\d+(?:\.\d+)?)[-–]([-+]?\d+(?:\.\d+)?)\)|\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)(?:\s*[–—]\s*(\d+(?:\.\d+)?))?/g,(all,v,lo,hi,a,b,n,m)=>{
-    nums.push(v!=null?{v:+v,lo:+lo,hi:+hi,given:true}:a!=null?{lo:+a,hi:+b}:m!=null?{lo:+n,hi:+m}:{v:+n,lo:+n,hi:+n}); return "#"; });
+  // (A range below zero: the game writes "-23(-25--15)%" and the list "-(15–25)%". The sign stays in the words, and the range is the
+  // sizes, smaller first. One that crosses zero keeps its signs: "12(-50-30)%" and "(-50–30)%".)
+  const below=(lo,hi)=>lo<0&&hi<=0?{lo:Math.min(-lo,-hi),hi:Math.max(-lo,-hi)}:{lo,hi};
+  const nums=[]; t=t.replace(/(\d+(?:\.\d+)?)\(([-+]?\d+(?:\.\d+)?)[-–]([-+]?\d+(?:\.\d+)?)\)|\(([-+]?\d+(?:\.\d+)?)[-–](\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)(?:\s*[–—]\s*(\d+(?:\.\d+)?))?/g,(all,v,lo,hi,a,b,n,m)=>{
+    nums.push(v!=null?{v:+v,...below(+lo,+hi),given:true}:a!=null?{lo:+a,hi:+b}:m!=null?{lo:+n,hi:+m}:{v:+n,lo:+n,hi:+n}); return "#"; });
   return {words:t.replace(/\+#/g,"#").replace(/,/g," ").replace(/\s+/g," ").trim(),nums};
 }
 const readKnown=new Map(), readVal=s=>{ let w=readKnown.get(s); if(!w) readKnown.set(s,w=readWords(s)); return w; };

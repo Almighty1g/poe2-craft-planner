@@ -10,7 +10,11 @@ const QUALITY = {life: 'Life', mana: 'Mana', defences: 'Defence', physical: 'Phy
 // the planner's list they are one text with a comma, so what can start a line is given here.
 function lines(val, R) {
   const parts = val.replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, '$1').replace(/Large(?=\d)/, 'Large, ').split(/, (?=\+?\(?\d|(?:Gain|Minions|Companions|You|Leech|Aura|Allies|Enemies) )/);
-  return parts.map(p => p.replace(/\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)/g, '$1–$2').replace(/(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)/g, (all, a, b) => { const digits = Math.max(...[a, b].map(x => (x.split('.')[1] || '').length)); return `${+(+a + R() * (b - a)).toFixed(digits)}(${a}-${b})`; }));
+  // (A range below zero, "-(15–25)%" in the list, is "-23(-25--15)%" in the game: Bloodvial of Rithva's modifier on the real ring below.
+  // One that crosses zero, "(-50–30)%", is written here with a roll that is not below zero; what the game writes for one that is, is not known.)
+  const roll = (a, b) => { const digits = Math.max(...[a, b].map(x => (String(x).split('.')[1] || '').length)); return +(+a + R() * (b - a)).toFixed(digits); };
+  return parts.map(p => p.replace(/-\((\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)\)/g, (all, a, b) => `-${roll(a, b)}(-${b}--${a})`).replace(/\((-\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)\)/g, (all, a, b) => `${roll(0, b)}(${a}-${b})`)
+    .replace(/\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)(?!--)/g, (all, a, b, at, whole) => /\d$/.test(whole.slice(0, at)) ? all : `${a}–${b}`).replace(/(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)/g, (all, a, b) => `${roll(a, b)}(${a}-${b})`));
 }
 function modText(base, m, R, quality) {
   const Side = cap(m.type), brace = (kind, name, rest = '') => `{ ${kind}${Side} Modifier "${name}"${rest} }`;
@@ -64,4 +68,8 @@ const REAL = {
   penumbra: 'Item Class: Rings\nRarity: Rare\nDragon Knuckle\nPenumbra Ring\n--------\nQuality (Attack Modifiers): +40% (augmented)\n--------\nRequires: Level 60\n--------\nItem Level: 79\n--------\n{ Implicit Modifier }\n+2 Prefix Modifiers allowed\n-2 Suffix Modifiers allowed\n--------\n{ Fractured Prefix Modifier "Electrocuting" (Tier: 1) — Damage, Elemental, Lightning, Attack — 40% Increased }\nAdds 4(1-4) to 68(60-71) Lightning damage to Attacks\n{ Fractured Crafted Prefix Modifier "Breachlord\'s" (Tier: 1) }\n+20% to Maximum Quality — Unscalable Value\n{ Prefix Modifier "Flaring" (Tier: 1) — Damage, Physical, Attack — 40% Increased }\nAdds 18(12-19) to 30(22-32) Physical Damage to Attacks\n{ Prefix Modifier "Entombing" (Tier: 1) — Damage, Elemental, Cold, Attack — 40% Increased }\nAdds 23(21-24) to 36(32-37) Cold damage to Attacks\n{ Desecrated Prefix Modifier "Cremating" (Tier: 1) — Damage, Elemental, Fire, Attack — 40% Increased }\nAdds 27(25-29) to 43(37-45) Fire damage to Attacks\n{ Suffix Modifier "of Archaeology" (Tier: 1) }\n17(15-18)% increased Rarity of Items found',
   solar: 'Item Class: Amulets\nRarity: Rare\nSoul Scarab\nSolar Amulet\n--------\nQuality (Attack Modifiers): +40% (augmented)\n--------\nRequires: Level 64\n--------\nItem Level: 81\n--------\n{ Enhancement }\nAllocates Defiance\n--------\n{ Implicit Modifier }\n+15(10-15) to Spirit\n--------\n{ Fractured Prefix Modifier "Countess\'" (Tier: 1) }\n+50(47-50) to Spirit\n{ Fractured Crafted Prefix Modifier "Breachlord\'s" (Tier: 1) }\n+20% to Maximum Quality — Unscalable Value\n{ Prefix Modifier "Unassailable" (Tier: 1) — Energy Shield }\n49(45-50)% increased maximum Energy Shield\n{ Suffix Modifier "of Battle" (Tier: 1) — Attack — 40% Increased }\n+3 to Level of all Melee Skills\n{ Suffix Modifier "of the Span" (Tier: 1) — Elemental, Fire, Cold, Lightning, Resistance }\n+17(17-18)% to all Elemental Resistances\n{ Desecrated Suffix Modifier "of Destruction" (Tier: 1) — Damage, Critical }\n39(35-39)% increased Critical Damage Bonus\n--------\nFractured Item',
 };
-module.exports = {itemText, modText, baseText, REAL};
+// The owner's ring with one line that is in no list, in the place of its Bloodforged suffix: for a modifier that the planner does not know.
+// (Until the planner knew the Bloodvials' modifiers, that suffix itself was such a line.)
+const STRANGE = 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances';
+REAL.strange = REAL.ring.replace('Enemies in your Storms have -23(-25--15)% to all Elemental Resistances', STRANGE); if (REAL.strange === REAL.ring) throw Error('the real ring has no such line');
+module.exports = {itemText, modText, baseText, REAL, STRANGE};

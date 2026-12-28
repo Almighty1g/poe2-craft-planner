@@ -13,7 +13,7 @@ const {foreseen} = require('./support/solver-kit.cjs');
 const checker = require('./checker/rules.cjs'), bridge = require('./checker/bridge.cjs');
 
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003, plain = x => JSON.parse(JSON.stringify(x));
-const named = (X, name) => Object.values(X.BASES).find(b => b.name === name), mod = (base, name, side) => base.mods.find(m => m.name === name && !m.des && !m.essOnly && (!side || m.type === side));
+const named = (X, name) => Object.values(X.BASES).find(b => b.name === name), mod = (base, name, side) => base.mods.find(m => m.name === name && !m.des && !m.essOnly && !m.blood && (!side || m.type === side));
 const LIFE = '+# to maximum Life', MANA = '+# to maximum Mana', RARITY = '#% increased Rarity of Items found', FIRE = '+#% to Fire Resistance', COLD = '+#% to Cold Resistance', CRIT = '#% increased Critical Damage Bonus', SPIRIT = '+# to Spirit';
 const BONE = 'Preserved Collarbone', ANCIENT = 'Ancient Collarbone', NECRO = 'Omen of Dextral Necromancy', LIGHT = 'Omen of Light';
 // Every tool dear, except those a test names: so that the plan is the one worked out by hand.
