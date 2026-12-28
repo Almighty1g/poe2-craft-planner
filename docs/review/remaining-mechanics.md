@@ -1403,27 +1403,11 @@ Asked: the smallest search first, so that a plan is always in hand; no early pla
 - Stop during the last checks can take a few seconds on the largest crafts.
 - **Where the search placed fewer Forgemarks than an item can carry no limit is stated** (`marksLimited`, 14.8). `least` is null then, with the omen or without. (Until 14.8 was done that was every search with Forgemarks as steps.)
 
-### 15.5 A better limit, tried and not built
+### 15.5 A better limit
 
-The search with levels once more, with one change: whatever a note does not say, the player may choose. Such a graph can be cheaper than any real craft and never dearer, so its cost would be a limit. Tried in a scratch copy:
+Tried in a scratch copy first, with levels where the player may choose whatever a note does not say. Built since: section 21.
 
-| | the plan | the limit now | the better one | at most to save |
-|---|---|---|---|---|
-| a ring with five prefixes and one suffix, all tier 1 | 730,360 | 324,156 | 652,808 | 11% in place of 56 |
-| an amulet, all six modifiers | 458,101 | 139,527 | 452,163 | 1.3% in place of 70 |
-| `general-1045` | 249.55 | 156.85 | 207.53 | 17% in place of 37 |
-| `general-1048` | 999.66 | 561.95 | 759.11 | 24% in place of 44 |
-| `general-1088` | 188.38 | 74.85 | 133.34 | 29% in place of 60 |
-| `general-1052` | 150.57 | 136.47 | 143.05 | 5% in place of 9 |
-
-It takes one to two times as long as the omen's search. The first draft gave far better numbers still and was wrong: it had the omen only where the plan has it. What it needs to be a limit:
-
-1. **The omen wherever the rules allow it**, also where it would take a wanted modifier, or one whose level nobody knows. What it can take there: every modifier that, by all the note says, can be the lowest.
-2. **Of modifiers with the same level any one goes, by chance.** That chance has to be in the graph, or the limit of every craft after tier 1 modifiers falls back to the old one. For that the notes need a line just above each wanted modifier's level, so that "the same level" is a class of its own.
-3. **Every level that can come**, and not only those that the plan's orbs give (`rolls: null`).
-4. **The same averages on both sides.** What an orb adds goes by averages, and the two searches do not use the same ones: the one with levels also goes by what the notes say of the other modifiers on the item. With those chances the limit lay above the price on 61 of 110 crafts that are proven, by up to 3.4%. With the chances of the search without levels (the table) it lay above none of 105. A plan that goes by levels has its number from the other averages, so it has to be worked out by these before the two are compared.
-
-Before anything shows it, it has to be shown to be one: by an argument for each stage of a step (what goes, what is left, what comes), on made-up rings whose items can all be listed with their levels and solved exactly, and on all crafts that are proven, where it may never be above the price. Where a wanted modifier may have several tiers ("T3 or better") it stays weak: the notes do not say which one is on the item.
+---
 
 ## 16. What a search keeps
 
@@ -1604,3 +1588,81 @@ Neither real ring can be planned as it is: their modifiers of minions come from 
 **Never a silent plan.** Text, a negative number, a decimal, 0: the page says what to type. A value on a row whose mod is kept or removed does not count and is not saved. Where no tier has the value by itself the older fixed recipes give nothing.
 
 **Checked** (`tests/input-state.test.cjs`, on the page's own code): "135 or more" Life on a ring costs what the best tier costs plus 20 catalysts at 0.05, to six decimal places, and played out 600 times; "160 or more" on a Breach Ring with the essence's modifier picked, nothing marked a must, costs what the second tier with the essence costs plus 60 catalysts, played out; on a found ring with the third tier, "96 or more" costs the 20 catalysts and nothing else (1 Exalted Orb); the limits by hand (144, 168, 174, 192, 198); at four item levels the limit named is accepted and one above is refused by the page and, asked directly, by the search (`impossible-goal`).
+
+---
+
+## 21. A lower limit that knows the levels
+
+Asked: "At most 56% could be saved" is true and says little. A tighter limit, only if it is proven. This section is the argument; 21.5 says how it was held against exact solutions.
+
+### 21.1 What is claimed
+
+*By the planner's averages, no way to do this craft with the steps that the planner knows costs less than L on average, not even for a player who sees every level on the item.*
+
+"The planner's averages" are two, and the limit rests on no other:
+
+1. **What an add gives.** The chance that a new modifier is a wanted one, one of a kind in a wanted one's way, or another one goes by how many others are on each side (`solverAdd`), not by which ones they are. The search without levels, its costs and the old limit go by the same.
+2. **What level a new modifier has.** By the weights of the tiers of its kind (`M.lv.draw`), whatever else is on the item.
+
+They are averages, not facts: a player who sees that a heavy group is on the item knows a little more than 1 says. Every "cheapest" of the planner has rested on average 1, and the page says so. Nothing else is averaged: not the levels of modifiers that are on the item, not which of several goes where the player picks it.
+
+Call an item with every level known a *full item*, and the craft on full items with the two averages the *open game*. A step of the open game costs its price and leads to full items by chances. The claim is about the cheapest play of the open game.
+
+### 21.2 The graph
+
+Its places are the items of the search, each with a note (section 6). A full item x belongs to one place, n(x). A note says something true of x and leaves things open: which level inside a class, for three and more modifiers how they lie in the parts, which of the wanted tiers it is. Wherever what happens next hangs on something open, the graph has a *choice*: a place that costs nothing, from which the player goes on in any one way out of a list.
+
+**What has to hold (H):** for every full item x and every step a on it there is the step a at n(x) whose ways include one that is an average of n(y) over the results y of a on x, with the true chances, but for further choices on the way that contain the true one.
+
+**Then L is a limit.** Let V(x) be the least cost of the open game from x, and W(n) that of the graph from n. Say that W(n(y)) <= V(y) holds for all items with no more than k steps to go, and x has k + 1. The best step a on x costs its price plus the average of V(y). By (H) the player of the graph can take a, and choose the true way at each choice; that costs the price plus the average of W(n(y)), which is no more. The graph's best is no more than that. So W(n(x)) <= V(x) for a craft cut off after any number of steps, and with that for every craft that ends (costs are not negative). No averaging over what is open comes in, only the least of several, and a least is never above any average of the same things.
+
+### 21.3 (H), stage by stage
+
+| Stage | What is open | What the graph has |
+|---|---|---|
+| A modifier goes, drawn by the game (Chaos, Annulment, an essence, the Fracturing Orb) | how the unwanted ones lie behind the note | one way for every manner in which they can lie; in each every modifier of the kind goes with the same chance; what is left is a choice of all notes that fit (`ways`) |
+| One goes that the player picks (a mark) | which one | a choice of every one of the kind |
+| The item's wanted modifiers change, and with them the parts that a note counts by | how the levels fall into the new parts | a choice of all notes that fit (`move`) |
+| A modifier comes | its level | an average by 2. The new note follows from the class for certain. Only average 1 and 2 are used here |
+| The omen: the lowest goes | which one is the lowest | a choice of every one that can be the lowest by all that is known (below) |
+| A fresh base, the starting item again | nothing | the note of that item |
+| Runes, bones, the reveal, quality, fractures | nothing of the levels | as in the search without levels |
+
+**The omen.** A wanted modifier has a level between the lowest and the highest that a tier good enough can have on this item, rolled or from an essence (`solverLimitLevels`). An unwanted one of the note's lowest class lies between two lines. One can be the lowest unless another one that can go is lower for certain. All that can are in the choice. The omen is allowed on every item where the rules allow it, not only where a plan would use it: the first draft did not, and gave wonderful numbers that were no limit.
+- *The same level.* Where the lowest ones have one and the same level for certain, the game takes any of them, each as likely, and the choice becomes that average. To see it the graph has a line right above each wanted modifier's highest level. This is an average by the rules, not a guess: it is only used where every one of them is known to have that level.
+- *A modifier whose level nobody notes* (crafted, desecrated ones that nobody asked for): always in the choice, and then no average is taken.
+- *A must that cannot come back.* That result may be missing from the choice. An item without it can only be given up, for a fresh base or another starting item, and the player could have done that before the step for less.
+
+**Which levels can lie behind a note.** All that any orb can give, not only those of the plan's own orbs, and the starting item's own. A chance of nothing means a level that no tier has.
+
+**Fewer lines** make a coarser note, and so more in the choices. The limit gets lower, never wrong. Nothing above uses which lines there are.
+
+### 21.4 Holes that were looked for
+
+- **Two rulers.** A plan with levels has its number from other averages: its notes say more of what a roll can give. Held against each other the limit lay above the price on 61 of 110 proven crafts. So for the share that can be saved the plan is followed on full items with just the averages of 21.1 (`solverSameWork`), and the higher of that cost and the one on the page counts. That cost is measured, not proven: it is taken three standard errors above what came out, with an error of at least one part in a thousand. L itself does not rest on it.
+- **The arithmetic.** The solving comes to an end within about one part in a billion. L does not rest on that either: with the final numbers W every step of the graph is looked at once more, and W(place) <= price + average has to hold everywhere. Any W with that property is a limit. What is left of a misfit is taken off L (`solverLimitWork`). A misfit over a millionth, or one at a step without a price: no limit.
+- **An item or an add that the search never listed.** Then a choice would lack a way. No limit is given.
+- **An essence that removes one modifier and adds a wanted one** changes the note twice in one step. The trial version took averages there. Found by reading, not by a test.
+- **A mark on the highest of several.** The trial version only had that one, because plans do it so. The player may pick any.
+- **Steps the planner does not know** are not in the claim: an essence for a modifier that nobody wants, a bone for one, a Bloodvial in a craft that is not after its modifiers, any step but marks and the Reforge on an item with marks. On small rings the essence never made a craft cheaper (21.5); the others were not tried.
+
+### 21.5 Forgemarks: in every reading of the Reforge
+
+The search puts no mark on a wanted modifier (14.8), and no source says whether the Reforge can bring back what was marked. The text is "transform each Forgemark into a new Fractured Modifier from the pool of Modifiers that could normally appear on the item". The readings:
+
+1. any modifier can come, the marked one too (what the rule functions do);
+2. not that modifier at that tier;
+3. not that modifier at any tier;
+4. none of its group.
+
+So the graph of the limit has two things more (`solverMarkable`, `solverReforges`):
+- a plain, Greater or Perfect mark on every wanted modifier that the rules allow it on;
+- at each mark that turns, a choice: the draw of reading 1, or the same draw with something left out and the rest scaled up. Left out can be any of the results that share a group with each other; with or without that, of the modifiers that are only counted, as much weight as their largest cluster has.
+
+**Reading 1**: the draw itself is in the choice. **Readings 3 and 4**: the marked modifier is of some group. Leaving out its results, alone or with the rest of the group, is in the choice; or it is one of those only counted, of a weight between nothing and that of the largest cluster. **Reading 2**: a part of one result is left out, a tier. The average is then (S - d v) / (T - d), with d the weight left out and v the cost after that result. For d from nothing to the whole result this only rises or only falls, so one of the two ends is no dearer, and both are in the choice. With several weights left out at once the same holds for one after another; the counted ones are one of them. So in each reading (H) holds in this weaker form: some way in the choice costs no more than the true one. That is all the argument needs. It holds as well if the reading differs from mark to mark. The readings leave out something of the mark's own; one in which a mark also keeps out what *other* marks replaced is not covered.
+
+**"Cheapest" for a craft with marks.** Where the plan uses no mark, its cost is the same in every reading. If it is no more than L, no craft is cheaper whatever the Reforge does, and the plan may be called the cheapest. A plan with a mark in it is not: in another reading it costs something else.
+
+No limit: Upgrading Forgemarks (item level 35 and below), a craft after a Bloodforged modifier with a price for its vial.
+
+**The tolerance** is one part in a million (`SOLVER_PROVEN`): a plan is the cheapest where it costs no more than L (1 + 0.000001). It covers what the solving leaves, nothing else.
