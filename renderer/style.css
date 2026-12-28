@@ -132,6 +132,10 @@ input.minval{width:5.5em} .valhint{color:var(--muted)}
 .pricebar label{flex:1 1 100%;font-size:14.5px}
 #baseprice{flex:1 1 90px;width:90px;min-width:0}
 #pricestatus,#basewarn{flex:1 1 100%;font-size:14px;color:var(--muted)}
+/* My prices lies over the page, so the plan it belongs to stays where it was. */
+#pricebook{position:fixed;z-index:50;top:0;right:0;bottom:0;width:min(470px,100vw);overflow:auto;background:var(--panel);border-left:2px solid var(--edge);box-shadow:-12px 0 36px rgba(0,0,0,.45);padding:16px 18px 30px}
+.bookhead{display:flex;justify-content:space-between;align-items:center;gap:12px} .bookhead h3{margin:0;font-size:20px}
+.pricegroup{margin:20px 0 4px;font-size:16px} .pricegroup.missing{color:var(--care)}
 .pricerow{display:grid;grid-template-columns:minmax(0,1fr) 92px 104px auto;gap:2px 8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .pricerow .pn{grid-column:1} .pricerow .pl{grid-column:1;grid-row:2;color:var(--muted);font-size:14px}
 .pricerow input,.pricerow select,.pricerow button{grid-row:1/3;width:100%;min-width:0}

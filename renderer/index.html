@@ -107,8 +107,8 @@
 
   <div class="panel" id="out" style="display:none"></div>
 
-  <div class="panel" id="pricebook" style="display:none">
-    <h3>My prices</h3>
+  <div id="pricebook" role="dialog" aria-label="My prices" style="display:none">
+    <div class="bookhead"><h3>My prices</h3><button type="button" class="btn sm ghost" id="closeprices">Close</button></div>
     <p class="legend">Type what an item costs you in this league. Your price is used instead of the live one until you clear it.</p>
     <p id="pricewarn" class="legend" role="status"></p>
     <input id="pricesearch" class="search" aria-label="Find an item to price" placeholder="find an orb, omen, essence, bone, rune…" autocomplete="off">
@@ -1287,9 +1287,11 @@ function renderPriceRows(){
   const inPlan=new Set([...Object.keys(craftTally).map(k=>keyName(k).name),...(plan.tools||[])]);
   const show=(terms.length?priceNames.filter(n=>terms.every(t=>n.toLowerCase().includes(t)))
     :[...new Set([...skipped,...Object.keys(mine),...priceNames.filter(n=>inPlan.has(n)),...["Divine Orb","Chaos Orb","Orb of Annulment"]])]).slice(0,60);
+  // (Without a search in groups, each under its own heading: the missing ones first.)
+  const kind=n=>terms.length?"":skipped.includes(n)?"No price, so the plan had to skip them":mine[n]?"Your prices":inPlan.has(n)?"In this plan":"Often used"; let last="";
   $("#pricerows").innerHTML=show.map(n=>{
-    const m=mine[n], u=m?m.unit:"exalted";
-    return `<div class="pricerow" data-name="${escapeHTML(n)}"><span class="pn">${escapeHTML(n)}</span>
+    const m=mine[n], u=m?m.unit:"exalted", k=kind(n), head=k!==last?`<h4 class="pricegroup${skipped.includes(n)?" missing":""}">${k}</h4>`:""; last=k;
+    return `${head}<div class="pricerow" data-name="${escapeHTML(n)}"><span class="pn">${escapeHTML(n)}</span>
       <span class="pl">${live[n]!=null?`live ≈ ${fmtEx(live[n])} ex`:"no live price"}</span>
       <input type="number" min="0" step="any" aria-label="My price for ${escapeHTML(n)}" value="${m?m.amount:""}" placeholder="my price">
       <select aria-label="Currency for ${escapeHTML(n)}">${MANUAL_UNITS.filter(x=>UNIT_ITEM[n]!==x).map(x=>`<option value="${x}"${x===u?" selected":""}>${x[0].toUpperCase()+x.slice(1)}</option>`).join("")}</select>
@@ -1323,12 +1325,17 @@ $("#clearmine").addEventListener("click",()=>{
   const all={...manualAll}; delete all[league()]; manualAll=all; writeLS(MANUAL_LS,manualAll); applyPrices(); renderPriceRows(); replan();
 });
 $("#pricesearch").addEventListener("input",renderPriceRows);
-$("#myprices").addEventListener("click",()=>{ const p=$("#pricebook"); p.style.display=p.style.display==="none"?"":"none"; renderPriceRows(); });
+// My prices lies over the page, at its side. Closing it goes back to where it was opened from.
+let pricesFrom=null;
+function openPrices(first){ pricesFrom=document.activeElement; $("#pricebook").style.display=""; $("#pricesearch").value=""; renderPriceRows(); $("#pricebook").scrollTop=0; const box=first&&$("#pricerows input")||$("#pricesearch"); box.focus({preventScroll:true}); }
+function closePrices(){ $("#pricebook").style.display="none"; const back=pricesFrom&&pricesFrom.isConnected?pricesFrom:out.style.display!=="none"&&out.querySelector(".typeprices")||$("#myprices"); pricesFrom=null; back.focus({preventScroll:true}); }
+$("#myprices").addEventListener("click",()=>{ if($("#pricebook").style.display==="none") openPrices(false); else closePrices(); });
+$("#closeprices").addEventListener("click",closePrices);
+document.addEventListener("keydown",e=>{ if(e.key==="Escape" && $("#pricebook").style.display!=="none"){ e.preventDefault(); closePrices(); } });
 // A button that can be in an answer: the price boxes for what it had to skip.
 out.addEventListener("click",e=>{
   if(e.target.closest(".typeprices")){
-    $("#pricebook").style.display=""; $("#pricesearch").value=""; renderPriceRows();
-    $("#pricebook").scrollIntoView({behavior:glide(),block:"start"}); const box=$("#pricerows input"); if(box) box.focus({preventScroll:true});
+    openPrices(true);
   }
   // (The price to start again with: another item like the starting one, or a fresh base.)
   for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:glide(),block:"center"}); box.focus({preventScroll:true}); }
