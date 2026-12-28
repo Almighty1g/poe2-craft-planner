@@ -1259,6 +1259,17 @@ class SolverFlat{
 // bytes more. Where there is no room for them SOLVER_FULL is thrown, and the search that wanted them is given up; one that is smaller can still be made. give(n): n bytes
 // are free again. SOLVER_ROOM: the limit where nobody has set one. SOLVER_BEGIN: what the empty lists of a search take, and a little more. SOLVER_ITEM, SOLVER_LEVEL_ITEM: about what an item takes in a search without and with levels, solving included.
 const SOLVER_FULL=Symbol("full"), SOLVER_ROOM=3*2**30, SOLVER_BEGIN=2**18, SOLVER_ITEM=2000, SOLVER_LEVEL_ITEM=750;
+// The room above counts what a search keeps in arrays of numbers. Its items are also kept by name, in the memory that the program itself has for its objects, and that has a limit of its own
+// (about 4 GB in a browser). A search that fills it would end the page. So while items are listed, that memory is looked at: where over SOLVER_HEAP of it is in use, the search is given up like one
+// that has no room, and a smaller one is made. Where it cannot be measured (solverHeapUse: a function that gives the part in use, set by whoever runs the search outside a browser; in a browser
+// performance.memory, which Chromium has), nothing is looked at.
+const SOLVER_HEAP=0.9;
+function solverHeapShort(){
+  try{
+    if(typeof solverHeapUse==="function") return solverHeapUse()>SOLVER_HEAP;
+    const m=typeof performance!=="undefined" && performance.memory; return !!m && m.jsHeapSizeLimit>0 && m.usedJSHeapSize/m.jsHeapSizeLimit>SOLVER_HEAP;
+  }catch(e){ return false; }
+}
 class SolverRoom{
   constructor(most){ this.most=most>0?most:SOLVER_ROOM; this.used=0; this.peak=0; this.short=false; }
   take(n){ if(this.used+n>this.most){ this.short=true; throw SOLVER_FULL; } this.used+=n; if(this.used>this.peak) this.peak=this.used; }
@@ -1444,7 +1455,7 @@ function* solverListWork(C,opts){
         write(i); if(s===SOLVER_DEAD || !s.pend) seen+=s!==SOLVER_DEAD && solverMarked(s)?SOLVER_SIZE_MARKED:1;
         // Too many positions, or too long (opts.maxMs): nothing is claimed about such a craft.
         if(ordinary>maxStates){ limited="positions"; break; }
-        if((++visited&127)===0){ yield {what:"list",done:ordinary,of:opts.about}; const at=clock(); if(at>=until){ limited="time"; break; } const part=maxMs>0?(at-began)/maxMs:0; if(size && part>=SOLVER_SIZE_AFTER[0] && part*size.work>seen*(part<SOLVER_SIZE_AFTER[1]?SOLVER_SIZE_OFF:SOLVER_SIZE_SURE)){ limited="size"; break; } }
+        if((++visited&127)===0){ yield {what:"list",done:ordinary,of:opts.about}; if((visited&4095)===0 && solverHeapShort()){ room.short=true; throw SOLVER_FULL; } const at=clock(); if(at>=until){ limited="time"; break; } const part=maxMs>0?(at-began)/maxMs:0; if(size && part>=SOLVER_SIZE_AFTER[0] && part*size.work>seen*(part<SOLVER_SIZE_AFTER[1]?SOLVER_SIZE_OFF:SOLVER_SIZE_SURE)){ limited="size"; break; } }
       }
       if(limited || !owing.length) break;
       for(const [i,s] of owing.splice(0)){ const u=solverClone(s); u.pend=0; u.os="any"; u.ol=0; const d=drawn(u,s.os,s.ol); if(d>=0) ofDraw(i,rollAt,d); write(i); if((++visited&1023)===0) yield {what:"list",done:ordinary,of:opts.about}; }
@@ -1673,7 +1684,7 @@ function* solverLevelWork(G,opts){
       }
       if(ordinary>maxStates){ limited="positions"; break; }
       // (As soon as the items that are known take longer than there is time for, at the pace so far, it is given up, and fewer lines get the rest.)
-      if((i&127)===127){ yield {what:"levels",done:ordinary,of:opts.about}; const now=clock(); if(now>=until){ limited="time"; break; } if(until<Infinity && now-began>=SOLVER_SIZE_AFTER[0]*(until-began) && (now-began)*base.n>(until-began)*(i+1)){ limited="size"; break; } }
+      if((i&127)===127){ yield {what:"levels",done:ordinary,of:opts.about}; if((i&4095)===4095 && solverHeapShort()){ room.short=true; throw SOLVER_FULL; } const now=clock(); if(now>=until){ limited="time"; break; } if(until<Infinity && now-began>=SOLVER_SIZE_AFTER[0]*(until-began) && (now-began)*base.n>(until-began)*(i+1)){ limited="size"; break; } }
     }
   }catch(e){ if(e!==SOLVER_FULL) throw e; limited="memory"; }
   // (came: with too many items, what part of the items of G had come up by then. So about how many there would have been. Nobody wants the rest of it.)
@@ -2453,8 +2464,8 @@ function solverLevelSize(groups,L){
 // used: how long the first search took; graphs: a list in which the graphs with levels are kept (they hold for any prices).
 function solverWithOmen(G,R,opts){ return solverRun(solverOmenWork(G,R,opts)); }
 function* solverOmenWork(G,R,opts){
-  opts=opts||{}; const clock=opts.now||Date.now, began=clock(), left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{}, priceOf=opts.priceOf||G.C.p, more=x=>Object.assign({now:clock,priceOf},opts.solve||{},left(),x||{});
-  const bound=opts.bound!==undefined?opts.bound:R.certain && !(opts.maxMs>0 && opts.maxMs<=1)?yield* solverBoundWork(G,R,more()):null, atBest=bound&&bound.least, worth=atBest==null || atBest<R.expected*(1-(opts.maxMs>0?SOLVER_WHITTLE_WORTH:SOLVER_WHITTLE_LEAST));
+  opts=opts||{}; const clock=opts.now||Date.now, began=clock(), left=()=>opts.maxMs>0?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{}, priceOf=opts.priceOf||G.C.p, spare=()=>opts.patience>0?{maxMs:Math.max(1,opts.patience-(clock()-began))}:left(), spent=()=>opts.patience>0 && clock()-began>=opts.patience, more=x=>Object.assign({now:clock,priceOf},opts.solve||{},spare(),x||{});
+  const bound=opts.bound!==undefined?opts.bound:R.certain && !(opts.maxMs>0 && opts.maxMs<=1)?yield* solverBoundWork(G,R,Object.assign({now:clock,priceOf},opts.solve||{},left())):null, atBest=bound&&bound.least, worth=atBest==null || atBest<R.expected*(1-(opts.maxMs>0?SOLVER_WHITTLE_WORTH:SOLVER_WHITTLE_LEAST));
   const whittling={searched:false,atBest,...(worth?{tooLarge:true}:{})}; if(!worth) return {R,whittling};
   // (A modifier that counts as crafted however it came, solverSmallest: where the essence's has another level than the one that rolls, nobody knows
   // which one the omen would take.)
@@ -2470,7 +2481,7 @@ function* solverOmenWork(G,R,opts){
   // Is there room and time for a search like this with so many lines? (Before it comes the solution without the omen, where there is none yet. The
   // last one, for which there is nothing smaller, is begun where it can work out: the time is there, and it is given up in time.)
   let took=0; const fits=(w,lines,last)=>{
-    if(w.none || opts.maxMs>0 && left().maxMs<=1) return false; if(!w.groups) w.groups=solverLevelGroups(w.G);
+    if(w.none || opts.maxMs>0 && left().maxMs<=1 || spent()) return false; if(!w.groups) w.groups=solverLevelGroups(w.G);
     // (One that has too many items after all is given up when it has them. That costs time only: so without a limit of time a small chance is
     // enough, and a good one where there is nothing smaller. But after such a one it is known better how many of the items that are counted come up here: shown. With other tools
     // it can be another part of them.) There are too many where they take more than there is left of the room, or are more than the caller allows.
@@ -2485,7 +2496,7 @@ function* solverOmenWork(G,R,opts){
   // With all the lines where that fits, else with fewer.
   let best=null; const both=lean?[whole,lean]:[whole], search=function*(list,from,again){ for(let lines=all;lines>=from;lines--) for(const w of list){ const H=yield* listed(w,lines,!again && lines===from && w===list[list.length-1]); if(!H) continue;
     // (No room to solve it: then it goes, and what comes after it has fewer items.)
-    try{ return yield* solverLevelPlanWork(H,w.P,priceOf,atBest,Object.assign({},opts,{more,left,clock})); }catch(e){ if(e!==SOLVER_FULL) throw e; graphs.splice(graphs.indexOf(H),1); room.back(H.mark); w.shown=Math.max(w.shown||0,room.left/SOLVER_LEVEL_ITEM*1.001/solverLevelSize(w.groups,solverLines(G.M,lines)).items); } } return null; };
+    try{ return yield* solverLevelPlanWork(H,w.P,priceOf,atBest,Object.assign({},opts,{more,left:spare,clock,maxMs:opts.maxMs||opts.patience})); }catch(e){ if(e!==SOLVER_FULL) throw e; graphs.splice(graphs.indexOf(H),1); room.back(H.mark); w.shown=Math.max(w.shown||0,room.left/SOLVER_LEVEL_ITEM*1.001/solverLevelSize(w.groups,solverLines(G.M,lines)).items); } } return null; };
   best=yield* search(both,Math.min(1,all));      // (no line: nothing that is wanted can be lost, and the levels tell only which one the omen takes)
   const unmarked=best && !best.whittling.linesOf?null:bare(); if(unmarked){ const other=yield* search([unmarked],best?best.whittling.lines+1:1); if(other && (!best || other.S && (!best.S || other.S.expected<best.S.expected))) best=other; }
   // Time left all the same? Then with more lines, as many as it is enough for by what the last list has taken (took). (At the same cost the plan
@@ -3326,7 +3337,7 @@ function solverSmallest(C,opts){
 // when it takes no more than this part of what is left, by its count and the pace of the smallest one. SOLVER_LAST: the part of the whole time that the smallest one
 // gets at least. SOLVER_GRACE: see solverSolve. SOLVER_MORE: where it still makes the plan cheaper the solving can have so many times the whole time, or so
 // many milliseconds more than that, whichever is less, counted from the start of it all.
-const SOLVER_AT_ONCE=2500, SOLVER_COSTS={flux:0.4,few:0.02,runes:0.1,every:0.06,second:0.11,first:0.17,abyss:0.4,essence:0.05,either:0.03}, SOLVER_OMEN=0.6;
+const SOLVER_PATIENCE=[180000,10], SOLVER_AT_ONCE=2500, SOLVER_COSTS={flux:0.4,few:0.02,runes:0.1,every:0.06,second:0.11,first:0.17,abyss:0.4,essence:0.05,either:0.03}, SOLVER_OMEN=0.6;
 const SOLVER_LISTING=0.45, SOLVER_FITS=0.9, SOLVER_LAST=0.3, SOLVER_GRACE=0.3, SOLVER_MORE=[1.3,2000];
 // The craft as its goal is checked. A wanted modifier that is asked for by value counts at the worst tier that has the value with the
 // quality of the craft's catalysts, where those are a step of the search (they have a price); else at the tier that has it by itself.
@@ -3427,7 +3438,10 @@ function* solverPlanWork(asked,opts){
   // Omen of Whittling. It needs a search that follows the levels of the unwanted modifiers, on more items (solverWithOmen). What it can save at most is known before.
   const limit=function*(run){ if(run.bound===undefined) run.bound=run.R.certain && run.G.whittles.length && opts.levels!==false?yield* solverBoundWork(run.G,run.R,Object.assign({now:clock},left())):null; return run.bound; };
   const withOmen=function*(run){ if(run.whittling || !run.G.whittles.length || opts.levels===false) return; yield* limit(run); run.whittling={searched:false,atBest:run.bound&&run.bound.least,tooLarge:true};
-    const {R,whittling}=yield* solverOmenWork(run.G,run.R,Object.assign({now:clock,used:run.took,maxStates:opts.maxStates,bound:run.bound},left())); Object.assign(run,{R,whittling}); };
+    const {R,whittling}=yield* solverOmenWork(run.G,run.R,Object.assign({now:clock,used:run.took,maxStates:opts.maxStates,bound:run.bound},left(),timed || opts.patience===false?{}:{patience:Math.max(SOLVER_PATIENCE[0],SOLVER_PATIENCE[1]*run.took)})); Object.assign(run,{R,whittling}); };
+  // (patience: a search without a limit of time still has to end. The numbers of a search with levels can take very long to work out where its items hang together in many loops (a shield with
+  // Fluxes: over a quarter of an hour). So its solving gets so long, SOLVER_PATIENCE: at least so many milliseconds, or so many times what the search without levels took. After that the best plan
+  // in hand is the answer, and it says that the search was not done. Listing the items is not cut short. opts.patience: false for none.)
   // Did it have to do without something that counts: a tool that the plan has a use for, or half of the levels? (One level less of many costs next to nothing.)
   const wanting=run=>{ const x=run.whittling; if(!x) return false; if(x.tooLarge || x.refused || x.linesOf>=2*x.lines) return true; if(!x.without) return false; const uses=solverUses(run.G,run.plain); return x.without.some(n=>uses.has(n)); };
   // The same search with less in the room: its plans without the steps they do not take. (What a plan with levels says in words takes the graph without them.)
