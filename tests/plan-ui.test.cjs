@@ -268,3 +268,13 @@ test('the search in the worker runs beside the test of the strategies, and is ca
   // The worker of a plan that is no longer shown is ended; and nothing on the page offers a longer search any more.
   const c = searching(), first = c.solved(); c.h.requests[0].resolve(result()); c.searches[0].resolve(first); await c.pending; const next = c.h.UI.planWithSim({name: 'next', runes: null, recipe: {}}); assert.equal(first.open, false); c.h.requests[1].resolve(result()); c.searches[1].resolve(c.solved()); await next; assert.doesNotMatch(html, /searchlonger|Search longer|maxMs/);
 });
+
+test('Perfect Flux is a remark on a base that grants a skill: with its price or without, never part of the cost, and not where the item\'s skill is at level 20 already', () => {
+  const {priced, baseNamed, craft} = require('./support/page-kit.cjs'), {createEngine} = require('../engine.cjs'), facts = createEngine().CLIENT_FACTS.skillBases;
+  assert.deepEqual([facts.Sceptres, facts.Staves, facts.Wands, [...facts.Amulets].length], ['all', 'all', 'all', 3]);
+  const of = (name, prices, options = {}) => { const E = priced({'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, ...prices}), base = baseNamed(E, name), mod = base.mods.find(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers[0].weight > 0), C = craft(E, base, {want: [E.flatten(mod, mod.tiers.length - 1)], basePrice: 5, leftovers: true}), view = E.context.V.planForPage(C, {trials: 0}); assert.ok(view.plan.ok); return {cost: view.plan.expected, html: E.context.planViewHTML(view, {basePrice: 5, ...options})}; };
+  const flux = {'Perfect Flux': 10159.5}, none = of('Sceptre', {}), dear = of('Sceptre', flux); assert.match(none.html, /Optional: Perfect Flux raises the skill on this item to level 20\. It has no price here/); assert.match(dear.html, /It costs [^<]*\. That comes on top of the cost above\./); assert.equal(dear.cost, none.cost);
+  for (const name of ['Wand', 'Staff', 'Fire Staff']) assert.match(of(name, flux).html, /Perfect Flux/, name); for (const name of ['Ring', 'Amulet', 'Warstaff']) assert.doesNotMatch(of(name, flux).html, /Perfect Flux/, name);
+  assert.doesNotMatch(of('Sceptre', flux, {finish: true, skillLevel: 20}).html, /Perfect Flux/); assert.match(of('Sceptre', flux, {finish: true, skillLevel: 18}).html, /Perfect Flux/); assert.match(of('Amulet', flux, {finish: true, skillLevel: 11}).html, /Perfect Flux/);
+  const read = createEngine().context.readItem || priced({}).context.readItem; if (read) assert.equal(read('Item Class: Staves\nRarity: Rare\nBlight Spire\nGelid Staff\n--------\nItem Level: 80\n--------\nGrants Skill: Level 19 Freezing Shards\n--------\n').skillLevel, 19);
+});

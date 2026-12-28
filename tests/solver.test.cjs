@@ -100,7 +100,9 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
     }
     const C = Object.assign(E.planContext(base, [], [], targets, ilvl, 'normal', 'custom', {basePrice: R() < 0.5 ? 5 : null, extraSuffix: R() < 0.15 && E.canSocketAugment(base), leftovers: R() < 0.3}),
       {league: pick(R, ['challenge', 'standard'])});
-    const M = E.solverModel(C), menu = E.craftMenu(C).filter(a => Object.keys(a.ledger).every(k => E.toolAvailable(k, C.league)));
+    const menu = E.craftMenu(C).filter(a => Object.keys(a.ledger).every(k => E.toolAvailable(k, C.league)));
+    // (With the Fluxes as steps where the craft wants a resistance: then those are followed by name.)
+    const M = E.solverModel(C, {flux: ['fire', 'cold', 'lightning', 'chaos'], gives: menu.filter(a => /^essence/.test(a.kind) && a.output).map(a => a.output)});
     const fresh = E.solverKey(E.solverPosition(M, {rarity: 'normal', mods: []}));
     let st = E.craftStart(C);
     for (let step = 0; step < 9; step++) {
@@ -111,6 +113,7 @@ test('the solver\'s summary of an item agrees with the rule functions: same step
         if (a.kind === 'restart' && E.solverKey(s) === fresh) continue;                    // pointless, so not offered
         // Desecration is offered to a craft that is after a desecrated modifier and has a chance for the reveal; its own test is in section 11.
         if (a.kind === 'desecrate' || a.kind === 'reveal' || (a.kind === 'annul' && a.side === 'des')) continue;
+        if (a.kind === 'flux' && !M.flux) continue;                                        // no step of a craft without a wanted resistance
         if (a.kind === 'essence_upgrade' || a.kind === 'essence_replace') {                // only the essences that give a target at its tier or better
           const t = M.T.find(x => x.id === a.targetId);
           if (!t || !(a.kind === 'essence_upgrade' ? t.essU : t.essR).some(r => r.name === a.essence)) continue;
@@ -248,7 +251,7 @@ test('a tool with no price is left out of the plan and named; asked to guess, th
   assert.match(E.solverPlanHTML(guessing), /Not reliable:<\/b> no price is known for/);
   // With a price for everything nothing is left out and nothing is flagged. (The fixed markets leave the Forgemark
   // currencies and Omen of Whittling without a price, so that the plans of these tests stay as they were; here they get one.)
-  const priced = engineFor('BUILTIN_LIKE'); Object.assign(priced.PRICES.byName, {'Vermilion Gold': 5000, 'Auric Gold': 5000, 'Eternal Gold': 5000, 'Omen of Whittling': 5000});
+  const priced = engineFor('BUILTIN_LIKE'); const fluxes = {'Blazing Flux': 5000, 'Chilling Flux': 5000, 'Crackling Flux': 5000, 'Void Flux': 5000}; Object.assign(priced.PRICES.byName, fluxes, {'Vermilion Gold': 5000, 'Auric Gold': 5000, 'Eternal Gold': 5000, 'Omen of Whittling': 5000});
   const full = priced.solvePlan(ringCraft(priced));
   assert.equal(full.reliable, true); assert.deepEqual([full.guessedPrices, full.leftOut, full.builtinPrices].map(list => [...list]), [[], [], []]);
   assert.doesNotMatch(priced.solverPlanHTML(full), /Not reliable|Not considered, for lack of a price|Dated prices/);
@@ -256,7 +259,7 @@ test('a tool with no price is left out of the plan and named; asked to guess, th
   // as many per item as the ring holds modifiers: no limit of the planner's is in force, but none goes on a wanted modifier, so no lower limit is stated.
   assert.deepEqual({...full.whittling}, {searched: false, atBest: null}); assert.deepEqual([full.marksPerItem, full.marksLimited, full.cheapestButForMarks, full.provenCheapest], [6, undefined, true, false]);
   // Without a price for those currencies no mark is a step, and the plan is the same.
-  const unmarked = engineFor('BUILTIN_LIKE'); Object.assign(unmarked.PRICES.byName, {'Omen of Whittling': 5000}); const bare = unmarked.solvePlan(ringCraft(unmarked));
+  const unmarked = engineFor('BUILTIN_LIKE'); Object.assign(unmarked.PRICES.byName, fluxes, {'Omen of Whittling': 5000}); const bare = unmarked.solvePlan(ringCraft(unmarked));
   assert.deepEqual({...bare.whittling}, {searched: false, atBest: bare.expected}); assert.deepEqual([bare.marksPerItem, bare.marksLimited, bare.provenCheapest], [null, undefined, true]); assert.ok(Math.abs(bare.expected - full.expected) < 1e-9);
 });
 
@@ -292,7 +295,7 @@ test('planItem carries the solver\'s answer next to the staged plan', () => {
   assert.equal(r.solver.ok, true); assert.ok(r.solver.expectedExalted > 50 && r.solver.expectedExalted < 100, `${r.solver.expectedExalted}`);
   assert.equal(r.solver.simulated.trials, 600); assert.equal(r.solver.simulated.completed, 600); assert.equal(r.solver.simulated.agrees, true);
   assert.ok(r.solver.tools.includes('a fresh base')); assert.ok(r.solver.steps.length > 3);
-  assert.equal(r.solver.reliable, true); assert.deepEqual([...r.solver.leftOut], ['Omen of Whittling'], 'the one tool without a price here (see support/fixed-prices.cjs)');
+  assert.equal(r.solver.reliable, true); assert.deepEqual([...r.solver.leftOut], ['Blazing Flux', 'Omen of Whittling'], 'the two tools without a price here (see support/fixed-prices.cjs)');
   assert.equal(r.solverSha256, E.solverSha256);
   assert.ok(r.budgetExalted > 100 * r.solver.expectedExalted, 'the staged plan at these prices costs over a hundred times as much');
   assert.equal(planItem(E, {...ask, solver: false}).solver, undefined);

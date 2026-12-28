@@ -84,6 +84,7 @@ const LABELS = {
   socket: ['rune'],
   reforge: ['reforge'],
   quality: ['catalysts'],
+  flux: ['flux'],
 };
 function labels(item, unit) {
   const step = stepsOf(unit)[0], act = rules.actOf(item, step.tools), set = new Set(LABELS[act]);
@@ -143,6 +144,16 @@ const PRECEDENCE = [
   {id: 'DE15', first: 'removes', later: 'reveal', relation: 'changes', text: 'Removing a modifier of the wanted desecrated modifier\'s group lets the reveal offer it.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE16', first: 'reveal', later: 'adds', relation: 'changes', text: 'A revealed modifier takes its group out of the pool for later adds; an unrevealed one takes none.', source: 'game message "This item already has a mod of this type"'},
   {id: 'DE18', first: 'removes', later: 'reveal', relation: 'closes', text: 'A removal that takes the Unrevealed Desecrated modifier leaves nothing to reveal.', source: 'the Well of Souls\' own text'},
+  // Fluxes: one resistance becomes another.
+  {id: 'FX1', first: 'adds', later: 'flux', relation: 'first', text: 'A Flux needs a resistance of another element on the item.', source: 'item texts'},
+  {id: 'FX2', first: 'adds', later: 'flux', relation: 'changes', text: 'A Flux takes one resistance at random, so a second one added before it can be the one that is taken.', source: 'patch notes 1.0.0'},
+  {id: 'FX3', first: 'removes', later: 'flux', relation: 'first', text: 'A Flux makes no second modifier of a type the item has: the one that is there goes first.', source: 'patch notes 1.0.0'},
+  {id: 'FX4', first: 'removes', later: 'flux', relation: 'changes', text: 'A removal changes which resistances a Flux can take.', source: 'item texts'},
+  {id: 'FX5', first: 'flux', later: 'adds', relation: 'changes', text: 'A Flux takes one type out of the pool of what can roll and puts another back.', source: 'game message "This item already has a mod of this type"'},
+  {id: 'FX6', first: 'flux', later: 'removes', relation: 'undo', text: 'What a Flux has made can be removed like any modifier.', source: 'item texts'},
+  {id: 'FX9', first: 'flux', later: 'flux', relation: 'first', text: 'What one Flux makes can be what the next one takes, and it frees the type that it changed.', source: 'item texts'},
+  {id: 'FX10', first: 'flux', later: 'adds', relation: 'first', text: 'A resistance that is added before a Flux can keep it from being used: the type is there, or what the new one would become has a higher level than the item.', source: 'patch notes 1.0.0; the level is not settled'},
+  {id: 'FX8', first: 'makes-fractured', later: 'flux', relation: 'closes', text: 'A fractured modifier is never changed: a Flux comes before the fracture.', source: 'glossary: Fractured Modifiers'},
   // Forgemarks. With a mark on the item the planner takes only further marks and the Reforge.
   {id: 'FM1', first: 'mark', later: 'reforge', relation: 'first', text: 'The Reforge needs a Forgemark on the item; and a mark cannot be placed once the Reforge has made a Fractured modifier.', source: 'glossary: Forgemarks'},
   {id: 'FM2', first: 'any-step', later: 'mark', relation: 'first', text: 'A Forgemark replaces a modifier that is on the item at that moment, and with a mark on the item nothing but marks and the Reforge follows: every other step comes before the first mark.', source: 'item texts; what an item with a Forgemark takes is not documented'},

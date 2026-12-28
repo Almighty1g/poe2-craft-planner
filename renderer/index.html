@@ -598,7 +598,7 @@ function importItemText(text){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   const b=BASES[baseSel.value], item=readItem(text), {itemLevel:il,rarity}=item;
   resetImportedState();
-  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,...(item.unmodifiable?{unmodifiable:true}:{}),
+  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,...(item.unmodifiable?{unmodifiable:true}:{}),...(item.skillLevel>0?{skillLevel:item.skillLevel}:{}),
     // (unrevealed, marks: an Unrevealed Desecrated mod or a Forgemark on the item. Nobody can say what it will be, so the item is not planned from before it is.)
     unrevealed:item.mods.filter(m=>m.unrevealed).length,marks:item.mods.filter(m=>m.mark).length,quality:readShown(b,item)||null};
   if(il!=null) $("#ilvl").value=String(il); else if(mode==="finish") $("#ilvl").value="";
@@ -897,7 +897,7 @@ function applyCraft(c){
   $("#modsearch").value=""; applyFilter();
   const stored=c.importState||{}, meta=stored.meta||{};
   importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
-    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true,...(meta.unmodifiable===true?{unmodifiable:true}:{}),
+    rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true,...(meta.unmodifiable===true?{unmodifiable:true}:{}),...(meta.skillLevel>0?{skillLevel:Math.floor(meta.skillLevel)}:{}),
     unrevealed:Number.isInteger(meta.unrevealed)?meta.unrevealed:0,marks:Number.isInteger(meta.marks)?meta.marks:0,
     quality:meta.quality&&typeof meta.quality.tag==="string"&&Number.isInteger(meta.quality.pct)?{tag:meta.quality.tag,pct:meta.quality.pct,name:String(meta.quality.name||meta.quality.tag).replace(/[^A-Za-z ]/g,""),...(["with","without","either"].includes(meta.quality.how)?{how:meta.quality.how}:{})}:null};
   const side=x=>x==="prefix"||x==="suffix", line=x=>String(x||"a mod that the planner doesn't know").slice(0,300);
@@ -1102,7 +1102,7 @@ function planAnswerHTML(recipe,desecration,shopping,preview=""){
   if(!solved) return preview+(SOLVED?planNoneHTML(SOLVED,!!choice):"")+(noRune?"":noHelp?`<details class="oldplan"><summary>Show how the older fixed recipes did</summary>${autoSimHTML(AUTOSIM)}</details>`:autoSimHTML(AUTOSIM))+recipe+desecration+shopping;
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about})+(planned?"":desecration)+
+  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`)+
     `</div><aside class="planside" aria-label="The finished item and what to buy">${preview}${planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)}</aside></div>`;
 }

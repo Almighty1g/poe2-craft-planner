@@ -60,14 +60,26 @@ What is derived, and from where:
                    the modifier families, the range of each value and, in brackets, the modifier's tags. The kinds are those with a
                    passive on their part of the tree that allows minion modifiers (rings and belts; the amulets' part has none), less
                    those that the modifier's own spawn weights rule out
+    fluxes         Blazing, Chilling, Crackling and Void Flux: what each turns a resistance modifier into (CurrencyItems.Action)
+    conversions    Expedition2ElementalModConversions, the resistance rows of ordinary items: which modifier takes another's place in
+                   the other elements. lines: the families, and for each tier of an elemental one (T1 first) the tier of the chaos one.
+                   Among the elements the tier stays the same (checked here). hybrid: the desecrated ones with two resistances
+    skillBases     ItemInherentSkills: the kinds of item whose bases grant a skill ("all": every base that is not made for a unique item), or the
+                   names of the bases that do
+    itemCurrency   every item of the currency exchange that is used on something else (CurrencyItems.CurrencyUseType is not "in hand
+                   only", with an action), and every omen: the list that tests/currency-list.test.cjs goes through
 """
 import argparse, json, os, re, sys
 
-TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats", "Tags", "ConquerorsCurrencyTypes", "PassiveSkills"]
+TABLES = ["CurrencyExchange", "BaseItemTypes", "ItemClasses", "TieredCurrency", "AbyssBenchTicketTypes", "LiquidEmotionOutcomes", "Mods", "ModFamily", "Essences", "EssenceMods", "EssenceTargetItemCategories", "Stats", "Tags", "ConquerorsCurrencyTypes", "PassiveSkills", "CurrencyItems", "Expedition2ElementalModConversions", "ItemInherentSkills"]
 # The stats of a base's own modifier that change what the item can hold: how many prefixes and suffixes, and how much quality.
 HOLDS = {"local_maximum_prefixes_allowed_+": "prefix", "local_maximum_suffixes_allowed_+": "suffix", "local_maximum_quality_+": "quality"}
 # The Genesis Tree: the tag that its minion modifiers have their spawn weight on, and the stat of the passive that allows them.
 TREE_TAG, TREE_STAT = "genesis_tree_minion", "brequel_reward_enable_minion_modifiers"
+# The elements of a resistance, as the conversion table's columns name them, and the rows' names.
+ELEMENTS = {"fire": "FireMod", "cold": "ColdMod", "lightning": "LightningMod", "chaos": "ChaosMod"}
+CONVERSIONS = {"resistance": r"Resist\d+", "maximum": r"MaximumResistance\d+"}
+FLUX_ACTION = "convert_elemental_resists_to_"
 JEWELS = ["Ruby", "Emerald", "Sapphire", "Diamond"]
 SIDES = {1: "prefix", 2: "suffix"}      # Mods.GenerationType
 STATS = ["Stat" + str(n) for n in range(1, 7)]
@@ -130,6 +142,9 @@ def derive(export, patch):
     need(t["Essences"], "Essences", "BaseItemType")
     need(t["EssenceMods"], "EssenceMods", "Essence", "TargetItemCategory", "Mod", "OutcomeMods", "OutcomeModWeights")
     need(t["EssenceTargetItemCategories"], "EssenceTargetItemCategories", "ItemClasses")
+    need(t["ItemInherentSkills"], "ItemInherentSkills", "BaseItemType", "SkillsGranted")
+    need(t["CurrencyItems"], "CurrencyItems", "BaseItemType", "CurrencyUseType", "Action")
+    need(t["Expedition2ElementalModConversions"], "Expedition2ElementalModConversions", "Id", *ELEMENTS.values())
     item = lambda i: t["BaseItemTypes"][i]["Name"]
     cls = lambda i: t["ItemClasses"][i]["Name"]
 
@@ -274,6 +289,47 @@ def derive(export, patch):
         values = ", ".join(str(int(v[0])) if v[0] == v[-1] else f"{int(v[0])} to {int(v[-1])}" for v in (m[s + "Value"] for s in STATS if m[s] is not None))
         tree_mods[m["Id"]] = f'{", ".join(on)}: {SIDES[m["GenerationType"]]} {int(m["Level"])} {" + ".join(t["ModFamily"][f]["Id"] for f in m["Families"])}: {values} [{", ".join(tag(k) for k in m["ImplicitTags"])}]'
 
+    # The Fluxes, and what the conversion table says of resistances.
+    fluxes = {}
+    for c in t["CurrencyItems"]:
+        if c["Action"].startswith(FLUX_ACTION):
+            to = c["Action"][len(FLUX_ACTION):]
+            if to not in ELEMENTS:
+                sys.exit(f"CurrencyItems: {item(c['BaseItemType'])} turns resistances into {to}, which is no element")
+            fluxes[item(c["BaseItemType"])] = to
+    family = lambda m: " + ".join(t["ModFamily"][f]["Id"] for f in m["Families"])
+    lines = []
+    for name, pattern in CONVERSIONS.items():
+        rows = [{e: t["Mods"][r[c]] for e, c in ELEMENTS.items()} for r in t["Expedition2ElementalModConversions"] if re.fullmatch(pattern, r["Id"])]
+        rows.sort(key=lambda r: r["fire"]["Level"], reverse=True)
+        # (A tier is a modifier of the family among those that roll on ordinary items, the highest level first.)
+        tiers = {}
+        for e in ELEMENTS:
+            of = {family(r[e]) for r in rows}
+            if len(of) != 1:
+                sys.exit(f"Expedition2ElementalModConversions: {name}, {e} has {len(of)} families")
+            tiers[e] = sorted({(r[e]["Level"], r[e]["Id"]) for r in rows}, reverse=True)
+        at = lambda e, r: tiers[e].index((r[e]["Level"], r[e]["Id"])) + 1
+        for n, r in enumerate(rows, 1):
+            if any(at(e, r) != n for e in ELEMENTS if e != "chaos"):
+                sys.exit(f"Expedition2ElementalModConversions: {name}, tier {n} is not the same tier in every element")
+        lines.append({"name": name, "families": {e: family(rows[0][e]) for e in ELEMENTS}, "chaosTier": [at("chaos", r) for r in rows]})
+    both = [r for r in t["Expedition2ElementalModConversions"] if r["Id"] == "DesecratedHybridChaosResistance1"]
+    if len(both) != 1:
+        sys.exit("Expedition2ElementalModConversions: no row for the desecrated modifiers with two resistances")
+    hybrid = {e: family(t["Mods"][both[0][c]]) for e, c in ELEMENTS.items()}
+    # The bases that grant a skill. (A base that is made for a unique item says so in its id.)
+    skilled, skill_bases = {r["BaseItemType"] for r in t["ItemInherentSkills"]}, {}
+    for k in sorted({t["BaseItemTypes"][b]["ItemClass"] for b in skilled}):
+        own = [n for n, b in enumerate(t["BaseItemTypes"]) if b["ItemClass"] == k and not re.search(r"Unique\d*", b["Id"])]
+        with_skill = sorted({item(b) for b in own if b in skilled})
+        if with_skill:
+            skill_bases[cls(k)] = "all" if all(b in skilled for b in own) else with_skill
+    # What can be used on an item (an omen acts through the currency that comes after it).
+    use = {c["BaseItemType"]: c for c in t["CurrencyItems"]}
+    on_sale = {x["Item"] for x in t["CurrencyExchange"] if x["EnabledInStandardLeague"] or x["EnabledInChallengeLeague"]}
+    currency = sorted({item(b) for b in on_sale if b in use and use[b]["Action"] and use[b]["CurrencyUseType"] != 3})
+
     return {
         "patch": patch,
         "tables": TABLES,
@@ -287,6 +343,10 @@ def derive(export, patch):
         "baseTypes": {k: base_types[k] for k in sorted(base_types)},
         "bloodvials": {k: vials[k] for k in sorted(vials)},
         "treeMods": {k: tree_mods[k] for k in sorted(tree_mods)},
+        "fluxes": {k: fluxes[k] for k in sorted(fluxes)},
+        "conversions": {"lines": lines, "hybrid": hybrid},
+        "skillBases": {k: skill_bases[k] for k in sorted(skill_bases)},
+        "itemCurrency": currency,
     }
 
 

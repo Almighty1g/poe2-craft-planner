@@ -109,5 +109,10 @@ const CRAFTS = {
     const E = priced({...MARKETS.LIVE_LIKE, 'Flesh Catalyst': 0.05}), ring = baseNamed(E, 'Ring');
     return {E, C: craft(E, ring, {want: [E.wantValue(modNamed(ring, '+# to maximum Life'), 96), E.flatten(modNamed(ring, '+#% to Cold Resistance'), 5)], basePrice: 1, leftovers: true}), basePrice: 1};
   },
+  // Fluxes (section 23): a ring that wants two resistances of the best tiers. Any two of the three elements will do, for a Flux makes one of the other.
+  'a Flux'() {
+    const E = priced({...MARKETS.LIVE_LIKE, 'Blazing Flux': 25, 'Chilling Flux': 27, 'Crackling Flux': 24.7, 'Void Flux': 38.7}), ring = baseNamed(E, 'Ring');
+    return {E, C: craft(E, ring, {want: [E.flatten(modNamed(ring, '+#% to Fire Resistance'), 1), E.flatten(modNamed(ring, '+#% to Cold Resistance'), 1)], basePrice: 5, leftovers: true}), basePrice: 5};
+  },
 };
 module.exports = {read, html, cut, text, plain, page, inPage, priced, baseNamed, modNamed, craft, answer, apart, lowest, CRAFTS};
