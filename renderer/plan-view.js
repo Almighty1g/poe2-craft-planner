@@ -502,7 +502,30 @@ function planShoppingHTML(plan,basePrice,startPrice){
 const pvSkipped=names=>names.length?`<p class="legend planwarn"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. <button class="btn sm ghost typeprices" type="button">Type prices</button></p>`:"";
 // No reveal chance is typed, and a bone could give these wanted mods (plan.boneUntyped): the bone is a tool that was skipped, like one without a price.
 const PV_CHANCE_FIELD="🦴 Chance that one reveal offers a mod I want";
-const pvNoChance=plan=>(plan.boneUntyped||[]).length?`<p class="legend planwarn"><b>Skipped:</b> bones, because no reveal chance is typed${plan.boneUnpriced?" and no bone for this item has a price":""}. A bone could give ${escapeHTML(plan.boneUntyped.map(n=>`“${n}”`).join(" or "))}, and that could make this craft cheaper. To plan with bones, type your chance under the list of mods, at “${PV_CHANCE_FIELD}”${plan.boneUnpriced?", and what a bone costs under My prices":""}. <button class="btn sm ghost typechance" type="button">Type the chance</button>${plan.boneUnpriced?' <button class="btn sm ghost typeprices" type="button">Type prices</button>':""}</p>`:"";
+// The yardstick (plan.boneYard; craft-engine.js, boneYard): what the chance of a reveal would be IF reveals drew their three offers by the roll weights. Nobody knows that they do.
+// It is a hint beside the field and in the notes of a plan, and never part of a cost. Percentages have two significant digits; a ratio is whole from 10 up, with one decimal below.
+function pvAbout(x){ const p=100*x; return p>=99.5?"100%":p<0.001?"less than 0.001%":Number(p.toPrecision(2))+"%"; }
+function pvTimes(x){ return x>=9.95?String(Math.round(x)):String(Math.round(x*10)/10); }
+// One mod: a full sentence. Several: one frame, then the three likeliest, and how many more there are. The part for an Ancient bone is left out where there is none for the mod.
+function pvYardText(plan){
+  const yard=plan&&plan.boneYard||[]; if(!yard.length) return "";
+  if(yard.length===1){ const y=yard[0]; return `If reveals follow the roll weights, “${y.name}” would come up in about ${pvAbout(y.chance)} of them with a Gnawed or Preserved bone, about ${pvAbout(y.echoes)} with Omen of Abyssal Echoes too${y.ancient!=null?`, about ${pvAbout(y.ancient)} with an Ancient bone`:""}. Nobody has confirmed that.`; }
+  const shown=yard.slice(0,3), more=yard.length-shown.length, old=shown.some(y=>y.ancient!=null);
+  return `If reveals follow the roll weights, this is how often each mod would come up with a Gnawed or Preserved bone (in brackets: with Omen of Abyssal Echoes too${old?", then with an Ancient bone":""}): `
+    +shown.map(y=>`“${y.name}” about ${pvAbout(y.chance)} (${pvAbout(y.echoes)}${!old?"":y.ancient!=null?`, ${pvAbout(y.ancient)}`:", not with an Ancient bone"})`).join("; ")+(more?`; and ${more} more, lower`:"")+". Nobody has confirmed that.";
+}
+// The hint beside the field for the chance (index.html, #desyard): the same words, for the plan that is shown. Empty where the plan has no yardstick.
+function pvYardHint(plan){ return plan&&plan.ok!==false?escapeHTML((pvYardText(plan)+pvOnlyBones(plan)).trim()):""; }
+// What the page remembers of a plan for the next one (index.html, BONE_LAST): the typed chance, and per side the mod that the typed number is for. null: no typed chance for an ordinary mod.
+function pvBoneMemo(plan){ const d=plan&&plan.desecration; return d&&d.inPlan&&d.easiest?{chance:d.chance,easiest:Object.assign({},d.easiest)}:null; }
+// The typed chance beside the yardstick, where it is more than three times that: one line per side (des.suggest; craft-solver.js, solverBoneSuggest).
+const pvBoneHigh=des=>(des.suggest||[]).filter(s=>s.times>3).map(s=>` You typed ${+(100*des.chance).toFixed(2)}% for “${s.name}”. That is ${pvTimes(s.times)} times what the roll weights suggest.`).join("");
+// The typed number is the same as in the last plan, and it is now for another mod (was: pvBoneMemo of the last plan): one line per side where that is so.
+const pvBoneMoved=(des,was)=>!was||!was.easiest||!des.easiest||Math.abs(was.chance-des.chance)>1e-9?"":["prefix","suffix"].filter(side=>was.easiest[side]&&des.easiest[side]&&was.easiest[side]!==des.easiest[side])
+  .map(side=>` Your typed ${+(100*des.chance).toFixed(2)}% was for “${was.easiest[side]}” in the last plan. Now it is for “${des.easiest[side]}”, because your list of mods changed. Check that the number still fits.`).join("");
+// A mod that only desecration gives has no roll weights, so no yardstick.
+const pvOnlyBones=plan=>plan.desecration&&plan.desecration.target&&!plan.desecration.any?` Only bones give “${plan.desecration.target}”, so there are no roll weights to go by.`:"";
+const pvNoChance=plan=>(plan.boneUntyped||[]).length?`<p class="legend planwarn"><b>Skipped:</b> bones, because no reveal chance is typed${plan.boneUnpriced?" and no bone for this item has a price":""}. A bone could give ${escapeHTML(plan.boneUntyped.map(n=>`“${n}”`).join(" or "))}, and that could make this craft cheaper.${pvYardText(plan)&&" "+escapeHTML(pvYardText(plan))} To plan with bones, type your chance under the list of mods, at “${PV_CHANCE_FIELD}”${plan.boneUnpriced?", and what a bone costs under My prices":""}. <button class="btn sm ghost typechance" type="button">Type the chance</button>${plan.boneUnpriced?' <button class="btn sm ghost typeprices" type="button">Type prices</button>':""}</p>`:"";
 // A mod that only desecration gives is wanted and no reveal chance is typed (plan.conditional): the plan stops before the bone, and every cost says that the bone comes on top.
 const pvBoneFor=plan=>plan.desecration&&plan.desecration.target?`“${plan.desecration.target}”`:"your desecrated mod", pvPlus=plan=>plan&&plan.conditional?` + the bone for ${pvBoneFor(plan)}`:"";
 // Wanted mods that a bone might give and that this plan does not take from one (plan.boneOut): the ones still to get, by name. One that is on the item from the start and stays is not named.
@@ -554,7 +577,7 @@ function planClaimed(plan,left){
       :cheapest?`${done&&`<b>${done}: no plan is cheaper${plan.marksUntried?", with a Forgemark on a mod you want or without":""}.</b> `}<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.`:""};
 }
 const planLeft=(plan,runes)=>[...new Set([...plan.leftOut,...(runes||[]).filter(n=>priceSource(n)==="guess")])].sort();
-// view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, ask}. runes: the names a craft
+// view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, ask, boneWas}. boneWas: pvBoneMemo of the last plan shown, or nothing. runes: the names a craft
 // may socket whenever that is cheaper (the engine only names one without a price when the item cannot do without it).
 // ask: it can say what to do with a pasted item (plan-ask.js).
 function planViewHTML(view,options){
@@ -572,7 +595,7 @@ function planViewHTML(view,options){
   if(plan.builtinPrices.length) money.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
   const thin=sim&&sim.completed?thinPrices(sim.counts):[];
   if(thin.length) money.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
-  if(plan.conditional) money.push(`<b>⚠ The bone for ${escapeHTML(pvBoneFor(plan))} isn't in this cost.</b> The planner has no chance for the reveal. Type yours under the list of mods, at “${PV_CHANCE_FIELD}”, and the plan includes the bone. <button class="btn sm ghost typechance" type="button">Type the chance</button>`);
+  if(plan.conditional) money.push(`<b>⚠ The bone for ${escapeHTML(pvBoneFor(plan))} isn't in this cost.</b> The planner has no chance for the reveal.${escapeHTML(pvOnlyBones(plan))} Type yours under the list of mods, at “${PV_CHANCE_FIELD}”, and the plan includes the bone. <button class="btn sm ghost typechance" type="button">Type the chance</button>`);
   // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Where tools were skipped for want of a price, it is the cheapest
   // with those that have one, and says so. Else the page says that it isn't proven, with what a better plan could save at most; the reasons are folded. All of it holds by the planner's averages.
   const left=planLeft(plan,o.runes), {title,claim}=planClaim(plan,left);
@@ -584,15 +607,17 @@ function planViewHTML(view,options){
   // (des.any: the bone may give any of these ordinary wanted mods, craft-engine.js, boneCandidates. The plan uses it where that is cheaper, so it can do without.)
   // (Named: the ones still to get. One that is on the item from the start and stays could come back from a bone if it were lost, and is not named.)
   const boned=plan.steps.some(s=>s.kind==="desecrate"), pct=des&&des.inPlan?+(100*des.chance).toFixed(2):0, had=((plan.steps[0]||{}).position||{}).on||[], toGet=des&&des.any?des.any.filter(n=>!had.includes(n)):[], gives=toGet.length?toGet:des&&des.any||[], many=gives.length>1;
-  if(des&&des.inPlan&&des.any) warn.push(`<b>🦴 Bones:</b> ${escapeHTML(!boned?`this plan uses no bone. At your chance of ${pct}% for a reveal, the other ways cost less by the planner's averages.`
+  if(des&&des.inPlan&&des.any) warn.push(`<b>🦴 Bones:</b> ${escapeHTML(!boned?`this plan uses no bone. At your chance of ${pct}% for a reveal, the other ways cost less by the planner's averages.`+pvBoneHigh(des)+pvBoneMoved(des,o.boneWas)+(pvYardText(plan)&&" "+pvYardText(plan))
     :`a bone is in this plan, at the chance you typed: ${pct}% that one reveal offers ${many?"the mod you want that rolls most often":"the mod you want"}. That number is yours, not the game's. The bone can give ${gives.map(n=>`“${n}”`).join(" or ")}.`
     // (What the plan counts on for one that rolls less often than the easiest one: craft-solver.js, solverBoneCounts.)
     +solverBoneCounts(des)
     +(many?" With two or more of them missing the plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.":"")
     // (What a try costs is said where the bone is for one mod alone: with several the side differs, and the cards have each price.)
-    +(des.any.length===1&&des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
-  else if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note:`your desecrated mod is in this plan, at the chance you typed: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
-    +(des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
+    +(des.any.length===1&&des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:"")
+    // (The typed number beside the yardstick, and whether it is still for the same mod as in the last plan. o.boneWas: pvBoneMemo of the last plan shown.)
+    +pvBoneHigh(des)+pvBoneMoved(des,o.boneWas)+(pvYardText(plan)&&" "+pvYardText(plan)))}`);
+  else if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note+(plan.conditional?"":pvOnlyBones(plan)):`your desecrated mod is in this plan, at the chance you typed: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
+    +pvOnlyBones(plan)+(des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
   const levels=cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))?'<p class="legend planwarn"><b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.</p>':"";
   if(o.finish){ if(!bought) tips.push('<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typestart">Type that price</button>'); }
   else if(!hasBase) tips.push('<b>Tip:</b> type what a new base costs. Starting over is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typebase">Type that price</button>');

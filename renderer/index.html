@@ -53,7 +53,7 @@
         <p id="nomods" class="legend" role="status" hidden></p>
         <details id="valuehelp" class="legend" style="display:none"><summary>Want a number and not a tier?</summary><p>Pick the mod and type the number next to it: 96 means “96 or more”. It is the number the finished item shows. <span id="valuehelpq">On a ring or amulet that is with its quality: the plan adds catalysts when they are needed or cheaper. </span>A plan counts on the lowest roll of a tier, so your item can come out higher.</p></details>
         <div class="cols" id="modcols"></div>
-        <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess. Leave it empty and the plan uses no bone. If a mod you want only comes from a bone, the plan then stops before the bone and its cost leaves the bone out.">🦴 Chance that one reveal offers a mod I want <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> % <span class="legend deshelp">How often one reveal offers the mod you want. If a bone could give several of your mods, type the chance for the one that rolls most often: for a rarer one the plan counts on less, by how much less often it rolls, and says so. The plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.</span></label>
+        <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess. Leave it empty and the plan uses no bone. If a mod you want only comes from a bone, the plan then stops before the bone and its cost leaves the bone out.">🦴 Chance that one reveal offers a mod I want <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> % <span class="legend deshelp">How often one reveal offers the mod you want: one look, with a bone that has no minimum modifier level (Gnawed or Preserved), without Omen of Abyssal Echoes. The plan counts Abyssal Echoes as a second look at the same chance, and uses the same number for an Ancient bone. If a bone could give several of your mods, type the chance for the one that rolls most often: for a rarer one the plan counts on less, and says so. The plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.</span> <span id="desyard" class="legend" role="status"></span></label>
         <label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: how often the Reforge turns the Bloodmark into a 🩸 mod you picked (any one of them, if you picked several). Leave it empty and the planner takes every mod of the vial as equally likely.">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n"> %</label>
       </div>
       <aside class="side notref">
@@ -1137,7 +1137,7 @@ function planAnswerHTML(recipe,desecration,shopping,preview=""){
   // (A recipe that stops before the bone says so next to its cost, as the plan does: pvPlus.)
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)}${AUTOSIM.best?"":escapeHTML(pvPlus(SOLVED.plan)||" + the bone")})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
+  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,boneWas:SOLVED.boneWas,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`)+
     `</div><aside class="planside" aria-label="The finished item and what to buy">${preview}${planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)}</aside></div>`;
 }
@@ -1183,6 +1183,11 @@ async function searchRoom(){
 // One search, shown when it is done. Until then the page says what it works on and for how long, and has a button to stop it: then the answer is the best plan that the search had in hand, and says
 // so. A changed input calls it off.
 let lastPlanned=null;
+// The hint beside the field: what the chance would be if reveals went by the roll weights (plan-view.js, pvYardHint), for the plan that is shown. Empty without such a plan.
+// BONE_LAST: what the typed chance was for in the last plan shown (pvBoneMemo), with its base. A new base forgets both.
+let BONE_LAST=null;
+function showDesYard(){ const at=$("#desyard"); if(at) at.innerHTML=SOLVED&&SOLVED.plan&&SOLVED.plan.ok&&typeof pvYardHint==="function"?pvYardHint(SOLVED.plan):""; }
+function forgetBones(){ BONE_LAST=null; const at=$("#desyard"); if(at) at.innerHTML=""; }
 function dropPlan(){ if(SOLVED&&SOLVED.close) SOLVED.close(); SOLVED=null; }
 const clockText=ms=>`${Math.floor(ms/60000)}:${String(Math.floor(ms/1000)%60).padStart(2,"0")}`;
 async function planWithSim(ctx){
@@ -1216,10 +1221,13 @@ async function planWithSim(ctx){
         about:solved.plan.ok&&solved.ask&&ctx.recipe?askAbout(ctx,solved.plan):null,
         runes:ctx.runes===true?[...Object.values(AUGMENT_RUNES),ORBS.artificer.n]:[]});
       lastPlanned={ctx,tested:result};
+      // (What the typed chance was for in the last plan, for the note of this one; then this one is the last.)
+      if(solved&&solved.plan.ok&&typeof pvBoneMemo==="function"){ solved.boneWas=BONE_LAST&&BONE_LAST.base===ctx.base?BONE_LAST.memo:null; const memo=pvBoneMemo(solved.plan); BONE_LAST=memo?{base:ctx.base,memo}:null; }
     }
     const choice=result&&(result.best||result.bestConditional);
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
     else {resetLedger(); if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) renderPlan(""); else { out.innerHTML=planAnswerHTML("","",""); seeAnswer(); }}
+    showDesYard();
     if(SOLVED&&SOLVED.checked){ const solved=SOLVED; showChecked(solved).then(()=>{ if(solved===SOLVED) showProved(solved); }); }
   }catch(e){
     if(gone())return;
@@ -1294,7 +1302,7 @@ function saveBasePrice(){
 }
 $("#baseprice").addEventListener("change",saveBasePrice);
 $("#baseunit").addEventListener("change",()=>{ if($("#baseprice").value.trim()!=="") saveBasePrice(); });
-baseSel.addEventListener("change",()=>{ clearStartPrice(); $("#deschance").value=""; $("#bloodchance").value=""; showDesRow(); showBloodRow(); applyBasePrice(); });
+baseSel.addEventListener("change",()=>{ clearStartPrice(); forgetBones(); $("#deschance").value=""; $("#bloodchance").value=""; showDesRow(); showBloodRow(); applyBasePrice(); });
 let priceCall=0;
 async function getPrices(force){
   const lg=league(), call=++priceCall;

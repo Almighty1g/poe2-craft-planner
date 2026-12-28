@@ -984,17 +984,31 @@ function boneCandidates(C){
 // number is that modifier's own. That reveals follow the roll weights is an ASSUMPTION, not confirmed in game: it is the careful reading, for a search aims the bone at whatever is hardest
 // to roll. The easiest one is fixed for the craft, not found anew for each bone or each item on the way: an Ancient bone that cannot offer the easiest one would else make the others likelier
 // by the planner's choice alone. Sides are apart, for a reveal draws on one side and the weights of two sides share no total. Bases without real weights (weightsKnown): the flat number.
-// boneShare(C,t): {share (0..1], times (how many times less often than the easiest), easiest (its name), flat (no real weights)}. A lower limit does not use it (solverRevealReadings).
+// boneShare(C,t): {share (0..1], times (how many times less often than the easiest), easiest (the name of the side's easiest one, the first of several alike), flat (no real weights)}. A lower limit does not use it (solverRevealReadings).
 const BONE_SHARES=new WeakMap();
 function boneShares(C){
   const had=BONE_SHARES.get(C); if(had && had.chance===C.desChance && had.targets===C.targets) return had.of;
   const of=new Map(), cands=boneCandidates(C), known=weightsKnown(C.base);
   const weight=t=>{ const raw=t.des?null:C.base.mods.find(x=>x.id===t.id && !x.des && x.type===t.type); return !raw?0:raw.tiers.reduce((n,tier,i)=>n+(i<=simTier(t) && tier.weight>0 && tier.ilvl<=C.itemLvl?tier.weight:0),0); };
   for(const side of ["prefix","suffix"]){ const on=cands.filter(t=>t.type===side), w=on.map(weight), top=Math.max(0,...w), easiest=on[w.indexOf(top)];
-    on.forEach((t,k)=>{ const share=known && on.length>1 && top>0 && w[k]>0?Math.min(1,w[k]/top):1; of.set(t.id+"|"+t.type,{share,times:1/share,easiest:share<1?easiest.name:t.name,flat:!known && on.length>1}); }); }
+    on.forEach((t,k)=>{ const share=known && on.length>1 && top>0 && w[k]>0?Math.min(1,w[k]/top):1; of.set(t.id+"|"+t.type,{share,times:1/share,easiest:known && top>0?easiest.name:t.name,flat:!known && on.length>1}); }); }
   BONE_SHARES.set(C,{chance:C.desChance,targets:C.targets,of}); return of;
 }
 function boneShare(C,t){ return boneShares(C).get(t.id+"|"+t.type)||{share:1,times:1,easiest:t.name,flat:false}; }
+// A yardstick for the typed chance, not a rule: what the chance would be IF a reveal drew its three offers like ordinary rolls. Three different modifiers of the side, one after
+// the other by weight from all that roll on this base at the item's level (minLvl: an Ancient bone's minimum modifier level, as for an orb with one), each at a tier by its weights;
+// the wanted one counts at its tier or better. On a side with nothing else on it, so no group is shut out. Modifiers that only desecration gives are NOT in the pool: whether they
+// share it, and with what weight, is not known, and with them the figure would be lower. Nobody has confirmed that reveals go by the roll weights at all. null: no real weights,
+// or the modifier does not roll here. {chance, echoes (with a second look, Omen of Abyssal Echoes)}.
+function boneYardstick(C,t,minLvl){
+  if(!weightsKnown(C.base) || t.des) return null;
+  const of=x=>eligibleTiers(x,minLvl||0,C.itemLvl).filter(({t})=>t.weight>0), pool=C.base.mods.filter(x=>x.type===t.type && !x.des).map(x=>({x,w:of(x).reduce((n,{t})=>n+t.weight,0)})).filter(e=>e.w>0);
+  const mine=pool.find(e=>e.x.id===t.id), W=pool.reduce((n,e)=>n+e.w,0); if(!mine) return null;
+  const good=of(mine.x).reduce((n,{t:tier,i})=>n+(i<=simTier(t)?tier.weight:0),0); if(!(good>0)) return null;
+  const rest=pool.filter(e=>e!==mine), w=mine.w; let among=w/W;
+  for(const a of rest){ const p1=a.w/W, W1=W-a.w; among+=p1*w/W1; for(const b of rest) if(b!==a) among+=p1*(b.w/W1)*w/(W1-b.w); }
+  const chance=Math.min(1,among)*good/w; return {chance,echoes:1-(1-chance)*(1-chance)};
+}
 // Could a reveal offer this ordinary wanted modifier at its tier? Seen on real items: the first tier of a modifier that the base rolls. So: one that rolls here (not one
 // that only an essence, a vial or the Genesis Tree gives), that need not be crafted or fractured, at a tier of the item's level or below. Not one asked for by value:
 // which tier a reveal gives is not known, and the planner takes the wanted one.
@@ -1012,6 +1026,14 @@ function boneLeftOut(C){
 function boneUntyped(C){
   if(C.desChance!=null || craftDesWanted(C)) return [];
   return (C.targets||[]).filter(t=>!t.isKeeper && boneCould(C,t,true)).map(t=>t.name);
+}
+// The yardstick (boneYardstick) for every wanted modifier still to get that a bone could give, typed chance or not: [{name, side, chance, echoes, ancient (with an Ancient bone, or null)}],
+// the likeliest first. Empty on a base without real weights. It is shown, never used: the typed number rules.
+function boneYard(C){
+  if(craftDesWanted(C) || (C.desTargets||[]).length) return [];      // (the bone is for the modifier that only desecration gives: no roll weights to go by)
+  const ancient=Object.values(CLIENT_FACTS.bones||{}).reduce((n,b)=>Math.max(n,b.minModLevel||0),0);
+  return (C.targets||[]).filter(t=>!t.isKeeper && boneCould(C,t,true)).map(t=>{ const y=boneYardstick(C,t,0), a=y && ancient>0 && ancient<=C.itemLvl && desWantedLevel(C,t)>=ancient?boneYardstick(C,t,ancient):null;
+    return y?{name:t.name,side:t.type,chance:y.chance,echoes:y.echoes,ancient:a?a.chance:null}:null; }).filter(Boolean).sort((a,b)=>b.chance-a.chance);
 }
 // Has a bone that this item takes a price in the craft's league? (Without one a typed chance alone brings no bone into a plan: the answer then asks for the price as well.)
 function bonePriced(C){

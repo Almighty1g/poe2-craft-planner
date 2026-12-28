@@ -113,3 +113,22 @@ test('Omen of Catalysing Exaltation with a price: the plan for a ring says that 
   const of = (name, prices) => { const E = priced({...MARKETS.LIVE_LIKE, ...prices}), base = baseNamed(E, name), C = craft(E, base, {want: [E.flatten(modNamed(base, LIFE), 2)], basePrice: 5, leftovers: true}), {plan} = E.context.V.planForPage(C, {}); return [!!plan.catalysing, /Omen of Catalysing Exaltation isn't counted/.test(E.context.planClaim(plan, []).claim), plan.expected]; }, omen = {'Omen of Catalysing Exaltation': 30};
   const [on, said, cost] = of('Ring', omen), [off, silent, before] = of('Ring', {}); assert.deepEqual([on, said, off, silent], [true, true, false, false]); assert.equal(cost, before); assert.deepEqual(of('Belt', omen).slice(0, 2), [false, false]);
 });
+
+// ---------- Fluxes and a bone for any wanted modifier together ----------
+// With a typed reveal chance a bone may give a wanted resistance as a desecrated one (craft-engine.js, boneCandidates). A Flux beside it is one of the open readings (beside).
+test('a bone that may give a wanted resistance, and Fluxes: the search costs what the cheapest craft costs, and neither limit is above the best case in any reading', t => {
+  const BONE = [{bone: 1}, {bone: 1, start: 1}, {bone: 1, essences: 1}, {bone: 1, fracture: 1, start: 1}, {bone: 1, start: 1, crafted: 1}, {bone: 1, apart: 1}], R = prng(7100 + SHIFT), tally = {rings: 0, bone: 0, both: 0, limits: 0, checks: 0};
+  for (let k = 0; tally.rings < 30 && k < 600; k++) {
+    const x = fluxRing(R, {tiny: 1, ...BONE[k % BONE.length]}); if (!x) continue; const {E, C, alike, what} = x, X = E.context, T = exactCraft(E, C, {alike, most: 2500}); if (T.tooLarge) continue; solveExact(E, T);
+    const G = X.solverGraph(C, {levels: false}), S = E.solverSolve(G, null, {}), cost = S.certain ? S.expected : Infinity; if (cost === Infinity && T.cost === Infinity) continue; tally.rings++;
+    assert.ok(G.M.des && G.M.des.cands.some(c => !G.M.T[c.i].des), what); assert.ok(Math.abs(cost / T.cost - 1) < 1e-9, `${what}: search ${cost}, exact ${T.cost}`);
+    const menu = X.solverPlanMenu(S), bone = menu.some(a => a.kind === 'desecrate'); if (bone) tally.bone++; if (bone && menu.some(a => a.kind === 'flux')) tally.both++;
+  }
+  for (let k = 0; tally.limits < 8 && k < 400; k++) {
+    const x = fluxRing(R, {tiny: 1, whittle: 1, ...BONE[k % BONE.length]}); if (!x) continue; const {E, C, alike, what} = x, X = E.context, G = X.solverGraph(X.solverContext(C, {}), {}), S = E.solverSolve(G, null, {}); if (!S.certain || !G.M.des || !G.M.flux) continue;
+    const open = G.M.flux.open, more = {flux: open.length > 0}, bound = X.solverWhittleBound(G, S, more), L = G.whittles.length ? X.solverLimit(G, S, more) : {least: null}; if (!bound) continue; let some = false;
+    for (const flux of open.length ? [null, 'plain', 'skip'] : [null]) { const B = exactCraft(E, C, {alike, most: 1500, flux, offers: 'apart', bare: 'even'}); if (B.tooLarge) break; solveExact(E, B); some = true; tally.checks++; for (const v of [bound.least, L.least]) if (v != null) assert.ok(v <= B.cost * (1 + 1e-8), `${what}: limit ${v}, ${flux || 'the rules'} ${B.cost}`); }
+    if (some) tally.limits++;
+  }
+  t.diagnostic(JSON.stringify(tally)); assert.ok(tally.bone > 2 && tally.limits >= 8, JSON.stringify(tally));
+});

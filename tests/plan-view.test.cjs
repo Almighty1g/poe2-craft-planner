@@ -202,7 +202,7 @@ test('the reveal chance is a percentage the user types: checked, sent, saved, an
   for (const bad of ['0', '-5', '101', 'abc']) assert.match(read(bad).why, /above 0 and up to 100/, bad);
   field.validity.badInput = true; assert.match(read('').why, /above 0/);
   assert.match(html, /desChance:\$\("#deschance"\)\.value\.trim\(\)===""\?null/);
-  assert.match(html, /clearStartPrice\(\); \$\("#deschance"\)\.value=""; \$\("#bloodchance"\)\.value=""; showDesRow\(\); showBloodRow\(\); applyBasePrice\(\);/);
+  assert.match(html, /clearStartPrice\(\); forgetBones\(\); \$\("#deschance"\)\.value=""; \$\("#bloodchance"\)\.value=""; showDesRow\(\); showBloodRow\(\); applyBasePrice\(\);/);
   // The chance for a Bloodvial's Reforge is typed, checked and forgotten in the same way; it is shown on a base that has Bloodforged mods.
   field.validity.badInput = false; const vial = v => { field.value = v; return plain(new Function('$', cut('function readBloodChance', '// Bloodforged mods that are picked to add') + '; return readBloodChance();')(() => field)); };
   assert.deepEqual(vial(''), {chance: null}); assert.deepEqual(vial('20'), {chance: 0.2}); assert.deepEqual(vial('100'), {chance: 1});
@@ -300,7 +300,7 @@ test('no reveal chance typed: the bone is a tool that was skipped, like one with
   const x = boneRing(['W0'], {}, {'Chaos Orb': 1}), {plan} = x; assert.deepEqual(plain(plan.boneUntyped), ['W0 T1']); assert.ok(!plan.conditional);
   // No new heading: the one for skipped tools, also where every tool has a price. Without the skipped bone it is the plain one.
   const proven = {provenCheapest: true, leftOut: [], guessedPrices: []};
-  assert.match(x.top(proven), /^Cheapest plan with the tools that have a price [\d,.]+ ex average cost, from the item you have Skipped: bones, because no reveal chance is typed\. A bone could give “W0 T1”, and that could make this craft cheaper\. To plan with bones, type your chance under the list of mods, at “🦴 Chance that one reveal offers a mod I want”\. Type the chance /);
+  assert.match(x.top(proven), /^Cheapest plan with the tools that have a price [\d,.]+ ex average cost, from the item you have Skipped: bones, because no reveal chance is typed\. A bone could give “W0 T1”, and that could make this craft cheaper\. If reveals follow the roll weights, “W0 T1” would come up in about 0\.043% of them with a Gnawed or Preserved bone, about 0\.087% with Omen of Abyssal Echoes too, about 0\.043% with an Ancient bone\. Nobody has confirmed that\. To plan with bones, type your chance under the list of mods, at “🦴 Chance that one reveal offers a mod I want”\. Type the chance /);
   assert.match(x.top({...proven, boneUntyped: undefined}), /^Cheapest plan for this craft [\d,.]+ ex average cost, /); assert.doesNotMatch(x.top({...proven, boneUntyped: undefined}), /Skipped/);
   assert.match(x.top({...proven, boneUntyped: ['A', 'B']}), /A bone could give “A” or “B”, and that could make this craft cheaper\./);
   // Beside tools without a price both lines stand under the cost, and the cost is a whole one: nothing wanted is left out of it.
@@ -311,7 +311,7 @@ test('no reveal chance typed: the bone is a tool that was skipped, like one with
   // With the chance typed nothing was skipped for want of it.
   // No bone has a price either: the line still comes, and asks for the price as well.
   { const bare = boneRing(['W0'], {}, {'Chaos Orb': 1, 'Preserved Collarbone': null}); assert.deepEqual(plain([bare.plan.boneUntyped, bare.plan.boneUnpriced]), [['W0 T1'], true]); assert.equal(x.plan.boneUnpriced, undefined);
-    assert.match(bare.top(), /Skipped: bones, because no reveal chance is typed and no bone for this item has a price\. A bone could give “W0 T1”, and that could make this craft cheaper\. To plan with bones, type your chance under the list of mods, at “[^”]*”, and what a bone costs under My prices\. Type the chance Type prices/); assert.match(bare.V.planText(bare.plan, 'T'), /no reveal chance is typed and no bone for this item has a price\./); }
+    assert.match(bare.top(), /Skipped: bones, because no reveal chance is typed and no bone for this item has a price\. A bone could give “W0 T1”, and that could make this craft cheaper\. If reveals follow the roll weights, “W0 T1” would come up in [^”]* Nobody has confirmed that\. To plan with bones, type your chance under the list of mods, at “[^”]*”, and what a bone costs under My prices\. Type the chance Type prices/); assert.match(bare.V.planText(bare.plan, 'T'), /no reveal chance is typed and no bone for this item has a price\./); }
   const typed = boneRing(['W0'], {desChance: 0.25}); assert.equal(typed.plan.boneUntyped, undefined); assert.doesNotMatch(typed.top() + typed.V.planText(typed.plan, 'T'), /no reveal chance is typed/);
 });
 
@@ -319,7 +319,7 @@ test('a mod that only desecration gives and no chance typed: every cost says "+ 
   const x = boneRing(['W0', 'D'], {}, {'Chaos Orb': 1}), {plan, V} = x; assert.equal(plan.conditional, true);
   assert.match(x.top(), /^Cheapest plan with the tools that have a price [\d,.]+ ex \+ the bone for “D T1” average cost, from the item you have /);
   assert.match(x.all(), /<b id="plancost">[\d,.]+ ex<\/b><b id="planplus"> \+ the bone for “D T1”<\/b>/, 'beside the number, in an element of its own: the check that corrects the number leaves it');
-  assert.match(x.top(), /⚠ The bone for “D T1” isn't in this cost\. The planner has no chance for the reveal\. Type yours under the list of mods, at “🦴 Chance that one reveal offers a mod I want”, and the plan includes the bone\. Type the chance/);
+  assert.match(x.top(), /⚠ The bone for “D T1” isn't in this cost\. The planner has no chance for the reveal\. Only bones give “D T1”, so there are no roll weights to go by\. Type yours under the list of mods, at “🦴 Chance that one reveal offers a mod I want”, and the plan includes the bone\. Type the chance/);
   assert.match(text(V.planShoppingHTML(plan, null, null)), /In all: ≈ [\d,.]+ ex \+ the bone for “D T1” on average, the same as the plan's cost/);
   assert.match(V.planText(plan, 'T'), /^Average cost: about [\d,.]+ ex \+ the bone for “D T1”\. After every step, find the line that matches your item\.\nThe bone is not in this cost: no reveal chance was typed, so the plan stops before it\.\n/m);
   assert.ok(html.includes('` (about ${costDisp(choice.mean)}${AUTOSIM.best?"":escapeHTML(pvPlus(SOLVED.plan)||" + the bone")})`'), 'the older recipe that stops before the bone says so next to its cost');
@@ -392,4 +392,55 @@ test('"Not confirmed in game" is said once at the top of the plan, each reason o
   if (count > 6) assert.ok(many.includes(`This is note 1, for ${count} of the ${count} cards below.`)); else assert.equal((many.split('<span class="where">')[1].split('</span>')[0].match(/data-n=/g) || []).length, count);
   // The page: a mark goes to its note, and the note can take the focus.
   assert.ok(html.includes('const mark=e.target.closest(".tonote"), note=mark&&out.querySelector("#unsure"+mark.dataset.n); if(note){ note.scrollIntoView({behavior:glide(),block:"center"}); note.focus({preventScroll:true}); }'));
+});
+
+// ---------- the yardstick: what the chance of a reveal would be if reveals went by the roll weights (craft-engine.js, boneYard). A hint, never part of a cost ----------
+const YARD1 = 'If reveals follow the roll weights, “W0 T1” would come up in about 0.043% of them with a Gnawed or Preserved bone, about 0.087% with Omen of Abyssal Echoes too, about 0.043% with an Ancient bone. Nobody has confirmed that.';
+test('the yardstick in words: one mod is a sentence, several are one frame and a list of at most three; two significant digits; no Ancient part where there is none', () => {
+  const P = boneRing(['W0'], {desChance: 0.25}).E.context, y = (name, chance, ancient) => ({name, side: 'suffix', chance, echoes: 1 - (1 - chance) ** 2, ancient});
+  assert.deepEqual([0.03, 0.0333, 0.00333, 0.126, 0.5, 0.999, 1, 0.0000001].map(P.pvAbout), ['3%', '3.3%', '0.33%', '13%', '50%', '100%', '100%', 'less than 0.001%']);
+  assert.deepEqual([3.04, 9.94, 9.96, 575.6].map(P.pvTimes), ['3', '9.9', '10', '576']);
+  assert.equal(P.pvYardText({}), ''); assert.equal(P.pvYardText({boneYard: []}), ''); assert.equal(P.pvYardHint(null), ''); assert.equal(P.pvYardHint({ok: false, boneYard: [y('A', 0.03, null)]}), '');
+  assert.equal(P.pvYardText({boneYard: [y('A', 0.03, 0.09)]}), 'If reveals follow the roll weights, “A” would come up in about 3% of them with a Gnawed or Preserved bone, about 5.9% with Omen of Abyssal Echoes too, about 9% with an Ancient bone. Nobody has confirmed that.');
+  assert.equal(P.pvYardText({boneYard: [y('A', 0.03, null)]}), 'If reveals follow the roll weights, “A” would come up in about 3% of them with a Gnawed or Preserved bone, about 5.9% with Omen of Abyssal Echoes too. Nobody has confirmed that.');
+  assert.equal(P.pvYardText({boneYard: [y('A', 0.03, 0.09), y('B', 0.02, null), y('C', 0.01, 0.02), y('D', 0.005, null), y('E', 0.001, null)]}),
+    'If reveals follow the roll weights, this is how often each mod would come up with a Gnawed or Preserved bone (in brackets: with Omen of Abyssal Echoes too, then with an Ancient bone): “A” about 3% (5.9%, 9%); “B” about 2% (4%, not with an Ancient bone); “C” about 1% (2%, 2%); and 2 more, lower. Nobody has confirmed that.');
+  assert.equal(P.pvYardText({boneYard: [y('A', 0.03, null), y('B', 0.02, null)]}), 'If reveals follow the roll weights, this is how often each mod would come up with a Gnawed or Preserved bone (in brackets: with Omen of Abyssal Echoes too): “A” about 3% (5.9%); “B” about 2% (4%). Nobody has confirmed that.');
+  assert.equal(P.pvYardHint({ok: true, boneYard: [y('<A>', 0.03, null)]}), 'If reveals follow the roll weights, “&lt;A&gt;” would come up in about 3% of them with a Gnawed or Preserved bone, about 5.9% with Omen of Abyssal Echoes too. Nobody has confirmed that.');
+});
+
+test('the yardstick stands in the Bones note of a plan with a typed chance, in the Skipped line of one without, and beside the field; a typed chance over three times it gets one plain line', () => {
+  const typed = boneRing(['W0'], {desChance: 0.25}), bare = boneRing(['W0'], {}, {'Chaos Orb': 1}); assert.equal(typed.plan.boneYard.length, 1);
+  assert.ok(typed.top().includes(`Clearing a miss costs 5 ex (Orb of Annulment with Omen of Light). You typed 25% for “W0 T1”. That is 576 times what the roll weights suggest. ${YARD1} After every step`));
+  assert.ok(bare.top().includes(`and that could make this craft cheaper. ${YARD1} To plan with bones, type your chance`)); assert.doesNotMatch(bare.top(), /You typed/);
+  assert.equal(typed.E.context.pvYardHint(typed.plan), YARD1); assert.equal(bare.E.context.pvYardHint(bare.plan), YARD1);
+  // (Not over three times: no line. One line per side at most, only the sides over three.)
+  const des = typed.plan.desecration, withSuggest = suggest => text(typed.all({desecration: {...des, suggest}}));
+  assert.doesNotMatch(withSuggest([{side: 'suffix', name: 'W0 T1', yardstick: 0.1, times: 2.5}]), /You typed/); assert.doesNotMatch(withSuggest([{side: 'suffix', name: 'W0 T1', yardstick: 0.25 / 3, times: 3}]), /You typed/);
+  assert.match(withSuggest([{side: 'prefix', name: 'P', yardstick: 0.2, times: 1.25}, {side: 'suffix', name: 'W0 T1', yardstick: 0.03, times: 8.33}]), /Omen of Light\)\. You typed 25% for “W0 T1”\. That is 8\.3 times what the roll weights suggest\. If reveals follow/);
+  assert.match(withSuggest([{side: 'prefix', name: 'P', yardstick: 0.05, times: 5}, {side: 'suffix', name: 'W0 T1', yardstick: 0.02, times: 12.5}]), /You typed 25% for “P”\. That is 5 times what the roll weights suggest\. You typed 25% for “W0 T1”\. That is 13 times what the roll weights suggest\. If reveals follow/);
+  // (A plan with a typed chance that uses no bone says the same.)
+  const none = text(typed.all({steps: typed.plan.steps.map(s => s.kind === 'desecrate' ? {...s, kind: 'reveal'} : s)}));
+  assert.ok(none.includes(`🦴 Bones: this plan uses no bone. At your chance of 25% for a reveal, the other ways cost less by the planner's averages. You typed 25% for “W0 T1”. That is 576 times what the roll weights suggest. ${YARD1}`));
+  // (A base without real weights has no yardstick: nothing is said.)
+  assert.doesNotMatch(text(typed.all({boneYard: undefined, desecration: {...des, suggest: []}})), /roll weights/); assert.doesNotMatch(bare.top({boneYard: undefined}), /roll weights/);
+});
+
+test('a mod that only desecration gives has no yardstick: the note, the line under the cost and the hint say that only bones give it', () => {
+  const only = boneRing(['W0', 'D'], {desChance: 0.25}), cond = boneRing(['W0', 'D'], {}, {'Chaos Orb': 1}), ONLY = 'Only bones give “D T1”, so there are no roll weights to go by.';
+  assert.ok(only.top().includes(`🦴 Desecration: your desecrated mod is in this plan, at the chance you typed: 25% that one reveal offers it. That number is yours, not the game's. ${ONLY} Each try costs`)); assert.doesNotMatch(only.top(), /You typed|If reveals follow/);
+  assert.ok(cond.top().includes(`⚠ The bone for “D T1” isn't in this cost. The planner has no chance for the reveal. ${ONLY} Type yours under the list of mods`)); assert.equal(cond.top().split(ONLY).length, 2, 'said once');
+  assert.equal(only.plan.boneYard, undefined, 'the bone is for the mod that only desecration gives'); assert.equal(only.E.context.pvYardHint(only.plan), ONLY);
+  const typed = boneRing(['W0'], {desChance: 0.25}); assert.doesNotMatch(typed.top(), /Only bones give/);
+});
+
+test('the typed chance is for another mod than in the last plan: the Bones note says so. The page hands over what it remembers (pvBoneMemo) as options.boneWas', () => {
+  const x = boneRing(['W0', 'W1'], {desChance: 0.25}), {V, view, plan} = x, P = x.E.context, now = plan.desecration.easiest.suffix, top = boneWas => text(V.planViewHTML(view, {finish: true, boneWas}).split('<div class="step">')[0]);
+  assert.deepEqual(plain(P.pvBoneMemo(plan)), {chance: 0.25, easiest: plain(plan.desecration.easiest)}); assert.notEqual(P.pvBoneMemo(plan).easiest, plan.desecration.easiest);
+  assert.equal(P.pvBoneMemo(boneRing(['W0'], {}, {'Chaos Orb': 1}).plan), null); assert.equal(P.pvBoneMemo(boneRing(['W0', 'D'], {desChance: 0.25}).plan), null); assert.equal(P.pvBoneMemo(null), null);
+  assert.ok(top({chance: 0.25, easiest: {suffix: 'Old Mod T2'}}).includes(`Your typed 25% was for “Old Mod T2” in the last plan. Now it is for “${now}”, because your list of mods changed. Check that the number still fits. If reveals follow`));
+  for (const was of [undefined, null, P.pvBoneMemo(plan), {chance: 0.3, easiest: {suffix: 'Old Mod T2'}}, {chance: 0.25, easiest: {prefix: 'Old Mod T2'}}, {chance: 0.25, easiest: {}}]) assert.doesNotMatch(top(was), /in the last plan/);
+  // (One line per side that changed.)
+  const both = text(V.planViewHTML({...view, plan: {...plan, desecration: {...plan.desecration, easiest: {prefix: 'P1', suffix: 'S1'}}}}, {finish: true, boneWas: {chance: 0.25, easiest: {prefix: 'P0', suffix: 'S1'}}}));
+  assert.equal(both.split('in the last plan').length, 2); assert.match(both, /Your typed 25% was for “P0” in the last plan\. Now it is for “P1”/);
 });

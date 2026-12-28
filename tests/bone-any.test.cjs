@@ -41,6 +41,20 @@ test('by hand: the typed chance is for the wanted modifier that rolls most often
   const kept = ring([['W1', {bone: true}]], {desChance: 0.25}, {}, {weights: {W0: 4}, have: ['W0']}), p3 = kept.E.solvePlan(kept.C); near(p3.expected, 75); assert.doesNotMatch(p3.desecration.note, /counts on the bone offering/);
 });
 
+test('by hand: the yardstick. What the chance would be if a reveal drew its three offers like ordinary rolls; it is shown and changes no cost', () => {
+  // Nine suffixes that roll alike, the wanted one among them: three different ones of nine, so it is among them one time in three; with a second look 1 - (2/3)^2 = 5/9.
+  // (An Ancient bone asks for level 40 and above. No other suffix has such a tier, so each comes at its highest one, as for an orb with a minimum level: the same figure.)
+  const {E, C} = ring(['W0'], {desChance: 0.25}, {}, {weights: {W0: 1000}}), X = E.context, W0 = C.targets.find(t => t.id === 'W0'), y = X.boneYardstick(C, W0, 0); near(y.chance, 1 / 3); near(y.echoes, 5 / 9);
+  const plan = E.solvePlan(C), [yard] = plain(plan.boneYard); assert.deepEqual([plan.boneYard.length, yard.name, yard.side], [1, 'W0 T1', 'suffix']); near(yard.chance, 1 / 3); near(yard.echoes, 5 / 9); near(yard.ancient, 1 / 3);
+  // The typed chance against it: 25% is three quarters of what the roll weights suggest. The plan's cost is by the typed chance all the same: 75 ex, as on the ring where the suffix hardly ever rolls.
+  const [s] = plain(plan.desecration.suggest); assert.deepEqual([plan.desecration.suggest.length, s.side, s.name], [1, 'suffix', 'W0 T1']); near(s.yardstick, 1 / 3); near(s.times, 0.75); near(plan.expected, 75);
+  // By weight, one after the other: the wanted suffix weighs 1 against eight of 1000. First draw 1/8001; second (8000/8001)(1/7001); third (8000/8001)(7000/7001)(1/6001).
+  const rare = ring(['W0'], {desChance: 0.25}), by = 1 / 8001 + 8000 / 8001 / 7001 + 8000 / 8001 * 7000 / 7001 / 6001; near(rare.E.context.boneYardstick(rare.C, rare.C.targets.find(t => t.id === 'W0'), 0).chance, by);
+  // Without a typed chance the yardstick is there as well, for the line that says what a bone could give. A modifier that only desecration gives has none, and then nothing has.
+  const none = ring(['W0'], {}, {'Chaos Orb': 1}, {weights: {W0: 1000}}), p0 = none.E.solvePlan(none.C); near(p0.boneYard[0].chance, 1 / 3); assert.equal(p0.desecration, null);
+  const only = ring(['W0', 'D'], {desChance: 0.25}), p1 = only.E.solvePlan(only.C); assert.equal(p1.ok, true, p1.reason); assert.equal(p1.boneYard, undefined); assert.equal(only.E.context.boneYardstick(only.C, only.C.desTargets[0], 0), null);
+});
+
 test('by hand: one wanted suffix from the bone; what the plan costs, and the limit with the bone alone', () => {
   // The bone with the Necromancy omen 15 ex, the reveal offers the suffix one time in four, and a miss costs an Annulment with Omen of Light, 5 ex: V = 15 + 0.75 (5 + V) = 75.
   const {E, C} = ring(['W0'], {desChance: 0.25}), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason); near(plan.expected, 75); assert.deepEqual([...plan.steps].slice(0, 2).map(s => s.kind), ['desecrate', 'reveal']);

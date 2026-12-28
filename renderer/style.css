@@ -98,7 +98,8 @@ summary:hover{color:var(--txt)}
    The chance for a Bloodvial matters only for a mod from one: it shows when one is picked, or when something is typed. */
 .setup:not(:has([data-blood]>input:checked,[data-blood] select.rolesel option[value=add]:checked,#bloodchance:not(:placeholder-shown))) #bloodrow{display:none !important}
 #desrow,#bloodrow{background:repeating-linear-gradient(var(--care) 0 7px,transparent 7px 11px) 0 0/4px 100% no-repeat,var(--care-deep);padding:8px 12px 8px 16px;margin-top:12px;display:flex;flex-wrap:wrap;width:fit-content;max-width:100%}
-#desrow .deshelp{flex-basis:100%;margin-top:4px;max-width:70ch}
+#desrow .deshelp,#desyard{flex-basis:100%;margin-top:4px;max-width:70ch}
+#desyard:empty{display:none}
 #pastebox{margin-top:14px;background:var(--raised);padding:14px;border-radius:4px}
 #pasteitem{min-height:96px;font:13px/1.4 Consolas,ui-monospace,monospace}
 #pastemsg{color:var(--txt);margin:10px 0 0} #pastemsg:empty{display:none}

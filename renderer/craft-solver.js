@@ -3035,6 +3035,13 @@ function solverStartOver(C,R){
 const pctText=x=>(Math.round(x*1000)/10)+"%";
 // What the plan counts on for a wanted modifier that rolls less often than the easiest one a bone may give on its side (craft-engine.js, boneShare), as sentences. des: solverDesecration's. The page uses the same words.
 const boneTimes=x=>x>=9.95?String(Math.round(x)):String(Math.round(x*10)/10), bonePct=x=>(x>=0.0995?Math.round(x*1000)/10:+(100*x).toPrecision(3))+"%";
+// The typed chance held against the yardstick (craft-engine.js, boneYardstick), side by side: of the modifier that the typed number is for, the easiest one of the side, with a bone
+// that has no minimum modifier level and one look, which is what the typed number means. A side where nothing is to get has no entry. [{side, name, yardstick, times (typed over yardstick)}]; none on a base without real weights.
+function solverBoneSuggest(C){
+  const cands=boneCandidates(C).filter(t=>!t.des), out=[];
+  for(const side of ["prefix","suffix"]){ const on=cands.filter(t=>t.type===side), top=on.some(t=>!t.isKeeper)?on.find(t=>t.name===boneShare(C,t).easiest):null, y=top?boneYardstick(C,top,0):null; if(y) out.push({side,name:top.name,yardstick:y.chance,times:C.desChance/y.chance}); }
+  return out;
+}
 function solverBoneCounts(des){
   const less=(des.counts||[]).filter(c=>c.times>1.0000001), typed=pctText(des.chance); if(des.flat) return " No roll weights are known for this base, so the plan counts on that chance for every one of them alike.";
   return less.map(c=>` The plan counts on the bone offering “${c.name}” ${bonePct(c.chance)} of the time: you typed ${typed} for your most common ${des.sides?c.side:"mod"} (“${c.easiest}”), and “${c.name}” rolls ${boneTimes(c.times)} times less often.`).join("")
@@ -3061,7 +3068,7 @@ function solverDesecration(C){
   // craft-engine.js boneShare. flat: the base has no real weights, so every one has the typed number. sides: they are on both sides, and each side has an easiest one.)
   const shares=any.map(w=>Object.assign({name:w.name,side:w.type},boneShare(C,w))), counts=C.desChance!=null && any.length?shares.map(x=>({name:x.name,side:x.side,chance:C.desChance*x.share,times:x.times,easiest:x.easiest})):null;
   const out={target:list.map(w=>w.name).join(" or "),side:wanted.type,chance:C.desChance,inPlan:C.desChance!=null,...(any.length?{any:any.map(w=>w.name)}:{}),
-    ...(counts?{counts,...(shares.some(x=>x.flat)?{flat:true}:{}),...(new Set(any.map(w=>w.type)).size>1?{sides:true}:{})}:{}),
+    ...(counts?{counts,easiest:Object.fromEntries(shares.map(x=>[x.side,x.easiest])),suggest:solverBoneSuggest(C),...(shares.some(x=>x.flat)?{flat:true}:{}),...(new Set(any.map(w=>w.type)).size>1?{sides:true}:{})}:{}),
     perTry,tryWith:tryStep?solverStepText(tryStep):null,undo,undoWith:light?solverStepText(light):null,echoes:echoes?cost(echoes):null};
   const each=perTry==null?"No bone for this item has a price, so a try cannot be priced."
     :`Each try costs ${costDisp(perTry)} (${out.tryWith})`+(undo==null?"; clearing a reveal that does not offer it cannot be priced (Omen of Light or the Orb of Annulment has no price).":`; a reveal that does not offer it costs ${costDisp(undo)} more to clear (${out.undoWith}).`);
@@ -3572,8 +3579,8 @@ function* solverPlanWork(asked,opts){
     // codes of FLUX_OPEN (absent: nothing); the plan counts on none of it, and a lower limit allows for all of it. otherwiseCheapest: nothing else stands against it.
     fluxes:G.fluxed,...(fluxOpen.length?{fluxOpen,otherwiseCheapest:other && !marksLimited && !untried.length}:{}),
     // (boneOpen: the plan counts on one modifier per reveal and on no bone without a Necromancy omen, and that alone stands between it and "cheapest". boneOut: wanted modifiers that a bone might
-    // give and that this craft does not take from one, boneLeftOut. boneUntyped: no chance was typed, and a bone could give these. boneUnpriced: and no bone for the item has a price either.)
-    ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(boneUntyped(C).length?{boneUntyped:boneUntyped(C),...(bonePriced(C)?{}:{boneUnpriced:true})}:{}),
+    // give and that this craft does not take from one, boneLeftOut. boneUntyped: no chance was typed, and a bone could give these. boneUnpriced: and no bone for the item has a price either. boneYard: what the chance would be if reveals drew like ordinary rolls, a yardstick that is shown and never used, craft-engine.js.)
+    ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(boneUntyped(C).length?{boneUntyped:boneUntyped(C),...(bonePriced(C)?{}:{boneUnpriced:true})}:{}),...(boneYard(C).length?{boneYard:boneYard(C)}:{}),
     // catalysing: Omen of Catalysing Exaltation has a price and could serve this craft. It is no step of the search: how much it does is not known (CATALYSING_NOTE).
     ...(solverCatalysing(C)?{catalysing:true}:{}),
     // memory: how many bytes the search could keep, how many it did at most, and short: whether that was too little for something it would have looked at.
