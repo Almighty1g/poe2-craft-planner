@@ -1029,7 +1029,7 @@ Branch `feat/bones-and-bloodvials`, on `8a3a94e`.
 2. **The chance is for the set.** With several asked for, the typed chance is that the Reforge gives any of them, as the player would estimate it from a trade site. Inside the set and outside it the shares are even.
 3. **A miss ends the item where the modifier is needed.** The item takes no second Bloodmark and no mark at all, so the plan starts over (or buys the found item again). Where the craft can do without it ("at least N of my picks") and other modifiers may stay, the miss is a suffix that stays for good.
 4. **No built-in order.** The search places the vial where it is cheapest. On a fresh base that is the first Rare item, before anything is worked for (10.4). On a found item with the other modifiers on it, it is that item.
-5. **Two marks per item, the Bloodmark among them.** The paste box works the Reforge of two marks out on the very item; with three it would be an average. The owner's ring needs two. This limit is the planner's own and costs something: 10.8.
+5. **Two marks per item, the Bloodmark among them.** The owner's ring needs two. This limit is the planner's own, in the search only, and costs something: 10.8. (The paste box works the Reforge of any number of marks out on the very item: 10.8.)
 6. **What the search only counts.** A suffix that it only counts may be one that keeps a member of the vial out. Its chance for the Reforge is the average over what those suffixes can be, by the same clusters and weights that it uses for a roll. With one such suffix that is exact (a test compares it with the rule functions on every suffix of amulets). A crafted or desecrated modifier that is only counted, and one that the planner does not know, is taken to be in no member's way.
 7. **Answers without a plan** name the reason: `needs_a_bloodvial_without_a_price` (with the vials), `bloodvial_needs_item_level`, `bloodvial_not_on_a_fractured_item`, `one_bloodforged_modifier_per_item`.
 
@@ -1089,7 +1089,8 @@ In other files: the reader (`tests/item-reader.test.cjs`), the page (`tests/inpu
 |---|---|---|
 | The game | none for Forgemarks; one Bloodmark | Glossary: "There is no limit to the number of Forgemarks an item can have", "An item may only have a single Bloodmark." |
 | The rule functions, the checker | none; one Bloodmark | A test puts four Forgemarks on one ring and reforges them; the checker agrees with every step. |
-| The search | two marks per item, a Bloodmark among them; one or none where the craft is too large | `SOLVER_MAX_MARKS` in `craft-solver.js`, from #30. For the size of the search, and because the paste box works a Reforge out on the very item for two marks. |
+| The search | two marks per item, a Bloodmark among them; one or none where the craft is too large | `SOLVER_MAX_MARKS` in `craft-solver.js`, from #30. For the size of the search. |
+| The paste box | none | `planDraw` in `plan-view.js` works the Reforge of every mark on the pasted item out, exactly; where it cannot, the card says so and gives no chance. |
 
 What it costs. The same craft with the search's limit and with every mark allowed (`solvePlan(C, {maxMarks: 6})`); rings of item level 82, other modifiers may stay, a fresh ring 5 ex:
 
@@ -1113,4 +1114,8 @@ What the plan says since this section. A plan whose search had Forgemarks as ste
 
 A search with Upgrading Forgemarks alone is limited only where more wanted modifiers can take one than the limit. A craft with a vial and no Forgemark currency priced has no limit in force: one Bloodmark is the game's own.
 
-Still open: to lift the limit. The search copes; the paste box has to work a Reforge out for any number of marks, or say that it cannot, and the tests that pin costs at two marks get new values.
+Still open: to lift the limit in the search. The search copes, and the tests that pin costs at two marks get new values.
+
+**The paste box and any number of marks (done).** `planDraw` takes the marks one after another, as the rule functions do, each draw from what the last one left. After each draw it puts together the items whose new modifiers are the same to the goal (the position that each alone brings the item to) and keep the same modifiers out of the draws still to come (of a new modifier's groups, only those that a mark still on the item could give). Both are all that the rest of the Reforge and the result depend on, so the chances are exact; the work stays small because prefixes and suffixes share next to nothing (a belt: Thorns). A ring with three marks on each side takes about 50 ms, a Time-Lost Diamond with two on each side (76 prefixes, 82 suffixes to draw from) about 100 ms. Over `PV_DRAW_WORK` single results (600,000), or where a later mark could become nothing on some item (no text says what the game then does), it gives up: the card then reads "The planner can't work out what comes of them all together on this very item, so it gives no chances here", with no result of the plan's own. Checked in `tests/plan-ask.test.cjs`: nine items (three marks on one side; two and two; three and three; with the Bloodmark; a belt; two jewels; one where nothing else may stay) against the rules played out 30,000 times each, and seven of them against every item the rules can give, counted without that merging, to nine decimal places; and a plan made with four marks allowed is pasted along, where `tests/support/paste-along.cjs` counts each wanted modifier's chance and the chance to lose the item its own way.
+
+What a result says is the solver's words for the position, as for two marks: an item with no room left for a wanted modifier (say three fractured prefixes that are not the wanted one) reads "3 other prefixes", not as lost; the next paste says what to do with it.

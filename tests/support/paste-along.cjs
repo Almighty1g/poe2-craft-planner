@@ -65,7 +65,10 @@ async function pasteOne(E, page, J, {item, real: pasted, bone, R, on, count = ()
   }
   assert.equal(read.problem, undefined, say + read.problem); const said = read.answer, mods = read.parts.map((p, k) => p.options[read.pick[k]]), due = J.due(item, pasted, bone), {action: a, real} = due, html = V.askHTML(read, about, true); assert.doesNotMatch(html, /undefined|NaN|\[object/, say);
   if (!a) { assert.deepEqual([!!said.done, said.outside], [!!due.done, due.outside], say + JSON.stringify(said)); if (due.off) assert.equal([...said.blocks].sort().join(), [...due.off].sort().join(), say); return due.done ? 'completed' : `outside: ${due.outside}`; }
-  assert.equal(said.step, J.text(a), say + JSON.stringify(said).slice(0, 300)); assert.equal(said.id, due.id, say); assert.equal(said.price, S.cost[S.choice[due.id].m], say); assert.ok(Math.abs(said.results.reduce((sum, r) => sum + r.chance, 0) - 1) < 1e-9, say);
+  assert.equal(said.step, J.text(a), say + JSON.stringify(said).slice(0, 300)); assert.equal(said.id, due.id, say); assert.equal(said.price, S.cost[S.choice[due.id].m], say);
+  // (said.marks: a Reforge of more marks than the page works out for the very item. It then gives no results at all, and says so.)
+  if (said.marks) { assert.equal(a.kind, 'reforge', say); assert.equal(said.marks, real.mods.filter(m => m.mark).length, say); assert.ok(said.marks > 1 && said.results.length === 0, say); assert.match(html, /One Reforge turns all \d marks on your item\. The planner can&#39;t work out what comes of them all together on this very item, so it gives no chances here\./, say); count('reforge: not worked out'); return a.kind; }
+  assert.ok(Math.abs(said.results.reduce((sum, r) => sum + r.chance, 0) - 1) < 1e-9, say);
   // "Still to get" names the wanted mods that are not on this very item.
   if (!said.position.dead) assert.equal([...said.position.missing, ...said.position.blocked].sort().join(), J.M.T.filter(t => !real.mods.some(m => E.context.simSatisfies(m, t.flat))).map(t => t.name).sort().join(), say);
   // An unrevealed modifier: whether a reveal could ever make it the wanted one, by the rules (so without what is on the item beside it, which may go
@@ -76,11 +79,17 @@ async function pasteOne(E, page, J, {item, real: pasted, bone, R, on, count = ()
   // The rules let the player do it on this very item. What the card says can be hit is what can come, as often as the rules make it. (A result
   // that loses the item is told as that and nothing else.)
   assert.equal(E.craftRefusal(C, real, a), null, say); const draw = (x, act, p) => E.craftOutcomes(C, x, act).map(o => [p * o.p, E.craftResultState(x, o)]);
-  let outs = a.kind === 'mark' || a.kind === 'alch' ? [] : draw(real, a, 1); if (a.two) outs = outs.flatMap(([p, x]) => draw(x, {kind: 'roll', ledger: {}}, p)); else if (a.kind === 'reforge') while (outs[0][1].mods.some(m => m.mark)) outs = outs.flatMap(([p, x]) => draw(x, a, p));
+  // (A Reforge turns every mark, one after another. Items that got the same modifiers are one item here, whatever the tier of a modifier
+  // whose tier is nothing to the goal: so three and more marks can be worked out. That is this file's own way to count, not the page's.)
+  const tiered = m => J.M.T.some(t => t.id === m.id && t.side === m.type), same = x => x.mods.map(m => m.mark ? `mark ${m.type} ${m.mark} ${m.vial || ''}` : `${m.id}${tiered(m) ? '.' + m.ti : ''}${m.fractured ? 'f' : ''}`).sort().join(' ');
+  const merged = list => { const by = new Map(); for (const [p, x] of list) { const k = same(x), e = by.get(k); if (e) e[0] += p; else by.set(k, [p, x]); } return [...by.values()]; };
+  let outs = a.kind === 'mark' || a.kind === 'alch' ? [] : draw(real, a, 1); if (a.two) outs = outs.flatMap(([p, x]) => draw(x, {kind: 'roll', ledger: {}}, p)); else if (a.kind === 'reforge') while (outs[0][1].mods.some(m => m.mark)) outs = merged(merged(outs).flatMap(([p, x]) => draw(x, a, p)));
   if (outs.length) for (const t of J.M.T) if (!t.des && !real.mods.some(m => E.context.simSatisfies(m, t.flat))) {
     const can = outs.filter(([, x]) => x.mods.some(m => E.context.simSatisfies(m, t.flat)) && !J.lost(x)).reduce((n, [p]) => n + p, 0), told = said.results.filter(r => r.what.split(/ \/ |; /).some(w => ['hits ', 'adds ', 'to '].some(x => w.replace(/, fractured$/, '').endsWith(x + t.name)))).reduce((n, r) => n + r.chance, 0);
     assert.ok(told > 0 === can > 0 && Math.abs(told - can) < 1e-9, `${say}${t.name}: told ${told}, by the rules ${can}`);
   }
+  // A Reforge of several marks: how often the item is lost for good, too. (Of one mark the card has the solver's own words for that.)
+  if (a.kind === 'reforge' && real.mods.filter(m => m.mark).length > 1) { const lost = outs.filter(([, x]) => J.lost(x)).reduce((n, [p]) => n + p, 0), told = said.results.filter(r => r.what === 'a fractured mod that has to go').reduce((n, r) => n + r.chance, 0); assert.ok(Math.abs(told - lost) < 1e-9, `${say}lost: told ${told}, by the rules ${lost}`); }
   const level = m => E.context.modLevel(C, m), free = real.mods.filter(m => !m.fractured);
   if (a.removal === 'whittle') { const low = Math.min(...free.map(level)); assert.equal(said.goes.map(k => mods[k].id).sort().join(), free.filter(m => level(m) === low).map(m => m.id).sort().join(), say); return 'omen'; }
   if (a.kind === 'mark') { const own = real.mods.find(m => m.id === a.modId), m = mods[said.on]; assert.ok(m.id === own.id || m.side === own.type && level({id: m.id, ti: m.ti}) === level(own), say); }      // (of two alike either will do)
@@ -101,7 +110,7 @@ async function pasteAlong(E, C, plan, {seed = 1, moves = 300, wrong = 0, what = 
     // Never in a player's hand: half an Orb of Alchemy, or the inside of a Reforge (the rules take no Forgemark beside a fractured mod).
     const half = a.kind === 'roll' || item.pending > 0 || item.mods.some(m => m.mark) && item.mods.some(m => m.fractured) || hole && !shown, id = `${J.key(item)} ${real.mods.map(m => `${m.id}.${m.ti}`).sort()} ${bone}`; if (hole && !shown) count('no such mod');
     if (!half && !once.has(id)) {
-      once.add(id); count('items'); count(listed.has(S.index.get(J.key(item))) ? 'listed' : 'unlisted'); for (const m of item.mods) for (const k of ['mark', 'unrevealed', 'unknown', 'crafted', 'fractured']) if (m[k]) count(k); if ((item.runes || []).length) count('rune'); if (item.quality) count('quality on it');
+      once.add(id); count('items'); count(listed.has(S.index.get(J.key(item))) ? 'listed' : 'unlisted'); for (const m of item.mods) for (const k of ['mark', 'unrevealed', 'unknown', 'crafted', 'fractured']) if (m[k]) count(k); if (item.mods.filter(m => m.mark).length > 2) count('three or more marks'); if ((item.runes || []).length) count('rune'); if (item.quality) count('quality on it');
       const kind = await pasteOne(E, page, J, {item, real, bone, R, on: what, count}); count(kind); assert.ok(strayed || kind !== 'outside: unknown' && kind !== 'outside: reveal', `${what}: the plan has a step for every item that it comes to`);
     }
     if (a.kind === 'terminal') { fresh(); continue; }

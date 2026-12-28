@@ -244,8 +244,9 @@ marks are mostly of use where other modifiers may stay. Desecrating again after 
 
 **The marks per item.** The game sets no limit on Forgemarks ("There is no limit to the number of Forgemarks an item can have",
 glossary), and the rule functions take any number. The search places two marks per item at most, a Bloodmark among them
-(`SOLVER_MAX_MARKS`), or fewer where the craft is too large. That limit is the planner's own, for the size of the search and
-because the paste box works a Reforge out for two marks. It can keep a cheaper plan out: on four rings in the tests' notes the
+(`SOLVER_MAX_MARKS`), or fewer where the craft is too large. That limit is the planner's own, for the size of the search. (The
+paste box has none: it works the Reforge of every mark on a pasted item out, see "The next step for a pasted item".) It can keep
+a cheaper plan out: on four rings in the tests' notes the
 plan under it cost 3 to 49 per cent more than with every mark allowed, most where a Forgemark currency is cheap. So a plan whose
 search had Forgemarks as steps says so in its note, carries `marksLimited`, states no lower limit, and is never headed "Cheapest".
 
@@ -429,12 +430,19 @@ box above the cards: copy the item in the game, paste it, and the page shows the
    Where the real item differs from what the plan reckons with, it says that the plan has no step. The plan's chances are an average over
    items that are alike to it; those on this card are worked out by the rules for the item itself (`planDraw`). `planKeep(plan)` is the
    part of the solution that all this takes, a quarter of its size. The worker that solved the craft holds it until the plan is dropped.
+   A Reforge turns every mark on the item, however many, so its card gives the chances of all of them together: draw after draw,
+   each from what the last one left. Items are counted as one where their new modifiers are the same to the goal and keep the same
+   modifiers out of the draws still to come; nothing is rounded or sampled. Where that cannot be done (more single results than
+   `PV_DRAW_WORK`, or a later mark that nothing could come of), the card says that the planner can't work it out and gives no
+   chance at all, never the plan's own, which are those of the first mark alone.
 4. `askPlan` asks for all readings at once. Only if the player would be told different things does it put a question, one at a time.
 
 An item outside the plan is said to be outside, with a button that fills it in under Finish My Item with the same goal: a
 new plan, never made without being asked for. `tests/plan-ask.test.cjs` plays plans out on full items, writes each one as the game's text and
 pastes it. What the page has to say is worked out in `tests/support/paste-along.cjs`, from the solver's own step and from what the rules allow
-on the item as it really is, not from the page's code. Do not steer a test around an awkward item: that is where the mistakes were.
+on the item as it really is, not from the page's code. For a Reforge of two to six marks (rings, a belt, jewels, with a Bloodmark
+among them) the card's chances are also held against every item that the rules can give, counted one by one, and against the
+rules played out 30,000 times. Do not steer a test around an awkward item: that is where the mistakes were.
 
 ### When the engine learns a new step
 The page draws `solver.steps`, so a new step shows up by itself, but some of it needs words:

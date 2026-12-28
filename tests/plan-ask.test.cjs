@@ -84,6 +84,85 @@ test('two Forgemarks on one item: the Reforge turns both, and the card tells of 
   assert.ok(hits(read.answer.results) > 1.2 * hits(one.results), 'the plan takes one mark after the other, so its own result is that of the first');
 });
 
+// The game sets no limit on the Forgemarks of an item, so a Reforge can turn any number of marks. (The planner's own search places two
+// per item, craft-solver.js SOLVER_MAX_MARKS; these plans are made with more allowed.)
+test('a Reforge of three and more marks is worked out for all of them on the very item; where that is too much the page says so and gives no number', async t => {
+  const RITHVA = 'Bloodvial of Rithva', E = priced({'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1, 'Orb of Alchemy': 1, 'Exalted Orb': 1, 'Greater Exalted Orb': 5, 'Chaos Orb': 5, 'Orb of Annulment': 100, 'Auric Gold': 0.1, [RITHVA]: 50});
+  const ring = baseNamed(E, 'Ring'), f = (name, ti) => E.flatten(modNamed(ring, name), ti), storms = ring.mods.find(m => m.blood && /Storms/.test(m.tiers[0].val));
+  const C = craft(E, ring, {want: [E.flatten(storms, 0), f(LIFE, 2), f(FIRE, 2)], basePrice: 5, leftovers: true}), plan = E.solvePlan(C, {maxMarks: 4, maxMs: 0}); assert.equal(plan.ok, true); assert.equal(plan.marksPerItem, 4);
+  // Along the whole plan: every item is pasted, those with three and four marks too, and what the page says can be hit is what the
+  // rules give for all the marks together (tests/support/paste-along.cjs counts that its own way).
+  const seen = {}; await pasteAlong(E, C, plan, {seed: SHIFT + 61, moves: 500, what: 'four marks allowed', seen});
+  t.diagnostic(JSON.stringify(seen)); assert.ok(seen['three or more marks'] >= 2 && seen.reforge >= 3 && !seen['reforge: not worked out'], JSON.stringify(seen));
+  // One such item: three Forgemarks and the Bloodmark, or three marks in all.
+  const p = asker(E, C, plan), J = judge(E, plan), R = prng(7), many = x => !x.mods.some(m => m.fractured) && x.mods.filter(m => m.mark).length >= 3;
+  let item = E.craftStart(J.S.C); for (let n = 0; n < 20000 && !(many(item) && E.solverNextAction(J.S.C, J.policy, item).kind === 'reforge'); n++) { const a = E.solverNextAction(J.S.C, J.policy, item); item = a.kind === 'terminal' ? E.craftStart(J.S.C) : E.craftResultState(item, E.craftDraw(J.S.C, item, a, R)); }
+  assert.ok(many(item), 'the plan comes to an item with three marks'); const marks = item.mods.filter(m => m.mark).length, read = await p.paste(itemText(ring, item, 82, R)), own = plan.steps.find(x => x.id === read.answer.id);
+  assert.equal(read.answer.kind, 'reforge'); assert.equal(read.answer.marks, undefined); assert.ok(Math.abs(read.answer.results.reduce((n, r) => n + r.chance, 0) - 1) < 1e-9);
+  const html = text(p.V.askHTML(read, p.about, true)); assert.match(html, /Then: \d+% /); assert.doesNotMatch(html, /can't work out/);
+  // (The plan's own results are those of the first mark alone: it takes one mark after the other. The page's are of all of them.)
+  if (own) assert.notDeepEqual(plain(read.answer.results.map(r => r.what).sort()), plain(own.results.map(r => r.what).sort()));
+  // Too much to work out (here: a limit that is set low for the test): the page gives no results and says why; nothing of the plan's own is shown as if it were the whole Reforge.
+  vm.runInContext('PV_DRAW_WORK=40', E.context);
+  try { const none = await p.paste(itemText(ring, item, 82, R)); assert.deepEqual(plain([none.answer.kind, none.answer.marks, none.answer.results]), ['reforge', marks, []]);
+    const said = text(p.V.askHTML(none, p.about, true)); assert.match(said, new RegExp(`Reforge at the Reforging Bench .*One Reforge turns all ${marks} marks on your item\\. The planner can't work out what comes of them all together on this very item, so it gives no chances here\\. Reforge it, then copy the item and paste it again\\.`)); assert.doesNotMatch(said, /Then: /);
+    assert.equal(await pasteOne(E, p, J, {item, real: item, R, on: 'too many'}), 'reforge'); }
+  finally { vm.runInContext('PV_DRAW_WORK=600000', E.context); }
+});
+
+// What the Reforge of every mark on an item gives, by the page (planDraw) and by the rules played out many times: how often the item is
+// lost, and how often each wanted modifier is on an item that is not.
+test('any number of marks, on one side and on both, with a Bloodmark among them: the page\'s chances for the whole Reforge are those of the rules, counted and played out', t => {
+  const RITHVA = 'Bloodvial of Rithva', E = priced({'Exalted Orb': 1, 'Chaos Orb': 5, 'Auric Gold': 0.1, 'Eternal Gold': 0.2, 'Incurable Hide': 0.1, 'Raw Bloodstone': 0.1, [RITHVA]: 50}), R = prng(SHIFT + 62);
+  const check = (name, baseName, wanted, placing, opts = {}) => {
+    const base = baseNamed(E, baseName), flat = (n, ti) => E.flatten(modNamed(base, n), ti), blood = base.mods.find(m => m.blood && /Storms/.test(m.tiers[0].val)), rolls = x => !x.des && !x.essOnly && !x.blood && x.tiers.some(t => t.weight > 0 && t.ilvl <= 82);
+    // (wanted: names and tiers; or, with none, the base's first prefix and first suffix that roll, at their lowest tier.)
+    const want = wanted ? wanted.map(([n, ti]) => n === 'blood' ? E.flatten(blood, 0) : flat(n, ti)) : ['prefix', 'suffix'].map(side => { const m = base.mods.find(x => x.type === side && rolls(x)); return E.flatten(m, m.tiers.length - 1); });
+    const C = craft(E, base, {want, basePrice: 5, leftovers: true, ...opts}), G = E.solverGraph(C, {maxMarks: 7}), M = G.M, reforge = [...G.menu].find(a => a.kind === 'reforge'), taken = new Set(want.flatMap(t => t.groups));
+    // An item with other modifiers on it, each marked as told: [side, grade], or ['suffix', 'blood'].
+    const mods = placing.map(([side]) => { const m = base.mods.find(x => x.type === side && rolls(x) && !x.groups.some(g => taken.has(g))); m.groups.forEach(g => taken.add(g)); return E.sMod(m, m.tiers.length - 1); });
+    let st = {rarity: 'rare', mods, corrupted: false, sanctified: false, mirrored: false};
+    placing.forEach(([side, grade], k) => { const a = grade === 'blood' ? {kind: 'mark', grade, tool: RITHVA, ledger: {['mark:' + RITHVA]: 1}, modId: mods[k].id} : Object.assign({}, E.craftMenu(C).find(x => x.kind === 'mark' && x.grade === grade), {modId: mods[k].id}); assert.equal(E.craftRefusal(C, st, a), null, `${name}: ${grade} on a ${side}`); st = E.craftResultState(st, E.craftOutcomes(C, st, a)[0]); });
+    const began = Date.now(), drawn = E.context.planDraw(M, null, reforge, st, st.mods, null, -1), took = Date.now() - began; assert.ok(Array.isArray(drawn), `${name}: ${drawn}`); assert.ok(Math.abs(drawn.reduce((n, r) => n + r.chance, 0) - 1) < 1e-9, name);
+    // By the page: the item is lost; each wanted modifier is on an item that is not (the words of a result name what was hit).
+    const lostSaid = drawn.filter(r => r.what === 'a fractured mod that has to go').reduce((n, r) => n + r.chance, 0), saidOf = t => drawn.filter(r => r.what.split(/ \/ |; /).some(w => w.replace(/, fractured$/, '').endsWith('hits ' + t.name))).reduce((n, r) => n + r.chance, 0);
+    // By the rules, every item that can come and its chance, counted this test's own way: items are one where they got the same modifiers
+    // (and of a wanted modifier the same tier). No merging by what a modifier is to the goal, as the page does. The two agree to the last digit.
+    if (opts.exact !== false) { const tiered = m => want.some(t => t.id === m.id || (t.anyOf || []).includes(m.id)), same = x => x.mods.map(m => `${m.id}${m.mark || !tiered(m) ? '' : '.' + m.ti}`).sort().join(' '), sum = list => list.reduce((n, [p]) => n + p, 0);
+      let outs = [[1, st]]; while (outs[0][1].mods.some(m => m.mark)) { const by = new Map(); for (const [p, x] of outs) for (const o of E.craftOutcomes(C, x, reforge)) { const y = E.craftResultState(x, o), k = same(y), e = by.get(k); if (e) e[0] += p * o.p; else by.set(k, [p * o.p, y]); } outs = [...by.values()]; }
+      const alive = outs.filter(([, x]) => E.solverPosition(M, x) !== 'dead'), all = x => want.every(t => x.mods.some(m => E.context.simSatisfies(m, t))), exactly = (said, p, what) => assert.ok(Math.abs(said - p) < 1e-9, `${name}, ${what}: ${said} by the page, ${p} by the rules`);
+      assert.ok(Math.abs(sum(outs) - 1) < 1e-9, name); exactly(lostSaid, 1 - sum(alive), 'lost'); want.forEach(t => exactly(saidOf(t), sum(alive.filter(([, x]) => x.mods.some(m => E.context.simSatisfies(m, t)))), t.name));
+      exactly(drawn.filter(r => want.every(t => r.what.split(/ \/ |; /).some(w => w.replace(/, fractured$/, '').endsWith('hits ' + t.name)))).reduce((n, r) => n + r.chance, 0), sum(alive.filter(([, x]) => all(x))), 'all of them at once'); }
+    // By the rules, played out: every mark turned, one draw each.
+    const tries = 30000, got = want.map(() => 0); let lost = 0;
+    for (let n = 0; n < tries; n++) { let x = st; while (x.mods.some(m => m.mark)) x = E.craftResultState(x, E.craftDraw(C, x, reforge, R)); if (E.solverPosition(M, x) === 'dead') { lost++; continue; } want.forEach((t, k) => { if (x.mods.some(m => E.context.simSatisfies(m, t))) got[k]++; }); }
+    const near = (said, n, what) => { const p = n / tries, margin = 4 * Math.sqrt(Math.max(said, p, 1e-4) * (1 - Math.min(said, p)) / tries) + 1e-3; assert.ok(Math.abs(said - p) <= margin, `${name}, ${what}: ${said.toFixed(4)} by the page, ${p.toFixed(4)} played out (± ${margin.toFixed(4)})`); };
+    near(lostSaid, lost, 'lost'); want.forEach((t, k) => near(saidOf(t), got[k], t.name));
+    return {took, results: drawn.length, lost: lostSaid};
+  };
+  const LIFE2 = [LIFE, 2], FIRE2 = [FIRE, 2], seen = {};
+  seen.three = check('three marks on prefixes', 'Ring', [LIFE2, FIRE2], [['prefix', 'greater'], ['prefix', 'greater'], ['prefix', 'perfect']]);
+  seen.both = check('two and two', 'Ring', [LIFE2, FIRE2], [['prefix', 'greater'], ['prefix', 'perfect'], ['suffix', 'greater'], ['suffix', 'greater']]);
+  seen.six = check('three and three', 'Ring', [LIFE2, FIRE2], [['prefix', 'greater'], ['prefix', 'greater'], ['prefix', 'perfect'], ['suffix', 'greater'], ['suffix', 'greater'], ['suffix', 'perfect']], {exact: false});      // (too many items to count them all here: played out only)
+  seen.blood = check('two Forgemarks, one on each side, and the Bloodmark', 'Ring', [LIFE2, ['blood'], FIRE2], [['prefix', 'greater'], ['suffix', 'greater'], ['suffix', 'blood']]);
+  seen.bloodAll = check('three on prefixes, two on suffixes and the Bloodmark', 'Ring', [LIFE2, ['blood']], [['prefix', 'greater'], ['prefix', 'greater'], ['prefix', 'greater'], ['suffix', 'greater'], ['suffix', 'perfect'], ['suffix', 'blood']], {exact: false});
+  // A belt has a group on both sides (Thorns): what comes on one side can keep a modifier of the other out, so the sides are worked out together.
+  seen.belt = check('a belt, two and two', 'Belt', [LIFE2, [FIRE, 2]], [['prefix', 'greater'], ['prefix', 'greater'], ['suffix', 'greater'], ['suffix', 'greater']]);
+  // Jewels have the most modifiers to draw from, and a full one has two marks on each side.
+  seen.jewel = check('a jewel, two and two', 'Emerald', null, [['prefix', 'plain'], ['prefix', 'plain'], ['suffix', 'plain'], ['suffix', 'plain']]);
+  seen.diamond = check('a Time-Lost Diamond, two and two', 'Time-Lost Diamond', null, [['prefix', 'plain'], ['prefix', 'plain'], ['suffix', 'plain'], ['suffix', 'plain']], {exact: false});
+  // Where no other modifier may stay, every miss loses the item.
+  seen.bare = check('three marks where nothing else may stay', 'Ring', [LIFE2, FIRE2], [['prefix', 'greater'], ['prefix', 'greater'], ['suffix', 'greater']], {leftovers: false});
+  // By hand. Three prefixes, two suffixes and the Bloodmark, where Life and the Bloodforged modifier are wanted and others may stay: the
+  // vial has five modifiers for a ring, none of a group on the item, each as likely as the others (no chance was typed), so the wanted one
+  // comes once in five. Without it the item is lost (a fractured item takes no new mark); nothing else loses it, because a Greater
+  // Forgemark gives no Life below the wanted tier (modifier level 35 and up) and any other new modifier may stay. So: lost 4 in 5.
+  assert.equal(E.context.bloodPool(baseNamed(E, 'Ring'), RITHVA).length, 5); assert.ok(Math.abs(seen.bloodAll.lost - 4 / 5) < 1e-9, JSON.stringify(seen.bloodAll));
+  // Two marks on prefixes and one on a suffix, where only Life and Fire Resistance may be on the item: two new prefixes cannot both be
+  // Life, so one of them has to go and never can. Lost for certain. And three prefixes where others may stay: never lost.
+  assert.ok(Math.abs(seen.bare.lost - 1) < 1e-9 && seen.bare.results === 1 && seen.three.lost === 0, JSON.stringify(seen)); assert.ok(Object.values(seen).every(x => x.took < 5000), JSON.stringify(seen)); t.diagnostic(JSON.stringify(seen));
+});
+
 test('a found item with a desecrated mod that has to go: the plan made for it knows its first step', async t => {
   const E = page(), R = prng(SHIFT + 6), seen = {}; let inTheWay = 0; setPrices(E, FEW, {bone: 3});
   for (const base of Object.values(E.BASES)) for (const bone of [true, false]) {

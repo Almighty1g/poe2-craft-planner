@@ -50,20 +50,46 @@ function planKeep(plan){
   });
   return {C,M,menu,cost,steps,said:[...said.keys()],locks:new Set(solverPlanMenu(R).filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
 }
-// What can come of an orb that draws one or two modifiers by weight, or of the Reforge of one or two marks, on this very item: [{chance,
-// what, to}], or null for any other step. The plan's own chances are an average over all items that are alike to it, it knows only roughly
-// which modifier is the lowest for Omen of Whittling, and it takes one mark after the other. The rules tell the chances of this one; the
-// words are the solver's, by the position that each result comes to. (An Orb of Alchemy clears the item first, so what comes of it is
-// the same for all.)
+// What can come of an orb that draws one or two modifiers by weight, or of the Reforge of every mark on the item, on this very item:
+// [{chance, what, to}], or null for any other step. The plan's own chances are an average over all items that are alike to it, it knows
+// only roughly which modifier is the lowest for Omen of Whittling, and it takes one mark after the other. The rules tell the chances of
+// this one; the words are the solver's, by the position that each result comes to. (An Orb of Alchemy clears the item first, so what
+// comes of it is the same for all.)
+// A Reforge turns every mark, however many: the game sets no limit on Forgemarks. Where that cannot be worked out here, the answer is
+// PV_TOO_MANY: the paste box then says that it cannot tell, and gives no number.
 // st: the item as it is; seen: its modifiers as the plan sees them; goes: what the omen can take.
+let PV_DRAW_WORK=600000; const PV_TOO_MANY="too-many";      // (how many results of single draws are looked at before it gives up; a test lowers it)
 function planDraw(M,s,step,st,seen,goes,id){
-  const marks=st.mods.filter(m=>m.mark).length; if(!["transmute","augment","regal","exalt","chaos"].includes(step.kind) && !(step.kind==="reforge" && marks<3)) return null;
+  const marked=st.mods.filter(m=>m.mark), marks=marked.length; if(!["transmute","augment","regal","exalt","chaos"].includes(step.kind) && step.kind!=="reforge") return null;
   const key=s=>solverKey(s).replace(/~.*/,""), as=new Map(st.mods.map((m,k)=>[m,seen[k]])), look=x=>solverPosition(M,Object.assign({},x,{mods:x.mods.map(m=>as.get(m)||m)})), said=new Map(), by=new Map();
-  if(step.two || marks>1){      // (what the two are to the goal says what the pair is; the second draw goes by what the first one left)
-    const rest=st.mods.filter(m=>!m.mark), bare=m=>m.fractured?Object.assign({},m,{fractured:false}):m, to=(...ms)=>look(Object.assign({},st,{mods:rest.concat(ms.map(bare))})), from=to(), kinds=new Map(), pairs=new Map(), kind=m=>{ const at=m.id+"."+m.ti; if(!kinds.has(at)) kinds.set(at,key(to(m))); return kinds.get(at); };
-    for(const a of craftOutcomes(M.C,st,step)){ const x=craftResultState(st,a), one=kind(a.added); for(const b of craftOutcomes(M.C,x,step.two?{kind:"roll",ledger:{}}:step)){ const pair=one+" "+kind(b.added);
-      if(!pairs.has(pair)) pairs.set(pair,[look(craftResultState(x,b))===SOLVER_DEAD?"a fractured mod that has to go":solverAddedText(M,from,to(a.added,b.added)),0]); pairs.get(pair)[1]+=a.p*b.p; } }
-    for(const [what,p] of pairs.values()) by.set(what,(by.get(what)||0)+p); return [...by].map(([what,chance])=>({chance,what,to:-1}));
+  if(step.two || marks>1){
+    // Several draws, one after another, each from the pool that the last one left. What each new modifier is to the goal says what the
+    // result is (kind). What a later draw goes by is which of the modifiers that it could give are kept out: so of a new modifier, only
+    // the groups that a draw still to come could give (ahead). Items whose new modifiers are alike in both are one, and their chances
+    // add up: that is exact, and it keeps the number of items small. (After the last mark of one side, what came on that side is to
+    // the other side's draws only what the two sides share: on most bases nothing, on a belt Thorns.)
+    const rest=st.mods.filter(m=>!m.mark), bare=m=>m.fractured?Object.assign({},m,{fractured:false}):m, to=(...ms)=>look(Object.assign({},st,{mods:rest.concat(ms.map(bare))})), from=to(), kinds=new Map(), kind=m=>{ const at=m.id+"."+m.ti; if(!kinds.has(at)) kinds.set(at,key(to(m))); return kinds.get(at); };
+    // What the mark can become: an Upgrading one its own modifier (nothing is drawn), the Bloodmark one of its vial's, any other one that rolls on its side.
+    const pool=m=>m.keeps?[]:m.mark===BLOOD?bloodPool(M.C.base,m.vial):M.C.table(m.type,MARK_GRADES[m.mark].minLvl).items.map(c=>c.mod);
+    // left: the marks still on the item, or null for an orb's second modifier (which may be any). -> what a new modifier keeps out of the draws to come.
+    const ahead=left=>{ if(!left) return m=>(m.groups||[]).length?[...m.groups].sort().join("+"):"#"+m.id;
+      const groups=new Set(), ids=new Set(); for(const mark of left) for(const c of pool(mark)){ ids.add(c.id); for(const g of c.groups||[]) groups.add(g); }
+      return m=>{ const g=(m.groups||[]).filter(x=>groups.has(x)).sort(); return g.length?g.join("+"):ids.has(m.id)?"#"+m.id:""; }; };
+    let work=0;
+    // -> [[chance, the modifiers that came], ...] after that many draws from this item, or null when it cannot be worked out: too much
+    // (PV_DRAW_WORK), or a later mark that nothing can come of on some item (the rules do not say what the game then does).
+    const run=(start,turns,next)=>{ let layer=new Map([["",[1,start,[]]]]);
+      for(let k=0;k<turns;k++){ const then=new Map(), last=k===turns-1; let taken=null;
+        for(const [p,x,added] of layer.values()){ if(k && craftRefusal(M.C,x,next(k))) return null;
+          for(const o of craftOutcomes(M.C,x,next(k))){ if(++work>PV_DRAW_WORK) return null; const y=last?null:craftResultState(x,o); if(!last && !taken) taken=ahead(step.two?null:y.mods.filter(m=>m.mark));
+            const got=added.concat([o.added]), g=got.map(m=>kind(m)+(last?"":"|"+taken(m))).sort().join(" "), e=then.get(g); if(e) e[0]+=p*o.p; else then.set(g,[p*o.p,y,got]); } }
+        layer=then; }
+      return [...layer.values()].map(([p,x,added])=>[p,added]); };
+    const ends=run(st,step.two?2:marks,k=>step.two&&k?{kind:"roll",ledger:{}}:step);
+    if(!ends) return PV_TOO_MANY;
+    // (An item that cannot be finished is told as that and nothing else: which of its new modifiers were wanted is no use to anyone.)
+    for(const [p,added] of ends){ const lost=look(Object.assign({},st,{mods:rest.concat(added)}))===SOLVER_DEAD, what=lost?"a fractured mod that has to go":solverAddedText(M,from,to(...added)); by.set(what,(by.get(what)||0)+p); }
+    return [...by].map(([what,chance])=>({chance,what,to:-1}));
   }
   const tell=(u,what)=>{ const k=key(u), had=said.get(k); said.set(k,!had?what:had.split(" / ").includes(what)?had:`${had} / ${what}`); };
   if(goes) for(const k of goes){ const u=look(Object.assign({},st,{mods:st.mods.filter((m,i)=>i!==k)})); if(u===SOLVER_DEAD) tell(u,"loses a mod you need for good"); else for(const [,v,what] of solverAdd(M,u,M.sides,step.minLvl,"rare")||[]) tell(v,what); }
@@ -133,8 +159,10 @@ function planStepFor(kept,item){
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
   const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
   const goes="omen:whittle" in step.ledger?mods.map((m,k)=>k).filter(k=>levels[k]===low && !mods[k].fractured):null;
-  const results=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id)||[...own.words].map((w,i)=>({chance:own.chances[i],what:kept.said[w],to:w?-1:own.id}));
-  return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),
+  // (many: a Reforge of more marks than can be worked out for this very item. The plan's own words would be those of the first mark alone,
+  // so nothing is said of what comes: the count of the marks, and no results.)
+  const drawn=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id), many=drawn===PV_TOO_MANY, results=many?[]:drawn||[...own.words].map((w,i)=>({chance:own.chances[i],what:kept.said[w],to:w?-1:own.id}));
+  return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),...(many?{marks:mods.filter(m=>m.mark).length}:{}),
     ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
     // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
     ...(q?{quality:Object.assign(says(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
