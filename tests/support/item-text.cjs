@@ -75,4 +75,16 @@ const REAL = {
 // (Until the planner knew the Bloodvials' modifiers, that suffix itself was such a line.)
 const STRANGE = 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances';
 REAL.strange = REAL.ring.replace('Enemies in your Storms have -23(-25--15)% to all Elemental Resistances', STRANGE); if (REAL.strange === REAL.ring) throw Error('the real ring has no such line');
-module.exports = {itemText, modText, baseText, REAL, STRANGE};
+// The same text as a trade site or an old copy has it: no lines in braces, no ranges, and what a modifier is at the end of its line ("(crafted)").
+// (own: whether the text says that of the item's own modifiers. What comes from the base or a rune it says of itself.)
+// larger: the numbers have the item's quality in them, as a listing shows them.
+function bareText(text, own = true, larger = false) {
+  let kind = null, more = 0; const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    const brace = /^\{ (.*) \}$/.exec(line); if (brace) { kind = /^Implicit/.test(brace[1]) ? ['implicit'] : own ? ['Fractured', 'Crafted', 'Desecrated'].filter(k => brace[1].split(' Modifier')[0].includes(k)).map(k => k.toLowerCase()) : []; more = larger ? +(/ — (\d+)% Increased$/.exec(brace[1]) || [])[1] || 0 : 0; continue; }
+    if (/^-+$/.test(line)) kind = null; const hidden = /^Desecrated (Prefix|Suffix)$|Forgemark|^Bloodmarked/.test(line);
+    out.push(kind && !hidden ? line.replace(/ — Unscalable Value$/, '').replace(/(\d+(?:\.\d+)?)\([^)]*\)/g, (all, v) => more ? String(/\./.test(all) ? +(v * (100 + more) / 100).toFixed(2) : Math.floor(v * (100 + more) / 100 + 1e-9)) : v) + kind.map(k => ` (${k})`).join('') : line);
+  }
+  return out.join('\n');
+}
+module.exports = {itemText, bareText, lines, modText, baseText, REAL, STRANGE};

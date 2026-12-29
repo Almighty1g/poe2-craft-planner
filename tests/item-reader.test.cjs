@@ -1,7 +1,7 @@
 'use strict';
 // The reader of an item's text (renderer/item-reader.js): the game's own form since patch 0.5, and the bare lines from before.
 const test = require('node:test'), assert = require('node:assert/strict');
-const {plain, page} = require('./support/page-kit.cjs'), {prng} = require('./support/random-crafts.cjs'), {itemText, modText, REAL} = require('./support/item-text.cjs');
+const {plain, page} = require('./support/page-kit.cjs'), {prng} = require('./support/random-crafts.cjs'), {itemText, bareText, modText, lines, REAL} = require('./support/item-text.cjs');
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 const E = page(), V = E.context.V, named = name => Object.values(E.BASES).find(b => b.name === name), names = ids => ids.map(id => E.BASES[id].name);
 
@@ -119,4 +119,40 @@ test('two real items of patch 1.0.1 with quality: its kind and percentage, the m
   assert.deepEqual(plain(names(V.readBases(ring).ids).concat(names(V.readBases(amulet).ids))), ['Ring', 'Amulet']);
   // The numbers under quality are the roll without it, in the tier's own range: the ring's Mana is read as the tier that the game names.
   const mana = V.readMatches(named('Ring'), ring.mods[1], true); assert.equal(mana.length, 1); assert.deepEqual(plain([mana[0].m.name, mana[0].tiers, mana[0].exact]), ['+# to maximum Mana', [3], true]);
+});
+
+// ---------- a text without the lines in braces ----------
+// A random item that can exist, with many modifiers of more than one line, and its bare text. truth: the lines of each modifier, in the order of the text.
+function bareItem(R) {
+  const pick = list => list[Math.floor(R() * list.length)], base = pick(Object.values(E.BASES)), level = pick([20, 45, 65, 75, 82]), rarity = R() < 0.25 ? 'magic' : 'rare', cap = E.context.limitsWith(base, false, false, null);
+  const can = base.mods.filter(m => (m.essOnly ? R() < 0.3 : m.tree || m.blood ? R() < 0.05 : true) && m.tiers.some(t => m.essOnly || t.ilvl <= level)), wide = can.filter(m => m.tiers[0].val.includes(', ')), mods = [], n = rarity === 'magic' ? 2 : 1 + Math.floor(R() * 6);
+  const put = (m, ti) => { const x = {...E.sMod(m, ti, {}), crafted: !!m.essOnly}; if (E.context.legalAdd({rarity, mods}, x, cap)) mods.push(x); };
+  // (Two modifiers that look like one with two lines: each has a tier that holds the number the one could show.)
+  if (wide.length && R() < 0.4) { const m = pick(wide), rolled = lines(pick(m.tiers).val, R).map(l => l.replace(/(\d)\([^)]*\)/g, '$1')); for (const l of rolled) { const got = V.readMatches(base, V.readLine(l), false).filter(x => x.fits && x.tiers.some(ti => x.m.tiers[ti].ilvl <= level)); if (got.length) { const x = pick(got); put(x.m, x.tiers.find(ti => x.m.tiers[ti].ilvl <= level)); } } }
+  for (let i = 0; i < 30 && mods.length < n; i++) { const m = pick(wide.length && R() < 0.4 ? wide : can), ti = pick(m.tiers.map((t, i) => i).filter(i => m.essOnly || m.tiers[i].ilvl <= level)); put(m, ti); }
+  const quality = E.context.takesCatalysts(base) && R() < 0.4 ? {tag: pick(['life', 'mana', 'attack', 'caster', 'defences', 'cold']), pct: pick([5, 20])} : null, told = itemText(base, {rarity, mods, ...(quality ? {quality} : {})}, level, R);
+  return {base, level, rarity, cap, mods, told, text: bareText(told, R() < 0.5, R() < 0.5)};
+}
+// Reads the bare text and holds it against the told one: every modifier has to be in the reading, or among those that are asked for. Returns what became of it.
+function bareCheck(x) {
+  const told = V.readItem(x.told), item = V.readItem(x.text), say = `${x.base.name}\n${x.text}`; assert.equal(item.told, false); assert.equal(item.mods.length, told.mods.reduce((n, m) => n + m.lines.length, 0), say);
+  const own = []; let at = 0; for (const m of told.mods) { own.push({list: m.lines.map(() => at++), m}); }
+  const {groups, quality, ways, none} = V.readJoins(x.base, item, x.cap), seen = {asked: 0, joined: 0, apart: 0, options: 0}; assert.ok(!none, say); const right = [];
+  for (const g of groups) {
+    const want = JSON.stringify(own.filter(o => o.list.some(i => g.at.includes(i))).map(o => o.list)), k = g.options.findIndex(o => JSON.stringify(o) === want); assert.ok(k >= 0, `${say}\nread as ${JSON.stringify(g)}, not ${want}`); right.push(k);
+    if (g.options.length > 1) { seen.asked++; seen.options = Math.max(seen.options, g.options.length); } else if (g.options[0].length < g.at.length) seen.joined++; else seen.apart++;
+  }
+  if (groups.length && ways) assert.ok(ways.some(w => w.join() === right.join()), say);
+  // A modifier with several lines hangs together in the reading, and is the modifier that it is, at its tier or one of the open ones.
+  for (const {list, m} of own) {
+    if (list.length > 1) assert.ok(groups.some(g => list.every(i => g.at.includes(i))), `${say}\nnot seen: ${m.text}`);
+    const [is] = V.readMatches(x.base, m, true), found = V.readMatches(x.base, {...item.mods[list[0]], lines: list.map(i => item.mods[i].lines[0])}, false, quality); assert.ok(found.some(f => f.m === is.m && f.tiers.includes(is.tiers[0])), `${say}\n${m.text}: ${JSON.stringify(found.map(f => [f.m.name, f.tiers]))}`);
+  }
+  return seen;
+}
+
+test('a text without the lines in braces: a modifier with several lines is read as that or asked about, on random items of every kind of base', t => {
+  const R = prng(SHIFT + 77), sum = {items: 0, asked: 0, joined: 0, apart: 0, options: 0};
+  for (let i = 0; i < (Number(process.env.POE2_BARE_ITEMS) || 1500); i++) { const x = bareItem(R), s = bareCheck(x); sum.items++; for (const k of ['asked', 'joined', 'apart']) sum[k] += s[k]; sum.options = Math.max(sum.options, s.options); }
+  t.diagnostic(JSON.stringify(sum)); assert.ok(sum.asked > 100 && sum.joined > 50 && sum.apart > 0, JSON.stringify(sum));
 });

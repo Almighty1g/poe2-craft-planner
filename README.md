@@ -519,6 +519,9 @@ box above the cards: copy the item in the game, paste it, and the page shows the
 1. `readItem` (`renderer/item-reader.js`) reads the text. Since patch 0.5.0 the game always copies the advanced form, with the side, the
    tier and the range of every modifier, so the text settles nearly everything. `readMatches` finds the modifier and its tiers
    in the data by its words and its range. Import on the Finish My Item tab uses the same reader.
+   A text without those lines in braces (a trade site, an old copy) does not tell a modifier with two lines from two modifiers. Import
+   tries both for lines that follow each other (`readJoins`): it takes the only way that can be on the item and says so, or asks. What such a text
+   can't show (a number that two modifiers make together, lines of one modifier that stand apart) the page says every time. The box under a plan refuses it.
    A text of more than 20,000 characters is no item and is not read at all (`readTooLong`; a craft code stops at 200,000). An item
    whose text says "Unmodifiable" takes no currency (the game's error is "Target is unmodifiable."): the paste box and Finish My
    Item stop there and say so.
@@ -536,6 +539,9 @@ box above the cards: copy the item in the game, paste it, and the page shows the
 4. `askPlan` asks for all readings at once. Only if the player would be told different things does it put a question, one at a time.
    An unrevealed modifier can be from any of the plan's own bones: an Ancient one counts as that (`planKeep().bones`, so the plan has its step right after it), and
    where the plan uses several bones for that side and does not say the same to them, the question is which one it was (`askBones`).
+
+A made jewel that is pasted under Import is a wish list: jewels are planned from a new base, and the page says so. Stop during the second search of a
+craft, the one without a bone, ends that search too, and the answer says that it was stopped.
 
 An item outside the plan is said to be outside, with a button that fills it in under Finish My Item with the same goal: a
 new plan, never made without being asked for. `tests/plan-ask.test.cjs` plays plans out on full items, writes each one as the game's text and

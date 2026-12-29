@@ -23,7 +23,7 @@ const READ_QUALITY={life:"life",mana:"mana",defence:"defences",physical:"physica
 
 // An item's text taken apart. mods: one entry per modifier, {lines, text, side, tier, crafted, fractured, desecrated} and, where it is
 // no ordinary one, unrevealed or mark (the grade of a Forgemark; "blood" for a Bloodmark, with vial: the Bloodvial it is of). told: the
-// text says of each what it is (the new format).
+// text says of each what it is (the new format). row: the place of a bare line in the text, so that lines that follow each other are known.
 // The longest text that is read as an item. A copied item has a few thousand characters at most; a text far beyond that is no item,
 // and it is refused before any of it is read (readTooLong; the item then comes back empty, with tooLong).
 const READ_MOST=20000;
@@ -34,7 +34,7 @@ function readItem(text){
   const head=re=>{ const l=raw.find(l=>re.test(l)); return l?l.replace(re,"").trim():null; }, ruled=l=>/^[-─]+$/.test(l), level=head(/^Item Level:\s*(?=\d)/i), top=raw.findIndex(ruled), first=raw.findIndex(l=>/^Rarity:/i.test(l));
   // Full item headers come before the item level. A fragment without them is taken as modifier lines.
   const at=raw.findIndex(l=>/^Item Level:\s*\d/i.test(l)), from=at>=0?at+1:first>=0?first+3:0, mods=[], runes=[], allowed={}; let open=null;
-  for(const line of raw.slice(from)){
+  for(const [row,line] of raw.slice(from).entries()){
     const brace=/^\{\s*(.*?)\s*\}$/.exec(line);
     if(ruled(line)){ open=null; continue; }
     if(brace){
@@ -49,12 +49,12 @@ function readItem(text){
     // (The base's own line that it holds another number of modifiers: "+2 Prefix Modifiers allowed". A rune's line of that kind is not the base's.)
     const more=!flags.rune && (flags.implicit || open&&open.implicit)?/^([+-]\d+) (Prefix|Suffix) Modifiers? allowed$/i.exec(bare):null; if(more) allowed[more[2].toLowerCase()]=(allowed[more[2].toLowerCase()]||0)+parseInt(more[1],10);
     // (A skill that the item itself grants is a line of its head. One under a modifier's line in braces is that modifier: some Bloodforged
-    // ones grant a skill.)
-    if(open&&open.skip || /^\(.*\)$/.test(bare) || READ_META.test(bare) && !(open && !open.skip && !open.lines.length && /^Grants Skill:/.test(bare)) || flags.implicit||flags.rune||flags.enchant) continue;
+    // ones grant a skill. In a text without braces the item's own has its level, "Grants Skill: Level 19 Bone Blast", and the modifier has none.)
+    if(open&&open.skip || /^\(.*\)$/.test(bare) || READ_META.test(bare) && !(told ? open && !open.skip && !open.lines.length && /^Grants Skill:/.test(bare) : /^Grants Skill: (?!Level )/.test(bare)) || flags.implicit||flags.rune||flags.enchant) continue;
     const hidden=(/^Desecrated (Prefix|Suffix)$/i.exec(bare)||[])[1], mark=READ_GRADE.exec(bare), vial=mark?null:readBloodmark(bare), odd=hidden?{unrevealed:true,desecrated:true}:mark?{mark:(mark[1]||"plain").trim().toLowerCase()}:vial?{mark:"blood",vial}:null;
     // (These two may come without a line in braces of their own.)
     if(open && !(odd && open.lines.length)){ open.lines.push(bare); if(odd) Object.assign(open,odd); }
-    else if(odd || !told) mods.push(Object.assign({lines:[bare],side:hidden?hidden.toLowerCase():vial?"suffix":null,tier:null,crafted:!!flags.crafted,fractured:!!flags.fractured,desecrated:!!flags.desecrated},odd||{}));
+    else if(odd || !told) mods.push(Object.assign({row,lines:[bare],side:hidden?hidden.toLowerCase():vial?"suffix":null,tier:null,crafted:!!flags.crafted,fractured:!!flags.fractured,desecrated:!!flags.desecrated},odd||{}));
   }
   // (A desecrated modifier without a line of its own is one that is not revealed.)
   for(const m of mods){ if(!m.lines.length && m.desecrated) m.unrevealed=true; m.text=m.lines.join(" / "); }
@@ -116,7 +116,7 @@ function readMatches(base,entry,told,quality){
     if(entry.side && m.type!==entry.side) continue;
     const t=texts.find(t=>t.words===readVal(m.name).words || t.words===readVal(m.tiers[0].val).words); if(!t) continue;
     const fits=test=>m.tiers.map((x,i)=>i).filter(i=>{ const r=readVal(m.tiers[i].val).nums; return r.length===t.nums.length && t.nums.every((n,k)=>test(n,r[k])); }), within=(n,r)=>n.v>=r.lo&&n.v<=r.hi;
-    const how=quality&&quality.how&&!told&&(m.tags||[]).includes(quality.tag)?quality.how:"without", larger=(n,r)=>n.given?within(n,r):readRoll(n.v,r,quality.pct)!=null;
+    const how=quality&&quality.how&&!told&&(m.tags||[]).includes(quality.tag)?quality.how:"without", larger=(n,r)=>n.given||t.nums.length>1&&r.lo===r.hi&&n.v===r.lo?within(n,r):readRoll(n.v,r,quality.pct)!=null;      // (a number that never rolls, beside one that does, "15% increased Light Radius": whether the quality makes it larger is not known, so both count)
     let tiers=told?fits((n,r)=>n.lo===r.lo&&n.hi===r.hi):how==="with"?fits(larger):how==="either"?[...new Set([...fits(within),...fits(larger)])].sort((a,b)=>a-b):fits(within), exact=told&&tiers.length>0, old=false;
     // The range that the tier had before a patch (tier.was: patch 1.0.1 raised some, and "existing items can be updated by using a
     // Divine Orb", so an item that was not updated still shows it). Such an item is of that tier.
@@ -132,6 +132,49 @@ function readMatches(base,entry,told,quality){
   const made=m=>(m.ess||[]).length>0, close=found.some(x=>x.fits)?found.filter(x=>x.fits):found;
   const kind=close.filter(told?({m})=>!!m.des===entry.desecrated && (entry.crafted?made(m):!m.essOnly):({m})=>(!entry.desecrated||m.des) && (!entry.crafted||made(m)));
   return !kind.length?close:kind.some(x=>x.exact)?kind:close.filter(x=>x.exact||kind.includes(x));
+}
+// ---------- a text without the lines in braces: lines that can be one modifier ----------
+const READ_WAYS=200;
+const readOpen=e=>!e.unrevealed && !e.mark, readKinds=e=>[e.crafted,e.fractured,e.desecrated].join();
+// Lines as one entry: a modifier with that many lines.
+const readJoined=list=>list.length===1?list[0]:Object.assign({},list[0],{lines:list.flatMap(e=>e.lines),text:list.map(e=>e.text).join(" / ")});
+// Bare lines do not tell a modifier with two (or three) lines from two modifiers. Here every way is tried in which lines that follow each other are one modifier of the base at one tier, or each a
+// modifier of its own, and the item as a whole has to be one that can exist: its rarity, prefixes and suffixes, modifier groups, one desecrated modifier, tiers within its level. cap: what the item can
+// hold (limitsWith). Gives {quality, groups: [{at: places in item.mods, options: [[[place, ...], ...], ...]}], ways}: a group is lines that hang together, an option one way to read them, each list in
+// it one modifier. One option: nothing else can be. ways: the options that go together, a list with one number per group (null: too many to say). none: no way fits the whole item, so nothing was ruled out.
+// Not tried, and for whoever shows the item to say: lines of one modifier that do not follow each other, and a number that two modifiers make together.
+function readJoins(base,item,cap){
+  const {mods}=item; if(item.told) return {quality:readShown(base,item),groups:[],ways:null};
+  const low=(m,ti)=>item.itemLevel==null || !aboveItemLevel(flatten(m,ti),item.itemLevel,true), runs=quality=>{
+    const got=new Map(); for(let i=0;i<mods.length;i++) for(let n=2;n<=3 && i+n<=mods.length;n++){
+      const list=mods.slice(i,i+n); if(!list.every((e,k)=>readOpen(e) && (!k || e.row===list[k-1].row+1) && readKinds(e)===readKinds(list[0]))) break;
+      const fit=readMatches(base,readJoined(list),false,quality).filter(x=>x.fits && x.tiers.some(ti=>low(x.m,ti))); if(fit.length) got.set(i+"+"+n,fit.map(x=>x.m)); }
+    return got; };
+  // (How the numbers of an item with quality are meant is told by the lines that can be nothing but modifiers of their own.)
+  let quality=item.quality; if(quality){ const maybe=new Set([...runs({...quality,how:"either"}).keys()].flatMap(k=>{ const [i,n]=k.split("+").map(Number); return Array.from({length:n},(_,j)=>i+j); })); quality=readShown(base,Object.assign({},item,{mods:mods.filter((e,i)=>!maybe.has(i))})); }
+  const joined=runs(quality), groups=[]; if(!joined.size) return {quality,groups,ways:null};
+  const tied=(i,n=2)=>[...joined.keys()].some(k=>{ const [a,m]=k.split("+").map(Number); return a<=i && i+1<a+m; });      // (are line i and the next one in one of them?)
+  for(let i=0;i<mods.length;i++) if(tied(i)){ const at=[i]; while(tied(i)) at.push(++i); groups.push({at}); }
+  const alone=mods.map((e,i)=>readOpen(e)?readMatches(base,e,false,quality):[]), own=alone.map(f=>f.filter(x=>x.fits && x.tiers.some(ti=>low(x.m,ti))).map(x=>x.m)), inside=new Set(groups.flatMap(g=>g.at));
+  const split=(at,k)=>k===at.length?[[]]:[1,2,3].filter(n=>k+n<=at.length && (n===1?own[at[k]].length:joined.has(at[k]+"+"+n))).flatMap(n=>split(at,k+n).map(rest=>[at.slice(k,k+n),...rest]));
+  for(const g of groups) g.options=split(g.at,0);
+  // What a list of lines can be on the item. One that the planner knows nothing of, a mark and an unrevealed one take a place all the same.
+  const what=list=>{ const e=mods[list[0]], any=(id,sides,more)=>sides.map(type=>({id,type,ti:0,groups:[],...more})), kinds={crafted:e.crafted,fractured:e.fractured,...(e.desecrated?{des:true}:{})};
+    if(!readOpen(e)) return any("line:"+list[0],e.side?[e.side]:["prefix","suffix"],e.unrevealed?{des:true}:{});
+    const ms=list.length>1?joined.get(list[0]+"+"+list.length):inside.has(list[0])||own[list[0]].length?own[list[0]]:alone[list[0]].map(x=>x.m); return ms.length?ms.map(m=>sMod(m,0,kinds)):any("line:"+list[0],["prefix","suffix"],kinds); };
+  const rarity=item.rarity==="magic"?"magic":"rare", fixed=mods.map((e,i)=>i).filter(i=>!inside.has(i)).map(i=>what([i]));
+  const can=(lists,held)=>{ if(!lists.length) return true; const [first,...rest]=lists; return first.some(m=>legalAdd({rarity,mods:held},m,cap) && can(rest,[...held,m])); };
+  const count=groups.reduce((n,g)=>n*g.options.length,1); if(!count || count>READ_WAYS) return {quality,groups:groups.map(g=>({...g,options:g.options.length?g.options:[g.at.map(i=>[i])]})),ways:null,none:true};
+  const all=groups.reduce((list,g)=>list.flatMap(w=>g.options.map((_,i)=>[...w,i])),[[]]), good=all.filter(w=>can([...w.flatMap((o,k)=>groups[k].options[o].map(what)),...fixed].sort((a,b)=>a.length-b.length),[])), ways=good.length?good:all;
+  const left=groups.map((g,k)=>[...new Set(ways.map(w=>w[k]))].sort((a,b)=>a-b));
+  return {quality,groups:groups.map((g,k)=>({at:g.at,options:left[k].map(o=>g.options[o])})),ways:ways.map(w=>w.map((o,k)=>left[k].indexOf(o))),...(good.length?{}:{none:true})};
+}
+// One way to read lines, in the player's words (option: a list of modifiers, each a list of its lines).
+function readWay(option){
+  const many=n=>["no","one","two","three","four","five","six"][n]||n, lines=option.reduce((n,l)=>n+l.length,0), short=l=>`“${l.join(" / ").replace(/(\d)\([^)]*\)/g,"$1")}”`;
+  if(option.length===1) return lines===2?"one mod with both lines":`one mod with all ${many(lines)} lines`;
+  if(option.length===lines) return `${many(lines)} separate mods`;
+  return `${many(option.length)} mods: ${option.map(short).join(" and ")}`;
 }
 // ---------- which base of the planner a text means ----------
 const READ_CLASS={Warstaff:"Quarterstaves",Staff:"Staves",Focus:"Foci",Gloves:"Gloves",Boots:"Boots"};

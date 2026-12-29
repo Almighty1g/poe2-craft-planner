@@ -942,17 +942,57 @@ test('a saved craft with a mod that a patch has made another one: it loads, says
   assert.deepEqual(JSON.parse(JSON.stringify(h.UI.captureCraft())).picks.map(p => p.id), [other.id]);
 });
 
-test('an item text without the lines in braces (a trade site, an old copy): the box says that every line was read as a mod of its own, so a mod with two lines is not passed over in silence', () => {
-  // One prefix with two lines ("Emperor's": Physical Damage and Accuracy) and one suffix. With the game's lines in braces it is read as that prefix.
-  const head = 'Item Class: One Hand Maces\nRarity: Rare\nSkull Roar\nMarauding Mace\n--------\nRequires: Level 77, 212 Str\n--------\nItem Level: 80\n--------\n', picked = h => Object.keys(h.context.BASES || engine.BASES).length && JSON.parse(JSON.stringify(h.UI.captureCraft())).picks.length;
-  const told = loadUI(); told.paste(head + '{ Prefix Modifier "Emperor\'s" (Tier: 7) — Damage, Physical, Attack }\n71(65-74)% increased Physical Damage\n+166(150-174) to Accuracy Rating\n{ Suffix Modifier "of Celebration" (Tier: 8) — Attack, Speed }\n28(26-28)% increased Attack Speed', 'One Hand Mace', 'finish');
-  assert.equal(picked(told), 2); assert.match(told.element('#pastemsg').textContent, /^Read 2 mods, set to “keep”\. They are first in the list\. Set the ones you don't want to “remove”, and pick what to add\.$/);
-  // Without them the two lines are two prefixes, each with a tier that fits its number. That can't be told from the text, so it is said.
-  const bare = loadUI(); bare.paste(head + '71% increased Physical Damage\n+166 to Accuracy Rating\n28% increased Attack Speed', 'One Hand Mace', 'finish');
-  assert.equal(picked(bare), 3); assert.equal(bare.UI.state().importIssues.length, 0, 'nothing is asked');
-  assert.match(bare.element('#pastemsg').textContent, /^Read 3 mods, set to “keep”\. They are first in the list\. .* ⚠ This text doesn't say which mod each line is, so every line was read as a mod of its own\. If a mod of your item has two lines, it is wrong here: check the picks, or point at the item in the game, press Ctrl\+C and paste again\.$/);
-  // An item that has nothing but an unrevealed mod or a mark needs no such words: those lines say what they are.
-  const hidden = loadUI(); hidden.paste(head + 'Desecrated Prefix', 'One Hand Mace', 'finish'); assert.doesNotMatch(hidden.element('#pastemsg').textContent, /doesn't say which mod/);
+// A text without the lines in braces, as a trade site or an old copy has it.
+const BARE_WARNING = "⚠ This text doesn't say which mod each line is. It can't show a number that two mods make together, a mod whose lines are not next to each other, or a line that comes from the base or a rune. Check the picks, or point at the item in the game, press Ctrl+C and paste again.";
+const maceText = (lines, rarity = 'Rare', level = 80) => `Item Class: One Hand Maces\nRarity: ${rarity}\nSkull Roar\nMarauding Mace\n--------\nRequires: Level 77, 212 Str\n--------\nItem Level: ${level}\n--------\n${lines.join('\n')}`;
+const pickedOn = h => { const b = engine.BASES[h.element('#base').value]; return JSON.parse(JSON.stringify(h.UI.captureCraft())).picks.map(p => { const m = b.mods.find(x => x.id === p.id); return m.tiers[p.ti] ? m.tiers[p.ti].val : `${m.name}: tier open`; }).sort(); };
+const EMPEROR = '65–74% increased Physical Damage, +150–174 to Accuracy Rating', CELEBRATION = '26–28% increased Attack Speed', TWO = ['71% increased Physical Damage', '+166 to Accuracy Rating'];
+
+test('an item text without the lines in braces: two lines that can be one mod or two are asked about, and what the player says is what is on the item', () => {
+  const told = loadUI(); told.paste(maceText(['{ Prefix Modifier "Emperor\'s" (Tier: 7) — Damage, Physical, Attack }', '71(65-74)% increased Physical Damage', '+166(150-174) to Accuracy Rating', '{ Suffix Modifier "of Celebration" (Tier: 8) — Attack, Speed }', '28(26-28)% increased Attack Speed']), 'One Hand Mace', 'finish');
+  assert.deepEqual(pickedOn(told), [CELEBRATION, EMPEROR].sort()); assert.match(told.element('#pastemsg').textContent, /^Read 2 mods, set to “keep”\. They are first in the list\. Set the ones you don't want to “remove”, and pick what to add\.$/);
+  const ask = () => { const h = loadUI(); h.paste(maceText([...TWO, '28% increased Attack Speed']), 'One Hand Mace', 'finish'); return h; };
+  const h = ask(), [issue] = h.UI.state().importIssues, labels = () => [...h.element('#importreview').innerHTML.matchAll(/<option value="read:\d+">([^<]*)</g)].map(x => x[1]);
+  assert.deepEqual(pickedOn(h), [CELEBRATION], 'nothing is taken before the answer'); assert.equal(h.UI.state().importIssues.length, 1); assert.deepEqual(labels(), ['Two separate mods', 'One mod with both lines']); assert.ok(h.element('#pastemsg').textContent.endsWith(BARE_WARNING));
+  h.generate(); assert.match(h.element('#warn').textContent, /^Say which mod each line below is before Generate/);
+  // The open question outlives a saved craft, and so does the answer.
+  h.shareReload(); assert.equal(h.UI.state().importIssues.length, 1); assert.deepEqual(labels(), ['Two separate mods', 'One mod with both lines']); assert.equal(h.UI.resolveImportIssue(0, 'read:7'), false); assert.equal(h.UI.resolveImportIssue(0, 'ignore'), false);
+  assert.equal(h.UI.resolveImportIssue(0, 'read:1'), true); assert.deepEqual(pickedOn(h), [CELEBRATION, EMPEROR].sort()); assert.match(h.element('#importreview').innerHTML, /read as one mod with both lines/); assert.equal(h.UI.resolveImportIssue(0, 'read:0'), false, 'answered once');
+  h.shareReload(); assert.deepEqual(pickedOn(h), [CELEBRATION, EMPEROR].sort()); assert.equal(h.UI.state().importIssues[0].resolution, 'read:1');
+  const two = ask(); assert.equal(two.UI.resolveImportIssue(issue.key, 'read:0'), true); assert.equal(pickedOn(two).length, 3); assert.ok(pickedOn(two).every(v => v !== EMPEROR));
+});
+
+test('an item text without the lines in braces: where only one way to read two lines fits the item it is taken, and said', () => {
+  const only = (lines, rarity, level) => { const h = loadUI(); h.paste(maceText(lines, rarity, level), 'One Hand Mace', 'finish'); assert.deepEqual(JSON.parse(JSON.stringify(h.UI.state().importIssues)), []); return h; }, says = 'was read as one mod with both lines, the only way that fits this item.';
+  // A Magic item has one prefix.
+  const magic = only(TWO, 'Magic'); assert.deepEqual(pickedOn(magic), [EMPEROR]); assert.ok(magic.element('#pastemsg').textContent.includes(`“${TWO.join(' / ')}” ${says}`));
+  // A Rare item with two other prefixes has room for one.
+  const full = only([...TWO, 'Adds 30 to 50 Physical Damage', 'Adds 60 to 90 Fire Damage'].slice(0, 4)); assert.ok(pickedOn(full).includes(EMPEROR));
+  // Two lines that no tier of one mod has together are two mods, and nothing is asked.
+  const apart = loadUI(); apart.paste(maceText(['71% increased Physical Damage', '+20 to Accuracy Rating']), 'One Hand Mace', 'finish'); assert.equal(apart.UI.state().importIssues.length, 0); assert.equal(pickedOn(apart).length, 2);
+});
+
+test('an item text without the lines in braces: what it can\'t show is said, and is not made out to be known', () => {
+  const read = lines => { const h = loadUI(); h.paste(maceText(lines), 'One Hand Mace', 'finish'); assert.ok(h.element('#pastemsg').textContent.endsWith(BARE_WARNING), h.element('#pastemsg').textContent); return h; };
+  read(['71% increased Physical Damage', '28% increased Attack Speed', '+166 to Accuracy Rating']);      // the lines of one mod, not next to each other
+  read(['71% increased Physical Damage', '+5 to Strength (rune)', '+166 to Accuracy Rating']);      // a rune's line between them
+  const sum = read(['211% increased Physical Damage', '+232 to Accuracy Rating']); assert.equal(sum.UI.state().importIssues.length, 0);      // 140 + 71 and 66 + 166, of three mods
+  // An item that has nothing but an unrevealed mod needs no such words, and Finish My Item from the box under a plan says them too.
+  const hidden = loadUI(); hidden.paste(maceText(['Desecrated Prefix']), 'One Hand Mace', 'finish'); assert.doesNotMatch(hidden.element('#pastemsg').textContent, /doesn't say which mod/);
+  // A plan's goal has the mod already, as one to add: with the answer it is on the item, to keep or to get better.
+  const h = loadUI(), base = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'One Hand Mace'), emperor = engine.BASES[base].mods.find(m => m.tiers.some(t => t.val === EMPEROR)), at = emperor.tiers.findIndex(t => t.val === EMPEROR);
+  for (const [want, role] of [[at, 'keep'], [0, 'up']]) {
+    h.UI.planned({version: 2, bones: 'any', base, mode: 'custom', picks: [{id: emperor.id, ti: want}], rarity: 'rare', ilvl: 80}); h.UI.askFinish(maceText(TWO)); assert.equal(h.row(emperor.id).role.value, 'add'); assert.ok(h.UI.state().importMeta.note.includes('This text doesn&#39;t say which mod each line is'));
+    const i = h.UI.state().importIssues[0].options.findIndex(o => o.length === 1); assert.equal(h.UI.resolveImportIssue(0, `read:${i}`), true); assert.deepEqual([h.row(emperor.id).role.value, +h.row(emperor.id).tier.value], [role, at]); if (role === 'up') assert.equal(+h.row(emperor.id).up.value, 0);
+  }
+});
+
+test('a share code with a question that has the wrong form is not taken as one', () => {
+  const h = loadUI(), base = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'One Hand Mace');
+  for (const options of [[], 'x', [[]], [[[1]]], [[['a', 'b', 'c', 'd']]]]) {
+    assert.equal(h.UI.applyCraft({version: 2, bones: 'any', base, mode: 'finish', picks: [], ilvl: 80, rarity: 'rare', importState: {issues: [{line: 'x', options, resolution: 'read:0'}]}}), true);
+    const [issue] = h.UI.state().importIssues; assert.equal(issue.options, undefined); assert.equal(issue.resolution, null);
+  }
 });
 
 test('a jewel that is already made, pasted: the box says that the plan is for a new jewel with these mods, not from the pasted one', () => {
