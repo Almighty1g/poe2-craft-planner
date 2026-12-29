@@ -33,6 +33,11 @@ test('the plan leads with its cost and its check, and asks for a base price only
   assert.match(shown, /After every step, look at your item, find the card that matches/); assert.match(shown, /situations you'll meet most often\. Stop when/); assert.doesNotMatch(shown, /paste/);
   const none = E.solverForPage(ring(E, null));
   assert.match(text(V.planViewHTML(none, {basePrice: null})), /first base not counted.*Tip: type what a new base costs/);
+  // On a dear craft it is a warning right under the cost, once, and no tip.
+  const dear = {...none, plan: Object.assign(Object.create(none.plan), none.plan, {expected: 2e6})}, loud = V.planViewHTML(dear, {basePrice: null});
+  assert.match(text(loud), /first base not counted\).*This cost may be far too high: no price is typed for a new base\..*Do this first/); assert.doesNotMatch(text(loud), /Tip: type what a new base costs/);
+  assert.equal(loud.split('typebase').length, 2);
+  assert.doesNotMatch(text(V.planViewHTML(dear, {basePrice: 5})), /may be far too high/); assert.doesNotMatch(text(V.planViewHTML(dear, {basePrice: null, finish: true})), /may be far too high/);
 });
 test('the shopping list comes from the new plan, counts bases apart, and leaves the old plan\'s list alone', () => {
   const E = page(), V = E.context.V, view = E.solverForPage(ring(E, 5)), before = JSON.stringify(V.tally());

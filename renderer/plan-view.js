@@ -602,6 +602,8 @@ function planClaimed(plan,left){
       :cheapest?`${done&&`<b>${done}: no plan is cheaper${plan.marksUntried?", with a Forgemark on a mod you want or without":""}.</b> `}<b>Cheapest</b> goes by the planner's averages. You see the very mods on your item, so at times you can do a little better.`:""};
 }
 const planLeft=(plan,runes)=>[...new Set([...plan.leftOut,...(runes||[]).filter(n=>priceSource(n)==="guess")])].sort();
+// From this average cost on (in Exalted Orbs) a missing base price is a warning.
+const PV_DEAR=1000;
 // view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, ask, boneWas}. boneWas: pvBoneMemo of the last plan shown, or nothing. runes: the names a craft
 // may socket whenever that is cheaper (the engine only names one without a price when the item cannot do without it).
 // ask: it can say what to do with a pasted item (plan-ask.js).
@@ -645,6 +647,8 @@ function planViewHTML(view,options){
     +pvOnlyBones(plan)+(des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
   const levels=cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))?'<p class="legend planwarn"><b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.</p>':"";
   if(o.finish){ if(!bought) tips.push('<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typestart">Type that price</button>'); }
+  // On a dear craft this can halve the cost, or better, so there it stands right under the cost and not as a tip.
+  else if(!hasBase && plan.expected>=PV_DEAR) money.unshift('<b>⚠ This cost may be far too high: no price is typed for a new base.</b> So the plan never starts over and pays to fix every bad item. With that price it can cost much less. <button type="button" class="btn sm ghost typebase">Type that price</button>');
   else if(!hasBase) tips.push('<b>Tip:</b> type what a new base costs. Starting over is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typebase">Type that price</button>');
   const small=list=>list.map(w=>`<p class="legend planwarn">${w}</p>`).join("");
   return `<div class="simbox planview"><h4><span id="plantitle">${title}</span></h4>
