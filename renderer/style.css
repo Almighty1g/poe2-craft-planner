@@ -275,3 +275,6 @@ details.rests,details.oldplan{margin-top:16px}
   .pricerow{grid-template-columns:minmax(0,1fr) auto auto} .pricerow .pn{grid-column:1/3} .pricerow .pl{grid-column:3;grid-row:1;text-align:right} .pricerow input,.pricerow select,.pricerow button{grid-row:2}
 }
 @media(prefers-reduced-motion:no-preference){ .btn,.tab,.pick{transition:background-color .12s,border-color .12s} }
+
+/* One card at a time: the rest of the plan's cards are folded. */
+details.everycard{margin-top:18px} details.everycard>summary{cursor:pointer;color:var(--go);font-size:16px;padding:8px 0} details.careful>summary{cursor:pointer} details.alsoon>summary{cursor:pointer;color:var(--muted);font-size:14px} .planhead .lead.now[hidden]{display:none}

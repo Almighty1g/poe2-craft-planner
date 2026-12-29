@@ -282,6 +282,18 @@ function findConflict(mods){
 function aboveItemLevel(m,itemLvl,essencesBelowLevel){ return m.ilvl>itemLvl && !essenceFits(m,itemLvl,essencesBelowLevel) && !upgradeLifts(m,itemLvl); }
 function essenceFits(m,itemLvl,essencesBelowLevel){ return !!(m.essence||m.replEssence) && (essencesBelowLevel!==false || m.essLevel<=itemLvl); }
 function upgradeLifts(m,itemLvl){ const below=(m.tiers||[])[m.tierIdx+1]; return itemLvl<=MARK_GRADES.upgrading.maxItemLvl && !!below && below.ilvl<=itemLvl && below.weight>0; }
+// Kinds of base that nobody finds as a white item, so no craft can start from one. A player confirmed the Penumbra Ring (29 December 2026). The other seven are
+// of the same family in the game's files (Lake1 to Lake4, for rings and for amulets), and are taken to be the same.
+function rareOnlyBase(name){ return /^(Dusk|Gloam|Penumbra|Tenebrous) (Ring|Amulet)$/.test(name||""); }
+// The item level that the wanted modifiers of a craft need: {level, names, plannedFor}, or null when any level will do. As a roll: what only an essence gives needs none,
+// unless the craft keeps essences within the item's level. strict: an essence that can give a modifier above the item's level counts for the others too, so below this
+// level the craft can't be done at all.
+function neededItemLevel(C,strict){
+  const want=C.targets.filter(t=>!t.isKeeper), only=t=>{ const raw=(C.base&&C.base.mods||[]).find(m=>m.id===t.id && m.type===t.type && !m.des===!t.des); return !!(t.crafted || raw&&raw.essOnly); };
+  const level=t=>!t.des && (strict||only(t)) && essenceFits(t,100,C.essencesBelowLevel)?(C.essencesBelowLevel===false?t.essLevel:1):t.ilvl;
+  const most=Math.max(1,...want.map(level).filter(Number.isFinite));
+  return most>1?{level:most,names:want.filter(t=>level(t)===most).map(t=>t.name),plannedFor:C.itemLvl}:null;
+}
 function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100) return "Enter the item's actual item level (1–100).";
   if(!["magic","rare"].includes(rarity)) return "Choose the item's actual rarity: Magic or Rare.";

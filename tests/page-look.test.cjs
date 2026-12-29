@@ -17,7 +17,7 @@ test('the top of a plan: its cost, the plan\'s own first step, the goal, and the
     assert.equal(cards[n].unsure.length > 0, /This step is not confirmed in game: notes? [\d, and]+ below says? why\./.test(top), name);
     assert.ok(top.includes('Goal: '), name); assert.ok(top.indexOf(' average cost') < top.indexOf('Do this first'), name);
     // Start over: exactly the cards that do, or how many there are. No rule is made up.
-    const over = cards.map((c, k) => c.kind === 'restart' || c.kind === 'rebuy' ? k + 1 : 0).filter(Boolean).map(Number), said = /Start over (?:when your item is .*?cards? ([\d, and]+) ?\.|on (\d+) of the)|(None of the cards below says to start over)/.exec(top); assert.ok(said, `${name}: ${top}`);
+    const over = cards.map((c, k) => c.kind === 'restart' || c.kind === 'rebuy' ? k + 1 : 0).filter(Boolean).map(Number), said = /Start over (?:when your item is .*?cards? ([\d, and]+) ?\.|on (\d+) of the)|(None of the cards below says to start over)/.exec(text(all)); assert.ok(said, `${name}: ${top}`); assert.doesNotMatch(top, /cards? \d/, 'the cards are folded: the top names none');
     if (said[1]) assert.deepEqual(said[1].match(/\d+/g).map(Number), [...over], name); else assert.equal(said[2] ? +said[2] : 0, over.length, name); again.add(over.length > 5 ? 'many' : Math.min(over.length, 2));
     assert.equal((all.match(/<div/g) || []).length, (all.match(/<\/div>/g) || []).length, name); assert.doesNotMatch(all, /undefined|NaN|\[object/, name);
   }
@@ -41,7 +41,9 @@ test('what changes the meaning of the cost is not folded: a stopped search, how 
   const short = top({...open, runesDropped: true}); assert.match(short, /At most 50% could be saved: .* Why it isn't proven/); assert.doesNotMatch(short, /The search had no room for runes/); assert.match(text(V.planViewHTML({...view, plan: {...view.plan, ...open, runesDropped: true}}, options(x))), /The search had no room for runes/);
   assert.match(top({leftOut: ['Auric Gold']}), /Skipped because there's no price: Auric Gold\. Type prices/); assert.match(top({guessedPrices: ['Auric Gold']}), /⚠ Rests on a guess: no price for Auric Gold\./);
   assert.match(top({oddsBasis: 'placeholder'}), /⚠ The odds for this base aren't known\./); assert.match(top({conditional: true}), /^Cheapest plan with the tools that have a price [\d,.]+ ex \+ the bone for your desecrated mod average cost, .*⚠ The bone for your desecrated mod isn't in this cost\. The planner has no chance for the reveal\. Type yours under the list of mods, at “🦴 Chance that one reveal offers a mod I want”, and the plan includes the bone\. Type the chance/);
-  assert.match(text(shown(V.planViewHTML(view, options(x)))), /⚠ Not confirmed in game: that Essence of the Body works on an item whose level is too low for its mod\. .* This is note 1, for cards? [\d, and]+\./);
+  // What is not confirmed is said at the step it is about (planFirst, askHTML). The list of it all is folded, and says how much there is, and open where there is no box for the item.
+  const whole = V.planViewHTML(view, options(x)); assert.match(text(shown(whole)), /⚠ Good to know about this plan \(\d+, 1 not confirmed in game\)/); assert.match(text(shown(V.planViewHTML(view, {...options(x), ask: false}))), /⚠ Not confirmed in game: that/);
+  assert.match(text(whole), /⚠ Not confirmed in game: that Essence of the Body works on an item whose level is too low for its mod\. .* This is note 1, for cards? [\d, and]+\./);
 });
 
 test('the page takes nothing from outside, and its text can be read: no small type, contrast of 4.5 to 1 or more', () => {

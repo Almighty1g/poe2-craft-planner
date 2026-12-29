@@ -412,7 +412,20 @@ function pvReason(c){
   }
   return "";
 }
-const pvWhy=c=>[!pvWaits(c)?"":c.position.unrevealedWanted===false?"You don't need to reveal the desecrated mod: it can't be the one you want.":`Don't reveal the desecrated mod yet. ${pvTakesHidden(c)?"This can take it away, and then the reveal would have been wasted.":"If this goes wrong, the reveal would have been wasted."}`,pvReason(c)].filter(Boolean).join(" ");
+// What an ordinary step is for, where there is nothing special to say of it (pvReason). left: is a wanted mod still missing on the items of this card?
+const PV_FOR={
+  chaos:"This swaps one random mod for a new one, to try to hit a mod you want.",
+  annul:"This takes one mod off, to clear out junk and make room.",
+  exalt:"This adds one random mod, to try to hit a mod you want.",
+  augment:"This adds one random mod, to try to hit a mod you want.",
+  transmute:"This makes the item Magic with a random mod, to try to hit a mod you want.",
+  regal:"This makes the item Rare and adds one random mod.",
+  alch:"This makes the item Rare with random mods.",
+  desecrate:"This adds a hidden desecrated mod. The reveal then offers three, and you take the one you want if it is there.",
+  reveal:"This shows what the bone left. Take the mod you want if it is offered."
+};
+const pvFor=c=>c.position.dead||PV_AGAIN[c.kind]||pvWaits(c)||pvReason(c)?"":PV_FOR[c.kind]||"";
+const pvWhy=c=>[pvFor(c),!pvWaits(c)?"":c.position.unrevealedWanted===false?"You don't need to reveal the desecrated mod: it can't be the one you want.":`Don't reveal the desecrated mod yet. ${pvTakesHidden(c)?"This can take it away, and then the reveal would have been wasted.":"If this goes wrong, the reveal would have been wasted."}`,pvReason(c)].filter(Boolean).join(" ");
 // What a step rests on that nobody has confirmed in the game, by the engine's codes (steps[].unconfirmed). Always shown: a
 // code that is not in this list still gets a line.
 const PV_UNSURE={
@@ -459,11 +472,13 @@ const pvOneResult=c=>c.merged===1 && !PV_AGAIN[c.kind] && c.results.length>0 && 
 // What tells the item on a card, next to its heading. (There is nothing to say of a fresh base.)
 const pvTell=c=>c.position.dead?(c.lost.length?`You get here when ${c.lost.length>4?"a mod you need is gone for good, or one you can't keep is fractured":c.lost.join(", or when ")}`:"")
   :c.position.pending>0||c.position.rarity==="normal"&&pvAlsoText(c)==="nothing else"?"":`Also on it: ${pvAlsoText(c)}`;
+// A long list of what else can be on the items of a card is folded: hardly anyone needs it, and it buried the step.
+const PV_LONG=110, pvTellHTML=text=>!text?"":text.length<=PV_LONG||!text.startsWith("Also on it")?`<p class="why">${escapeHTML(text)}.</p>`:`<details class="alsoon"><summary>What else can be on it</summary><p class="why">${escapeHTML(text)}.</p></details>`;
 // goal: the wanted mods by name (planGoal). A row of marks shows which of them are on the item, and the card carries that for the look-up.
 // notes: the numbers of the notes at the top of the plan that say what this step rests on (pvUnsureNotes). The card has a short mark for them, not the reasons again.
 function planCardHTML(c,n,goal=[],notes=pvUnsure(c).map((_,k)=>k+1)){
   const line=(text,cls)=>text?`<p class="${cls||"why"}">${text}</p>`:"", dead=!!c.position.dead, on=goal.map((name,k)=>!dead&&c.position.on.includes(name)?k:-1).filter(k=>k>=0), rarity=dead?"dead":c.position.rarity;
-  return `<div class="step"><div class="num">${n}</div><div class="card is-${rarity}${PV_AGAIN[c.kind]?" over":""}" data-rarity="${rarity}" data-on="${on.join(" ")}"><div>${goal.length&&!dead?`<div class="pips" aria-hidden="true">${goal.map((_,k)=>`<i${on.includes(k)?' class="on"':""}></i>`).join("")}</div>`:""}<h4>${pvItem(c)}</h4>${line(pvTell(c)&&escapeHTML(pvTell(c))+".")}</div>
+  return `<div class="step"><div class="num">${n}</div><div class="card is-${rarity}${PV_AGAIN[c.kind]?" over":""}" data-rarity="${rarity}" data-on="${on.join(" ")}"><div>${goal.length&&!dead?`<div class="pips" aria-hidden="true">${goal.map((_,k)=>`<i${on.includes(k)?' class="on"':""}></i>`).join("")}</div>`:""}<h4>${pvItem(c)}</h4>${pvTellHTML(pvTell(c))}</div>
     <div><p class="act"><b>${escapeHTML(pvStep(c))}</b> <span class="price">${costDisp(c.price)}</span></p>${line(escapeHTML(pvWhy(c)))}${line(pvOneResult(c)?`Then: ${pvResults(c).map(escapeHTML).join(" · ")}`:"")}${
     notes.length?line(`<b>⚠ Not confirmed:</b> <button type="button" class="tonote linkish" data-n="${notes[0]}">${pvNoteWords(notes)} at the top</button>`,"unsure"):""}</div></div></div>`;
 }
@@ -604,6 +619,12 @@ function planClaimed(plan,left){
 const planLeft=(plan,runes)=>[...new Set([...plan.leftOut,...(runes||[]).filter(n=>priceSource(n)==="guess")])].sort();
 // From this average cost on (in Exalted Orbs) a missing base price is a warning.
 const PV_DEAR=1000;
+// What item level to buy (neededItemLevel). The plan itself is for the level that was set.
+function pvLevel(need){
+  if(!need) return "";
+  const more=need.names.length-1;
+  return `<p id="planlevel"><b>Item level:</b> get a base of item level ${need.level} or higher. “${escapeHTML(need.names[0])}”${more?` and ${more} more need`:" needs"} it.${need.plannedFor!==need.level?` This plan is for item level ${need.plannedFor}. If yours differs, type its level and search again.`:""}</p>`;
+}
 // view: {plan, sim, check} from planForPage. options: {basePrice, startPrice, finish, runes, ask, boneWas}. boneWas: pvBoneMemo of the last plan shown, or nothing. runes: the names a craft
 // may socket whenever that is cheaper (the engine only names one without a price when the item cannot do without it).
 // ask: it can say what to do with a pasted item (plan-ask.js).
@@ -646,7 +667,8 @@ function planViewHTML(view,options){
   else if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note+(plan.conditional?"":pvOnlyBones(plan)):`your desecrated mod is in this plan, at the chance you typed${pvForBone(des)}: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
     +pvOnlyBones(plan)+(des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
   const levels=cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))?'<p class="legend planwarn"><b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.</p>':"";
-  if(o.finish){ if(!bought) tips.push('<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typestart">Type that price</button>'); }
+  if(o.finish&&!bought&&plan.expected>=PV_DEAR) money.unshift('<b>⚠ This cost may be far too high: no price is typed for another item like this one.</b> So the plan never gives a bad one up and pays to fix it. With that price it can cost much less. <button type="button" class="btn sm ghost typestart">Type that price</button>');
+  else if(o.finish){ if(!bought) tips.push('<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typestart">Type that price</button>'); }
   // On a dear craft this can halve the cost, or better, so there it stands right under the cost and not as a tip.
   else if(!hasBase && plan.expected>=PV_DEAR) money.unshift('<b>⚠ This cost may be far too high: no price is typed for a new base.</b> So the plan never starts over and pays to fix every bad item. With that price it can cost much less. <button type="button" class="btn sm ghost typebase">Type that price</button>');
   else if(!hasBase) tips.push('<b>Tip:</b> type what a new base costs. Starting over is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typebase">Type that price</button>');
@@ -654,13 +676,12 @@ function planViewHTML(view,options){
   return `<div class="simbox planview"><h4><span id="plantitle">${title}</span></h4>
     <div class="planhead"><div class="lead"><b id="plancost">${costDisp(plan.expected)}</b>${pvPlus(plan)&&`<b id="planplus">${escapeHTML(pvPlus(plan))}</b>`}<span class="leadname">average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span>
       ${pvSkipped(left)}${pvNoChance(plan)}${small(money).replace(/planwarn"/g,'planwarn money"')}${claim?`<div class="legend planwarn" id="planclaim">${claim}</div>`:""}<p class="legend"><span id="plancheck">${check}</span> Any one craft can cost much less or much more.</p><div class="legend" id="plannews" role="status">${view.checked?"Still checking this plan in the background.":""}</div></div>
-    <div class="leads"><div class="lead now"><span class="leadname">Do this first</span>${first?`<p class="step-do">${escapeHTML(pvStep(first.card))} <span class="price">${costDisp(first.card.price)}</span></p><p>${pvItem(first.card)}.${first.card.unsure.length?` This step is not confirmed in game: <button type="button" class="tonote linkish" data-n="${notes.at[first.n-1][0]}">${pvNoteWords(notes.at[first.n-1])} below</button> ${notes.at[first.n-1].length>1?"say":"says"} why.`:""}</p>`:"<p>Find your item among the cards below.</p>"}</div>
-    <div class="lead"><p><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))} Then stop.</p>${perfectFluxNote(plan,o.skillLevel)&&`<p>${escapeHTML(perfectFluxNote(plan,o.skillLevel))}</p>`}<p>${planAgainHTML(cards)}</p>${small(tips)}</div></div></div>
-    ${warn.length?`<div class="careful">${small(warn)}</div>`:""}
-    ${o.ask?askBoxHTML():""}<p style="margin:18px 0 0"><b>${o.ask?"Or go by the cards: after":"After"} every step, look at your item, find the card that matches, and do what it says.</b></p>${levels}
+    <div class="leads"><div class="lead now"><span class="leadname">Do this first</span>${first?`<p class="step-do">${escapeHTML(pvStep(first.card))} <span class="price">${costDisp(first.card.price)}</span></p>${pvWhy(first.card)?`<p class="why">${escapeHTML(pvWhy(first.card))}</p>`:""}<p>${pvItem(first.card)}.${first.card.unsure.length?` This step is not confirmed in game: <button type="button" class="tonote linkish" data-n="${notes.at[first.n-1][0]}">${pvNoteWords(notes.at[first.n-1])} below</button> ${notes.at[first.n-1].length>1?"say":"says"} why.`:""}</p>`:"<p>Find your item among the cards below.</p>"}</div>
+    <div class="lead"><p><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))} Then stop.</p>${o.finish?"":pvLevel(plan.neededLevel)}${perfectFluxNote(plan,o.skillLevel)&&`<p>${escapeHTML(perfectFluxNote(plan,o.skillLevel))}</p>`}${o.ask?"":`<p>${planAgainHTML(cards)}</p>`}${small(tips)}</div></div></div>
+    ${o.ask?askBoxHTML():""}${!warn.length?"":o.ask?`<details class="careful"><summary>⚠ Good to know about this plan (${warn.length}${notes.texts.length?`, ${notes.texts.length} not confirmed in game`:""})</summary>${small(warn)}</details>`:`<div class="careful">${small(warn)}</div>`}${o.ask?`<details class="everycard"><summary>Show every situation (${cards.length} card${cards.length===1?"":"s"})</summary><p><b>You don't need these if you paste your item.</b> Your item decides the card: each one says what to do if your item looks like that. After every step, find the card that matches. ${planAgainHTML(cards)}</p>`:'<p style="margin:18px 0 0"><b>After every step, look at your item, find the card that matches, and do what it says.</b></p>'}${levels}
     ${planLookupHTML(cards,goal)}
     ${cards.map((c,i)=>planCardHTML(c,i+1,goal,notes.at[i])).join("")}
-    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>
+    <p class="legend" style="margin-top:10px">These are the ${cards.length} situations you'll meet most often.${o.ask?" If no card fits your item, paste it into the box above.":""}${plan.steps.some(s=>s.done)?" "+escapeHTML(planStop(plan)):""}</p>${o.ask?"</details>":""}
     ${o.ask?'<div class="askjump"><button type="button" class="btn sm">Paste your item</button><span class="legend">Copy it in the game (Ctrl+C), then press Ctrl+V here. You get the next step.</span></div>':""}
     <details class="rests"><summary>What this plan counts on: odds, averages and sources (${plan.caveats.length})</summary><ul class="legend notes">${plan.caveats.map(x=>`<li>${x===plan.marksNote?`<span id="planmarks">${escapeHTML(x)}</span>`:escapeHTML(x)}</li>`).join("")}</ul></details></div>`;
 }

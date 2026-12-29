@@ -238,7 +238,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await screenshot('paste-next-step.png', '#askitem');
       assert.match(await pasted(copied(82, [life, 1], [cold, 0], [fire, 6])), /^Finished Your item has everything you asked for\. Stop here\./);
       // Pasted next to the box, and of another item level: said so, and offered as a plan of its own.
-      assert.match(await pasted(copied(70, [life, 2], [fire, 6]), 'body'), /^This item doesn't fit the plan The plan is for item level 82, and your item has item level 70\./);
+      assert.match(await pasted(copied(70, [life, 2], [fire, 6]), 'body'), /^Your item is fine, but it needs its own plan This plan was made for item level 82, and yours is 70\./);
       await page.locator('.askfinish').click();
       assert.deepEqual(await page.evaluate(ids => [mode, document.querySelector('#ilvl').value, ...ids.map(id => document.querySelector(`select.rolesel[data-id="${id}"]`).value)], [life.id, cold.id, fire.id]), ['finish', '70', 'keep', 'add', 'junk']);
       assert.match(await generated(), /average cost, from the item you have/);
@@ -286,8 +286,8 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator(`#cb_${life.id}`).check(); await page.locator(tier(life.id)).selectOption('4'); await generated();
       assert.match(await pasteUnderPlan(copied(82, [life, 2], [fire, 6]), 'body'), /^(Use|Start over) /); assert.match(await page.locator('#note').innerText(), /^Your item went to the plan/); assert.equal(await page.evaluate(() => mode), 'custom');
       // An item that does not fit it: a new plan from there, and the way back to the old one as it was.
-      await pasteUnderPlan(copied(70, [life, 2], [fire, 6]), 'body'); const cost = await page.locator('#plancost').innerText(); await page.locator('.askfinish').click(); assert.equal(await page.evaluate(() => mode), 'finish');
-      await page.locator('#note .linkish').first().click(); assert.equal(await page.evaluate(() => mode), 'custom'); assert.equal(await page.locator('#plancost').innerText(), cost); assert.equal(await page.locator('#out').isVisible(), true);
+      await pasteUnderPlan(copied(70, [life, 2], [fire, 6]), 'body'); const cost = await page.locator('#plancost').innerText(); await page.locator('.askfinish').click(); await page.locator('#backplan').waitFor({timeout: 30000}); assert.equal(await page.evaluate(() => mode), 'finish'); assert.match(await page.locator('#plancost').innerText(), / ex$/);
+      await page.locator('#backplan').click(); await page.waitForFunction(() => activeSimulation === null && document.querySelector('#plancost'), null, {timeout: 30000}); assert.equal(await page.locator('#backplan').count(), 0); assert.equal(await page.evaluate(() => mode), 'custom'); assert.equal(await page.locator('#plancost').innerText(), cost); assert.equal(await page.locator('#out').isVisible(), true);
     });
 
     await check('a cost that is corrected after the plan is shown is marked as changed, and what the player is reading stays where it is', async () => {
@@ -300,6 +300,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     });
 
     await check('the look-up shows the cards of one kind of item, the keyboard reaches everything, and no width scrolls sideways', async () => {
+      assert.equal(await page.locator('.planview .step > .card').first().isVisible(), false, 'one card at a time: the others are folded'); await page.locator('.everycard > summary').click();
       const cards = () => page.locator('.planview .step:not(.away) > .card').count(), every = await cards(); assert.ok(every >= 5, String(every));
       await page.locator('.lookup input[value="magic"]').check(); const magic = await page.evaluate(() => [...document.querySelectorAll('.planview .step:not(.away) > .card')].map(c => [c.dataset.rarity, c.dataset.on])); assert.ok(magic.length && magic.every(([r, on]) => r === 'dead' || r === 'magic' && on === ''), JSON.stringify(magic));
       await page.locator('#lookupall').click(); assert.equal(await cards(), every);

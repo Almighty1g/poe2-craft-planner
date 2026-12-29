@@ -37,7 +37,8 @@ function askRead(source,about){
   // (A base that takes more quality by itself, a Breach Ring: it matters to a plan that counts on catalysts, about.quality, and to no other.)
   const takes=facts&&kindQuality(base,facts)?type:null, most=n=>QUALITY_MAX+(n?kindQuality(base,CLIENT_FACTS.baseTypes[n]):0), plain=`a ${askBase(about.base).toLowerCase()} of the usual kind`;
   if(about.quality && takes!==(about.takes||null)) return stop(other,`The plan counts on catalysts, and it is for ${about.takes?a(about.takes):plain}, which takes up to ${most(about.takes)}% quality. Your item is ${takes?a(takes):plain}, which takes up to ${most(takes)}%.`,true);
-  if(!askSameLevel(base,about.itemLvl,text.itemLevel)) return stop(other,`The plan is for item level ${about.itemLvl}, and your item has item level ${text.itemLevel}. The level decides which mods can come, so the steps would not be the same.`,true);
+  if(!askSameLevel(base,about.itemLvl,text.itemLevel)) return about.needs&&text.itemLevel<about.needs?stop("This item's level is too low",`At least one mod you want needs item level ${about.needs}. This item has ${text.itemLevel}, so it can't get there. Use one of item level ${about.needs} or higher.`)
+    :stop("Your item is fine, but it needs its own plan",`This plan was made for item level ${about.itemLvl}, and yours is ${text.itemLevel}. ${about.needs?`Your mods need ${about.needs} or higher, so that is high enough. `:""}Other mods can come at that level, so the odds are a bit different.`,true);
   // (The bare lines of an older copy, or of a site, do not tell a modifier with two lines from two modifiers.)
   if(!text.told && text.mods.some(m=>!m.unrevealed && !m.mark)) return stop("That text has no tiers in it",`The game's own text says of every mod which one it is. ${ASK_COPY}`);
   if(!sure) parts.push({ask:"base",name,options:[{},{outside:"unknown"}]});
@@ -76,7 +77,7 @@ function askAbout(ctx,plan){
   const quality=plan.quality?craftQuality(ctx):null, tier=t=>{ const x=quality&&!t.des?quality.tiers.get(t.id+"|"+t.type):null; return Math.max(simTier(t),x?x.loose:-1); };
   // (kind: the craft's base where it holds another number of prefixes and suffixes than its class, by name. An item is held against it.)
   // (takes: the craft's base where it takes more quality than its class, by name; quality: the plan counts on catalysts.)
-  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,takes:kindQuality(ctx.base,ctx.kind)?ctx.kind.name:null,quality:!!(quality&&quality.tag),itemLvl:ctx.itemLvl,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name}))};
+  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,takes:kindQuality(ctx.base,ctx.kind)?ctx.kind.name:null,quality:!!(quality&&quality.tag),itemLvl:ctx.itemLvl,needs:(neededItemLevel(ctx,true)||{level:0}).level,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name}))};
 }
 // Every item that the open readings can make. pick: the place of the reading taken in each part. own: the answer that a reading brings.
 function askItems(read){
@@ -164,7 +165,7 @@ function askWhy(read,about,card){
 
 // ---------- on the page ----------
 // The box. It stays; what the plan says to the last item that was pasted comes under it (askHTML).
-const askBoxHTML=()=>`<div class="askbox"><label for="askitem"><b>After every step: copy your item in the game (Ctrl+C) and paste it here.</b> You get the next step for exactly that item.</label>
+const askBoxHTML=()=>`<div class="askbox"><label for="askitem"><b>After every step: copy your item in the game (Ctrl+C) and paste it here.</b> You get the one next step for exactly that item.</label>
     <textarea id="askitem" class="search" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste your item (Ctrl+V)"></textarea><div id="askanswer" aria-label="Your next step" role="status" aria-live="polite"></div></div>`;
 const askLine=(text,cls="why")=>text?`<p${cls&&` class="${cls}"`}>${text}</p>`:"", askCard=(title,body,cls)=>`<div class="asked step${cls?" "+cls:""}"><div><h4>${title}</h4>${body}</div></div>`;
 // What the plan says to the item as it was read (more: what goes under it).
@@ -187,7 +188,7 @@ function askSays(read,about,more=""){
 // finish: the page can plan from an item (not from a jewel).
 function askHTML(read,about,finish){
   const line=askLine, box=askCard, esc=escapeHTML;
-  const has=k=>read.text&&read.text.mods.some(m=>m[k]), offer=!finish?"":has("mark")?line("The planner can't plan from an item with a Forgemark on it."):has("unrevealed")?line("To plan from this item, reveal its desecrated mod first."):`<p><button class="btn sm askfinish" type="button">Plan from this item</button> <span class="legend">That is a new plan, under Finish My Item, with your item filled in.</span></p>`;
+  const has=k=>read.text&&read.text.mods.some(m=>m[k]), offer=!finish?"":has("mark")?line("The planner can't plan from an item with a Forgemark on it."):has("unrevealed")?line("To plan from this item, reveal its desecrated mod first."):`<p><button class="btn sm askfinish" type="button">Plan from this item</button> <span class="legend">You get a new plan for this item, for the same mods. You can go back to this one.</span></p>`;
   if(read.problem) return box(esc(read.title),line(esc(read.problem),"")+(read.offer?offer:""));
   if(read.question!=null){ const q=askQuestion(read,about); return box("One question first",line(esc(q.text),"")+`<p class="askoptions">${q.labels.map((l,i)=>`<button class="btn sm ghost askoption" type="button" data-n="${i}">${esc(l)}</button>`).join(" ")}</p>`); }
   return askSays(read,about,(read.answer.outside&&read.answer.outside!=="reveal"?offer:"")+line(`<b>Read from your item:</b> ${esc(askSeen(read,about))}`,"legend"));

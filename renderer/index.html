@@ -730,7 +730,7 @@ $("#pasteimport").addEventListener("click",()=>{
   const switched=mode==="custom" && !importAsWish && ["magic","rare"].includes(made.rarity) && made.mods.length>0 && !BASES[baseSel.value].jewel; importAsWish=false;
   if(switched){ setMode("finish"); $("#pasteitem").value=txt; }
   const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length, unknown=importOthers.length;
-  if(switched){ importMeta.note=`Your item is already made, so this is now <b>Finish My Item</b>: the mods on it are set to “keep”. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead</button>`; renderImportReview(); }
+  if(switched){ importMeta.note=`Your item is already made, so this is now <b>Finish My Item</b>: the mods on it are set to “keep”.${rareOnlyBase(kindSel.value)?"":' <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead</button>'}`; renderImportReview(); }
   msg.textContent=`Read ${n} mod${n===1?"":"s"}${mode==="finish"?", set to “keep”":""}${unknown?`, and ${unknown} that the planner doesn't know stay${unknown>1?"":"s"} on the item`:""}. ${unresolved?"Say which mod the lines below are, and choose the tiers, before Generate.":mode==="finish"?"They are first in the list. Set the ones you don't want to “remove”, and pick what to add.":"Look over the picks."}`
     // (A jewel that is already made: the planner makes jewels from a new base only, so its mods are a wish list. Said, or the plan looks like one for the pasted jewel.)
     +(BASES[baseSel.value].jewel && ["magic","rare"].includes(made.rarity) && made.mods.length?" A jewel is planned from a new base: the mods of yours are picked as a wish list, and the plan does not start from the jewel you pasted.":"")
@@ -894,6 +894,7 @@ $("#go").addEventListener("click",()=>{
   const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal,...kindOption()});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   const no=goalProblem(ctx,levelFits); if(no){warn.textContent=no;return;}
+  if(rareOnlyBase(kindSel.value)){warn.textContent=`${kindSel.value}s only come as Rare, so there is no white one to start from. Buy a cheap Rare one, copy it in the game and paste it here. Set the mods you don't want to “remove”, pick the ones you want, and type what another one like it costs.`;return;}
   planWithSim(ctx);
 });
 
@@ -1098,7 +1099,7 @@ function itemPreviewHTML(base, mods, any){
   </div>`;
 }
 function renderPlan(html){
-  out.innerHTML=`<div class="sharebar"><button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
+  out.innerHTML=`<div class="sharebar">${lastBack?'<button type="button" class="btn sm" id="backplan">Back to my last plan</button>':""}<button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
     `<button type="button" class="btn sm ghost" id="copycode">Copy craft code</button>`+
     `<span class="copymsg" id="copymsg" role="status"></span></div>`+
     planAnswerHTML(html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),
@@ -1127,13 +1128,14 @@ function setUpCards(){
   more.onclick=()=>{ all=true; show(); const next=cards[CARDS_FIRST].parentNode; next.tabIndex=-1; next.focus({preventScroll:true}); };
   if(look){ look.addEventListener("change",show); $("#lookupall").onclick=()=>{ look.querySelectorAll("input").forEach(x=>{ x.checked=x.type==="radio"&&x.value===""; }); show(); look.querySelector("input").focus({preventScroll:true}); }; }
   // A number of a card in the text goes to that card.
-  view.querySelectorAll(".tocard").forEach(b=>b.onclick=()=>{ if(look) look.querySelectorAll("input").forEach(x=>{ x.checked=x.type==="radio"&&x.value===""; }); all=true; show(); const card=cards[+b.dataset.n-1].parentNode; view.querySelectorAll(".found").forEach(x=>x.classList.remove("found")); card.classList.add("found"); card.tabIndex=-1; card.focus({preventScroll:true}); card.scrollIntoView({behavior:glide(),block:"center"}); });
+  view.querySelectorAll(".tocard").forEach(b=>b.onclick=()=>{ if(look) look.querySelectorAll("input").forEach(x=>{ x.checked=x.type==="radio"&&x.value===""; }); all=true; show(); const fold=view.querySelector(".everycard"); if(fold) fold.open=true; const card=cards[+b.dataset.n-1].parentNode; view.querySelectorAll(".found").forEach(x=>x.classList.remove("found")); card.classList.add("found"); card.tabIndex=-1; card.focus({preventScroll:true}); card.scrollIntoView({behavior:glide(),block:"center"}); });
   show();
   // The box for the item can be reached from every card.
   const box=out.querySelector(".askbox"), jump=out.querySelector(".askjump"); if(box&&jump){ jump.querySelector("button").onclick=()=>{ box.scrollIntoView({behavior:glide(),block:"start"}); $("#askitem").focus({preventScroll:true}); };
     if(typeof IntersectionObserver==="function"){ if(setUpCards.seen) setUpCards.seen.disconnect(); setUpCards.seen=new IntersectionObserver(list=>jump.classList.toggle("near",list[list.length-1].isIntersecting)); setUpCards.seen.observe(box); } }
 }
 // The auto-simulator's verdict describes a tested policy, including incomplete and unknown outcomes.
+let lastBack=null;   // what brings back the plan that the one on the page took the place of ("Plan from this item")
 let AUTOSIM=null, SOLVED=null, activeSimulation=null, planRun=0;   // SOLVED: the order worked out by craft-solver.js
 // The answer is further down than the button. Go there, whatever it is, but stay with someone who is typing prices.
 const seeAnswer=()=>{ if(!$("#pricebook").contains(document.activeElement)) out.scrollIntoView({block:"start"}); };
@@ -1434,12 +1436,14 @@ out.addEventListener("click",e=>{
   for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"],[".typechance","#deschance"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:glide(),block:"center"}); box.focus({preventScroll:true}); }
 });
 // The mark on a card goes to its note at the top of the plan: what the step rests on that nobody has confirmed in the game.
-out.addEventListener("click",e=>{ const mark=e.target.closest(".tonote"), note=mark&&out.querySelector("#unsure"+mark.dataset.n); if(note){ note.scrollIntoView({behavior:glide(),block:"center"}); note.focus({preventScroll:true}); } });
+out.addEventListener("click",e=>{ const mark=e.target.closest(".tonote"), note=mark&&out.querySelector("#unsure"+mark.dataset.n); if(note){ const fold=note.closest("details"); if(fold) fold.open=true; note.scrollIntoView({behavior:glide(),block:"center"}); note.focus({preventScroll:true}); } });
 // "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks
 // the plan that is shown. asked: what the last one came to.
 let asked=null, askRun=0;
 function askShow(read){
   asked=read; const el=$("#askanswer"), jewel=!!BASES[SOLVED.about.base].jewel; el.innerHTML=askHTML(read,SOLVED.about,!jewel);
+  // One card at a time: with the step for the item in hand there, the first step of the plan is out of date.
+  { const first=$(".planhead .lead.now"); if(first) first.hidden=!!read.answer; }
   (el.querySelector(".askoption")||$("#askitem")).focus({preventScroll:true}); el.scrollIntoView({block:"nearest"});
 }
 async function askFor(read){
@@ -1458,7 +1462,7 @@ out.addEventListener("input",e=>{ if(e.target.id==="askitem" && /\n/.test(e.targ
 out.addEventListener("click",e=>{
   const pick=e.target.closest(".askoption");
   if(pick && asked){ const {ask,options}=asked.parts[asked.question], o=options[+pick.dataset.n]; if(ask==="bone" && !o.outside) SOLVED.about.bone=true; askFor(askPick(asked,asked.question,+pick.dataset.n)); }      // (one answer on the bone is enough)
-  if(e.target.closest(".askfinish") && asked) askFinish(asked.source);
+  if(e.target.closest(".askfinish") && asked){ askFinish(asked.source); const go=$("#go"); if(go) go.click(); }      // (the plan at once: what is still to be asked is said there instead)
 });
 // Plans from the pasted item: the Finish tab with that item filled in, and with the goal of the plan that it did not fit. What is wanted
 // and on it stays, what is on it at a worse tier is to get better, what is missing is added. The rest is set to go, but for a fractured
@@ -1482,7 +1486,7 @@ function askFinish(source){
     const must=flag(w.id,"must"); if(must) must.checked=w.must;
   }
   const never=wanted.filter(w=>!role(w.id)).length, goes=[...modcols.querySelectorAll("select.rolesel")].some(rs=>rs.value==="junk");
-  importMeta.note=`This is the item you pasted, with the goal of your last plan. Mods that are not part of it are set to “remove”: set the ones you'd like to keep to “keep”, then press Generate.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}${sure?"":" <b>Check the base above:</b> the planner doesn't know the name of yours."}${importItemText.said?" "+inputEscape(importItemText.said):""}`;
+  importMeta.note=`This is the item you pasted, with the goal of your last plan. Mods that are not part of it are set to “remove”: to keep one, set it to “keep” and press Generate again.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}${sure?"":" <b>Check the base above:</b> the planner doesn't know the name of yours."}${importItemText.said?" "+inputEscape(importItemText.said):""}`;
   showValueHints(); updateConflicts(); renderImportReview(); if(typeof liftPicked==="function") liftPicked(); $("#importreview").scrollIntoView({behavior:typeof glide==="function"?glide():"auto",block:"center"}); $("#go").focus({preventScroll:true});
 }
 $("#getprices").addEventListener("click",()=>getPrices(true));
@@ -1506,7 +1510,9 @@ $("#go").addEventListener("click",()=>{ $("#note").hidden=true; });      // (goi
 // (Before the page's own answer to the button, so that what is there now can be kept.)
 for(const [button,words] of [["#pasteimport","Your item is filled in."],["#loadcraft","The saved craft is loaded."],["#importbtn","The craft code is loaded."]]) $(button).addEventListener("click",()=>{
   const back=keepBack(), had=JSON.stringify(captureCraft()); boneTold=""; setTimeout(()=>{ const told=boneTold.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&"); if(JSON.stringify(captureCraft())!==had) if(back||told) sayNote(words+(told?" "+told:""),back,BRING_BACK); },0); },true);
-out.addEventListener("click",e=>{ if(!e.target.closest(".askfinish")) return; const back=keepBack(); setTimeout(()=>sayNote("The item you pasted is filled in under Finish My Item. The plan you had is not gone.",back,"Back to that plan"),0); },true);
+out.addEventListener("click",e=>{ if(!e.target.closest(".askfinish")) return; lastBack=keepBack(); },true);
+// The way back stands over the new plan as long as that is there.
+out.addEventListener("click",e=>{ if(e.target.closest("#backplan")&&lastBack){ const back=lastBack; lastBack=null; back(); } });
 // Ctrl+V anywhere but in a field. With a plan on the page it is asked what to do with the item (the listener above has taken it); without
 // one the item is filled in as the item to plan from.
 const TYPING="input,textarea,select,[contenteditable]", ITEM_TEXT=/^(Item Class|Rarity):/m;

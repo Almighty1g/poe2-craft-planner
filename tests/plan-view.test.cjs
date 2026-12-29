@@ -29,15 +29,37 @@ test('the plan leads with its cost and its check, and asks for a base price only
   assert.doesNotMatch(shown, /Tip:/);
   // Where the plan can be asked, the box for the item comes first, and it is for what no card fits, too.
   const boxed = V.planViewHTML(view, {basePrice: 5, ask: true}); assert.ok(boxed.indexOf('<textarea id="askitem"') > boxed.indexOf('<b>Goal:</b>') && boxed.indexOf('<textarea id="askitem"') < boxed.indexOf('<div class="step">'));
-  assert.match(text(boxed), /After every step: copy your item in the game \(Ctrl\+C\) and paste it here\. You get the next step for exactly that item\. Or go by the cards: after every step, look at your item/); assert.match(text(boxed), /situations you'll meet most often\. If no card fits your item, paste it into the box above\. Stop when/);
+  assert.match(text(boxed), /After every step: copy your item in the game \(Ctrl\+C\) and paste it here\. You get the one next step for exactly that item\. .*Show every situation/); assert.match(text(boxed), /situations you'll meet most often\. If no card fits your item, paste it into the box above\. Stop when/);
   assert.match(shown, /After every step, look at your item, find the card that matches/); assert.match(shown, /situations you'll meet most often\. Stop when/); assert.doesNotMatch(shown, /paste/);
   const none = E.solverForPage(ring(E, null));
-  assert.match(text(V.planViewHTML(none, {basePrice: null})), /first base not counted.*Tip: type what a new base costs/);
+  const cheap = {...none, plan: Object.assign(Object.create(none.plan), none.plan, {expected: 500})}; assert.match(text(V.planViewHTML(cheap, {basePrice: null})), /first base not counted.*Tip: type what a new base costs/);
   // On a dear craft it is a warning right under the cost, once, and no tip.
   const dear = {...none, plan: Object.assign(Object.create(none.plan), none.plan, {expected: 2e6})}, loud = V.planViewHTML(dear, {basePrice: null});
   assert.match(text(loud), /first base not counted\).*This cost may be far too high: no price is typed for a new base\..*Do this first/); assert.doesNotMatch(text(loud), /Tip: type what a new base costs/);
   assert.equal(loud.split('typebase').length, 2);
   assert.doesNotMatch(text(V.planViewHTML(dear, {basePrice: 5})), /may be far too high/); assert.doesNotMatch(text(V.planViewHTML(dear, {basePrice: null, finish: true})), /may be far too high/);
+});
+test('a new item says which item level its base needs, and for which mods', () => {
+  const E = page(), V = E.context.V, C = ring(E, 5), view = E.solverForPage(C), levels = C.targets.map(t => t.ilvl), most = Math.max(...levels);
+  assert.equal(view.plan.neededLevel.level, most); assert.deepEqual([...view.plan.neededLevel.names], C.targets.filter(t => t.ilvl === most).map(t => t.name));
+  assert.match(text(V.planViewHTML(view, {basePrice: 5})), new RegExp(`Item level: get a base of item level ${most} or higher\\. .* This plan is for item level 82\\.`));
+  assert.doesNotMatch(text(V.planViewHTML(view, {basePrice: 5, finish: true})), /Item level:/);
+  // What an essence gives needs no level, unless the craft keeps essences within the item's.
+  const need = (t, below) => E.context.neededItemLevel({targets: [t], itemLvl: 82, essencesBelowLevel: below});
+  const given = {name: 'x', ilvl: 60, essence: 'Essence', essLevel: 45}, strict = below => E.context.neededItemLevel({targets: [given], itemLvl: 82, essencesBelowLevel: below}, true);
+  assert.equal(need(given, true).level, 60, 'as a roll'); assert.equal(strict(true), null); assert.equal(strict(false).level, 45); assert.equal(need({...given, crafted: true}, true), null); assert.equal(need({name: 'x', ilvl: 60}, true).level, 60);
+  assert.equal(need({name: 'x', ilvl: 60, isKeeper: true}, true), null);
+});
+test('one card at a time: with the box for the item there, the other cards are folded, and each step says what it is for', () => {
+  const E = page(), V = E.context.V, view = E.solverForPage(ring(E, 5)), asks = V.planViewHTML(view, {basePrice: 5, ask: true}), plain = V.planViewHTML(view, {basePrice: 5});
+  const fold = asks.indexOf('<details class="everycard">'); assert.ok(fold > asks.indexOf('id="askitem"') && fold < asks.indexOf('<div class="step">')); assert.ok(asks.indexOf('</details>', asks.lastIndexOf('<div class="step">')) > 0);
+  assert.match(text(asks), /Show every situation \(\d+ cards\) You don't need these if you paste your item\. Your item decides the card/);
+  assert.equal(plain.includes('everycard'), false, 'with no box for the item the cards are the way, and are open');
+  // What the first step is for is said where it stands. (A step with a reason of its own, and a way out, need no other.)
+  const first = V.planCards(view.plan)[0]; assert.equal(first.kind, 'transmute'); assert.match(text(asks), /Do this first Use .*? ex This makes the item Magic with a random mod, to try to hit a mod you want\./);
+  // A long list of what else is on an item is folded, a short one is not.
+  const long = {...first, position: {...first.position, rarity: 'rare', on: []}, kind: 'chaos', step: 'Chaos Orb', results: [], extras: Array.from({length: 9}, (_, i) => `${i + 1} other prefixes and a mod in the way`)};
+  assert.match(V.planCardHTML(long, 1), /<details class="alsoon"><summary>What else can be on it<\/summary>/); assert.doesNotMatch(V.planCardHTML({...long, extras: ['1 other prefix']}, 1), /alsoon/); assert.match(text(V.planCardHTML(long, 1)), /This swaps one random mod for a new one, to try to hit a mod you want\./);
 });
 test('the shopping list comes from the new plan, counts bases apart, and leaves the old plan\'s list alone', () => {
   const E = page(), V = E.context.V, view = E.solverForPage(ring(E, 5)), before = JSON.stringify(V.tally());
@@ -170,7 +192,7 @@ test('another item like the starting one: its own card, its own shopping row, an
   assert.doesNotMatch(list, /base:start|fresh base|No price|NaN/);
   assert.match(V.planText(view.plan, 'Ring'), /start over: buy another one like the item you started with/);
   const none = solve(null);
-  assert.match(text(V.planViewHTML(none, {basePrice: 5, startPrice: null, finish: true})), /Tip: if you can buy another item like this one, type what it costs/);
+  assert.match(text(V.planViewHTML(none, {basePrice: 5, startPrice: null, finish: true})), /This cost may be far too high: no price is typed for another item like this one\. .*Type that price/);
   assert.ok(none.plan.expected > view.plan.expected, 'buying again made this craft cheaper');
 });
 test('the page sends the price of another item to the engine, saves it with the craft, and forgets it for another item', () => {
@@ -398,7 +420,7 @@ test('"Not confirmed in game" is said once at the top of the plan, each reason o
   const many = V.planViewHTML({...view, plan: {...plan, steps: plan.steps.map(s => s.done || !s.step ? s : {...s, unconfirmed: ['two_runes']})}}, {basePrice: 5}), count = V.planCards(plan).length;
   if (count > 6) assert.ok(many.includes(`This is note 1, for ${count} of the ${count} cards below.`)); else assert.equal((many.split('<span class="where">')[1].split('</span>')[0].match(/data-n=/g) || []).length, count);
   // The page: a mark goes to its note, and the note can take the focus.
-  assert.ok(html.includes('const mark=e.target.closest(".tonote"), note=mark&&out.querySelector("#unsure"+mark.dataset.n); if(note){ note.scrollIntoView({behavior:glide(),block:"center"}); note.focus({preventScroll:true}); }'));
+  assert.ok(html.includes('const mark=e.target.closest(".tonote"), note=mark&&out.querySelector("#unsure"+mark.dataset.n); if(note){ const fold=note.closest("details"); if(fold) fold.open=true; note.scrollIntoView({behavior:glide(),block:"center"}); note.focus({preventScroll:true}); }'));
 });
 
 // ---------- the yardstick: what the chance of a reveal would be if reveals went by the roll weights (craft-engine.js, boneYard). A hint, never part of a cost ----------

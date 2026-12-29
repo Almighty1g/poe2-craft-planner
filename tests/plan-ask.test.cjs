@@ -220,10 +220,13 @@ test('the omen: the card goes by the levels of the pasted mods themselves', asyn
 });
 
 test('finished, lost, outside the plan, and an item that does not fit it: each is said, and a new plan is only offered', async () => {
-  const x = ringOf(), show = async source => text(x.V.askHTML(await x.paste(source), x.about, true)), offer = /Plan from this item That is a new plan, under Finish My Item, with your item filled in\./;
+  const x = ringOf(), show = async source => text(x.V.askHTML(await x.paste(source), x.about, true)), offer = /Plan from this item You get a new plan for this item, for the same mods\. You can go back to this one\./;
   const done = await show(ringItem(x.E, [[LIFE, 1], [COLD, 2], [FIRE, 5]])); assert.match(done, /^Finished Your item has everything you asked for\. Stop here\. Read from your item: /); assert.doesNotMatch(done, offer);
   assert.match(await show(ringItem(x.E, [[LIFE, 2], [COLD, 7, {fractured: true}]])), /^Start over: buy another one like the item you started with 400 ex The plan gives this item up: a mod you need is gone for good, or a fractured one is in the way\./);
-  const level = await show(ringItem(x.E, [[LIFE, 2]], {level: 75})); assert.match(level, /^This item doesn't fit the plan The plan is for item level 60, and your item has item level 75\. The level decides which mods can come/); assert.match(level, offer);
+  const level = await show(ringItem(x.E, [[LIFE, 2]], {level: 75})); assert.match(level, /^Your item is fine, but it needs its own plan This plan was made for item level 60, and yours is 75\. .*Other mods can come at that level/); assert.match(level, offer);
+  // With the level that the wanted mods need known: high enough is said, too low is no item for them at all.
+  const needs = async (level, lvl) => text(x.V.askHTML(x.V.askRead(ringItem(x.E, [[LIFE, 2]], {level: lvl}), {...x.about, needs: level}), x.about, true));
+  assert.match(await needs(55, 75), /^Your item is fine, .* Your mods need 55 or higher, so that is high enough\./); const low = await needs(80, 75); assert.match(low, /^This item's level is too low At least one mod you want needs item level 80\. This item has 75/); assert.doesNotMatch(low, /Plan from this item/);
   const amulet = baseNamed(x.E, 'Amulet'), base = await show(itemText(amulet, {rarity: 'rare', mods: []}, 60)); assert.match(base, /The plan is for the base “Ring”\. Your item is of the base “Amulet”\./); assert.match(base, offer);
   // Magic, where the plan buys a Rare ring and never comes to a Magic one.
   const magic = await show(itemText(baseNamed(x.E, 'Ring'), {rarity: 'magic', mods: []}, 60)); assert.match(magic, /^This plan has no step for your item It never comes to an item like this one/); assert.match(magic, offer);
@@ -355,7 +358,7 @@ test('on the page: a paste into the box, or next to it, is answered; the box is 
   // Dropped into the box, or typed there line by line: read once it is more than a line.
   nodes['#askitem'].value = 'Item Class: Rings'; heard['out input']({target: nodes['#askitem']}); await settle(); assert.match(says(), /^That isn't an item/); nodes['#askitem'].value = start; heard['out input']({target: nodes['#askitem']}); await settle(); assert.match(says(), /^Use Sanguar Oil /); assert.equal(nodes['#askitem'].value, '');
   // The button for a new plan hands on the text as it was pasted. No plan is made by a paste.
-  paste(item(82, {id: life.id, type: 'prefix', ti: 4})); await settle(); assert.match(says(), /^This item doesn't fit the plan/); focus.length = 0; await click('.askfinish'); assert.match(focus[0], /Item Level: 82/);
+  paste(item(82, {id: life.id, type: 'prefix', ti: 4})); await settle(); assert.match(says(), /^Your item is fine, but it needs its own plan/); focus.length = 0; await click('.askfinish'); assert.match(focus[0], /Item Level: 82/);
   // Two at once: the last one counts, even when the first is answered later. And nothing is shown of a plan that is gone.
   let slow; const view = shown({ask: items => items[0].mods.length === 2 && items[0].mods.some(m => m.mark) ? ask(items) : new Promise(done => { slow = async () => done(await ask(items)); })}); paste(start); paste(marked); await settle(); assert.match(says(), /^One question first/); await slow(); await settle(); assert.match(says(), /^One question first/);
   paste(start); await settle(); shown(); await slow(); await settle(); assert.match(says(), /^One question first/); assert.ok(view);
