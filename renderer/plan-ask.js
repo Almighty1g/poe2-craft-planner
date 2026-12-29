@@ -89,11 +89,29 @@ function askItems(read){
 async function askPlan(read,about,ask){
   if(read.problem) return read;
   if(read.parts.reduce((n,p)=>n*p.options.length,1)>ASK_MOST) return Object.assign({},read,{title:"That text leaves too much open",problem:`The game's own text has the tiers in it. ${ASK_COPY}`});
-  const every=askItems(read), known=every.filter(x=>!x.own), got=known.length?await ask(known.map(x=>x.item)):[], all=every.map(x=>[x,x.own||got[known.indexOf(x)]]), can=all.filter(([,a])=>a.outside!=="illegal");
+  const every=askItems(read), known=every.filter(x=>!x.own), got=known.length?await ask(known.map(x=>x.item)):[], all=every.map(x=>[x,x.own||got[known.indexOf(x)]]), can=all.filter(([,a])=>a.outside!=="illegal"), each=askBones(read,got); if(each) return askPlan(each,about,ask);
   if(!can.length) return Object.assign({},read,{title:"This item can't be read",problem:"It has more mods than such an item can hold, so something on it is not known to the planner."});
   const items=can.map(([x])=>x), told=can.map(([{pick},answer])=>Object.assign({},read,{answer,pick})), said=told.map(r=>askSays(r,about)); if(new Set(said).size===1) return told[0];
+  // The plan's own bones, where it has several for that side: the ones for which the player would be told the same are one answer (askBones).
+  const same=askSameBones(read,items,said); if(same) return askPlan(same,about,ask);
   const left=k=>Math.max(...read.parts[k].options.map((_,o)=>new Set(said.filter((_,i)=>items[i].pick[k]===o)).size)), size=k=>read.parts[k].options.length;
   return Object.assign({},read,{question:read.parts.map((_,k)=>k).filter(k=>size(k)>1).sort((a,b)=>left(a)-left(b) || size(a)-size(b))[0]});
+}
+// An unrevealed modifier that can be from more than one of the plan's bones (bones, in the answers of planStepFor): a reading for each of them, or null where there is nothing to tell apart.
+function askBones(read,got){
+  const all=got.flatMap(a=>a.bones||[]), open=o=>o.unrevealed && !o.outside && !o.from && all.some(b=>b.side===o.side); if(!read.parts.some(p=>p.options.some(open))) return null;
+  const of=o=>all.filter((b,i)=>b.side===o.side && all.findIndex(x=>x.side===b.side && x.lord===b.lord && x.minLvl===b.minLvl)===i);
+  return Object.assign({},read,{parts:read.parts.map(p=>p.options.some(open)?Object.assign({},p,{options:p.options.flatMap(o=>open(o)?of(o).map(from=>Object.assign({},o,{from})):[o])}):p)});
+}
+// The readings by bone put together where the plan says the same to them, whatever else is open. null: no two are the same.
+function askSameBones(read,items,said){
+  for(const [k,p] of read.parts.entries()){
+    if(p.options.filter(o=>o.from).length<2) continue;
+    const says=o=>items.map((x,i)=>x.pick[k]===o?x.pick.filter((_,j)=>j!==k).join()+said[i]:null).filter(Boolean).join("\n"), list=[], by=new Map();
+    p.options.forEach((o,i)=>{ const key=o.from?o.side+"\n"+says(i):null, had=key&&by.get(key); if(had) had.from=Object.assign({},had.from,{names:[...new Set([...had.from.names,...o.from.names])],like:[...(had.from.like||[]),o.from]}); else { const own=Object.assign({},o); if(key) by.set(key,own); list.push(own); } });
+    if(list.length<p.options.length) return Object.assign({},read,{parts:read.parts.map((x,j)=>j===k?Object.assign({},p,{options:list}):x)});
+  }
+  return null;
 }
 // The same after the player has answered: only that reading is left.
 const askPick=(read,part,option)=>({text:read.text,source:read.source,had:read.had,parts:read.parts.map((p,k)=>k===part?Object.assign({},p,{options:[p.options[option]]}):p)});
@@ -102,6 +120,8 @@ const askPick=(read,part,option)=>({text:read.text,source:read.source,had:read.h
 function askQuestion(read,about){
   const {ask,entry,options,name}=read.parts[read.question], base=BASES[about.base], differ=f=>new Set(options.map(f)).size>1;
   if(ask==="base") return {text:`Is your ${askSaid(name)} a ${askSaid(askBase(about.base))}?`,labels:["Yes","No"]};
+  if(ask==="bone" && options.filter(o=>o.from).length>1 && (new Set(options.filter(o=>o.from).map(o=>o.side)).size<options.filter(o=>o.from).length))
+    return {text:"This plan uses more than one bone. Which one did the unrevealed mod come from?",labels:options.map(o=>`${differ(o=>o.side)?askCap(o.side)+": ":""}${o.from?o.from.names.join(" or "):o.outside?"another one":"this plan's bone"}`).map(askCap)};
   if(ask==="bone") return {text:"Did the unrevealed mod come from the bone and the omens that this plan uses?",labels:options.map(o=>`${differ(o=>o.side)?askCap(o.side)+": ":""}${o.outside?"no, from another one":"yes"}`).map(askCap)};
   if(ask==="under") return {text:`Which ${entry.side||"mod"} did you put the Upgrading Forgemark on?`,labels:options.map(o=>o.label)};
   if(ask==="side" || differ(o=>o.side) && !differ(o=>askMod(base,o).name)) return {text:`Is ${askSaid(entry.text)} a prefix or a suffix?`,labels:options.map(o=>askCap(o.side))};
@@ -112,7 +132,7 @@ function askQuestion(read,about){
 const askPlain=entry=>entry.text.replace(/(\d)\([^)]*\)/g,"$1");
 // (What is still open here makes no difference to the answer; it is not made out to be known.)
 function askTold(base,{entry,options},about){
-  const [o]=options, open=options.length>1; if(o.unrevealed) return `an unrevealed desecrated ${entry.side||"mod"}${open||o.outside||about.conditional?"":", from this plan's bone"}`;
+  const [o]=options, open=options.length>1; if(o.unrevealed) return `an unrevealed desecrated ${entry.side||"mod"}${open||o.outside||about.conditional?"":", from this plan's bone"+(o.from?` (${o.from.names.join(" or ")})`:"")}`;
   if(o.unknown) return `${askPlain(entry)} (${[o.side,o.fractured?"fractured":"",o.crafted?"crafted":"",o.desecrated?"desecrated":"","not known to the planner"].filter(Boolean).join(", ")})`;
   if(!o.id) return `${entry.text}${open?"":o.name?` on ${o.name}`:o.other?" on another mod":""}`;
   const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des||o.des?"desecrated":"",open||base.jewel?"":`level ${tierLevel(m,o.ti,o.crafted)}`,

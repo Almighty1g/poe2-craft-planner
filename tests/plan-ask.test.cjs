@@ -368,3 +368,17 @@ test('on the page: a paste into the box, or next to it, is answered; the box is 
   paste(hidden); await settle(); assert.match(says(), /^One question first Did the unrevealed mod/); await click('.askoption', 1); assert.match(says(), /^Reveal the desecrated mod first/);      // ("No" is for that item only)
   paste(hidden); await settle(); assert.match(says(), /^One question first Did the unrevealed mod/); await click('.askoption', 0); assert.match(says(), /^Use Exalted Orb/); paste(hidden); await settle(); assert.match(says(), /^Use Exalted Orb/);
 });
+
+test('a plan with two kinds of bone for one side: the box asks which one the unrevealed mod is from where the plan does not say the same to both, and only there', async () => {
+  // Deflection and Rarity can come from a Gnawed Rib; an Ancient Rib gives nothing below modifier level 40, and the plan takes it for Deflection alone on some items.
+  const E = page(), boots = baseNamed(E, 'Boots (STR/DEX)'), mod = (start, ti) => E.flatten(boots.mods.find(m => !m.des && !m.essOnly && m.name.startsWith(start) && m.type === 'suffix'), ti), armour = E.flatten(boots.mods.find(m => /to Armour, \+.* to Evasion Rating/.test(m.tiers[0].val)), 1);
+  setPrices(E, {...MARKETS.CHEAP_OMENS, 'Chaos Orb': 3, 'Orb of Annulment': 10, 'Omen of Light': 10, 'Omen of Abyssal Echoes': 1, 'Gnawed Rib': 4, 'Preserved Rib': 4, 'Ancient Rib': 2});
+  const wants = [mod('Gain Deflection Rating', 1), mod('#% increased Rarity', 1), armour], C = craft(E, boots, {want: wants, level: 60, basePrice: 5, desChance: 0.3, leftovers: true}), {plan} = answer(E, C, 0), p = asker(E, C, plan); assert.equal(plan.ok, true);
+  assert.deepEqual(plain(p.kept.boneNames).flat().sort().filter((n, i, all) => all.indexOf(n) === i), ['Ancient Rib', 'Gnawed Rib']);
+  const paste = (...mods) => p.paste(itemText(boots, {rarity: 'rare', runes: [], mods: [...mods.map(m => ({id: m.id, type: m.type, ti: m.tierIdx})), {unrevealed: true, type: 'suffix'}]}, 60, prng(3)));
+  const read = await paste(wants[0], armour), q = p.V.askQuestion(read, p.about); assert.equal(q.text, 'This plan uses more than one bone. Which one did the unrevealed mod come from?'); assert.deepEqual(plain(q.labels), ['Gnawed Rib', 'Ancient Rib', 'Another one']);
+  const said = []; for (const i of [0, 1, 2]) said.push(await p.pick(read, i)); assert.ok(said.every(r => r.question === undefined)); assert.equal(said[2].answer.outside, 'reveal');
+  const show = r => text(p.V.askHTML(r, p.about, true)).split('Read from your item')[0]; assert.notEqual(show(said[0]), show(said[1])); assert.match(text(p.V.askHTML(said[1], p.about, true)), /an unrevealed desecrated suffix, from this plan's bone \(Ancient Rib\)/);
+  // The same to both: the old question, with one "yes".
+  let same = 0; for (const mods of [[], [wants[0]], [wants[1]], [armour], [wants[1], armour]]) { const r = await paste(...mods); if (r.question == null) continue; const {labels} = p.V.askQuestion(r, p.about); if (labels.length > 2) continue; assert.deepEqual(plain(labels), ['Yes', 'No, from another one']); same++; } assert.ok(same > 0);
+});

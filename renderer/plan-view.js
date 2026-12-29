@@ -64,8 +64,11 @@ function planKeep(plan){
     const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?"":what; by.set(w,(by.get(w)||0)+chance); } return {id,m:a.m,toGo:more*R.V[id],comes:[...by]};
   };
   // (bones: what the plan's own bones leave on an item, [side ("mark": in the Mark's place, on either), the lord of its omen, the least modifier level of the bone]: planStepFor.)
-  const own=solverPlanMenu(R), bones=[]; for(const a of own) if(a.kind==="desecrate"){ const b=[a.side,a.lord||null,(CLIENT_FACTS.bones[a.bone]||{}).minModLevel||0]; if(!bones.some(x=>String(x)===String(b))) bones.push(b); }
-  return {C,M,menu,cost,bones,steps:{get:key=>{ if(!had.has(key)) had.set(key,work(key)); return had.get(key); }},locks:new Set(own.filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
+  // (boneNames: for each of them the bones that leave it so, with the omen that names a lord, in the player's words.)
+  const own=solverPlanMenu(R), bones=[], boneNames=[]; for(const a of own) if(a.kind==="desecrate"){
+    const b=[a.side,a.lord||null,(CLIENT_FACTS.bones[a.bone]||{}).minModLevel||0], lich=a.lord?Object.keys(a.ledger).map(k=>/^omen:(.+)$/.exec(k)).filter(k=>k && !/_necro$/.test(k[1])).map(k=>(OMENS[k[1]]||{}).n).filter(Boolean):[], name=a.bone+(lich.length?" with "+lich.join(" and "):"");
+    let k=bones.findIndex(x=>String(x)===String(b)); if(k<0){ k=bones.push(b)-1; boneNames.push([]); } if(!boneNames[k].includes(name)) boneNames[k].push(name); }
+  return {C,M,menu,cost,bones,boneNames,steps:{get:key=>{ if(!had.has(key)) had.set(key,work(key)); return had.get(key); }},locks:new Set(own.filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
 }
 // What can come of an orb that draws one or two modifiers by weight, or of the Reforge of every mark on the item, on this very item:
 // [{chance, what, to}], or null for any other step. The plan's own chances are an average over all items that are alike to it, it knows
@@ -133,17 +136,23 @@ function planDraw(M,s,step,st,seen,goes,id){
 // bone, or {side, mark: its grade, keeps: {id, ti}} (keeps: the wanted modifier that an Upgrading Forgemark is on; without it, it is on
 // another one). The answer names modifiers by their place in that list: goes, the ones Omen of Whittling can take, with levels, that of
 // each; on, the one that a Forgemark goes on.
-function planStepFor(kept,item){
+// (from: on an unrevealed modifier, the one of the plan's bones that the player named, {lord, minLvl, names}. bones, in the answer: the plan has a step for the item with each of these bones, and the
+// text can't tell them apart. The answer itself is that for the first; plan-ask.js asks where another one's is not the same.)
+function planStepFor(kept,item){ const bones=[], said=planStepOf(kept,item,bones); return bones.length>1?Object.assign(said,{bones}):said; }
+function planStepOf(kept,item,bones){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
   // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
   // (A rune that the plan takes to be in every item is no news to it.)
   const given=C.runeSteps?C.runesFixed||[]:[C.extraSuffix&&"serles",C.extraCrafted&&"astrids"], runes=(item.runes||[]).filter(r=>!given.includes(r)), at=mods=>({rarity:item.rarity,mods,corrupted:false,sanctified:false,mirrored:false,...(C.runeSteps||runes.length?{runes}:{})});
   const made=(lord,minLvl)=>item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side,lord,minLvl):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark,x.vial):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,...(x.des?{des:true}:{})}));      // (x.des: an ordinary modifier that is a desecrated one on the item)
   // An unrevealed modifier is what its bone made it: the lord of the omen that was on and the least level of an Ancient bone decide what a reveal can offer, and the item's text has neither.
-  // It is from the plan's own bone (plan-ask.js asks), so it is taken as each of the plan's bones leaves it on that side, and the first for which the plan has a step is the item. Without
+  // It is from the plan's own bone (plan-ask.js asks), so it is taken as each of the plan's bones leaves it on that side; the ones for which the plan has a step are what the item can be (bones). Without
   // this an item was not known to the plan right after its own Ancient bone, where the typed chance is for that bone.
   const hides=x=>x.unrevealed, known=mods=>{ try{ const s=solverPosition(M,at(mods)); return s!==SOLVER_DEAD && (solverDone(M,s) || !!kept.steps.get(solverKey(s))); }catch(e){ return false; } };      // (an item that cannot be: said further down)
-  const from=item.mods.some(hides)?(kept.bones||[]).filter(b=>item.mods.some(x=>hides(x) && (b[0]==="mark" || b[0]===x.side))).map(b=>made(b[1],b[2])).find(known):null, real=from||made(null,0);
+  const hidden=item.mods.find(hides), named=hidden&&hidden.from; if(hidden && !named) (kept.bones||[]).forEach(([side,lord,minLvl],k)=>{
+    if(side!=="mark" && side!==hidden.side) return; const same=bones.find(b=>b.lord===lord && b.minLvl===minLvl); if(same){ same.names=[...new Set([...same.names,...kept.boneNames[k]])]; return; }
+    if(known(made(lord,minLvl))) bones.push({side:hidden.side,lord,minLvl,names:kept.boneNames[k]}); });
+  const from=named||bones[0], real=from?made(from.lord,from.minLvl):made(null,0);
   // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
   const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   if(runes.length && !(C.runeSteps && runeSets(C).some(set=>set.length===runes.length && runes.every(r=>set.includes(r))))) return {outside:"runes"};

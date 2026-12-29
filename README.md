@@ -534,6 +534,8 @@ box above the cards: copy the item in the game, paste it, and the page shows the
    `PV_DRAW_WORK`, or a later mark that nothing could come of), the card says that the planner can't work it out and gives no
    chance at all, never the plan's own, which are those of the first mark alone.
 4. `askPlan` asks for all readings at once. Only if the player would be told different things does it put a question, one at a time.
+   An unrevealed modifier can be from any of the plan's own bones: an Ancient one counts as that (`planKeep().bones`, so the plan has its step right after it), and
+   where the plan uses several bones for that side and does not say the same to them, the question is which one it was (`askBones`).
 
 An item outside the plan is said to be outside, with a button that fills it in under Finish My Item with the same goal: a
 new plan, never made without being asked for. `tests/plan-ask.test.cjs` plays plans out on full items, writes each one as the game's text and

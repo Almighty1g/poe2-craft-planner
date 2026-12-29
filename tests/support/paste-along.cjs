@@ -8,7 +8,7 @@ const {itemText} = require('./item-text.cjs'), {prng, pick} = require('./random-
 // The plan as the page asks it: from what is kept of it, without the solution.
 function asker(E, C, plan) {
   const V = E.context.V, kept = V.planKeep(plan), base = Object.keys(E.BASES).find(id => E.BASES[id] === C.base), about = V.askAbout(Object.assign({}, C, {recipe: {base}}), plan), tried = [];
-  return {V, kept, about, tried, ask: async items => { tried.push(items.length); return items.map(x => V.planStepFor(kept, x)); }, async paste(source) { return V.askPlan(V.askRead(source, about), about, this.ask); }, async pick(read, option) { return V.askPlan(V.askPick(read, read.question, option), about, this.ask); }};
+  const page = {V, kept, about, tried, asked: new Map(), ask: async function (items) { tried.push(items.length); return items.map(x => { const said = V.planStepFor(kept, x); page.asked.set(said, x); return said; }); }, async paste(source) { return V.askPlan(V.askRead(source, about), about, this.ask); }, async pick(read, option) { return V.askPlan(V.askPick(read, read.question, option), about, this.ask); }}; return page;
 }
 
 // What a plan has to say to an item: {done}, {action, id, real: the item it goes by} or {outside: why}.
@@ -53,11 +53,15 @@ function judge(E, plan) {
 // Pastes one item and compares. on: what to say when it is wrong. Returns the kind of the answer, for the count.
 async function pasteOne(E, page, J, {item, real: pasted, bone, R, on, count = () => {}}) {
   const {V, about} = page, {C, S} = J, source = itemText(C.base, pasted, C.itemLvl, R), say = `${on}: ${source}\n`; let read = await page.paste(source);
+  // (Which of the plan's own bones an unrevealed modifier is from: the item of the craft has it, the text has not.)
+  const veiled = item.mods.find(m => m.unrevealed), ownBone = b => !!veiled && b.lord === (veiled.lord || null) && b.minLvl === (veiled.minLvl || 0);
   while (read.question != null) {      // the player knows what the text does not tell
     const {ask, options} = read.parts[read.question], took = read.parts.filter(p => p.ask === 'under' && p.options.length === 1).map(p => (p.options[0].keeps || {}).id); count(`asked: ${ask}`); assert.ok(['under', 'bone', 'mod'].includes(ask), say + ask);
-    const marked = ask === 'under' && item.mods.find(m => m.keeps && options.some(o => o.side === m.type) && !took.includes(m.keeps.id)), right = options.findIndex(o => ask === 'mod' ? pasted.mods.some(m => m.id === o.id && m.type === o.side && m.ti === o.ti) : ask === 'bone' ? !o.outside === (bone === 'own') : o.keeps && o.keeps.id === marked.keeps.id && marked.keeps.ti <= o.keeps.ti); read = await page.pick(read, right < 0 ? options.length - 1 : right);      // ("Another one, or a lower tier" is the last)
+    const marked = ask === 'under' && item.mods.find(m => m.keeps && options.some(o => o.side === m.type) && !took.includes(m.keeps.id)), right = options.findIndex(o => ask === 'mod' ? pasted.mods.some(m => m.id === o.id && m.type === o.side && m.ti === o.ti) : ask === 'bone' ? !o.outside === (bone === 'own') && (!o.from || [o.from, ...(o.from.like || [])].some(ownBone)) : o.keeps && o.keeps.id === marked.keeps.id && marked.keeps.ti <= o.keeps.ti); read = await page.pick(read, right < 0 ? options.length - 1 : right);      // ("Another one, or a lower tier" is the last)
   }
-  assert.equal(read.problem, undefined, say + read.problem); const said = read.answer, mods = read.parts.map((p, k) => p.options[read.pick[k]]), due = J.due(item, pasted, bone), {action: a, real} = due, html = V.askHTML(read, about, true); assert.doesNotMatch(html, /undefined|NaN|\[object/, say);
+  assert.equal(read.problem, undefined, say + read.problem); let said = read.answer; const mods = read.parts.map((p, k) => p.options[read.pick[k]]), due = J.due(item, pasted, bone), {action: a, real} = due, html = V.askHTML(read, about, true); assert.doesNotMatch(html, /undefined|NaN|\[object/, say);
+  // Not asked, and the plan has a step with each of several bones of its own: the page may only pass over that where it says the same with the bone that it really was.
+  if (said.bones && a) { const from = said.bones.find(ownBone), x = page.asked.get(said); assert.ok(from, say); said = V.planStepFor(page.kept, {...x, mods: x.mods.map(m => m.unrevealed ? {...m, from} : m)}); assert.equal(V.askHTML({...read, answer: said}, about, true), html, say); count('bone: no question, the same answer'); }
   if (!a) { assert.deepEqual([!!said.done, said.outside], [!!due.done, due.outside], say + JSON.stringify(said)); if (due.off) assert.equal([...said.blocks].sort().join(), [...due.off].sort().join(), say); return due.done ? 'completed' : `outside: ${due.outside}`; }
   assert.equal(said.step, J.text(a), say + JSON.stringify(said).slice(0, 300)); assert.equal(said.id, due.id, say); assert.equal(said.price, S.cost[S.choice[due.id].m], say);
   // (said.marks: a Reforge of more marks than the page works out for the very item. It then gives no results at all, and says so.)
