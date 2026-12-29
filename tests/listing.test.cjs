@@ -55,3 +55,13 @@ test('every step of the first graph leads where the rule function for it says, w
   }
   t.diagnostic(JSON.stringify(tally)); assert.ok(tally.rings > 20 && tally.steps > 10000, JSON.stringify(tally));
 });
+
+test('an item is found by itself as by its key, with and without a note', () => {
+  let notes = 0, all = 0;
+  for (let k = 0; k < 2 * RINGS.length; k++) {
+    const x = exactRing(prng(2512 + k), RINGS[k % RINGS.length]); if (!x) continue; const {E, C} = x, X = E.context, G = E.solverGraph(X.solverContext(C, {}), {maxStates: 3000}); if (G.limited || !G.parts) continue; const H = X.solverLevelGraph(G, {maxStates: 20000}); if (H.limited) continue;
+    for (let i = 0; i < G.keys.length; i++) { const s = G.stateAt(i); assert.equal(G.index.of(s), i); assert.equal(G.index.get(G.keys[i]), i); }
+    for (let i = 0; i < H.base.length; i++) { if (H.base[i] < 0) continue; const s = H.stateAt(i); all++; if (s.note) notes++; assert.equal(H.index.of(s), i); assert.equal(H.index.get(X.solverKey(s)), i); if (s !== 'dead') { const other = Object.create(s); other.note = 987654; assert.equal(H.index.of(other), H.index.get(X.solverKey(G.stateAt(H.base[i])) + '~987654')); } }
+  }
+  assert.ok(notes > 5000 && all > 5000, `${notes} of ${all}`);
+});

@@ -1660,7 +1660,7 @@ class SolverLevelGraph{
   get acts(){ return this.keep("acts",()=>solverView(this.base.length,i=>this.stepsAt(i))); }
   stateAt(i){ const b=this.base[i]; return b<0?SOLVER_DEAD:this.stateOf(b,this.note[i]); }
   stepsAt(i){ const {from,count}=this.flat, list=[]; for(let u=from[i],end=u+count[i];u<end;u++) list.push(this.step(i,u)); return list; }
-  get index(){ return this.keep("index",()=>({get:key=>{ const at=key.lastIndexOf("~"), b=this.G.index.get(at<0?key:key.slice(0,at)), i=b==null?-1:this.find(b,at<0?0:Number(key.slice(at+1))); return i<0?undefined:i; },has(key){ return this.get(key)!=null; }})); }
+  get index(){ return this.keep("index",()=>({get:key=>{ const at=key.lastIndexOf("~"), b=this.G.index.get(at<0?key:key.slice(0,at)), i=b==null?-1:this.find(b,at<0?0:Number(key.slice(at+1))); return i<0?undefined:i; },has(key){ return this.get(key)!=null; },of:s=>{ const b=this.G.index.of(s), i=b==null?-1:this.find(b,s===SOLVER_DEAD?0:s.note||0); return i<0?undefined:i; }})); }
   keep(name,make){ if(!this.made[name]) this.made[name]=make(); return this.made[name]; }
   stateOf(b,note){ const s=this.G.stateAt(b); if(s===SOLVER_DEAD || !note) return s; const z=Object.create(s); z.note=note; z.k=solverKey(s)+"~"+note; return z; }
   // Step u of place i as an object: with "nothing has changed" as a result again, with the draws at its end replaced by their
@@ -2513,7 +2513,7 @@ function* solverSameWork(S,opts){
   const pickOf=list=>{ let sum=0; for(const x of list) sum+=x[1]; let r=rng()*sum; for(const x of list){ r-=x[1]; if(r<0) return x[0]; } return list[list.length-1][0]; };
   // An item: its position, its unwanted modifiers as [kind, level], and the levels of the wanted ones on it.
   const begin=()=>{ const list=solverPosition(Object.assign({},M,{notes:{cutOf:()=>null,read:found=>({note:found})}}),startState).note||[]; return {s:solverClone(startAt),lv:list.map(x=>x.slice()),w:M.T.map((t,i)=>{ const m=startAt.t[i]?startState.mods.find(m=>simSatisfies(m,t.flat)):null; return m?modLevel(C,m):0; })}; };
-  const placeOf=x=>{ if(x.s===SOLVER_DEAD) return S.index.get(SOLVER_DEAD); const note=x.lv.length && !solverDone(M,x.s)?M.notes.read(x.lv,solverCut(M,x.s)).note:0; return S.index.get(solverKey(x.s)+(note?"~"+note:"")); };
+  const placeOf=x=>{ if(x.s===SOLVER_DEAD) return S.index.of(SOLVER_DEAD); const note=x.lv.length && !solverDone(M,x.s)?M.notes.read(x.lv,solverCut(M,x.s)).note:0; const s=Object.create(x.s); s.note=note; return S.index.of(s); };
   const toGo=x=>{ if(x.s!==SOLVER_DEAD && solverDone(M,x.s)) return 0; const i=placeOf(x); return i==null?NaN:S.V[i]; };
   // The level of a wanted modifier that step a has brought.
   const levelOf=(u,s,a,i)=>{ const t=M.T[i]; if(u.f[i]) return 0; if(u.dz===i+1) return desWantedLevel(C,t.flat); if(a.output && u.c[i] && !t.either) return modLevel(C,Object.assign({},a.output,{crafted:true})); const raw=M.base.mods.find(m=>m.id===t.id && m.type===t.side && !m.des), L=a.kind==="roll"?s.ol:a.kind==="alch"?0:a.minLvl||0, low=u.nq>>i&1; return pickOf(eligibleTiers(raw,L,C.itemLvl).filter(x=>x.t.weight>0 && (low?x.i>t.strict && x.i<=t.tier:x.i<=t.strict)).map(x=>[x.t.ilvl,x.t.weight])); };
@@ -2677,7 +2677,7 @@ function* solverLevelPlanWork(H,P,priceOf,atBest,{more,left,clock,maxMs,trace,wo
 // ---------- using the solution ----------
 // The step the solution takes on a real item: an action for the trial loop, or a terminal answer.
 function solverNextAction(C,policy,st){
-  const R=policy.solver, s=solverPosition(R.M,st), i=R.index.get(solverKey(s));
+  const R=policy.solver, s=solverPosition(R.M,st), i=R.index.of(s);
   if(s!==SOLVER_DEAD && solverDone(R.M,s)) return {stageId:"solver",kind:"terminal",status:"completed",reason:"targets_satisfied"};
   if(i==null || !R.choice[i]) return {stageId:"solver",kind:"terminal",status:"failed",reason:i==null?"position_not_in_plan":"no_certain_plan_from_here"};
   const a=R.menu[R.choice[i].m];
@@ -3390,7 +3390,7 @@ function* solverWeighWork(S,opts){
   // (It may take longer for the first few tries of a very long craft, and where the number seems too low but chance could still be why.)
   const open=()=>tries>=W.least && sum/tries>W.small && sum/tries<=2*error(), room=()=>open()?1+W.more:1;
   const over=()=>{ const now=clock(); return now>=until && (tries>=W.least && !open() || now>=until+W.more*opts.maxMs); };
-  const toGo=st=>{ const s=solverPosition(M,st); if(s!==SOLVER_DEAD && solverDone(M,s)) return 0; const i=S.index.get(solverKey(s)); return i==null?NaN:S.V[i]; };
+  const toGo=st=>{ const s=solverPosition(M,st); if(s!==SOLVER_DEAD && solverDone(M,s)) return 0; const i=S.index.of(s); return i==null?NaN:S.V[i]; };
   // Results that are one item to the plan are looked up once: those with new modifiers of one kind and one class.
   const kinds=new Map(), kindOf=m=>{
     if(!m) return ""; const id=m.id+"."+m.ti; if(m.crafted || m.des || m.fractured || m.mark || m.unrevealed || !M.lines) return id; let k=kinds.get(id); if(k) return k;
