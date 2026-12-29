@@ -63,7 +63,9 @@ function planKeep(plan){
     const id=R.index.get(key), a=id==null || R.done[id] || R.through[id]?null:R.choice[id]; if(!a) return undefined;      // (through: an item in between, while an orb still owes a modifier)
     const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?"":what; by.set(w,(by.get(w)||0)+chance); } return {id,m:a.m,toGo:more*R.V[id],comes:[...by]};
   };
-  return {C,M,menu,cost,steps:{get:key=>{ if(!had.has(key)) had.set(key,work(key)); return had.get(key); }},locks:new Set(solverPlanMenu(R).filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
+  // (bones: what the plan's own bones leave on an item, [side ("mark": in the Mark's place, on either), the lord of its omen, the least modifier level of the bone]: planStepFor.)
+  const own=solverPlanMenu(R), bones=[]; for(const a of own) if(a.kind==="desecrate"){ const b=[a.side,a.lord||null,(CLIENT_FACTS.bones[a.bone]||{}).minModLevel||0]; if(!bones.some(x=>String(x)===String(b))) bones.push(b); }
+  return {C,M,menu,cost,bones,steps:{get:key=>{ if(!had.has(key)) had.set(key,work(key)); return had.get(key); }},locks:new Set(own.filter(a=>a.cls && a.cls.lock!=null).map(a=>a.cls.lock))};
 }
 // What can come of an orb that draws one or two modifiers by weight, or of the Reforge of every mark on the item, on this very item:
 // [{chance, what, to}], or null for any other step. The plan's own chances are an average over all items that are alike to it, it knows
@@ -134,11 +136,16 @@ function planDraw(M,s,step,st,seen,goes,id){
 function planStepFor(kept,item){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
   // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
-  const real=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark,x.vial):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,...(x.des?{des:true}:{})}));      // (x.des: an ordinary modifier that is a desecrated one on the item)
-  // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
-  const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   // (A rune that the plan takes to be in every item is no news to it.)
   const given=C.runeSteps?C.runesFixed||[]:[C.extraSuffix&&"serles",C.extraCrafted&&"astrids"], runes=(item.runes||[]).filter(r=>!given.includes(r)), at=mods=>({rarity:item.rarity,mods,corrupted:false,sanctified:false,mirrored:false,...(C.runeSteps||runes.length?{runes}:{})});
+  const made=(lord,minLvl)=>item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side,lord,minLvl):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark,x.vial):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,...(x.des?{des:true}:{})}));      // (x.des: an ordinary modifier that is a desecrated one on the item)
+  // An unrevealed modifier is what its bone made it: the lord of the omen that was on and the least level of an Ancient bone decide what a reveal can offer, and the item's text has neither.
+  // It is from the plan's own bone (plan-ask.js asks), so it is taken as each of the plan's bones leaves it on that side, and the first for which the plan has a step is the item. Without
+  // this an item was not known to the plan right after its own Ancient bone, where the typed chance is for that bone.
+  const hides=x=>x.unrevealed, known=mods=>{ try{ const s=solverPosition(M,at(mods)); return s!==SOLVER_DEAD && (solverDone(M,s) || !!kept.steps.get(solverKey(s))); }catch(e){ return false; } };      // (an item that cannot be: said further down)
+  const from=item.mods.some(hides)?(kept.bones||[]).filter(b=>item.mods.some(x=>hides(x) && (b[0]==="mark" || b[0]===x.side))).map(b=>made(b[1],b[2])).find(known):null, real=from||made(null,0);
+  // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
+  const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   if(runes.length && !(C.runeSteps && runeSets(C).some(set=>set.length===runes.length && runes.every(r=>set.includes(r))))) return {outside:"runes"};
   if(simStateError({rarity:item.rarity,mods:stand},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
   // The item as it is, which the plan knows when the craft began with such a modifier; else with the plan's unknown one in its place.

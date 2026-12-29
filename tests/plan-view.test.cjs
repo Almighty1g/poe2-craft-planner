@@ -474,6 +474,19 @@ test('a search with a bone that used up its work never costs more than the same 
   assert.deepEqual([x.plan.spent, x.plan.boneDropped], [undefined, undefined]);
 });
 
+test('an item with the unrevealed mod of the plan\'s own Ancient bone, pasted: the plan has its step for it, also where the typed chance is for an Ancient bone', () => {
+  // The item's text does not say which bone the unrevealed mod is from, and a reveal after an Ancient bone offers other mods than one after a Preserved bone. Where the chance was typed for an
+  // Ancient bone, an unrevealed mod of no known bone can be none of the wanted ones: the plan then said that it never comes to such an item, right after its own bone.
+  for (const opts of [{desChance: 0.25}, {desChance: 0.25, desFor: 'ancient'}]) {
+    const {V, plan} = boneRing(['W0'], opts, {'Chaos Orb': 1, 'Ancient Collarbone': 4}), kept = V.planKeep(plan), say = JSON.stringify(opts); assert.ok(plan.tools.includes('Ancient Collarbone') && !plan.tools.includes('Preserved Collarbone'), say);
+    const after = V.planStepFor(kept, {rarity: 'rare', mods: [{id: 'p0', side: 'prefix', ti: 0}, {side: 'suffix', unrevealed: true}]}); assert.equal(after.outside, undefined, say); assert.equal(after.step, 'reveal at the Well of Souls, for W0 T1', say);
+    assert.deepEqual([after.position.unrevealed, after.position.unrevealedWanted], [true, true], say);
+    assert.deepEqual(plain(kept.bones), [['suffix', null, 40]], say);
+    // With another suffix beside it the plan has a step as well.
+    assert.ok(V.planStepFor(kept, {rarity: 'rare', mods: [{id: 'p0', side: 'prefix', ti: 0}, {id: 's1', side: 'suffix', ti: 0}, {side: 'suffix', unrevealed: true}]}).step, say);
+  }
+});
+
 test('Stop while the craft is searched again without a bone: the answer says that the search was stopped, with the plan in hand or without one', () => {
   // Driven as the page drives it (planDrive): from the look at which Stop is pressed, every further look ends the work. looks: how many the search with a bone takes by itself.
   const vm = require('node:vm'), make = () => boneRing(['W0', 'W1'], {desChance: 0.0005, basePrice: 3}, {'Chaos Orb': 1, 'Exalted Orb': 1, 'Omen of Whittling': 3});
