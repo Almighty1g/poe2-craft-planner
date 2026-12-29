@@ -3,7 +3,7 @@
 // have to be the same to the last bit, on made-up graphs and in whole searches, when it is stopped, when the time or the room runs out; and where the core can't work, the JavaScript does.
 process.env.POE2_SOLVER_CORE = '1';      // (for the engines that the made-up rings make themselves)
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const {createEngine} = require('../engine.cjs'), {madeUpGraph} = require('./support/made-up-graphs.cjs'), {twin, graphsApart} = require('./support/core-twin.cjs'), {pick} = require('./support/random-crafts.cjs'), {CRAFTS, page, plain} = require('./support/page-kit.cjs'), {exactRing, fluxRing} = require('./support/exact-rings.cjs'), {prng} = require('./support/random-crafts.cjs');
+const {createEngine} = require('../engine.cjs'), {madeUpGraph} = require('./support/made-up-graphs.cjs'), {twin, graphsApart} = require('./support/core-twin.cjs'), {pick} = require('./support/random-crafts.cjs'), {CRAFTS, page, plain} = require('./support/page-kit.cjs'), {exactRing, fluxRing} = require('./support/exact-rings.cjs'), {prng} = require('./support/random-crafts.cjs'), {madeUpBase} = require('./support/solver-kit.cjs'), {setPrices} = require('./support/fixed-prices.cjs');
 const E = createEngine({core: true}), inside = (text, e = E) => vm.runInContext(text, e.context), core = inside('solverCore'), STOP = inside('SOLVER_STOP'), FULL = inside('SOLVER_FULL'), SPENT = inside('SOLVER_SPENT'), SEED = Number(process.env.POE2_CHECK_SEED || 20261228);
 const JS = {rounds: inside('solverRoundsWork'), safe: inside('solverSafePlacesWork')}, shape = f => { const {most, home} = core; try { return f(); } finally { Object.assign(core, {most, home}); inside('0'); } };
 // Runs work to its end: {got or thrown, words}. at: after so many looks it is told to stop.
@@ -169,4 +169,13 @@ test('the list with levels: stopped at any look, and by the JavaScript where the
     const failed = own.failed, had = put(34); list(); own.levels.forget(); const got = list(); put(had); assert.equal(graphsApart(want, got), null); if (own.failed > failed) back++;
   }
   assert.ok(stops > 20 && back > 5, `${stops} ${back}`);
+});
+
+test('the omen where nothing can come after the lowest one has gone: no step, in both', () => {
+  // (A starting ring with three prefixes and the lowest one a suffix that no orb gives any more, on a base without any other suffix: once it has gone only a suffix has room, and none can come.)
+  const E = createEngine({core: true}), X = E.context; setPrices(E, {'Exalted Orb': 1, 'Orb of Annulment': 4, 'Chaos Orb': 1, 'Greater Chaos Orb': 1, 'Perfect Chaos Orb': 1, 'Omen of Whittling': 1, 'Orb of Transmutation': 0.1, 'Orb of Augmentation': 0.1, 'Regal Orb': 0.4, 'Orb of Alchemy': 0.6}, {});
+  const base = madeUpBase('Ring', [['p0', 'prefix', [[75, 100], [20, 100]]], ['p1', 'prefix', [[75, 100], [20, 100]]], ['p2', 'prefix', [[75, 100], [20, 100]]], ['s0', 'suffix', [[10, 0]]], ['W', 'prefix', [[70, 100]]]]), flat = id => E.flatten(base.mods.find(m => m.id === id), 0), C = Object.assign(E.planContext(base, [flat('W')], ['p1', 'p2', 's0'].map(flat), [flat('p0')], 82, 'rare', 'finish', {leftovers: true, startPrice: 5, basePrice: 1}), {league: 'challenge'});
+  const G = E.solverGraph(X.solverContext(C, {}), {}); assert.ok(G.parts && G.whittles.length === 3); let none = 0; const T = twin(E), H = X.solverRun(X.solverLevelWork(G, {})); assert.deepEqual(T.wrong, []); assert.ok(!H.limited);
+  // The case is there: the start is an item whose lowest one goes for certain, and what is left takes nothing.
+  const s = H.stateAt(H.start), [out] = [H.M.notes.lowest(H.M.notes.listOf(X.solverKinds(H.M, s)), s.note || 0, X.solverCut(H.M, s))], kind = out[0][1], w = G.parts.spots.of(X.solverRemove(G.M, G.stateAt(G.start), G.M.sides).find(r => r[3] && r[3].o === kind)[1]); assert.equal(out.length, 1); assert.equal(kind < 2 ? G.M.sides[kind] : G.M.btypes[kind - 2].side, 'suffix'); assert.ok(w == null || G.parts.spotDraw[w * G.parts.per] < 0, 'nothing can come'); let own = 0; for (let u = H.flat.from[H.start], end = u + H.flat.count[H.start]; u < end; u++) if (H.flat.entry(u) >= G.menu.length) own++; assert.equal(own, 0);
 });

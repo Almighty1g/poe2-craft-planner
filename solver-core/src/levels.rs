@@ -90,9 +90,10 @@ impl Levels {
             if c.z != 0 { if c.z == 2 { out.push((self.b.note, 1.0)); } else if c.z == 1 || c.i == NONE { out.push((0, 1.0)); } else { self.comes(self.b.none, 0, id, cut2, 1.0, true, &mut out, rules); } return out; }
             if c.turn != 0 && c.i != NONE { let r = self.notes.turns(list, n, id, c.turn.checked_sub(2), c.i, cut, cut2, rules); self.give(r, 1.0, true, &mut out); return out; }
         }
+        // (A new one comes by itself: no step takes one and brings one but for a Chaos Orb, whose new one is a draw, and with a new unwanted one the wanted ones, and so the cut, stay. Should that change the JavaScript does it.)
+        if let Some(c) = c && c.i != NONE { assert!(c.o == NONE && (cut == cut2 || self.notes.size(list) < 2)); self.comes(list, n, id, cut2, 1.0, true, &mut out, rules); return out; }
         match c { Some(c) if c.o != NONE => { let r = self.notes.drops(list, n, c.o, c.best, rules); self.give(r, 1.0, true, &mut out); to = self.notes.less(list, c.o, rules); } _ => out.push((n, 1.0)) }
         if cut != cut2 { let mut all = self.list(); let one = out.len() == 1 && out[0].1 == 1.0; for &(m, p) in &out { self.moves(to, m, cut, cut2, p, one, &mut all, rules); } self.spare.push(std::mem::replace(&mut out, all)); }
-        if c.is_some_and(|c| c.i != NONE) { let mut all = self.list(); let one = out.len() == 1 && out[0].1 == 1.0; for &(m, p) in &out { self.comes(to, m, id, cut2, p, one, &mut all, rules); } self.spare.push(std::mem::replace(&mut out, all)); }
         out
     }
     fn put(&mut self, j: u32, q: f64, rules: &dyn Rules) -> Result<(), Full> { let j = j as usize; if j >= self.sums { let wide = (j + 1).max(2 * self.sums); rules.take(8.0 * (wide - self.sums) as f64)?; self.sums = wide; self.sum.reserve_exact(wide - self.sum.len()); self.sum.resize(wide, 0.0); } if self.sum[j] == 0.0 { self.touched.push(j as u32); } self.sum[j] += q; Ok(()) }
