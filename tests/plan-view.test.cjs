@@ -474,6 +474,25 @@ test('a search with a bone that used up its work never costs more than the same 
   assert.deepEqual([x.plan.spent, x.plan.boneDropped], [undefined, undefined]);
 });
 
+test('Stop while the craft is searched again without a bone: the answer says that the search was stopped, with the plan in hand or without one', () => {
+  // Driven as the page drives it (planDrive): from the look at which Stop is pressed, every further look ends the work. looks: how many the search with a bone takes by itself.
+  const vm = require('node:vm'), make = () => boneRing(['W0', 'W1'], {desChance: 0.0005, basePrice: 3}, {'Chaos Orb': 1, 'Exalted Orb': 1, 'Omen of Whittling': 3});
+  const {E, C, V, view} = make(), X = E.context, STOP = vm.runInContext('SOLVER_STOP', X);
+  const looks = most => { const work = X.solverApartWork(X.solverPlanWork(C, {maxWork: most})); let n = 0; while (!work.next().done) n++; return n; };
+  const stopAt = (most, k) => { const work = X.solvePlanWork(C, {maxWork: most, proof: true}); let s; for (let i = 0; i < k && !(s = work.next()).done; i++); assert.ok(!s.done, `look ${k} is past the end`); while (!s.done) s = work.throw(STOP); return s.value; };
+  // 100,000: the search with a bone has no plan when its work is used up. 400,000: it has one, dearer than the craft without a bone (the test above).
+  let none = 0, kept = 0;
+  for (const most of [1e5, 4e5]) for (let n = looks(most), k = 1; k <= n + 8; k++) {
+    const plan = stopAt(most, k), say = `work ${most}, stopped at look ${k} of ${n}: ${JSON.stringify([plan.ok, plan.reason, plan.detail, plan.stopped, plan.spent])}`;
+    if (!plan.ok) { assert.deepEqual([plan.reason, plan.detail], ['stopped', undefined], say); if (k > n) none++; continue; }
+    assert.equal(plan.stopped, true, say); if (k <= n || plan.boneDropped) continue; kept++;
+    // The plan with a bone that was in hand: its work was used up, but what ended the search was Stop, and the page says that.
+    assert.ok(plan.spent && plan.steps.some(s => s.kind === 'desecrate'), say); const shown = text(V.planViewHTML({...view, plan}, {finish: true}));
+    assert.match(shown, /You stopped the search before it was done\. This is the best plan it had found\./, say); assert.doesNotMatch(shown, /gave up after a set amount of work, the same on every computer, before it was done/, say);
+  }
+  assert.ok(none >= 3 && kept >= 3, `${none} without a plan and ${kept} with the bone's plan, stopped in the search without a bone`);
+});
+
 test('the typed chance is for an Ancient bone (the choice beside the field, desFor): the notes say which bone, and the line of the yardstick says "with an Ancient bone"', () => {
   const x = boneRing(['W0'], {desChance: 0.25, desFor: 'ancient'}, {'Ancient Collarbone': 30}), {plan, V, view} = x, P = x.E.context, des = plan.desecration;
   assert.equal(des.chanceFor, 'ancient'); assert.equal(Math.round(plan.expected), 155); assert.ok(plan.steps.some(s => s.kind === 'desecrate'));

@@ -3455,7 +3455,11 @@ function* solvePlanWork(C,opts){
   // (The plan in hand keeps only its own steps meanwhile: two whole searches would take twice the memory.)
   if(plan.ok){ delete plan.proof; plan.solution=solverSlim(plan.solution); }
   let bare; try{ bare=yield* solverApartWork(solverPlanWork(Object.assign({},C,{desChance:null,desFor:null}),Object.assign({},opts,{boneDropped:true}))); }catch(e){ if(e!==SOLVER_STOP) throw e; return plan.ok?Object.assign(plan,{stopped:true}):plan; }
-  return bare.ok && !(plan.ok && plan.expected<=bare.expected)?bare:plan;
+  if(bare.ok && !(plan.ok && plan.expected<=bare.expected)) return bare;
+  // (Stop while the craft is searched without a bone: that search keeps its end to itself. Where its plan is not the answer, the answer says for it that the search was stopped: the plan
+  // with a bone that was in hand, or that there is none. Without this the page said that the work was used up, of a search that somebody had stopped.)
+  const ended=bare.ok?bare.stopped:bare.reason==="stopped";
+  return !ended?plan:plan.ok?Object.assign(plan,{stopped:true}):bare;
 }
 function* solverPlanWork(asked,opts){
   let C=solverContext(asked,opts);
