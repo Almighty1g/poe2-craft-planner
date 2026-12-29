@@ -37,7 +37,7 @@ test('the plan leads with its cost and its check, and asks for a base price only
   const dear = {...none, plan: Object.assign(Object.create(none.plan), none.plan, {expected: 2e6})}, loud = V.planViewHTML(dear, {basePrice: null});
   assert.match(text(loud), /first base not counted\).*This cost may be far too high: no price is typed for a new base\..*Do this first/); assert.doesNotMatch(text(loud), /Tip: type what a new base costs/);
   assert.equal(loud.split('typebase').length, 2);
-  assert.doesNotMatch(text(V.planViewHTML(dear, {basePrice: 5})), /may be far too high/); assert.doesNotMatch(text(V.planViewHTML(dear, {basePrice: null, finish: true})), /may be far too high/);
+  assert.doesNotMatch(text(V.planViewHTML(dear, {basePrice: 5})), /may be far too high/); assert.doesNotMatch(text(V.planViewHTML(dear, {basePrice: null, startPrice: 5, finish: true})), /may be far too high/);
 });
 test('a new item says which item level its base needs, and for which mods', () => {
   const E = page(), V = E.context.V, C = ring(E, 5), view = E.solverForPage(C), levels = C.targets.map(t => t.ilvl), most = Math.max(...levels);
