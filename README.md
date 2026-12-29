@@ -18,7 +18,7 @@ poe2-craft-planner-app/
 │  ├─ index.html      the UI
 │  ├─ craft-engine.js crafting engine: orb/omen rules, odds, costs, strategy simulator (no DOM)
 │  ├─ craft-solver.js works out the order of steps for a craft: a step for every item that can come up, at the lowest cost it finds (no DOM)
-│  ├─ solver-core.js  hands the solving to a module in Rust (WebAssembly), with the same results; without it craft-solver.js does that itself
+│  ├─ solver-core.js  hands the solving, and the listing of the items with levels, to a module in Rust (WebAssembly), with the same results; without it craft-solver.js does that itself
 │  ├─ solver-core-wasm.js  that module (generated from solver-core/)
 │  ├─ item-reader.js  reads an item's text as the game copies it: its base, its modifiers and their tiers (no DOM)
 │  ├─ plan-view.js    turns that order into the page's cards, notes and shopping list (no DOM)
@@ -647,7 +647,7 @@ and into the checker, each written from the source, not copied from the other. A
    `--check` it only says whether that file is what the sources give. It needs [rustup](https://rustup.rs); the version of Rust is in
    `solver-core/rust-toolchain.toml`, and there are no other crates. Nobody else needs Rust: the generated file is committed, and the app is built from it.
    The JavaScript in `craft-solver.js` is the reference: a change of `solverRoundsWork`, `solverFirstWork`, `solverGroupsWork`, `solverPassesWork`, `solverExactValues`, `solverSorted` or
-   `solverSafePlacesWork` has to be made in both, and `tests/solver-core.test.cjs` fails until they agree to the last bit. `POE2_SOLVER_CORE=1` in front of any test
+   `solverSafePlacesWork`, in the loop of `solverLevelWork` or in the arithmetic of `solverNotes` has to be made in both, and `tests/solver-core.test.cjs` fails until they agree to the last bit. `POE2_SOLVER_CORE=1` in front of any test
    makes the engine use the module (without it Node uses the JavaScript).
 
 ## Build the Windows app and release an update

@@ -628,7 +628,11 @@ function solverNotes(M){
   const least=(s,note)=>s.n===1?note:s.n===2?Math.min(...pairOf(note)):s.notes[note].c;
   // (What has been worked out once is remembered, and that is much on a large graph. When all steps are there it can go; what is asked for later is worked out again.)
   const forget=()=>{ for(const s of lists) s.memo.forEach(m=>m.clear()); picks.clear(); };
-  return {turn,ways,forget,cutOf,listOf,without,withOne,move,drop,dropped,fresh,add,coming,lowest,read,noteOf,pick,least,lists,pairOf};
+  // The notes as the solver core has numbered them, in the place of those that are here: those of list s are from[s.id] to from[s.id+1]; of note k rows[3k] is the cut, rows[3k+1] the lowest class and (from bit 8 on) the sorts in it, and
+  // at rows[3k+2] of parts stands how many of each sort are in each part. A list gets its own when somebody looks at it: hardly any is ever looked at.
+  const numbered=(from,rows,parts)=>{ for(const s of lists){ const a=from[s.id], z=from[s.id+1]; if(!(z>a)) continue; const fill=()=>{ const list=[], code=new Map(); for(let k=a;k<z;k++){ const q=cuts[rows[3*k]], c=rows[3*k+1]&255, mask=rows[3*k+1]>>>8, x=rows[3*k+2], at=s.sorts.map((_,y)=>Array.from(parts.subarray(x+y*q.parts,x+(y+1)*q.parts))); code.set(q.id+"|"+at.join(";")+"|"+c+"|"+mask,list.length); list.push({q,at,c,mask}); }
+    for(const [name,value] of [["notes",list],["code",code]]) Object.defineProperty(s,name,{value,writable:true,configurable:true,enumerable:true}); }; for(const name of ["notes","code"]) Object.defineProperty(s,name,{get:()=>{ fill(); return s[name]; },configurable:true,enumerable:true}); } };
+  return {turn,ways,forget,numbered,cuts,cutOf,listOf,without,withOne,move,drop,dropped,fresh,add,coming,lowest,read,noteOf,pick,least,lists,pairOf};
 }
 // The kinds of the unwanted modifiers of an item, sorted: 0 and 1 for the others of a side, 2 + k for kind k. (Plain ones only:
 // crafted, desecrated and fractured modifiers are not counted.)
@@ -1745,7 +1749,11 @@ function* solverLevelWork(G,opts){
   // The steps of one item, gathered until all are there.
   let sum=new Float64Array(4096), used=0, starts=[]; const touched=[], put=(j,q)=>{ if(j>=sum.length){ const wide=new Float64Array(Math.max(j+1,2*sum.length)); room.take(8*(wide.length-sum.length)); wide.set(sum); sum=wide; } if(sum[j]===0) touched.push(j); sum[j]+=q; }, clear=()=>{ for(const j of touched) sum[j]=0; touched.length=0; };
   const close=(i,m)=>{ const stay=i<sum.length?sum[i]:0; if(stay>=1-1e-12){ clear(); return; } const f=1/(1-stay), a=used; for(const j of touched) if(j!==i){ sTo[used]=j; sP[used]=sum[j]*f; used++; } clear(); starts.push([m,a,used-a,f]); };
-  let start=0; try{
+  // (As soon as the items that are known take longer than there is time for, at the pace so far, it is given up, and fewer lines get the rest. i: the place that is done, n: how many there are.)
+  const late=(i,n)=>{ if((i&4095)===4095 && solverHeapShort()){ room.short=true; throw SOLVER_FULL; } const now=clock(); return now>=until?"time":until<Infinity && now-began>=SOLVER_SIZE_AFTER[0]*(until-began) && (now-began)*n>(until-began)*(i+1)?"size":false; };
+  // The solver core does the loop below, and what a step does to a note. It asks for what the rules say of a case, once. (null: it can't, and the loop below does it.)
+  const listed=solverCore && solverCore.levels?yield* solverCore.levels({G,M,notes,lists,cuts,open,dead,none,plain,whittles,again,startNote,rollAt,maxStates,room,flat,had,late,about:opts.about,spot:w=>{ spotOf(w); return [spotList[w].id,spotCut[w].id]; },removed:b=>[...lessOf(b)].flatMap(([g,[w]])=>[g,w])}):null;
+  let start=0; if(listed) ({start,ordinary,limited}=listed); else try{
     start=item(G.start,startNote);
     for(let i=0;i<base.n;i++){
       const b=base.of[i], n=note.of[i]; if(b<0) continue;
@@ -1756,14 +1764,13 @@ function* solverLevelWork(G,opts){
         flat.open(i,starts.length); for(const [m,a,k,f] of starts) flat.add(m,sTo,sP,a,k,f); starts.length=0; used=0;
       }
       if(ordinary>maxStates){ limited="positions"; break; }
-      // (As soon as the items that are known take longer than there is time for, at the pace so far, it is given up, and fewer lines get the rest.)
-      if((i&127)===127){ yield {what:"levels",done:ordinary,of:opts.about}; if((i&4095)===4095 && solverHeapShort()){ room.short=true; throw SOLVER_FULL; } const now=clock(); if(now>=until){ limited="time"; break; } if(until<Infinity && now-began>=SOLVER_SIZE_AFTER[0]*(until-began) && (now-began)*base.n>(until-began)*(i+1)){ limited="size"; break; } }
+      if((i&127)===127){ yield {what:"levels",done:ordinary,of:opts.about}; limited=late(i,base.n); if(limited) break; }
     }
   }catch(e){ if(e!==SOLVER_FULL) throw e; limited="memory"; }
   // (came: with too many items, what part of the items of G had come up by then. So about how many there would have been. Nobody wants the rest of it.)
   const cut=()=>{ let some=0, all=0; for(let b=0;b<B;b++) if(b!==dead && !G.through[b] && G.safe[b]){ all++; if(had[b]) some++; } return new SolverLevelGraph({C:G.C,M,G,menu,limited,positions:ordinary,came:some/all,room,made:{}}); }; if(limited) return cut();
   // (What only the listing needed goes.)
-  const N=base.n; flat.place(N); flat.close(); room.give(8*(sum.length-4096)+4*kept.of.length+12*at.a.length); sum=kept=at=null; const places=base.of.slice(0,N), marks=note.of.slice(0,N); room.give(4*(base.of.length+note.of.length-2*N)); base.of=note.of=null;
+  const N=listed?listed.base.length:base.n; flat.place(N); flat.close(); room.give(listed?listed.over:8*(sum.length-4096)+4*kept.of.length+12*at.a.length); sum=kept=at=null; const places=listed?listed.base:base.of.slice(0,N), marks=listed?listed.note:note.of.slice(0,N); room.give(listed?8*(listed.wide-N):4*(base.of.length+note.of.length-2*N)); base.of=note.of=null;
   try{ at=new SolverFound(room,N,B+parts.drawSpot.length,i=>places[i]<0?B-1-places[i]:places[i],marks); }catch(e){ if(e!==SOLVER_FULL) throw e; limited="memory"; return cut(); }
   const through=Uint8Array.from(places,b=>b<0 || G.through[b]?1:0), done=Uint8Array.from(places,b=>b>=0 && G.done[b]?1:0);
   // A step (menu entry m) of a place, with what is drawn apart from what is as it is, however often the step is taken: how the

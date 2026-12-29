@@ -1,8 +1,9 @@
 'use strict';
 // The solver core (solver-core/, Rust as WebAssembly; renderer/solver-core.js) does the work of solverRoundsWork and solverSafePlacesWork. The JavaScript is the reference: costs, steps, rounds and all else that comes out
 // have to be the same to the last bit, on made-up graphs and in whole searches, when it is stopped, when the time or the room runs out; and where the core can't work, the JavaScript does.
+process.env.POE2_SOLVER_CORE = '1';      // (for the engines that the made-up rings make themselves)
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const {createEngine} = require('../engine.cjs'), {madeUpGraph} = require('./support/made-up-graphs.cjs'), {twin} = require('./support/core-twin.cjs'), {pick} = require('./support/random-crafts.cjs'), {CRAFTS, page, plain} = require('./support/page-kit.cjs'), {exactRing} = require('./support/exact-rings.cjs');
+const {createEngine} = require('../engine.cjs'), {madeUpGraph} = require('./support/made-up-graphs.cjs'), {twin, graphsApart} = require('./support/core-twin.cjs'), {pick} = require('./support/random-crafts.cjs'), {CRAFTS, page, plain} = require('./support/page-kit.cjs'), {exactRing, fluxRing} = require('./support/exact-rings.cjs'), {prng} = require('./support/random-crafts.cjs');
 const E = createEngine({core: true}), inside = (text, e = E) => vm.runInContext(text, e.context), core = inside('solverCore'), STOP = inside('SOLVER_STOP'), FULL = inside('SOLVER_FULL'), SPENT = inside('SOLVER_SPENT'), SEED = Number(process.env.POE2_CHECK_SEED || 20261228);
 const JS = {rounds: inside('solverRoundsWork'), safe: inside('solverSafePlacesWork')}, shape = f => { const {most, home} = core; try { return f(); } finally { Object.assign(core, {most, home}); inside('0'); } };
 // Runs work to its end: {got or thrown, words}. at: after so many looks it is told to stop.
@@ -137,4 +138,35 @@ test('whole searches: every graph of them, that of the omen and that of the limi
 test('the comparison is sharp: a price that is off by a millionth is seen, and so is a last bit', () => {
   const wrong = change => { const e = createEngine({core: true}), R = e.mulberry(SEED), own = {rounds: inside('solverRoundsWork', e)}, c = inside('solverCore', e); let found = 0; for (let k = 0; k < 40; k++) { const G = madeUpGraph(e, R, {n: 60}), a = run(own.rounds(G, null, {}, () => {})), b = run(c.rounds(change(G), null, {}, () => {})); if (apart(a, b)) found++; } return found; };
   assert.equal(same(Float64Array.of(1), Float64Array.of(1 + 2 ** -52)), false); assert.equal(wrong(G => G), 0); assert.ok(wrong(G => { const H = Object.assign(Object.create(Object.getPrototypeOf(G)), G, {C: {p: k => G.table[k] * (k === 't1' ? 1 + 1e-6 : 1)}}); return H; }) > 10);
+});
+
+// Rings for the list with levels: with all that the notes tell apart. each(E, G, twin's list) for so many of them.
+const LEVELED = [{tiers: 1}, {start: 1, tiers: 1}, {essences: 1, tiers: 1}, {fracture: 1, start: 1, small: 1}, {block: 1, tiers: 1}, {desecrate: 1, small: 1}, {bone: 1, tiny: 1, omens: 1, start: 1}, {marks: 1, tiny: 1}, {marks: 1, tiny: 1, tiers: 1, start: 1}, {unwanted: 1, desecrate: 1, tiers: 1}, {flux: 1, tiny: 1, whittle: 1}, {flux: 1, tiny: 1, whittle: 1, start: 1}, {marks: 1, small: 1}, {marks: 1, small: 1, start: 1}, {flux: 1, whittle: 1, start: 1, crafted: 1}, {flux: 1, whittle: 1}];
+const leveled = (seed, n, each) => { const all = {}; for (let k = 0; k < n; k++) { const {flux, ...has} = LEVELED[k % LEVELED.length], R = prng(seed + k), x = flux ? fluxRing(R, has) : exactRing(R, has); if (!x) continue; const {E, C} = x, X = E.context, G = E.solverGraph(X.solverContext(C, {}), {maxStates: 4000}); if (G.limited || !G.parts) continue; const T = twin(E); if (k % 2) T.core.home = 1;      // (every second graph lives in the module that has listed it)
+    each(X, G, k); assert.deepEqual(T.wrong, [], `ring ${seed + k}: ${x.what}`); for (const key in T.tally) all[key] = (all[key] || 0) + T.tally[key]; } return all; };
+
+test('the list with levels is the same to the last bit: places, steps, chances, notes, words, room; with fewer lines, with too many items, with shares of what the plan draws', t => {
+  const all = leveled(SEED, 96, (X, G, k) => { const go = opts => X.solverRun(X.solverLevelWork(G, opts)); const H = go({maxStates: 40000}); if (!H.limited) X.solverSolve(H, null, {}); go({lines: 1 + k % 3, maxStates: 40000}); go({maxStates: 50 + 40 * (k % 9)}); go({maxStates: 40000, rolls: G.M.levels.map((l, i) => i === k % G.M.levels.length ? 0.7 : 0.3 / Math.max(1, G.M.levels.length - 1))}); });
+  t.diagnostic(JSON.stringify({graphs: all.levels, places: all.listed, cut: all.cut, js: Math.round(all.levelsJs), core: Math.round(all.levelsCore)})); assert.ok(all.levels > 200 && all.listed > 300000 && all.cut > 15, JSON.stringify(all));
+});
+
+test('the list with levels ends at the same item, with the same count of the room, where the room or the time runs out', t => {
+  const ends = {}, Room = E => vm.runInContext('SolverRoom', E); const all = leveled(SEED + 500, 36, (X, G, k) => {
+    const full = X.solverRun(X.solverLevelWork(G, {maxStates: 20000, room: new (Room(X))()})); if (full.limited) return; const need = full.room.peak, note = H => { ends[H.limited || 'whole'] = (ends[H.limited || 'whole'] || 0) + 1; };
+    for (const part of [0.3, 0.55, 0.75, 0.9, 0.99, 1]) note(X.solverRun(X.solverLevelWork(G, {room: new (Room(X))(Math.max(300000, Math.floor(part * need)))})));
+    // (A clock that goes on by one at each look: each of the two lists gets one of its own.)
+    for (const most of [2, 5, 11, 40]) { let n = 0; const G2 = Object.create(G), now = () => { const s = n++; return s; }, real = X.solverLevelWork; const fresh = {maxMs: most, get now() { n = 0; return now; }}; note(X.solverRun(real(G2, fresh))); }
+  });
+  t.diagnostic(JSON.stringify(ends)); assert.ok(ends.memory > 20 && (ends.time || 0) + (ends.size || 0) > 10 && ends.whole > 20, JSON.stringify(ends));
+});
+
+test('the list with levels: stopped at any look, and by the JavaScript where the module has no room', () => {
+  let stops = 0, back = 0; for (let k = 0; k < 24; k++) {
+    const x = exactRing(prng(SEED + 900 + k), LEVELED[k % 9]); if (!x) continue; const X = x.E.context, set = vm.runInContext('(x=>{ const had=solverCore; solverCore=x; return had; })', X), put = vm.runInContext('(m=>{ const had=solverCore.most; solverCore.most=m; return had; })', X), own = vm.runInContext('solverCore', X), halt = vm.runInContext('SOLVER_STOP', X);
+    const G = x.E.solverGraph(X.solverContext(x.C, {}), {maxStates: 4000}); if (G.limited || !G.parts || !G.whittles.length) continue; const list = () => X.solverRun(X.solverLevelWork(G, {maxStates: 20000})); set(null); const want = list(); set(own); if (want.limited) continue;
+    for (const at of [1, 2, 5]) { const work = X.solverLevelWork(G, {maxStates: 20000}); let s = work.next(), n = 1; while (!s.done && n < at) { s = work.next(); n++; } if (s.done) break; assert.throws(() => work.throw(halt), e => e === halt); stops++; assert.equal(graphsApart(want, list()), null); }
+    // (A memory of 64 KB pages that the lists don't fit into. The module that was at hand is used up first.)
+    const failed = own.failed, had = put(34); list(); own.levels.forget(); const got = list(); put(had); assert.equal(graphsApart(want, got), null); if (own.failed > failed) back++;
+  }
+  assert.ok(stops > 20 && back > 5, `${stops} ${back}`);
 });

@@ -1,18 +1,24 @@
 //! The solving of a finished graph, outside of JavaScript. renderer/solver-core.js drives it; what it computes, and why, is written in renderer/craft-solver.js, which stays the
 //! reference: both have to come to the same bits (tests/solver-core.test.cjs).
 //!
+//! It also lists the items with levels (solverLevelWork: levels.rs, notes.rs), and what the rules of the game say there it asks the page for.
+//!
 //! One module works for one graph. The page fills the arrays (`steps`, `results`, `list`), begins the work, calls `go` until it is done, and reads the answer. A panic ends in a trap, and then
 //! the page goes on with the JavaScript.
 
 mod graph;
 mod groups;
+mod levels;
+mod notes;
 mod order;
 mod rounds;
 mod safe;
 mod sparse;
+mod tables;
 mod work;
 
 use graph::{Graph, Results, Steps};
+use levels::{Begin, Levels, Plain, Went};
 use rounds::{Answer, Ask, Wants};
 use std::cell::RefCell;
 use std::future::Future;
@@ -25,6 +31,9 @@ use work::{End, Host, Talk};
 unsafe extern "C" {
     safe fn now() -> f64;
     safe fn take(bytes: f64) -> i32;
+    /// A question of notes::Ask, with n numbers in `Listing::talk`. The answer stands there afterwards: how many numbers.
+    safe fn ask(what: u32, n: usize) -> usize;
+    safe fn pow(x: f64, n: f64) -> f64;
 }
 struct Page;
 impl Host for Page {
@@ -123,3 +132,54 @@ pub extern "C" fn got(what: u32) -> usize {
 pub extern "C" fn clear() {
     all(|a| { let (blocks, lists) = (std::mem::take(&mut a.graph.blocks), std::mem::take(&mut a.graph.lists)); *a = All::default(); a.graph = Graph { blocks, lists, ..Graph::default() }; })
 }
+
+// ---------- the listing with levels ----------
+const LONGEST: usize = 65536;
+#[derive(Default)]
+struct Listing { plain: Plain, talk: Vec<f64>, work: Option<Levels>, base: Vec<i32>, note: Vec<u32>, had: Vec<u8>, flat: Graph, notes: (Vec<u32>, Vec<u32>, Vec<u8>), numbers: [usize; 9] }
+thread_local! { static LISTING: RefCell<Listing> = RefCell::default(); }
+struct Asking { at: *mut f64 }
+impl tables::Room for Asking { fn take(&self, bytes: f64) -> Result<(), tables::Full> { if take(bytes) != 0 { Ok(()) } else { Err(tables::Full) } } }
+impl notes::Rules for Asking {
+    fn ask(&self, what: notes::Ask, given: &[u32]) -> Vec<f64> {
+        assert!(given.len() <= LONGEST);
+        // SAFETY: at is where LONGEST numbers stand for as long as the listing goes on (Listing::talk, which only this and the page touch meanwhile), and every pattern of bits is a number.
+        unsafe { for (k, &g) in given.iter().enumerate() { std::ptr::write_volatile(self.at.add(k), g as f64); } let n = ask(what as u32, given.len()); assert!(n <= LONGEST); (0..n).map(|k| std::ptr::read_volatile(self.at.add(k))).collect() }
+    }
+    fn pow(&self, x: f64, n: f64) -> f64 { pow(x, n) }
+}
+/// Room for one of the lists of the graph without levels (Plain), n long. 28: where questions and answers stand. 0: there is no more memory.
+#[unsafe(no_mangle)]
+pub extern "C" fn levels_list(which: u32, n: usize) -> *mut u8 {
+    LISTING.with_borrow_mut(|l| { let x = &mut l.plain; match which {
+        0 => sized(&mut x.from, n), 1 => sized(&mut x.count, n), 2 => sized(&mut x.entry, n), 3 => sized(&mut x.done, n), 4 => sized(&mut x.through, n), 5 => sized(&mut x.open, n), 6 => sized(&mut x.seen, n), 7 => sized(&mut x.of, n), 8 => sized(&mut x.n, n), 9 => sized(&mut x.to, n), 10 => sized(&mut x.p, n), 11 => sized(&mut x.c, n),
+        12 => sized(&mut x.draw_of, n), 13 => sized(&mut x.draw_spot, n), 14 => sized(&mut x.draw_to, n), 15 => sized(&mut x.draw_p, n), 16 => sized(&mut x.draw_c, n), 17 => sized(&mut x.spot_draw, n), 18 => sized(&mut x.list, n), 19 => sized(&mut x.cut, n), 20 => sized(&mut x.changes, n), 21 => sized(&mut x.from_key, n), 22 => sized(&mut x.from_w, n),
+        23 => sized(&mut x.pairs, n), 24 => sized(&mut x.gone, n), 25 => sized(&mut x.whittles, n), 26 => sized(&mut x.lines, n), 28 => sized(&mut l.talk, LONGEST), _ => std::ptr::null_mut() } })
+}
+/// dead, rebuy: 0xffffffff where there is none. most: how many items there may be. lists, cuts: how many the page has.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn levels_begin(item: usize, note: u32, dead: u32, per: usize, rebuy: u32, roll: u32, menu: usize, none: u32, most: f64, top: usize, lists: u32, cuts: u32) {
+    LISTING.with_borrow_mut(|l| { let rules = Asking { at: l.talk.as_mut_ptr() }; l.work = Some(Levels::new(std::mem::take(&mut l.plain), Begin { item, note, dead, per, rebuy, roll: roll as u16, menu, none, most, top, lists, cuts }, &rules)); })
+}
+/// Works on until the next look at the clock (1). 0: all is there, 2: more items than there may be, 3: no room.
+#[unsafe(no_mangle)]
+pub extern "C" fn levels_go() -> u32 { LISTING.with_borrow_mut(|l| { let rules = Asking { at: l.talk.as_mut_ptr() }; match l.work.as_mut().map(|w| w.go(&rules)) { Some(Went::Done) | None => 0, Some(Went::More) => 1, Some(Went::Many) => 2, Some(Went::Full) => 3 } }) }
+/// How it stands: the places (0), how many of them have been looked at (1), the items (2). After levels_end: the same, the start (3), steps (4), results (5), and for how many entries the lists have room in JavaScript: places and chances of the graph (6, 7), places (8);
+/// where the lists stand: base (10), note (11), which items have come up (12), from (13), count (14), the chances (15), and the notes, see notes::Notes::all (16, 17, 18); how long are the chances (20) and the lists of the notes (21, 22, 23).
+#[unsafe(no_mangle)]
+pub extern "C" fn levels_got(what: usize) -> usize {
+    LISTING.with_borrow(|l| match (what, &l.work) { (0, Some(w)) => w.base.len(), (1, Some(w)) => w.next, (2, Some(w)) => w.ordinary, (0..=8, _) => l.numbers[what], (10, _) => l.base.as_ptr() as usize, (11, _) => l.note.as_ptr() as usize, (12, _) => l.had.as_ptr() as usize, (13, _) => l.flat.from.as_ptr() as usize, (14, _) => l.flat.count.as_ptr() as usize, (15, _) => l.flat.p.as_ptr() as usize,
+        (16, _) => l.notes.0.as_ptr() as usize, (17, _) => l.notes.1.as_ptr() as usize, (18, _) => l.notes.2.as_ptr() as usize, (20, _) => l.flat.p.len(), (21, _) => l.notes.0.len(), (22, _) => l.notes.1.len(), (23, _) => l.notes.2.len(), _ => 0 })
+}
+/// The room that only the listing needed, as solverLevelWork counts it: the sums, the steps that count, the look-up by item and note, in bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn levels_over() -> f64 { LISTING.with_borrow(|l| l.work.as_ref().map_or(0.0, |w| 8.0 * (w.sums as f64 - 4096.0) + 4.0 * w.steps.cap as f64 + 12.0 * w.at.wide() as f64)) }
+/// No more is listed: the blocks of the graph are now those of this module (`steps`, `results`).
+#[unsafe(no_mangle)]
+pub extern "C" fn levels_end() {
+    LISTING.with_borrow_mut(|l| { let Some(w) = l.work.take() else { return }; let (next, ordinary, start, wide) = (w.next, w.ordinary, w.start as usize, w.places.cap); let (flat, base, note, had, notes) = w.finish(); l.numbers = [base.len(), next, ordinary, start, flat.steps, flat.results, flat.wide, flat.long, wide];
+        let mut g = flat.g; let (blocks, lists) = (std::mem::take(&mut g.blocks), std::mem::take(&mut g.lists)); l.flat = g; (l.base, l.note, l.had) = (base, note, had); l.notes = notes.all(); all(|a| a.graph = Graph { blocks, lists, ..Graph::default() }); })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn levels_clear() { LISTING.with_borrow_mut(|l| *l = Listing::default()) }

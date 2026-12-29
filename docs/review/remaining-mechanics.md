@@ -1956,7 +1956,7 @@ Asked: the numerical part of the search outside of JavaScript, with the same ans
 
 ### 25.1 What it is
 
-`solver-core/` is a module in Rust, built as WebAssembly. It does what `solverRoundsWork` does with a finished graph (the first plan, the exact costs of every round, the passes, the end) and what `solverSafePlacesWork` does (which items can be finished for certain). The graph of the lower limit goes the same way, for it is solved by the same function. `renderer/solver-core.js` brings the graph over and the answer back. The page's worker loads both; `solverSolveWork` and `solverSafeWork` ask whether there is a core (`solverCore`), and that is all that `craft-solver.js` knows of it.
+`solver-core/` is a module in Rust, built as WebAssembly. It does what `solverRoundsWork` does with a finished graph (the first plan, the exact costs of every round, the passes, the end) and what `solverSafePlacesWork` does (which items can be finished for certain). The graph of the lower limit goes the same way, for it is solved by the same function. Since then it also lists the items with levels, 25.9. `renderer/solver-core.js` brings the graph over and the answer back. The page's worker loads both; `solverSolveWork` and `solverSafeWork` ask whether there is a core (`solverCore`), and that is all that `craft-solver.js` knows of it.
 
 The JavaScript stays, for three uses: it is the reference that the module is held against, Node uses it unless `POE2_SOLVER_CORE=1` is set, and it does the work wherever the module can't: not loaded, no memory, or a fault in it (every access is checked, so a fault ends the module and not the page). The proof of a lower limit (`solverLimitWork`, after the solving) is left in JavaScript on purpose: it takes under a second on a graph of 3 million places, and so each limit is still proven by code that has nothing to do with how its costs were found.
 
@@ -2010,6 +2010,22 @@ The groups that the passes do bring to rest have no such proof. Where a group mo
 ### 25.8 The work of a search
 
 No answer may depend on the clock. So the solving counts what it does (`solverSpend`): about one for every result that is looked at, in JavaScript and in the core the same number. `opts.work` is a count with an end, and at that end a solving stops at once, in the middle of a round too, with the last plan whose costs are known (`spent`). A search has 6 * 10^10 for all its solvings (`SOLVER_BUDGET`, `opts.maxWork`): about seven minutes in JavaScript on an M4, under three in the core. `general-1020` takes 2 * 10^10. Which of the largest crafts take more has not been measured. Listing the items is not counted, nor is the limit that is worked out after the plan.
+
+### 25.9 Listing the items
+
+After the solving, most of a large search was listing its items. Three things changed, and none of them changes a list: the same items in the same order, the same steps, chances, words on the way and count of the room, to the last bit.
+
+**The lower limit's graph** (`solverLimitGraphWork`, JavaScript). A choice was found again by a text of all its places and chances. Now every mix and every choice has a number (`SolverLists`). What Forgemarks, Fluxes and bones could do besides does not depend on the note, so it is worked out once per item.
+
+**The first graph** (`solverListWork`, JavaScript). An item was a text in a `Map`, and an object while it waited. Now it is about a dozen whole numbers that say the same as its key (`SolverItems`), and is an object only while a rule function looks at it. The steps of an item are gathered in flat lists.
+
+**The items with levels** (`solverLevelWork`). The loop and the arithmetic of the notes (`solverNotes`: how the levels can lie, and what a removal, an add, a new cut or a Flux makes of them) are in the module as well, in `levels.rs` and `notes.rs`. No rule of the game is there. What the rules say is asked of the JavaScript, once for each case: how likely each level is for a kind, what can still come beside what is on the item, what a Flux makes of a level, what is left after a removal. `x ** n` is asked for too, because its last bit is the engine's own.
+
+- The steps are written into the module's memory where the solving looks for them, so a large graph is never copied. What the module needs of the first graph is copied in, and that room is used again by the solving.
+- The module hands over at the same items as the JavaScript, so Stop, the words and the limits of time and size work as before.
+- The JavaScript stays: it is the reference, and it does the work where the module can't. A list with 2^20 notes or more, or 256 cuts, goes to it as well.
+
+Checked by `tests/listing.test.cjs` (what the two JavaScript lists were in version 1.8.0-beta.11, and every step against the rule function for it) and `tests/solver-core.test.cjs` (every list with levels made both ways and compared entry by entry).
 
 ---
 
