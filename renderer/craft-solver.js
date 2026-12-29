@@ -1310,7 +1310,7 @@ class SolverLists{
     if(2*this.n>this.slots.length){ const m=2*this.slots.length-1; this.slots=new Int32Array(m+1).fill(-1); for(let j=0;j<this.n;j++){ let y=this.hash(this.from[j],this.from[j+1])&m; while(this.slots[y]>=0) y=(y+1)&m; this.slots[y]=j; } } return i;
   }
 }
-// The items of a craft that can come up and every step from them (solverListWork). An item is kept as its key only (keys, and index the other way round), and read again when it is looked
+// The items of a craft that can come up and every step from them (solverListWork). An item is kept as a few numbers (index, SolverItems; keys: their keys, for those who ask for them), and read again when it is looked
 // at (stateAt); its steps are in flat arrays (flat), and are objects only for those who ask for them (stepsAt). states, acts: lists that are made as they are read.
 // For a search with levels (track) the graph also keeps how its steps are put together (parts): the results of step u are the parts from partOf[u] to partOf[u+1]: with chance p an item (to, not below 0)
 // or a draw (to=-1-d) comes, and with it a change c to the unwanted modifiers (changes[c], 0: none; see solverAdd). Draw d is what an orb adds to an item at spot spotOf[d]: with the parts
@@ -1321,7 +1321,7 @@ class SolverGraph{
   get states(){ return this.keep("states",()=>solverView(this.keys.length,i=>this.stateAt(i))); }
   get acts(){ return this.keep("acts",()=>solverView(this.keys.length,i=>this.stepsAt(i))); }
   keep(name,make){ if(!this.made[name]) this.made[name]=make(); return this.made[name]; }
-  stateAt(i){ const {read}=this.made, had=read.get(i); if(had) return had; const s=solverOfKey(this.M,this.keys[i]); if(read.size>=5000) read.clear(); read.set(i,s); return s; }
+  stateAt(i){ const {read}=this.made, had=read.get(i); if(had) return had; const s=this.index.stateOf(i); if(read.size>=5000) read.clear(); read.set(i,s); return s; }
   // (On a solution, what it does on the item is the same object as in choice.)
   stepsAt(i){ const {from,count}=this.flat, own=this.taken?this.taken[i]:SOLVER_NONE, list=[]; for(let u=from[i],end=u+count[i];u<end;u++) if(!this.gone || !this.gone[this.flat.entry(u)]) list.push(u===own?this.choice[i]:this.step(i,u)); return list; }
   // Step u of item i as an object, with "nothing has changed" as a result again.
@@ -1330,7 +1330,7 @@ class SolverGraph{
     return new SolverStep(m,Int32Array.from(to),Float64Array.from(p),()=>this.words(i,m,to),u);
   }
   // The results of a step in words, in the order of its items.
-  words(i,m,to){ const by=new Map(); for(const [,u,why] of solverMerge(solverOutcomes(this.M,this.stateAt(i),this.menu[m])||[])){ const j=this.index.get(solverKey(u)); by.set(j,by.has(j)?by.get(j)+" / "+why:why); } return to.map(j=>by.get(j)); }
+  words(i,m,to){ const by=new Map(); for(const [,u,why] of solverMerge(solverOutcomes(this.M,this.stateAt(i),this.menu[m])||[])){ const j=this.index.of(u); by.set(j,by.has(j)?by.get(j)+" / "+why:why); } return to.map(j=>by.get(j)); }
 }
 // The item that a key stands for (solverKey).
 const SOLVER_KEY=/^(.)(\d)(?:(.)(\d+))?\|(\d*)\|(\d*)\|(\d{8})(u\d*|h)?(?:z(\d+))?(?:a(.))?(?:r(\d+))?(?:m(\d{6})(?:\^(\d+))?(?:B(\d+))?)?(?:n(\d+))?(?:w(\d+))?(?:l(\d+))?(Q)?$/;
@@ -1340,10 +1340,63 @@ function solverOfKey(M,key){
   s.j.prefix=+n[0]; s.j.suffix=+n[1]; s.jc.prefix=+n[2]; s.jc.suffix=+n[3]; s.jd.prefix=+n[4]; s.jd.suffix=+n[5]; s.jf.prefix=+n[6]; s.jf.suffix=+n[7]; s.u=!u || u==="h"?0:u==="u"?1:+u.slice(1); s.hd=u==="h"?1:0; s.dz=dz?+dz:0; s.am=am?side(am):""; s.rn=rn?+rn:0;
   if(mk) for(let k=0;k<3;k++){ s.mk.prefix[k]=+mk[k]; s.mk.suffix[k]=+mk[k+3]; } s.up=up?+up:0; s.bm=bm?+bm:0; s.nq=nq?+nq:0; s.w=w?+w:0; s.lk=lk?+lk:0; s.q=q?1:0; s.k=key; return s;
 }
+// Items, each kept once and numbered from 0 on in the order in which they came: the same item is one with the same key (solverKey). In the place of the key stand a few whole numbers that say the same (pack), so a search with
+// some million items has no text and no object of them. add(item), of(item): its number (of: undefined where it is not there); stateOf(i): the item again; keys: their keys, made as they are read; get(key): the number of an item
+// by its key. What the numbers are, 32 bits each: 0 rarity, how many modifiers an orb owes and from where, and other small things; 1 the counts of the others, by side; 2 marks; then the wanted modifiers, three bits each;
+// the kinds of unwanted ones, four bits each; and u, up, nq, w and lk as they are. (Counts are single digits in the key, too.) load(i) and owe(n, side, level): item i in hand, with n modifiers owed; addHeld() goes on from there.
+const SOLVER_ITEMS=12, SOLVER_RARITIES=["normal","magic","rare"], SOLVER_FROM=["any","prefix","suffix"], SOLVER_AM=["","prefix","suffix"];
+class SolverItems{
+  constructor(M){ this.of_=M.n; this.kinds=M.btypes.length; this.b=3+Math.ceil(this.of_/10); this.last=this.b+Math.ceil(this.kinds/8); this.wide=this.last+5; this.n=0; this.dead=-1; this.held=new Int32Array(this.wide); this.blocks=[]; this.slots=new Int32Array(1024); }
+  get size(){ return this.n; }
+  get keys(){ return solverView(this.n,i=>solverKey(this.stateOf(i))); }
+  pack(s){
+    const w=this.held, {t,f,c,b,j,jc,jd,jf}=s, a=s.mk.prefix, z=s.mk.suffix; let x=0, k=3;
+    w[0]=(s.r==="rare"?2:s.r==="magic"?1:0)|(s.pend?s.pend<<2|(s.os==="any"?0:s.os==="prefix"?1:2)<<6|s.ol<<8:0)|(s.u?0:s.hd)<<15|s.q<<16|(s.am?s.am==="prefix"?1:2:0)<<17|s.rn<<19|s.dz<<23;
+    w[1]=j.prefix|j.suffix<<4|jc.prefix<<8|jc.suffix<<12|jd.prefix<<16|jd.suffix<<20|jf.prefix<<24|jf.suffix<<28; w[2]=a[0]|a[1]<<4|a[2]<<8|z[0]<<12|z[1]<<16|z[2]<<20|s.bm<<24;
+    for(let i=0,n=this.of_,at=0;i<n;i++){ x|=(t[i]|f[i]<<1|c[i]<<2)<<at; at+=3; if(at===30 || i===n-1){ w[k++]=x; x=at=0; } } for(let i=0,n=this.kinds,at=0;i<n;i++){ x|=b[i]<<at; at+=4; if(at===32 || i===n-1){ w[k++]=x; x=at=0; } }
+    w[k]=s.u; w[k+1]=s.up; w[k+2]=s.nq; w[k+3]=s.w; w[k+4]=s.lk;
+  }
+  load(i){ const B=this.blocks[i>>>SOLVER_ITEMS], w=this.held, n=this.wide; for(let k=0,q=(i&2**SOLVER_ITEMS-1)*n;k<n;k++) w[k]=B[q+k]; }
+  owe(n,side,level){ this.held[0]=this.held[0]&~0x7ffc|(n?n<<2|(side==="any"?0:side==="prefix"?1:2)<<6|level<<8:0); }
+  // (How many modifiers item i owes, and from where; not for a dead one.)
+  owes(i){ return i===this.dead?0:this.blocks[i>>>SOLVER_ITEMS][(i&2**SOLVER_ITEMS-1)*this.wide]>>2&15; }
+  owesFrom(i){ return SOLVER_FROM[this.blocks[i>>>SOLVER_ITEMS][(i&2**SOLVER_ITEMS-1)*this.wide]>>6&3]; }
+  owesLevel(i){ return this.blocks[i>>>SOLVER_ITEMS][(i&2**SOLVER_ITEMS-1)*this.wide]>>8&127; }
+  hash(B,q){ let h=0; for(let k=q,end=q+this.wide;k<end;k++) h=Math.imul(h^B[k],0x9E3779B1)^h>>>15; h^=h>>>16; h=Math.imul(h,0x85EBCA6B); return h^h>>>13; }
+  // The number of what is in hand, and with put a new one where it is not there (-1 without).
+  at(put){
+    const w=this.held, n=this.wide, {slots,blocks}=this, mask=slots.length-1; let z=this.hash(w,0)&mask;
+    for(;;){ const i=slots[z]-1; if(i<0) break; if(i!==this.dead){ const B=blocks[i>>>SOLVER_ITEMS], q=(i&2**SOLVER_ITEMS-1)*n; let k=0; while(k<n && B[q+k]===w[k]) k++; if(k===n) return i; } z=(z+1)&mask; }
+    if(!put) return -1; const i=this.next(); blocks[i>>>SOLVER_ITEMS].set(w,(i&2**SOLVER_ITEMS-1)*n); slots[z]=i+1; if(2*this.n>slots.length) this.widen(); return i;
+  }
+  next(){ const i=this.n++; if(i>>>SOLVER_ITEMS===this.blocks.length) this.blocks.push(new Int32Array(this.wide<<SOLVER_ITEMS)); return i; }
+  widen(){ const mask=2*this.slots.length-1, slots=this.slots=new Int32Array(mask+1); for(let i=0;i<this.n;i++){ if(i===this.dead) continue; let z=this.hash(this.blocks[i>>>SOLVER_ITEMS],(i&2**SOLVER_ITEMS-1)*this.wide)&mask; while(slots[z]) z=(z+1)&mask; slots[z]=i+1; } }
+  addHeld(){ return this.at(true); }
+  add(s){ if(s===SOLVER_DEAD){ if(this.dead<0) this.dead=this.next(); return this.dead; } this.pack(s); return this.at(true); }
+  of(s){ let i=this.dead; if(s!==SOLVER_DEAD){ this.pack(s); i=this.at(false); } return i<0?undefined:i; }
+  get(key){ if(key===SOLVER_DEAD) return this.of(key); const m=SOLVER_KEY.exec(key); return m && m[5].length===this.of_ && m[6].length===this.kinds?this.of(solverOfKey({T:new Array(this.of_).fill(0),btypes:new Array(this.kinds).fill(0)},key)):undefined; }
+  has(key){ return this.get(key)!==undefined; }
+  stateOf(i){
+    if(i===this.dead) return SOLVER_DEAD; const B=this.blocks[i>>>SOLVER_ITEMS], q=(i&2**SOLVER_ITEMS-1)*this.wide, h=B[q], n=B[q+1], m=B[q+2], z=q+this.last, t=[], f=[], c=[], b=[];
+    for(let k=0,x=q+3;k<this.of_;k++){ const v=B[x+(k/10|0)]>>3*(k%10)&7; t.push(v&1); f.push(v>>1&1); c.push(v>>2); } for(let k=0,x=q+this.b;k<this.kinds;k++) b.push(B[x+(k>>3)]>>4*(k&7)&15);
+    return {r:SOLVER_RARITIES[h&3],pend:h>>2&15,os:SOLVER_FROM[h>>6&3],ol:h>>8&127,u:B[z],hd:h>>15&1,am:SOLVER_AM[h>>17&3],rn:h>>19&15,t,f,c,b,j:{prefix:n&15,suffix:n>>4&15},jc:{prefix:n>>8&15,suffix:n>>12&15},jd:{prefix:n>>16&15,suffix:n>>20&15},jf:{prefix:n>>24&15,suffix:n>>28&15},
+      mk:{prefix:[m&15,m>>4&15,m>>8&15],suffix:[m>>12&15,m>>16&15,m>>20&15]},up:B[z+1],bm:m>>24&15,nq:B[z+2],q:h>>16&1,w:B[z+3],lk:B[z+4],dz:h>>23&127};
+  }
+}
+// Sums of chances by place, in the order in which the places come up: put(place, chance) returns which one of them it is, first whether it had not come yet. to, p: the places and their sums, n of them.
+class SolverSums{
+  constructor(){ this.n=0; this.to=[]; this.p=[]; this.where=new Int32Array(1024); }
+  put(j,p){ if(j>=this.where.length){ const wide=new Int32Array(Math.max(j+1,2*this.where.length)); wide.set(this.where); this.where=wide; } const k=this.where[j]; if(k){ this.p[k-1]+=p; return k-1; } const n=this.n++; this.to[n]=j; this.p[n]=p; this.where[j]=n+1; return n; }
+  of(j){ const k=j<this.where.length?this.where[j]:0; return k?this.p[k-1]:0; }
+  clear(){ for(let k=0;k<this.n;k++) this.where[this.to[k]]=0; this.n=0; }
+}
 // A list of numbers that grows. (Twice as long each time: only for lists that stay small against the steps.)
 class SolverList{
   constructor(Kind,room){ this.room=room; this.n=0; this.of=new Kind(1024); room.take(this.of.byteLength); }
-  push(x){ if(this.n===this.of.length){ const had=this.of, wide=new had.constructor(2*had.length); this.room.take(had.byteLength); wide.set(had); this.of=wide; } this.of[this.n]=x; return this.n++; }
+  push(x){ if(this.n===this.of.length) this.wider(); this.of[this.n]=x; return this.n++; }
+  wider(){ const had=this.of, wide=new had.constructor(2*had.length); this.room.take(had.byteLength); wide.set(had); this.of=wide; }
+  // Room for k more, which the caller writes itself: from where on.
+  more(k){ while(this.n+k>this.of.length) this.wider(); const at=this.n; this.n+=k; return at; }
 }
 function* solverListWork(C,opts){
   const league=C.league||"challenge", maxStates=opts.maxStates||Infinity, maxMarks=Math.min(solverSlots(C),opts.maxMarks==null?Infinity:opts.maxMarks);      // (as many as the item holds modifiers: no limit)
@@ -1411,60 +1464,64 @@ function* solverListWork(C,opts){
   if(opts.count) return {size:solverSize(M,menu),marksPerItem,abyss,fluxed};      // (only how large it would be)
   // With the omen in reach the graph also keeps how its steps are put together, for the search with levels (parts, see SolverGraph).
   M.track=whittles.length>0 && opts.levels!==false;
-  const room=opts.room||new SolverRoom(opts.maxBytes); if(!room.holds(SOLVER_BEGIN)) return {C,M,menu,limited:"memory",positions:0,leftOut:[...leftOut].sort(),marksPerItem,abyss}; const flat=new SolverFlat(room), index=new Map(), keys=[], done=new SolverList(Uint8Array,room), through=new SolverList(Uint8Array,room), leftOutNames=()=>[...leftOut].sort();
+  const room=opts.room||new SolverRoom(opts.maxBytes); if(!room.holds(SOLVER_BEGIN)) return {C,M,menu,limited:"memory",positions:0,leftOut:[...leftOut].sort(),marksPerItem,abyss}; const flat=new SolverFlat(room), index=new SolverItems(M), done=new SolverList(Uint8Array,room), through=new SolverList(Uint8Array,room), leftOutNames=()=>[...leftOut].sort();
   // (maxMs can be a function of what this search has in it: a search that can be made with less in it gets less time, see solverPlanOf. Where
   // that is so, smaller, it is given up as soon as it is plain that it takes far too long: by its pace so far and by its size, solverSize.)
   const clock=opts.now||Date.now, maxMs=typeof opts.maxMs==="function"?opts.maxMs({marksPerItem,abyss}):opts.maxMs, began=clock(), until=maxMs>0?began+maxMs:Infinity;
   const size=opts.smaller && opts.smaller({marksPerItem,abyss})?solverSize(M,menu):null; let seen=0; const none=why=>({C,M,menu,limited:why,positions:0,leftOut:leftOutNames(),marksPerItem,abyss}); if(size && size.items>(maxMs>0?1:2)*SOLVER_SIZE_OFF*maxStates) return none("size"); if(size && !room.holds(size.items*SOLVER_ITEM/SOLVER_SIZE_OFF)) return none("memory");
   // The items. queue: those whose steps are still to be worked out, the latest first. (The numbers of the items, and so the choice between steps of the same cost, go by that.)
   const queue=[], owing=[]; let limited=false, visited=0, ordinary=0;
-  const add=u=>{ const k=solverKey(u); let i=index.get(k); if(i==null){ i=keys.length; room.take(120); index.set(k,i); keys.push(k); done.push(0); through.push(u!==SOLVER_DEAD && u.pend>0?1:0); queue.push([i,u]); if(u===SOLVER_DEAD || u.pend===0) ordinary++; } return i; };
+  const came=(i,owes,dead)=>{ if(i<done.n) return i; room.take(120); done.push(0); through.push(owes?1:0); queue.push(i); if(dead || !owes) ordinary++; return i; }, add=u=>u===SOLVER_DEAD?came(index.add(u),false,true):came(index.add(u),u.pend>0,false);
   // The changes to the unwanted modifiers that come with results, each kept once. (0: none.)
   const changes=[null], byNumber=new Map(), byText=new Map(), change=c=>{ if(!c) return 0; const plain=c.i!=null && c.key!=null && !c.from && c.o==null && !c.z && !c.best && !c.turn, k=plain?c.i*2**23+c.key:JSON.stringify(c), had=plain?byNumber:byText; let n=had.get(k); if(n==null){ n=changes.length; changes.push(c); had.set(k,n); } return n; };
   const part=M.track?{of:new SolverList(Uint32Array,room),n:new SolverList(Uint16Array,room),to:new SolverList(Int32Array,room),p:new SolverList(Float64Array,room),c:new SolverList(Uint32Array,room)}:null;
   // The draws: what an orb adds to an item, worked out once per item, side and minimum level.
-  const spots=new Map(), spotKeys=[], per=3*M.levels.length, spotDraw=new SolverList(Int32Array,room), draw={of:new SolverList(Uint32Array,room),spot:new SolverList(Uint32Array,room),to:new SolverList(Int32Array,room),p:new SolverList(Float64Array,room),c:new SolverList(Uint32Array,room)};
-  const drawn=(u,side,L)=>{
-    const k=solverKey(u); let w=spots.get(k); if(w==null){ w=spotKeys.length; room.take(120); spots.set(k,w); spotKeys.push(k); for(let x=0;x<per;x++) spotDraw.push(-1); }
+  const spots=new SolverItems(M), per=3*M.levels.length, spotDraw=new SolverList(Int32Array,room), draw={of:new SolverList(Uint32Array,room),spot:new SolverList(Uint32Array,room),to:new SolverList(Int32Array,room),p:new SolverList(Float64Array,room),c:new SolverList(Uint32Array,room)}, added=new SolverSums();
+  const spot=w=>{ if(w*per===spotDraw.n){ room.take(120); for(let x=0;x<per;x++) spotDraw.push(-1); } return w; };
+  // (w: the spot; make: a function that gives the item, asked only where the draw is new.)
+  const drawn=(w,side,L,make)=>{
     const at=w*per+(side==="any"?0:side==="prefix"?1:2)*M.levels.length+M.levels.indexOf(L); if(spotDraw.of[at]!==-1) return spotDraw.of[at];
-    const raw=solverAdd(M,u,side==="any"?M.sides:[side],L,"rare"); if(!raw) return spotDraw.of[at]=-2;
-    const outs=solverMerge(raw), to=outs.map(([,v])=>add(v)), d=draw.of.push(draw.to.n); draw.spot.push(w); outs.forEach(([p,,,c],x)=>{ draw.to.push(to[x]); draw.p.push(p); if(M.track) draw.c.push(change(c)); }); return spotDraw.of[at]=d;
+    const raw=solverAdd(M,make(),side==="any"?M.sides:[side],L,"rare"); if(!raw) return spotDraw.of[at]=-2;
+    merged(raw,added); const d=draw.of.push(draw.to.n); draw.spot.push(w); const n=added.n, at_=draw.to.more(n); draw.p.more(n); if(M.track) draw.c.more(n); const T=draw.to.of, P=draw.p.of, Q=draw.c.of; for(let k=0;k<n;k++){ T[at_+k]=added.to[k]; P[at_+k]=added.p[k]; if(M.track) Q[at_+k]=change(with_[k]); } added.clear(); return spotDraw.of[at]=d;
   };
-  const eachOf=(d,f)=>{ for(let x=draw.of.of[d],end=d+1<draw.of.n?draw.of.of[d+1]:draw.to.n;x<end;x++) f(draw.to.of[x],draw.p.of[x],x); };
+  // Results of a rule function by item, as solverMerge puts them together, without the words: sums, and with_ the change that comes with each.
+  const with_=[], merged=(raw,sums)=>{ for(const [p,u,,c] of raw){ const had=sums.n, j=add(u), k=j<sums.where.length && sums.where[j]?sums.where[j]-1:-1; if(k<0){ sums.put(j,p); with_[had]=c||null; continue; } const e=with_[k]; if(c && e && c.i!=null && e.i===c.i) with_[k]=solverBoth(e,sums.p[k],c,p); sums.p[k]+=p; } };
   // The steps of one item, gathered until all are there: sums of chances by item, in the order in which they come up.
-  const own=[], sum=new Map(), put=(j,p)=>{ const had=sum.get(j); sum.set(j,had==null?p:had+p); };
-  // (parts: [item or draw, chance, change] each. A step that never changes anything leads to the item itself.)
-  const shut=(i,m,parts)=>{ const stay=sum.get(i)||0, stuck=stay>=1-1e-12, again=stuck||!stay?1:1/(1-stay), to=[], p=[]; if(stuck){ to.push(i); p.push(1); } else for(const [j,q] of sum) if(j!==i){ to.push(j); p.push(stay?q*again:q); } sum.clear(); own.push([m,to,p,again,parts]); };
-  const write=i=>{ flat.open(i,own.length); for(const [m,to,p,again,parts] of own){ const u=flat.add(m,to,p,0,to.length,again); if(part){ while(part.of.n<u){ part.of.push(0); part.n.push(0); } part.of.push(part.to.n); part.n.push(parts.length); for(const [t,q,c] of parts){ part.to.push(t); part.p.push(q); part.c.push(c); } } } own.length=0; };
-  const direct=(i,m,raw)=>{ const outs=solverMerge(raw), parts=[]; for(const [p,u,,c] of outs){ const j=add(u); put(j,p); if(part) parts.push([j,p,change(c)]); } shut(i,m,parts); };
-  const ofDraw=(i,m,d)=>{ eachOf(d,(j,p)=>put(j,p)); shut(i,m,[[-1-d,1,0]]); };
+  // (parts: an item or a draw, its chance and its change, one after another. A step that never changes anything leads to the item itself.)
+  const sum=new SolverSums(), own=[], ownTo=[], ownP=[], partTo=[], partP=[], partC=[]; let used=0, parted=0, partFrom=0; const piece=(t,p,c)=>{ if(part){ partTo[parted]=t; partP[parted]=p; partC[parted++]=c; } };
+  const shut=(i,m)=>{ const stay=sum.of(i), stuck=stay>=1-1e-12, again=stuck||!stay?1:1/(1-stay), from=used; if(stuck){ ownTo[used]=i; ownP[used++]=1; } else for(let k=0;k<sum.n;k++) if(sum.to[k]!==i){ ownTo[used]=sum.to[k]; ownP[used++]=stay?sum.p[k]*again:sum.p[k]; } sum.clear(); own.push(m,from,used-from,again,partFrom,parted-partFrom); partFrom=parted; };
+  const write=i=>{ flat.open(i,own.length/6); for(let e=0;e<own.length;e+=6){ const u=flat.add(own[e],ownTo,ownP,own[e+1],own[e+2],own[e+3]); if(part){ while(part.of.n<u){ part.of.push(0); part.n.push(0); } part.of.push(part.to.n); part.n.push(own[e+5]); const x=own[e+4], k=own[e+5], at=part.to.more(k); part.p.more(k); part.c.more(k); const T=part.to.of, P=part.p.of, Q=part.c.of; for(let y=0;y<k;y++){ T[at+y]=partTo[x+y]; P[at+y]=partP[x+y]; Q[at+y]=partC[x+y]; } } } own.length=0; used=parted=partFrom=0; };
+  const direct=(i,m,raw)=>{ merged(raw,sum); if(part) for(let k=0;k<sum.n;k++) piece(sum.to[k],sum.p[k],change(with_[k])); shut(i,m); };
+  const eachOf=(d,q)=>{ const T=draw.to.of, P=draw.p.of; for(let x=draw.of.of[d],end=d+1<draw.of.n?draw.of.of[d+1]:draw.to.n;x<end;x++) sum.put(T[x],q===1?P[x]:q*P[x]); };
+  const ofDraw=(i,m,d)=>{ eachOf(d,1); piece(-1-d,1,0); shut(i,m); };
   // Omen of Greater Exaltation. Its first modifier is drawn exactly like that of the same Exalted Orb without the
   // omen, so the step is made from that one (twin): same chances, each result with one more modifier owed. A position
   // that owes one modifier has a single step, and that is the draw of the item underneath, without a price.
   // Such positions are many (one per item, side and level) and cost next to nothing. The number of positions that is
   // reported, and held against the limit, is that of the items between steps: those that owe nothing.
-  const twin=new Map(), rollAt=menu.findIndex(a=>a.kind==="roll"), read=new Map(), stateOf=j=>{ let s=read.get(j); if(!s){ s=solverOfKey(M,keys[j]); if(read.size>=20000) read.clear(); read.set(j,s); } return s; };
+  const twin=new Map(), rollAt=menu.findIndex(a=>a.kind==="roll");
   menu.forEach((a,m)=>{ if(a.kind==="exalt" && !a.two){ const m2=menu.findIndex(b=>b.kind==="exalt" && b.two && b.orb===a.orb && b.side===a.side); if(m2>=0) twin.set(m,m2); } });
   const begin=solverPosition(M,craftStart(C)); let start=0;
   try{
     start=add(begin);
     for(;;){
       while(queue.length){
-        const [i,s]=queue.pop();
+        const i=queue.pop(), s=index.stateOf(i);
         if(s!==SOLVER_DEAD && solverDone(M,s)){ done.of[i]=1; continue; }
-        if(s!==SOLVER_DEAD && s.pend===1 && rollAt>=0){ owing.push([i,s]); continue; }
-        const limits=s===SOLVER_DEAD?null:craftLimits(solverCap(M,s),"rare"), plain=s!==SOLVER_DEAD && s.r==="rare" && !s.pend && !solverMarked(s) && !s.q;
+        if(s!==SOLVER_DEAD && s.pend===1 && rollAt>=0){ owing.push(i); continue; }
+        const limits=s===SOLVER_DEAD?null:craftLimits(solverCap(M,s),"rare"), plain=s!==SOLVER_DEAD && s.r==="rare" && !s.pend && !solverMarked(s) && !s.q, removals=new Map(), itself=()=>s; let w=-1;
         for(let m=0;m<menu.length;m++){
           const a=menu[m], m2=twin.get(m);
           if(a.kind==="exalt" && a.two) continue;                        // made from its twin, just below
           if(plain && a.kind==="exalt" && C.itemLvl>=a.minLvl){
-            const d=drawn(s,a.side,a.minLvl); if(d<0) continue; ofDraw(i,m,d);
+            if(w<0) w=spot(spots.add(s)); const d=drawn(w,a.side,a.minLvl,itself); if(d<0) continue; ofDraw(i,m,d);
             if(m2!=null && (a.side==="any"?["prefix","suffix"]:[a.side]).reduce((n,x)=>n+limits[x]-solverCount(M,s,x),0)>=2){
-              const parts=[]; eachOf(d,(j,p,x)=>{ let t=j; const u=stateOf(j); if(u!==SOLVER_DEAD){ const z=solverClone(u); z.pend=1; z.os=a.side; z.ol=a.minLvl; t=add(z); } put(t,p); if(part) parts.push([t,p,draw.c.of[x]]); }); shut(i,m2,parts); }
+              for(let x=draw.of.of[d],end=d+1<draw.of.n?draw.of.of[d+1]:draw.to.n;x<end;x++){ let t=draw.to.of[x]; const p=draw.p.of[x]; if(t!==index.dead){ index.load(t); index.owe(1,a.side,a.minLvl); t=came(index.addHeld(),true,false); } sum.put(t,p); piece(t,p,part?draw.c.of[x]:0); } shut(i,m2); }
           } else if(plain && a.kind==="chaos" && C.itemLvl>=a.minLvl){
-            const less=solverRemove(M,s,a.removal==="any"?M.sides:[a.removal]); if(!less) continue; const parts=[]; let whole=true;
-            for(const [p,u,,c] of less){ if(u===SOLVER_DEAD){ const j=add(u); put(j,p); parts.push([j,p,change(c)]); continue; } const d=drawn(u,"any",a.minLvl); if(d<0){ whole=false; break; } eachOf(d,(j,q)=>put(j,p*q)); parts.push([-1-d,p,change(c)]); }
-            if(whole) shut(i,m,parts); else sum.clear();
+            // (What a removal leaves is the same for every such orb: {the chance, the item, the change, its spot once something has been added to it}.)
+            let less=removals.get(a.removal); if(less===undefined){ less=solverRemove(M,s,a.removal==="any"?M.sides:[a.removal]); if(less) less=less.map(([p,u,,c])=>({p,u,c,w:-1,make:()=>u})); removals.set(a.removal,less); } if(!less) continue; let whole=true;
+            for(const e of less){ if(e.u===SOLVER_DEAD){ const j=add(e.u); sum.put(j,e.p); piece(j,e.p,change(e.c)); continue; } if(e.w<0) e.w=spot(spots.add(e.u)); const d=drawn(e.w,"any",a.minLvl,e.make); if(d<0){ whole=false; break; } eachOf(d,e.p); piece(-1-d,e.p,change(e.c)); }
+            if(whole) shut(i,m); else{ sum.clear(); parted=partFrom; }
           } else { const raw=solverOutcomes(M,s,a); if(raw) direct(i,m,raw); }
         }
         write(i); if(s===SOLVER_DEAD || !s.pend) seen+=s!==SOLVER_DEAD && solverMarked(s)?SOLVER_SIZE_MARKED:1;
@@ -1473,18 +1530,18 @@ function* solverListWork(C,opts){
         if((++visited&127)===0){ yield {what:"list",done:ordinary,of:opts.about}; if((visited&4095)===0 && solverHeapShort()){ room.short=true; throw SOLVER_FULL; } const at=clock(); if(at>=until){ limited="time"; break; } const part=maxMs>0?(at-began)/maxMs:0; if(size && part>=SOLVER_SIZE_AFTER[0] && part*size.work>seen*(part<SOLVER_SIZE_AFTER[1]?SOLVER_SIZE_OFF:SOLVER_SIZE_SURE)){ limited="size"; break; } }
       }
       if(limited || !owing.length) break;
-      for(const [i,s] of owing.splice(0)){ const u=solverClone(s); u.pend=0; u.os="any"; u.ol=0; const d=drawn(u,s.os,s.ol); if(d>=0) ofDraw(i,rollAt,d); write(i); if((++visited&1023)===0) yield {what:"list",done:ordinary,of:opts.about}; }
+      for(const i of owing.splice(0)){ index.load(i); index.owe(0); spots.held.set(index.held); const w=spot(spots.addHeld()), d=drawn(w,index.owesFrom(i),index.owesLevel(i),()=>spots.stateOf(w)); if(d>=0) ofDraw(i,rollAt,d); write(i); if((++visited&1023)===0) yield {what:"list",done:ordinary,of:opts.about}; }
     }
   }catch(e){ if(e!==SOLVER_FULL) throw e; limited="memory"; }
   const pace=(clock()-began)/Math.max(1,seen);                     // (how long it took for one item of the count, solverSize, in milliseconds)
   if(limited && (opts.smaller || limited==="memory")) return {C,M,menu,limited,positions:ordinary,leftOut:leftOutNames(),marksPerItem,abyss,pace};      // (nobody wants the rest of it, and where the room has ended the last steps are not whole)
-  flat.place(keys.length); flat.close(); const over=done.of.slice(0,keys.length), pass=through.of.slice(0,keys.length), {safe,first}=yield* solverSafeWork(flat,over,null,null,false);
+  flat.place(index.n); flat.close(); const over=done.of.slice(0,index.n), pass=through.of.slice(0,index.n), {safe,first}=yield* solverSafeWork(flat,over,null,null,false);
   // first[i]: for every position with a certain finish, a step that stays among such positions and can get closer
   // to a finished item. Following these steps is a plan that finishes for certain; the solver starts from it.
   // (through: positions that only pass on. They owe a modifier, so their one step is forced and free.)
   if(part) part.of.push(part.to.n); draw.of.push(draw.to.n);
-  return new SolverGraph({C,M,menu,keys,index,flat,done:over,safe,first,start,limited,through:pass,positions:ordinary,leftOut:leftOutNames(),whittles,marksPerItem,abyss,fluxed,pace,room,gone:null,
-    parts:part?{of:part.of.of,n:part.n.of,to:part.to.of,p:part.p.of,c:part.c.of,changes,spots,spotKeys,per,spotDraw:spotDraw.of,drawOf:draw.of.of,drawSpot:draw.spot.of,drawTo:draw.to.of,drawP:draw.p.of,drawC:draw.c.of}:null,made:{read:new Map()}});
+  return new SolverGraph({C,M,menu,keys:index.keys,index,flat,done:over,safe,first,start,limited,through:pass,positions:ordinary,leftOut:leftOutNames(),whittles,marksPerItem,abyss,fluxed,pace,room,gone:null,
+    parts:part?{of:part.of.of,n:part.n.of,to:part.to.of,p:part.p.of,c:part.c.of,changes,spots,per,spotDraw:spotDraw.of,drawOf:draw.of.of,drawSpot:draw.spot.of,drawTo:draw.to.of,drawP:draw.p.of,drawC:draw.c.of}:null,made:{read:new Map()}});
 }
 // From which places can the craft be finished for certain? Shrink the set until every place in it has a
 // step that stays inside it and can make progress. (A graph computation; no numbers.) given: only these count; gone: entries of the menu that are not used; down: the places from the last to
@@ -1533,9 +1590,9 @@ function solverStepsOf(Q,R){
   const entry=new Map(Q.menu.map((a,m)=>[JSON.stringify(a),m])), menu=R.menu.map(a=>{ const m=entry.get(JSON.stringify(a)); return m==null?-1:m; });
   const found=(i,j)=>{ const u=j==null?SOLVER_NONE:R.taken[j], m=u===SOLVER_NONE?-1:menu[R.flat.entry(u)]; if(m>=0) for(let x=flat.from[i],end=x+flat.count[i];x<end;x++) if(flat.entry(x)===m) return x; return SOLVER_NONE; };
   return i=>{
-    const s=solverOfKey(M,Q.keys[i]); if(s===SOLVER_DEAD) return found(i,R.index.get(SOLVER_DEAD));
+    const s=Q.index.stateOf(i); if(s===SOLVER_DEAD) return found(i,R.index.of(s));
     const b=new Array(M0.btypes.length).fill(0); for(let k=0;k<kinds.length;k++) if(s.b[k]){ if(kinds[k]<0) return SOLVER_NONE; b[kinds[k]]+=s.b[k]; }
-    s.b=b; s.c=s.c.map((x,k)=>s.t[k] && M0.T[k].either?1:x); s.k=undefined; return found(i,R.index.get(solverKey(s))); };
+    s.b=b; s.c=s.c.map((x,k)=>s.t[k] && M0.T[k].either?1:x); return found(i,R.index.of(s)); };
 }
 // About how much there is to do in a search: in how many ways a Rare item can be filled with what the search tells apart, with every side
 // within its slots and the item within its limits of crafted, desecrated and fractured modifiers and of Forgemarks. It is counted, not
@@ -1618,17 +1675,17 @@ class SolverLevelGraph{
 }
 function solverLevelGraph(G,opts){ return solverRun(solverLevelWork(G,opts)); }
 function* solverLevelWork(G,opts){
-  opts=opts||{}; const M=solverLines(G.M,opts.lines,opts.rolls), {notes}=M, {menu:plain,whittles,parts,keys}=G, menu=plain.concat(whittles), B=keys.length, room=opts.room||G.room||new SolverRoom(); if(!room.holds(SOLVER_BEGIN)) return new SolverLevelGraph({C:G.C,M,G,menu,limited:"memory",positions:0,came:0,room,made:{}});
+  opts=opts||{}; const M=solverLines(G.M,opts.lines,opts.rolls), {notes}=M, {menu:plain,whittles,parts,index}=G, menu=plain.concat(whittles), B=index.n, room=opts.room||G.room||new SolverRoom(); if(!room.holds(SOLVER_BEGIN)) return new SolverLevelGraph({C:G.C,M,G,menu,limited:"memory",positions:0,came:0,room,made:{}});
   let rollAt=menu.findIndex(a=>a.kind==="roll"); if(rollAt<0) rollAt=menu.push({kind:"roll",ledger:{}})-1;
   const clock=opts.now||Date.now, began=clock(), until=opts.maxMs>0?began+opts.maxMs:Infinity, maxStates=opts.maxStates||Infinity; let ordinary=0, limited=false;
   const base=new SolverList(Int32Array,room), note=new SolverList(Int32Array,room), had=new Uint8Array(B); let flat=new SolverFlat(room), at=new SolverPairs(room);
   // What is known of every item of G: the list of its unwanted modifiers, the cut of the levels, and whether the omen can be used there at all: on
   // a Rare item with nothing on it whose level is not known.
-  const none=notes.listOf([]), lists=new Array(B), cuts=new Array(B), open=new Uint8Array(B), stateOf=b=>solverOfKey(M,keys[b]); let dead=-1;
+  const none=notes.listOf([]), lists=new Array(B), cuts=new Array(B), open=new Uint8Array(B), stateOf=b=>index.stateOf(b); let dead=-1;
   for(let b=0;b<B;b++){ const s=stateOf(b); if((b&16383)===16383) yield {what:"levels",done:0,of:opts.about}; if(s===SOLVER_DEAD){ lists[b]=none; cuts[b]=null; dead=b; continue; } lists[b]=G.done[b] || G.seen && !G.seen[b]?none:notes.listOf(solverKinds(M,s)); cuts[b]=solverCut(M,s);
     open[b]=s.r==="rare" && !s.pend && !s.u && !s.am && !solverMarked(s) && !G.done[b] && lists[b].n>0 && cuts[b].limit>0 && !(s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix) && !M.btypes.some((t,k)=>s.b[k] && (t.flag==="c" || t.flag==="d" || t.flag==="x"))?1:0; }
   // The same of the spots that something is added to (an item between the removal and the add of one step).
-  const spotList=new Array(parts.spotKeys.length).fill(null), spotCut=new Array(parts.spotKeys.length).fill(null), spotOf=w=>{ if(!spotList[w]){ const u=solverOfKey(M,parts.spotKeys[w]); spotList[w]=notes.listOf(solverKinds(M,u)); spotCut[w]=solverCut(M,u); } return w; };
+  const spotList=new Array(parts.spots.n).fill(null), spotCut=new Array(parts.spots.n).fill(null), spotOf=w=>{ if(!spotList[w]){ const u=parts.spots.stateOf(w); spotList[w]=notes.listOf(solverKinds(M,u)); spotCut[w]=solverCut(M,u); } return w; };
   // The draw that an item which owes a modifier passes on to. (-1: an item that owes none, or several.)
   const passes=b=>{ if(!G.through[b] || G.flat.count[b]!==1) return -1; const u=G.flat.from[b]; return parts.n[u]===1 && parts.to[parts.of[u]]<0?-1-parts.to[parts.of[u]]:-1; };
   // The place of a note of item b of G, a new one when it has not come up yet. (No unwanted modifier, or an item that is finished or
@@ -1667,7 +1724,7 @@ function* solverLevelWork(G,opts){
       else for(const [n2,q] of G.done[t] || t===dead?SOLVER_NO_NOTE:after(list,L,n,c,lists[t],cuts[t])) put(item(t,n2),p*q); }
   };
   // The omen with the orb of a (of the menu's end): what goes is the lowest modifier. less: for every item where it can be used, which spot the removal of each kind leads to.
-  const less=new Map(), lessOf=b=>{ let of=less.get(b); if(!of){ of=new Map(); for(const [,u,why,c] of solverRemove(M,stateOf(b),M.sides)||[]) if(u!==SOLVER_DEAD && c && c.o!=null){ const w=parts.spots.get(solverKey(u)); of.set(c.o,[w==null?-1:w,why]); } if(less.size>=20000) less.clear(); less.set(b,of); } return of; };
+  const less=new Map(), lessOf=b=>{ let of=less.get(b); if(!of){ of=new Map(); for(const [,u,why,c] of solverRemove(M,stateOf(b),M.sides)||[]) if(u!==SOLVER_DEAD && c && c.o!=null){ const w=parts.spots.of(u); of.set(c.o,[w==null?-1:w,why]); } if(less.size>=20000) less.clear(); less.set(b,of); } return of; };
   const anyDraw=(w,L)=>w<0?-1:parts.spotDraw[w*parts.per+M.levels.indexOf(L)];
   const omen=(b,n,a,put)=>{
     const out=notes.lowest(lists[b],n,cuts[b]); if(!out) return false; const of=lessOf(b);
@@ -1717,7 +1774,7 @@ function* solverLevelWork(G,opts){
   const come=(list,n,c,L,place,of)=>(c.from?c.from.map(x=>x[0]):[c.key]).flatMap(key=>notes.coming(list,n,c.i,key,L,place,of.others,of.held)), bare={others:0,held:[]}, others=u=>({others:solverOthers(u),held:solverHeld(M,u).flatMap(x=>M.crafts[x].clusters)});
   const stepOf=(b,m)=>{ for(let u=G0.from[b],end=u+G0.count[b];u<end;u++) if(G0.entry(u)===m) return u; return -1; };
   const hidden=(i,m)=>{
-    if(places[i]<0){ const d=-1-places[i], n=marks[i], w=spotOf(parts.drawSpot[d]), list=spotList[w], L=spotCut[w], of=others(solverOfKey(M,parts.spotKeys[w])), [a,z]=range(d), out=[]; for(let x=a;x<z;x++){ const c=parts.changes[parts.drawC[x]], b=parts.drawTo[x], place=k=>find(b,k); if(c) out.push(...come(list,n,c,L,place,of)); else out.push([[G.done[b]?[place(0)]:notes.move(list,n,L,cuts[b]).map(([k])=>place(k))]]); } return out; }
+    if(places[i]<0){ const d=-1-places[i], n=marks[i], w=spotOf(parts.drawSpot[d]), list=spotList[w], L=spotCut[w], of=others(parts.spots.stateOf(w)), [a,z]=range(d), out=[]; for(let x=a;x<z;x++){ const c=parts.changes[parts.drawC[x]], b=parts.drawTo[x], place=k=>find(b,k); if(c) out.push(...come(list,n,c,L,place,of)); else out.push([[G.done[b]?[place(0)]:notes.move(list,n,L,cuts[b]).map(([k])=>place(k))]]); } return out; }
     const b=places[i], n=marks[i], list=lists[b], L=cuts[b], out=[]; if(m===again && other(b,n)) return [[[[start]]]];
     if(solverWhittles(menu[m])) return [[[notes.lowest(list,n,L).map(([,g,rest])=>{ const w=spotOf(lessOf(b).get(g)[0]); return drawn(anyDraw(w,menu[m].minLvl),spotList[w],spotCut[w],rest); })]]];
     const u=stepOf(b,m), a=parts.of[u], z=a+parts.n[u]; if(menu[m].kind!=="chaos" && z-a===1 && parts.to[a]<0) return [[[[drawn(-1-parts.to[a],list,L,n)]]]];
@@ -1739,12 +1796,12 @@ function* solverLevelWork(G,opts){
     if(places[i]<0) return Array.from(order,()=>""); if(m===again && other(places[i],marks[i])) return ["the starting item again"];
     const by=new Map(), say=(j,text)=>{ const t=by.get(j); if(!t) by.set(j,text); else if(t.indexOf(text)<0 && t.length<160) by.set(j,t+" / "+text); }, b=places[i], n=marks[i], list=lists[b], L=cuts[b], s=stateOf(b);
     // (What a draw adds, in the solver's words: by the item that each of its results is without levels.)
-    const adds=(w,side,level,l,Lu,n1,front)=>{ const u=solverOfKey(M,parts.spotKeys[w]), d=parts.spotDraw[w*parts.per+(side==="any"?0:side==="prefix"?1:2)*M.levels.length+M.levels.indexOf(level)], why=new Map(solverMerge(solverAdd(M,u,side==="any"?M.sides:[side],level,"rare")).map(([,v,t])=>[G.index.get(solverKey(v)),t])), [a,z]=range(d);
+    const adds=(w,side,level,l,Lu,n1,front)=>{ const u=parts.spots.stateOf(w), d=parts.spotDraw[w*parts.per+(side==="any"?0:side==="prefix"?1:2)*M.levels.length+M.levels.indexOf(level)], why=new Map(solverMerge(solverAdd(M,u,side==="any"?M.sides:[side],level,"rare")).map(([,v,t])=>[G.index.of(v),t])), [a,z]=range(d);
       for(let x=a;x<z;x++){ const c=parts.changes[parts.drawC[x]], t=parts.drawTo[x], text=(front?front+", then ":"")+why.get(t); for(const [n2] of c?comes(l,n1,c,Lu):G.done[t]?SOLVER_NO_NOTE:notes.move(l,n1,Lu,cuts[t])) say(find(t,n2),text); } };
     if(solverWhittles(menu[m])) for(const [,g,rest] of notes.lowest(list,n,L)){ const [w,why]=lessOf(b).get(g); spotOf(w); adds(w,"any",menu[m].minLvl,spotList[w],spotCut[w],rest,why+", the lowest in level"); }
     else { const u=stepOf(b,m), a=parts.of[u], z=a+parts.n[u], e=menu[m];
       if(e.kind!=="chaos" && z-a===1 && parts.to[a]<0) adds(parts.drawSpot[-1-parts.to[a]],e.kind==="roll"?s.os:e.side,e.kind==="roll"?s.ol:e.minLvl,list,L,n,"");
-      else if(e.kind==="chaos") for(const [,v,why,c] of solverRemove(M,s,e.removal==="any"?M.sides:[e.removal])){ if(v===SOLVER_DEAD){ say(find(dead,0),why); continue; } const w=spotOf(parts.spots.get(solverKey(v))); for(const [n2] of after(list,L,n,c,spotList[w],spotCut[w])) adds(w,"any",e.minLvl,spotList[w],spotCut[w],n2,why); }
+      else if(e.kind==="chaos") for(const [,v,why,c] of solverRemove(M,s,e.removal==="any"?M.sides:[e.removal])){ if(v===SOLVER_DEAD){ say(find(dead,0),why); continue; } const w=spotOf(parts.spots.of(v)); for(const [n2] of after(list,L,n,c,spotList[w],spotCut[w])) adds(w,"any",e.minLvl,spotList[w],spotCut[w],n2,why); }
       else { const told=G.step(b,u), why=new Map(Array.from(told.to,(j,k)=>[j,told.why[k]])); for(let x=a;x<z;x++){ const t=parts.to[x], c=parts.changes[parts.c[x]]; for(const [n2] of G.done[t] || t===dead?SOLVER_NO_NOTE:after(list,L,n,c,lists[t],cuts[t])) say(find(t,n2),why.get(t)); } } }
     return Array.from(order,j=>by.get(j)||"nothing changes");
   };
@@ -2272,29 +2329,29 @@ function* solverBoundWork(G,R,opts){
   if(!R.converged) return null; const marks=opts&&opts.marks?solverMarkEntries(G.menu):[], reforge=marks.length?G.menu.findIndex(a=>a.kind==="reforge"):-1, fluxAt=opts&&opts.flux && G.M.flux?solverFluxEntries(G.menu):[];
   // (bone: with what a bone could do besides, solverRevealReadings and solverBareBone. The bare bones are steps behind the omen's.)
   const boned=!(opts&&opts.bone===false) && !!G.M.des, bare=boned?solverBareBones(G.menu):[], reveals=boned?[false,true].map(e=>[G.menu.findIndex(a=>a.kind==="reveal" && !!a.echoes===e),e]).filter(x=>x[0]>=0):[];
-  const M=G.M, C=G.C, {parts,flat}=G, B=G.keys.length, priceOf=opts&&opts.priceOf||C.p, price=solverApart(()=>G.whittles.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0))); let better=false, lost=false;
+  const M=G.M, C=G.C, {parts,flat}=G, B=G.index.n, priceOf=opts&&opts.priceOf||C.p, price=solverApart(()=>G.whittles.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0))); let better=false, lost=false;
   // (The omen's steps come behind those of the graph, in the same arrays, and are taken away again: more, their places.)
   const {steps,results,held}=flat, blocks=flat.blocks.length, lists=flat.to.length, from=new Uint32Array(B), count=new Uint16Array(B), own=[], mark=flat.room.used;
   const barePrice=solverApart(()=>bare.map(a=>Object.entries(a.ledger).reduce((n,[k,q])=>n+q*priceOf(k),0)));
   const undo=()=>{ flat.steps=steps; flat.results=results; flat.held=held; flat.blocks.length=blocks; flat.to.length=lists; flat.close(); flat.room.back(mark); };
   try{
     for(let i=0;i<B;i++){
-      if((i&16383)===16383) yield {what:"solve"}; if(G.done[i] || G.through[i] || G.seen && !G.seen[i]) continue; if(!G.safe[i]) lost=true; const s=solverOfKey(M,G.keys[i]);
+      if((i&16383)===16383) yield {what:"solve"}; if(G.done[i] || G.through[i] || G.seen && !G.seen[i]) continue; if(!G.safe[i]) lost=true; const s=G.index.stateOf(i);
       if(s===SOLVER_DEAD) continue;
       // (marks: with what Forgemarks could do besides, see above. flux: with what Fluxes could, solverFluxReadings.)
       const add=(m,to,p,c=solverMenuPrice(G,m,priceOf))=>{ let sum=c; to.forEach((j,k)=>{ sum+=p[k]*R.V[j]; }); if(sum<R.V[i]*(1-1e-9)) better=true; own.push([m,to,p,1]); };
-      for(const [m,a] of fluxAt) for(const outs of solverFluxReadings(M,s,a.to)){ const to=new Map(); for(const [p,v] of outs){ const j=G.index.get(solverKey(v)); if(j==null) return null; to.set(j,(to.get(j)||0)+p); } if(!to.has(i)) add(m,[...to.keys()],[...to.values()]); }
-      if(boned){ const mixed=(m,outs,c)=>{ const to=new Map(); for(const [p,v] of outs){ const j=G.index.get(solverKey(v)); if(j==null) return false; to.set(j,(to.get(j)||0)+p); } if(!to.has(i)) add(m,[...to.keys()],[...to.values()],c); return true; };
+      for(const [m,a] of fluxAt) for(const outs of solverFluxReadings(M,s,a.to)){ const to=new Map(); for(const [p,v] of outs){ const j=G.index.of(v); if(j==null) return null; to.set(j,(to.get(j)||0)+p); } if(!to.has(i)) add(m,[...to.keys()],[...to.values()]); }
+      if(boned){ const mixed=(m,outs,c)=>{ const to=new Map(); for(const [p,v] of outs){ const j=G.index.of(v); if(j==null) return false; to.set(j,(to.get(j)||0)+p); } if(!to.has(i)) add(m,[...to.keys()],[...to.values()],c); return true; };
         for(const [m,e] of reveals) for(const outs of solverRevealReadings(M,s,e)) if(!mixed(m,outs)) return null;
         for(let e=0;e<bare.length;e++) for(const o of solverBareBone(M,s,bare[e])) if(!mixed(G.menu.length+G.whittles.length+e,[o],barePrice[e])) return null; }
       if(marks.length){
-        for(const [,side,u] of solverMarkable(M,s)) for(const [g,m] of marks){ const v=solverClone(u); v.mk[side][g]++; const j=G.index.get(solverKey(v)); if(j==null) return null; add(m,[j],[1]); }
-        for(const mix of solverReforges(M,s)){ const to=new Map(); for(const [p,v] of mix){ const j=G.index.get(solverKey(v)); if(j==null) return null; to.set(j,(to.get(j)||0)+p); } add(reforge,[...to.keys()],[...to.values()]); }
+        for(const [,side,u] of solverMarkable(M,s)) for(const [g,m] of marks){ const v=solverClone(u); v.mk[side][g]++; const j=G.index.of(v); if(j==null) return null; add(m,[j],[1]); }
+        for(const mix of solverReforges(M,s)){ const to=new Map(); for(const [p,v] of mix){ const j=G.index.of(v); if(j==null) return null; to.set(j,(to.get(j)||0)+p); } add(reforge,[...to.keys()],[...to.values()]); }
       }
       const less=s.r!=="rare" || s.u || solverMarked(s) || s.q?null:solverRemove(M,s,M.sides); if(less) G.whittles.forEach((a,q)=>{
         if(!(price[q]<R.V[i]) || C.itemLvl<a.minLvl) return;
         for(const [,u] of less){
-          if(u===SOLVER_DEAD) continue; const w=parts.spots.get(solverKey(u)), d=w==null?-1:parts.spotDraw[w*parts.per+M.levels.indexOf(a.minLvl)]; if(d<0) continue;
+          if(u===SOLVER_DEAD) continue; const w=parts.spots.of(u), d=w==null?-1:parts.spotDraw[w*parts.per+M.levels.indexOf(a.minLvl)]; if(d<0) continue;
           let sum=price[q]; const to=[], p=[]; for(let x=parts.drawOf[d];x<parts.drawOf[d+1];x++){ to.push(parts.drawTo[x]); p.push(parts.drawP[x]); sum+=parts.drawP[x]*R.V[parts.drawTo[x]]; } if(sum<R.V[i]*(1-1e-9)) better=true;
           const at=to.indexOf(i), stay=at<0?0:p[at]; if(stay>=1-1e-12) continue; if(at>=0){ to.splice(at,1); p.splice(at,1); } const again=1/(1-stay); own.push([G.menu.length+q,to,stay?p.map(x=>x*again):p,stay?again:1]);
         }
@@ -2330,16 +2387,16 @@ function solverLimitLevels(M,i,crafted){
 // (SOLVER_NO_LIMIT: something is missing or has no room in the lists, so that a choice would not have all that can happen. Then there is no limit.)
 const SOLVER_NO_LIMIT=Symbol("no limit"), SOLVER_LIMIT_ITEMS=5000;
 function* solverLimitGraphWork(G,opts){
-  opts=opts||{}; const M=solverLines(G.M,opts.lines,null,true), {notes}=(M.even=true,M), {menu:plain,whittles,parts,keys}=G, menu=plain.concat(whittles,[{kind:"roll",ledger:{}}]), marks=opts.marks?solverMarkEntries(plain):[], reforge=plain.findIndex(a=>a.kind==="reforge"), freeAt=menu.length-1, fluxAt=solverFluxEntries(plain), boned=opts.bone!==false && !!G.M.des, bareAt=menu.length, bare=boned?solverBareBones(plain):[], reveals=boned?[false,true].map(e=>[plain.findIndex(a=>a.kind==="reveal" && !!a.echoes===e),e]).filter(x=>x[0]>=0):[], B=keys.length, D=parts.drawSpot.length, room=opts.room||G.room||new SolverRoom(), maxStates=opts.maxStates||Infinity;
+  opts=opts||{}; const M=solverLines(G.M,opts.lines,null,true), {notes}=(M.even=true,M), {menu:plain,whittles,parts,index}=G, menu=plain.concat(whittles,[{kind:"roll",ledger:{}}]), marks=opts.marks?solverMarkEntries(plain):[], reforge=plain.findIndex(a=>a.kind==="reforge"), freeAt=menu.length-1, fluxAt=solverFluxEntries(plain), boned=opts.bone!==false && !!G.M.des, bareAt=menu.length, bare=boned?solverBareBones(plain):[], reveals=boned?[false,true].map(e=>[plain.findIndex(a=>a.kind==="reveal" && !!a.echoes===e),e]).filter(x=>x[0]>=0):[], B=index.n, D=parts.drawSpot.length, room=opts.room||G.room||new SolverRoom(), maxStates=opts.maxStates||Infinity;
   const none=why=>({limited:why}); if(!room.holds(SOLVER_BEGIN)) return none("memory"); menu.push(...bare);
   const mark=room.used, back=why=>{ room.back(mark); return none(why); };
   try{
     const base=new SolverList(Int32Array,room), note=new SolverList(Int32Array,room), at=new SolverPairs(room), flat=new SolverFlat(room), empty=notes.listOf([]), levels=new Map(), levelsOf=(i,c)=>{ const k=2*i+(c?1:0); if(!levels.has(k)) levels.set(k,solverLimitLevels(M,i,c)); return levels.get(k); };
     // The cut of an item: at the line of every wanted modifier on it that can be removed, and just above the highest level that it can have.
     const cutOf=s=>{ const ends=[]; for(let i=0;i<M.n;i++) if(s.t[i] && !s.f[i]) for(const e of [s.c[i]?M.T[i].madeLine:M.T[i].line,M.T[i].above]) if(e && !ends.includes(e)) ends.push(e); const q=notes.cutOf(ends.sort((a,b)=>a-b)); if(q.id>=256) throw SOLVER_NO_LIMIT; return q; };      // (add, in solverNotes, has room for so many)
-    const lists=new Array(B), cuts=new Array(B), stateOf=b=>solverOfKey(M,keys[b]); let dead=-1;
+    const lists=new Array(B), cuts=new Array(B), stateOf=b=>index.stateOf(b); let dead=-1;
     for(let b=0;b<B;b++){ if((b&16383)===16383) yield {what:"limit"}; const s=stateOf(b); if(s===SOLVER_DEAD){ lists[b]=empty; cuts[b]=null; dead=b; continue; } lists[b]=G.done[b]?empty:notes.listOf(solverKinds(M,s)); cuts[b]=cutOf(s); }
-    const spotList=new Array(parts.spotKeys.length).fill(null), spotCut=new Array(parts.spotKeys.length).fill(null), spotOf=w=>{ if(!spotList[w]){ const u=solverOfKey(M,parts.spotKeys[w]); spotList[w]=notes.listOf(solverKinds(M,u)); spotCut[w]=cutOf(u); } return w; };
+    const spotList=new Array(parts.spots.n).fill(null), spotCut=new Array(parts.spots.n).fill(null), spotOf=w=>{ if(!spotList[w]){ const u=parts.spots.stateOf(w); spotList[w]=notes.listOf(solverKinds(M,u)); spotCut[w]=cutOf(u); } return w; };
     const passes=b=>{ if(!G.through[b] || G.flat.count[b]!==1) return -1; const u=G.flat.from[b]; return parts.n[u]===1 && parts.to[parts.of[u]]<0?-1-parts.to[parts.of[u]]:-1; };
     const item=(b,n)=>{ if(!lists[b].n) n=0; let i=at.get(b,n); if(i<0){ const d=passes(b); if(d>=0) i=drawn(d,lists[b],cuts[b],n); else { i=base.push(b); note.push(n); } at.set(b,n,i); } return i; };
     // A mix is [[place, chance], ...]. blend: several of them, each with a chance, as one. choice: the place where the player takes any one of these mixes (a mix that is one
@@ -2380,13 +2437,13 @@ function* solverLimitGraphWork(G,opts){
     // What holds for every note of an item of G, worked out once (as long as it is among the last few thousand asked for): the item, for the omen what is left after each removal (as its spot, -1: lost for good, -2: none that
     // is known; and the kind that goes), and the steps that G does not have: entry of the menu, and the results of it: chance, item of G (-1: none), change.
     // (What Forgemarks could do besides: solverMarkable, solverReforges. What a bone could do besides: solverRevealReadings, solverBareBone.)
-    const items=new Map(), itemOf=b=>{ let e=items.get(b); if(e) return e; const s=solverOfKey(M,keys[b]), rare=s!==SOLVER_DEAD && s.r==="rare", less=whittles.length && rare?solverRemove(M,s,M.sides):null, more=[];
-      const at_=v=>{ const j=G.index.get(solverKey(v)); return j==null?-1:j; }, put=(m,outs)=>more.push([m,outs.map(([p,v,,c])=>[p,at_(v),c])]);
+    const items=new Map(), itemOf=b=>{ let e=items.get(b); if(e) return e; const s=stateOf(b), rare=s!==SOLVER_DEAD && s.r==="rare", less=whittles.length && rare?solverRemove(M,s,M.sides):null, more=[];
+      const at_=v=>{ const j=index.of(v); return j==null?-1:j; }, put=(m,outs)=>more.push([m,outs.map(([p,v,,c])=>[p,at_(v),c])]);
       if(!G.done[b]){
         if(opts.flux && M.flux) for(const [m,a] of fluxAt) for(const outs of solverFluxReadings(M,s,a.to)) more.push([m,outs.map(([p,v,,c])=>[p,v===SOLVER_DEAD?-1:at_(v),c])]);
         if(boned){ for(const [m,e] of reveals) for(const outs of solverRevealReadings(M,s,e)) put(m,outs); bare.forEach((a,e)=>{ for(const o of solverBareBone(M,s,a)) put(bareAt+e,[o]); }); }
         if(marks.length){ for(const [,side,u] of solverMarkable(M,s)) for(const [g,m] of marks){ const v=solverClone(u); v.mk[side][g]++; put(m,[[1,v]]); } for(const mix of solverReforges(M,s)) put(reforge,mix); } }
-      e={s,less:less && less.map(([,u,,c])=>{ const w=u===SOLVER_DEAD?-1:parts.spots.get(solverKey(u)); return [w==null?-2:w,c?c.o:null]; }),more}; if(items.size>=SOLVER_LIMIT_ITEMS) items.clear(); items.set(b,e); return e; };
+      e={s,less:less && less.map(([,u,,c])=>{ const w=u===SOLVER_DEAD?-1:parts.spots.of(u); return [w==null?-2:w,c?c.o:null]; }),more}; if(items.size>=SOLVER_LIMIT_ITEMS) items.clear(); items.set(b,e); return e; };
     // Every modifier that, by all that is known, can be the lowest of those that can be removed. Of each: what is left (w), how many of them there are that are alike (k: only where they
     // have the lowest level for certain, all of them) and the notes that can be left. sure: just these have the lowest level, all the same, and any one of them goes, each as likely.
     const lowest=(b,n)=>{
@@ -2416,7 +2473,7 @@ function* solverLimitGraphWork(G,opts){
       if(own.length>=2**SOLVER_STEPS || own.some(e=>e[1].length>=2**16)) throw SOLVER_NO_LIMIT; flat.open(i,own.length); for(const [m,to,p,f] of own) flat.add(m,to,p,0,to.length,f); if(base.n>maxStates) return back("positions"); if((i&255)===255) yield {what:"limit",done:i,of:base.n};
     }
     const N=base.n; flat.place(N); flat.close(); room.give(12*at.a.length); const places=base.of.slice(0,N), through=Uint8Array.from(places,(b,i)=>flat.count[i]===1 && (b<0 || G.through[b])?1:0), done=Uint8Array.from(places,b=>b>=0 && G.done[b]?1:0); if(notes.lists.some(l=>l.notes.length>=2**20)) return back("step"); notes.forget();
-    const H=Object.assign(Object.create(SolverGraph.prototype),{C:G.C,M:Object.assign({},M,{des:null}),G,menu,base:places,note:note.of.slice(0,N),flat,done,through,start,room,mark,gone:null,made:{read:new Map()}}); return Object.assign(H,yield* solverSafeWork(flat,done,null,null,true),opts.keep?{placeOf:st=>{ const b=G.index.get(solverKey(solverPosition(G.M,st))); if(b==null) return -1; const n=lists[b].n?noteOf(st):0; const d=passes(b), x=d<0?b:-1-d; for(let i=0;i<N;i++) if(places[i]===x && note.of[i]===n) return i; return -1; }}:{});
+    const H=Object.assign(Object.create(SolverGraph.prototype),{C:G.C,M:Object.assign({},M,{des:null}),G,menu,base:places,note:note.of.slice(0,N),flat,done,through,start,room,mark,gone:null,made:{read:new Map()}}); return Object.assign(H,yield* solverSafeWork(flat,done,null,null,true),opts.keep?{placeOf:st=>{ const b=index.of(solverPosition(G.M,st)); if(b==null) return -1; const n=lists[b].n?noteOf(st):0; const d=passes(b), x=d<0?b:-1-d; for(let i=0;i<N;i++) if(places[i]===x && note.of[i]===n) return i; return -1; }}:{});
   }catch(e){ if(e===SOLVER_NO_LIMIT) return back("step"); if(e!==SOLVER_FULL) throw e; return back("memory"); }
 }
 
@@ -2529,7 +2586,7 @@ function solverRolls(R){
 // {items, work}: in work one with a Forgemark on it counts for a fifth, as in solverSize.
 // groups: the items of G by what their notes depend on, [an item, its unwanted modifiers, how many like it, their work].
 function solverLevelGroups(G){
-  const by=new Map(); G.keys.forEach((k,b)=>{ if(k===SOLVER_DEAD || G.through[b] || !G.safe[b]) return; const s=solverOfKey(G.M,k), work=solverMarked(s)?SOLVER_SIZE_MARKED:1, kinds=G.done[b]?[]:solverKinds(G.M,s), key=kinds.length?kinds.join()+"/"+s.t.map((x,i)=>x && !s.f[i]?1+s.c[i]:0).join(""):"", g=by.get(key); if(g){ g[2]++; g[3]+=work; } else by.set(key,[s,kinds,1,work]); }); return [...by.values()];
+  const by=new Map(); G.done.forEach((_,b)=>{ if(b===G.index.dead || G.through[b] || !G.safe[b]) return; const s=G.index.stateOf(b), work=solverMarked(s)?SOLVER_SIZE_MARKED:1, kinds=G.done[b]?[]:solverKinds(G.M,s), key=kinds.length?kinds.join()+"/"+s.t.map((x,i)=>x && !s.f[i]?1+s.c[i]:0).join(""):"", g=by.get(key); if(g){ g[2]++; g[3]+=work; } else by.set(key,[s,kinds,1,work]); }); return [...by.values()];
 }
 function solverLevelSize(groups,L){
   const top=L.lv.top, choose=(n,k)=>{ let r=1; for(let i=1;i<=k;i++) r=r*(n-k+i)/i; return r; }; let items=0, work=0;
