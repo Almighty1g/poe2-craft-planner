@@ -708,6 +708,8 @@ $("#pasteimport").addEventListener("click",()=>{
   if(switched){ importMeta.note=`Your item is already made, so this is now <b>Finish My Item</b>: the mods on it are set to “keep”. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead</button>`; renderImportReview(); }
   msg.textContent=`Read ${n} mod${n===1?"":"s"}${mode==="finish"?", set to “keep”":""}${unknown?`, and ${unknown} that the planner doesn't know stay${unknown>1?"":"s"} on the item`:""}. ${unresolved?"Say which mod the lines below are, and choose the tiers, before Generate.":mode==="finish"?"They are first in the list. Set the ones you don't want to “remove”, and pick what to add.":"Look over the picks."}`
     // (A text without the game's lines in braces, as a trade site or an old copy has it: every line was read as a mod of its own, so a mod with two lines came out as two mods, and nothing said so.)
+    // (A jewel that is already made: the planner makes jewels from a new base only, so its mods are a wish list. Said, or the plan looks like one for the pasted jewel.)
+    +(BASES[baseSel.value].jewel && ["magic","rare"].includes(made.rarity) && made.mods.length?" A jewel is planned from a new base: the mods of yours are picked as a wish list, and the plan does not start from the jewel you pasted.":"")
     +(!made.told && made.mods.some(m=>!m.unrevealed&&!m.mark)?" ⚠ This text doesn't say which mod each line is, so every line was read as a mod of its own. If a mod of your item has two lines, it is wrong here: check the picks, or point at the item in the game, press Ctrl+C and paste again.":"");
   if(typeof liftPicked==="function") liftPicked(); showPasteBox(false);      // (the text is read: the list says what was in it)
 });

@@ -954,3 +954,13 @@ test('an item text without the lines in braces (a trade site, an old copy): the 
   // An item that has nothing but an unrevealed mod or a mark needs no such words: those lines say what they are.
   const hidden = loadUI(); hidden.paste(head + 'Desecrated Prefix', 'One Hand Mace', 'finish'); assert.doesNotMatch(hidden.element('#pastemsg').textContent, /doesn't say which mod/);
 });
+
+test('a jewel that is already made, pasted: the box says that the plan is for a new jewel with these mods, not from the pasted one', () => {
+  const base = Object.values(engine.BASES).find(b => b.name === 'Sapphire'), m = base.mods.find(x => !x.des && !x.essOnly && x.type === 'prefix' && /^\d+–\d+% increased [A-Za-z ]+$/.test(x.tiers[0].val)), line = m.tiers[0].val.replace(/(\d+)–(\d+)/, '$1($1-$2)');
+  const text = `Item Class: Jewels\nRarity: Rare\nBlood Shard\nSapphire\n--------\nItem Level: 80\n--------\n{ Prefix Modifier "Any" (Tier: 1) }\n${line}`, h = loadUI(); h.paste(text, 'Sapphire', 'jewel');
+  assert.equal(h.context.mode, 'jewel'); assert.deepEqual(JSON.parse(JSON.stringify(h.UI.captureCraft())).picks.map(p => p.id), [m.id]);
+  assert.match(h.element('#pastemsg').textContent, /^Read 1 mod\. Look over the picks\. A jewel is planned from a new base: the mods of yours are picked as a wish list, and the plan does not start from the jewel you pasted\.$/);
+  // A Normal jewel has nothing to start from, and an item that is no jewel is one to finish: neither gets these words.
+  const plain = loadUI(); plain.paste('Item Class: Jewels\nRarity: Normal\nSapphire\n--------\nItem Level: 80', 'Sapphire', 'jewel'); assert.doesNotMatch(plain.element('#pastemsg').textContent, /A jewel is planned/);
+  const ring = loadUI(); ring.paste(REAL.ring, 'Ring', 'custom'); assert.doesNotMatch(ring.element('#pastemsg').textContent, /A jewel is planned/);
+});
