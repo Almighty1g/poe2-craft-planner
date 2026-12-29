@@ -7,7 +7,8 @@ use crate::tables::{Build, Counted, Full, Table};
 
 /// A change that comes with a result (solverAdd). NONE where it does not have the number. turn: 0 none, 1 of a wanted modifier, 2 + k of kind k.
 #[derive(Clone, Copy)]
-pub struct Change { o: u32, i: u32, key: u32, best: bool, z: u32, turn: u32, from: u32, froms: u32 }
+pub struct Change { pub o: u32, pub i: u32, pub key: u32, pub best: bool, pub z: u32, pub turn: u32, pub from: u32, pub froms: u32 }
+impl Change { pub fn read(list: &[u32]) -> Vec<Change> { list.chunks_exact(8).map(|c| Change { o: c[0], i: c[1], key: c[2], best: c[3] != 0, z: c[4], turn: c[5], from: c[6], froms: c[7] }).collect() } }
 const NONE: u32 = u32::MAX;
 
 /// The graph without levels and how its steps are put together (parts), and what is known of its items.
@@ -41,7 +42,7 @@ pub struct Levels {
 
 impl Levels {
     pub fn new(x: Plain, b: Begin, rules: &dyn Rules) -> Levels {
-        let items = x.done.len(); let changes = x.changes.chunks_exact(8).map(|c| Change { o: c[0], i: c[1], key: c[2], best: c[3] != 0, z: c[4], turn: c[5], from: c[6], froms: c[7] }).collect(); let mut notes = Notes::new(b.top, x.lines.clone()); notes.know(b.lists - 1, b.cuts - 1, rules); let spots = vec![(NONE, 0); x.spot_draw.len() / b.per];
+        let items = x.done.len(); let changes = Change::read(&x.changes); let mut notes = Notes::new(b.top, x.lines.clone()); notes.know(b.lists - 1, b.cuts - 1, rules); let spots = vec![(NONE, 0); x.spot_draw.len() / b.per];
         Levels { x, b, changes, items, notes, base: Vec::new(), note: Vec::new(), flat: Build::default(), at: Table::default(), had: vec![0; items], ordinary: 0, next: 0, start: NONE, spots, less: Vec::new(), kept: vec![(NONE, 0); items], kept_steps: Vec::new(), sum: vec![0.0; 4096], touched: Vec::new(), to: Vec::new(), p: Vec::new(), starts: Vec::new(),
             places: Counted::new(4), noted: Counted::new(4), steps: Counted::new(4), sums: 4096, spare: Vec::new() }
     }
@@ -145,7 +146,7 @@ impl Levels {
         self.flat.open(i, self.starts.len(), rules)?; for &(m, a, z, f) in &self.starts { self.flat.add(m, &self.to[a..z], &self.p[a..z], f, rules)?; } self.starts.clear(); self.to.clear(); self.p.clear(); Ok(())
     }
     fn omen(&mut self, b: usize, n: u32, list: u32, cut: u32, level: u32, rules: &dyn Rules) -> Result<bool, Full> {
-        let out = self.notes.lowest(list, n, cut, rules); if out.is_empty() { return Ok(false); } if self.less.is_empty() { self.less.resize(self.items, None); } if self.less[b].is_none() { let got = rules.ask(Ask::Removed, &[b as u32]); self.less[b] = Some(got.chunks_exact(2).map(|e| (e[0] as u32, if e[1] < 0.0 { NONE } else { e[1] as u32 })).collect()); }
+        let out = self.notes.lowest(list, n, cut, false, rules); if out.is_empty() { return Ok(false); } if self.less.is_empty() { self.less.resize(self.items, None); } if self.less[b].is_none() { let got = rules.ask(Ask::Removed, &[b as u32]); self.less[b] = Some(got.chunks_exact(2).map(|e| (e[0] as u32, if e[1] < 0.0 { NONE } else { e[1] as u32 })).collect()); }
         for k in out { let e = self.notes.rows[k]; let w = self.less[b].as_ref().and_then(|l| l.iter().find(|x| x.0 == e.kind)).map_or(NONE, |x| x.1); if w == NONE { return Ok(false); } let d = self.x.spot_draw[w as usize * self.b.per + level as usize]; if d < 0 { return Ok(false); } let (l2, c2) = self.spot(w as usize, rules); let j = self.drawn(d as usize, l2, c2, e.note, rules)?; self.put(j, e.p, rules)?; }
         Ok(true)
     }

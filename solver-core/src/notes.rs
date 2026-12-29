@@ -29,6 +29,11 @@ pub enum Ask {
     Spot,
     /// item -> kind and spot (-1: none), for each kind that a removal can take
     Removed,
+    /// item -> for the lower limit what holds for every note of it (limit::Item): may the omen be used; how many wanted ones can go, and of each its lowest and highest level; how many removals (-1: none), and of each spot and kind (-1); how
+    /// many further steps, and of each its entry, how many results, and of each chance, item and change
+    Item,
+    /// change -> its eight numbers (Change; -1: none), and the pairs of its draws
+    Change,
 }
 pub trait Rules: Room {
     fn ask(&self, what: Ask, given: &[u32]) -> Vec<f64>;
@@ -54,11 +59,13 @@ struct Way { e: Few, r: Few, p: f64 }
 #[derive(Clone, Copy)]
 pub struct Row { pub note: u32, pub kind: u32, pub p: f64 }
 type Mix = Vec<(u32, f64)>;
+/// One way a modifier can go: chances, and with each the notes that can be left.
+pub type Going = Vec<(f64, Vec<u32>)>;
 struct Joined { n: usize, note: u32, new: u32, had: u32, list: u32, cut: u32, rows: Rows, mine: usize, class: usize, mask: u32 }
 
 #[derive(Default)]
 pub struct Notes {
-    top: usize, lines: Vec<f64>, kinds: Vec<Option<Rc<Kind>>>, draws: Table<1>, drawn: Vec<Rc<Vec<f64>>>, cuts: Vec<Rc<Cut>>, lists: Vec<List>, all: Vec<Note>, pool: Vec<u8>, slots: Vec<u32>, ways: Vec<Option<Rc<Vec<Way>>>>,
+    /** The levels of what is on the item don't weigh on a new one (M.even: the lower limit). */ pub even: bool, pub top: usize, pub lines: Vec<f64>, goings: Table<2>, gone: Vec<Rc<Vec<Going>>>, kinds: Vec<Option<Rc<Kind>>>, draws: Table<1>, drawn: Vec<Rc<Vec<f64>>>, cuts: Vec<Rc<Cut>>, lists: Vec<List>, all: Vec<Note>, pool: Vec<u8>, slots: Vec<u32>, ways: Vec<Option<Rc<Vec<Way>>>>,
     picks: Names, picked: Vec<Few2>, given: Names, said: Vec<Rc<(f64, Vec<f64>)>>, news: Table<2>, new: Vec<Rc<(f64, Vec<f64>)>>, turns: Table<1>, turned: Vec<Rc<(bool, Vec<(usize, f64)>)>>, memo: Table<2>, spans: Vec<(u32, u32)>, pub rows: Vec<Row>,
 }
 type Few2 = [f64; SORTS];
@@ -186,24 +193,42 @@ impl Notes {
         }
         out
     }
-    fn dropped(&mut self, s: u32, note: u32, g: u32, best: bool, rules: &dyn Rules) -> Mix {
-        let l = &self.lists[s as usize]; if l.kinds.len() == 1 { return vec![(0, 1.0)]; } if l.kinds.len() == 2 { let c = self.pair(note); return if l.kinds[0] != l.kinds[1] { vec![(c[(l.kinds[0] == g) as usize], 1.0)] } else if best { vec![(c[0], 1.0)] } else { vec![(c[0], 0.5), (c[1], 0.5)] }; }
-        let x = l.sort(g).expect("a kind of the list"); let m = l.many[x] as f64; let (n, _) = self.note(s, note); let (at, q, c) = (self.rows_of(&n), self.cuts[n.cut as usize].clone(), n.class as usize); let b = q.of[c]; let parts = q.hi.len();
-        let high = if best { (0..parts).rev().find(|&k| at[x][k] > 0) } else { None }; let less = |a: &Few| { let mut a = *a; a[x] -= 1; a }; let less_at = |k: usize| { let mut a = at; a[x][k] -= 1; a }; let mut out = Mix::new(); let mut left = Mix::new();
-        for w in self.ways_of(s, note, rules).iter() {
-            let from = if best && high == Some(b) { if w.r[x] > 0 { 2 } else { 1 } } else { 0 };
-            let mut put = |left: &mut Mix, p: f64| { for (n, v) in left.drain(..) { out.push((n, w.p * p * v)); } };
+    /// Every way one of kind g can go from a list of three or more (goes in solverNotes): f(way the levels lie, chance, notes that can be left).
+    fn goes(&mut self, s: u32, note: u32, g: u32, best: bool, rules: &dyn Rules, f: &mut dyn FnMut(usize, &Way, f64, &mut Mix)) {
+        let l = &self.lists[s as usize]; let x = l.sort(g).expect("a kind of the list"); let m = l.many[x] as f64; let (n, _) = self.note(s, note); let (at, q, c) = (self.rows_of(&n), self.cuts[n.cut as usize].clone(), n.class as usize); let b = q.of[c]; let parts = q.hi.len();
+        let high = if best { (0..parts).rev().find(|&k| at[x][k] > 0) } else { None }; let less = |a: &Few| { let mut a = *a; a[x] -= 1; a }; let less_at = |k: usize| { let mut a = at; a[x][k] -= 1; a }; let mut left = Mix::new();
+        for (i, w) in self.ways_of(s, note, rules).iter().enumerate() {
+            let from = if best && high == Some(b) { if w.r[x] > 0 { 2 } else { 1 } } else { 0 }; let mut put = |left: &mut Mix, p: f64| { f(i, w, p, left); left.clear(); };
             if if best { from == 1 } else { w.e[x] > 0 } { self.leaves(&mut left, s, x, n.cut, &less_at(b), &less(&w.e), &w.r, c, 1.0, None, rules); put(&mut left, if best { 1.0 } else { w.e[x] as f64 / m }); }
             if if best { from == 2 } else { w.r[x] > 0 } { self.leaves(&mut left, s, x, n.cut, &less_at(b), &w.e, &less(&w.r), c, 1.0, if best { Some(b) } else { None }, rules); put(&mut left, if best { 1.0 } else { w.r[x] as f64 / m }); }
             for k in 0..parts { if k != b && at[x][k] > 0 && (!best || Some(k) == high) { self.leaves(&mut left, s, x, n.cut, &less_at(k), &w.e, &w.r, c, 1.0, if best { Some(k) } else { None }, rules); put(&mut left, if best { 1.0 } else { at[x][k] as f64 / m }); } }
         }
-        out
     }
+    fn dropped(&mut self, s: u32, note: u32, g: u32, best: bool, rules: &dyn Rules) -> Mix {
+        let l = &self.lists[s as usize]; if l.kinds.len() == 1 { return vec![(0, 1.0)]; } if l.kinds.len() == 2 { let c = self.pair(note); return if l.kinds[0] != l.kinds[1] { vec![(c[(l.kinds[0] == g) as usize], 1.0)] } else if best { vec![(c[0], 1.0)] } else { vec![(c[0], 0.5), (c[1], 0.5)] }; }
+        let mut out = Mix::new(); self.goes(s, note, g, best, rules, &mut |_, w, p, left| for &(n, v) in left.iter() { out.push((n, w.p * p * v)); }); out
+    }
+    /// For a lower limit: the ways one of kind g can go, by how the levels can lie behind the note. best: the player picks which one of them goes, so each is a way of its own.
+    pub fn goings(&mut self, s: u32, note: u32, g: u32, best: bool, rules: &dyn Rules) -> Rc<Vec<Going>> {
+        let key = [(s as u64) << 32 | note as u64, (g as u64) << 1 | best as u64]; if let Some(k) = self.goings.get(&key) { return self.gone[k as usize].clone(); } let kinds = &self.lists[s as usize].kinds;
+        let out: Vec<Going> = if kinds.len() == 1 { vec![vec![(1.0, vec![0])]] } else if kinds.len() == 2 { let c = self.pair(note); if kinds[0] != kinds[1] { vec![vec![(1.0, vec![c[(kinds[0] == g) as usize]])]] } else if best { c.iter().map(|&n| vec![(1.0, vec![n])]).collect() } else { vec![vec![(0.5, vec![c[0]]), (0.5, vec![c[1]])]] } } else {
+            let mut by: Vec<(usize, Going)> = Vec::new(); self.goes(s, note, g, false, rules, &mut |i, _, p, left| { let mut l: Vec<u32> = left.iter().filter(|e| e.1 > 0.0).map(|e| e.0).collect(); l.sort_unstable(); l.dedup(); if by.last().is_none_or(|e| e.0 != i) { by.push((i, Vec::new())); } by.last_mut().expect("this way").1.push((p, l)); });
+            let mut all: Vec<Going> = by.into_iter().map(|e| e.1).collect(); if best { all = all.into_iter().flatten().map(|(_, l)| vec![(1.0, l)]).collect(); } let mut own: Vec<Going> = Vec::new(); for w in all { if !own.contains(&w) { own.push(w); } } own };
+        let out = Rc::new(out); self.goings.set(key, self.gone.len() as u32); self.gone.push(out.clone()); out
+    }
+    /// The lowest class on an item with this note.
+    pub fn least(&self, s: u32, note: u32) -> usize { match self.size(s) { 1 => note as usize, 2 => { let [a, b] = self.pair(note); a.min(b) as usize } _ => self.note(s, note).0.class as usize } }
+    /// How many of each kind have the lowest class c for certain. None: it is not certain of all those in its part.
+    pub fn alike(&self, s: u32, note: u32, c: usize) -> Option<Vec<(u32, u32)>> {
+        let l = &self.lists[s as usize]; if l.kinds.len() < 3 { let v = if l.kinds.len() == 1 { vec![note] } else { self.pair(note).to_vec() }; let mut out: Vec<(u32, u32)> = Vec::new(); for (k, &v) in v.iter().enumerate() { if v as usize == c { match out.iter_mut().find(|e| e.0 == l.kinds[k]) { Some(e) => e.1 += 1, None => out.push((l.kinds[k], 1)) } } } return Some(out); }
+        let (n, _) = self.note(s, note); let q = &self.cuts[n.cut as usize]; let b = q.of[c]; if q.lo[b] + 1 != c || q.hi[b] != c { return None; } let at = self.rows_of(&n); Some(l.sorts.iter().enumerate().filter(|(y, _)| at[*y][b] > 0).map(|(y, &g)| (g, at[y][b] as u32)).collect())
+    }
+
     /// The classes of a new modifier, drawn as key says, on an item with this note, and before them the weight of all against the average (room).
     pub fn fresh(&mut self, s: u32, note: u32, key: u32, rules: &dyn Rules) -> Rc<(f64, Vec<f64>)> {
         let id = [(s as u64) << 32 | note as u64, key as u64]; if let Some(k) = self.news.get(&id) { return self.new[k as usize].clone(); }
         let l = &self.lists[s as usize]; let n = l.kinds.len();
-        let got = if key >= 1_000_000 || n == 0 { let d = self.draw(key, rules); Rc::new((1.0, d.to_vec())) } else {
+        let got = if key >= 1_000_000 || n == 0 || self.even { let d = self.draw(key, rules); Rc::new((1.0, d.to_vec())) } else {
             // (knownOf)
             let gone = l.gone; let sorts = l.sorts.clone(); let mut all: Vec<(f64, [Vec<u32>; 2])> = Vec::new();
             if n < 3 { let c = if n == 1 { [note, 0] } else { self.pair(note) }; let mut known: [Vec<u32>; 2] = Default::default(); for i in 0..n { let g = l.kinds[i]; if g < 2 { known[g as usize].extend([c[i] - 1, c[i], 1]); } } if n == 2 && l.kinds[1] < 2 && l.kinds[0] == l.kinds[1] && c[0] == c[1] { known[l.kinds[0] as usize] = vec![c[0] - 1, c[0], 2]; } all.push((1.0, known)); }
@@ -250,9 +275,9 @@ impl Notes {
     }
     #[allow(clippy::too_many_arguments)]
     fn then_turned(&mut self, out: &mut Mix, rest: u32, change: u32, h: u32, cut: u32, left: Mix, k: usize, rules: &dyn Rules) { let way = self.way_of(change, k + 1, rules); for (n, p) in left { for &(d, w) in &way.1 { let j = self.joined(rest, n, h, cut, rules); let m = self.then(&j, d); out.push((m, p * w)); } } }
-    /// What the omen takes where it is an unwanted modifier for certain. Nothing: it may be another.
-    fn omen(&mut self, s: u32, note: u32, cut: u32, rules: &dyn Rules) -> Vec<Row> {
-        const N: u64 = 1 << 20; let limit = self.cuts[cut as usize].hi[0]; let kinds = self.lists[s as usize].kinds.clone(); let mut m: Vec<(u64, f64)> = Vec::new(); let mut put = |g: u32, rest: u32, p: f64| if p > 0.0 { let k = rest as u64 + N * g as u64; match m.iter_mut().find(|e| e.0 == k) { Some(e) => e.1 += p, None => m.push((k, p)) } };
+    /// What the omen takes where it is an unwanted modifier for certain. Nothing: it may be another. any: which of the unwanted ones is the lowest, whatever is wanted.
+    fn omen(&mut self, s: u32, note: u32, cut: u32, any: bool, rules: &dyn Rules) -> Vec<Row> {
+        const N: u64 = 1 << 20; let limit = if any { self.top } else { self.cuts[cut as usize].hi[0] }; let kinds = self.lists[s as usize].kinds.clone(); let mut m: Vec<(u64, f64)> = Vec::new(); let mut put = |g: u32, rest: u32, p: f64| if p > 0.0 { let k = rest as u64 + N * g as u64; match m.iter_mut().find(|e| e.0 == k) { Some(e) => e.1 += p, None => m.push((k, p)) } };
         match kinds.len() {
             0 => {} 1 => if note as usize <= limit { put(kinds[0], 0, 1.0); },
             2 => { let [a, b] = self.pair(note); if a.min(b) as usize <= limit { if a < b { put(kinds[0], b, 1.0); } else if a > b { put(kinds[1], a, 1.0); } else if kinds[0] == kinds[1] { put(kinds[0], a, 1.0); } else { let v = self.pick(s, &[1, 1, 0, 0, 0, 0, 0, 0], a as usize, rules); put(kinds[0], a, v[0]); put(kinds[1], a, v[1]); } } }
@@ -274,7 +299,7 @@ impl Notes {
     pub fn moves(&mut self, s: u32, note: u32, q: u32, q2: u32, rules: &dyn Rules) -> Result<std::ops::Range<usize>, u32> { let n = self.size(s); if n == 0 { return Err(0); } if q == q2 || n < 3 { return Err(note); } Ok(self.row(0, s, note, q2, 0, |me| Notes::whole(me.moved(s, note, q2, rules)))) }
     pub fn drops(&mut self, s: u32, note: u32, g: u32, best: bool, rules: &dyn Rules) -> std::ops::Range<usize> { self.row(1, s, note, g, best as u32, |me| Notes::whole(me.dropped(s, note, g, best, rules))) }
     pub fn adds(&mut self, s: u32, note: u32, g: u32, key: u32, cut: u32, rules: &dyn Rules) -> std::ops::Range<usize> { self.row(2, s, note, cut << 16 | g, key, |me| Notes::whole(me.added(s, note, g, key, cut, rules))) }
-    pub fn lowest(&mut self, s: u32, note: u32, cut: u32, rules: &dyn Rules) -> std::ops::Range<usize> { self.row(3, s, note, cut, 0, |me| me.omen(s, note, cut, rules)) }
+    pub fn lowest(&mut self, s: u32, note: u32, cut: u32, any: bool, rules: &dyn Rules) -> std::ops::Range<usize> { self.row(3, s, note, cut, any as u32, |me| me.omen(s, note, cut, any, rules)) }
     #[allow(clippy::too_many_arguments)]
     pub fn turns(&mut self, s: u32, note: u32, change: u32, k: Option<u32>, h: u32, cut: u32, cut2: u32, rules: &dyn Rules) -> std::ops::Range<usize> { self.row(4, s, note, change, cut << 8 | cut2, |me| add_up(me.turn(s, note, change, k, h, cut, cut2, rules).into_iter()).into_iter().map(|(note, p)| Row { note, kind: 0, p }).collect()) }
     pub fn less(&mut self, s: u32, g: u32, rules: &dyn Rules) -> u32 { self.without(s, g, rules) }

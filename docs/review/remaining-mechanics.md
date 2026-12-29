@@ -1956,7 +1956,7 @@ Asked: the numerical part of the search outside of JavaScript, with the same ans
 
 ### 25.1 What it is
 
-`solver-core/` is a module in Rust, built as WebAssembly. It does what `solverRoundsWork` does with a finished graph (the first plan, the exact costs of every round, the passes, the end) and what `solverSafePlacesWork` does (which items can be finished for certain). The graph of the lower limit goes the same way, for it is solved by the same function. Since then it also lists the items with levels, 25.9. `renderer/solver-core.js` brings the graph over and the answer back. The page's worker loads both; `solverSolveWork` and `solverSafeWork` ask whether there is a core (`solverCore`), and that is all that `craft-solver.js` knows of it.
+`solver-core/` is a module in Rust, built as WebAssembly. It does what `solverRoundsWork` does with a finished graph (the first plan, the exact costs of every round, the passes, the end) and what `solverSafePlacesWork` does (which items can be finished for certain). The graph of the lower limit goes the same way, for it is solved by the same function. Since then it also lists the items with levels and those of the lower limit, 25.9. `renderer/solver-core.js` brings the graph over and the answer back. The page's worker loads both; `solverSolveWork` and `solverSafeWork` ask whether there is a core (`solverCore`), and that is all that `craft-solver.js` knows of it.
 
 The JavaScript stays, for three uses: it is the reference that the module is held against, Node uses it unless `POE2_SOLVER_CORE=1` is set, and it does the work wherever the module can't: not loaded, no memory, or a fault in it (every access is checked, so a fault ends the module and not the page). The proof of a lower limit (`solverLimitWork`, after the solving) is left in JavaScript on purpose: it takes under a second on a graph of 3 million places, and so each limit is still proven by code that has nothing to do with how its costs were found.
 
@@ -2025,7 +2025,9 @@ After the solving, most of a large search was listing its items. Three things ch
 - The module hands over at the same items as the JavaScript, so Stop, the words and the limits of time and size work as before.
 - The JavaScript stays: it is the reference, and it does the work where the module can't. A list with 2^20 notes or more, or 256 cuts, goes to it as well.
 
-Checked by `tests/listing.test.cjs` (what the two JavaScript lists were in version 1.8.0-beta.11, and every step against the rule function for it) and `tests/solver-core.test.cjs` (every list with levels made both ways and compared entry by entry).
+**The lower limit's graph in the module.** Its loop is in `limit.rs`, on the same notes. What holds for every note of an item (what is left after each removal, the steps that only the limit has, the levels that a wanted modifier can have) the JavaScript works out once and hands over. The steps of a choice stand in the order of their texts, so the module writes a chance as JavaScript does. The proof that comes after (`solverLimitWork`) stays in JavaScript, as before.
+
+Checked by `tests/listing.test.cjs` (what the lists were in version 1.8.0-beta.11, and every step against the rule function for it) and `tests/solver-core.test.cjs` (every list with levels and every graph of the lower limit made both ways and compared entry by entry).
 
 ---
 

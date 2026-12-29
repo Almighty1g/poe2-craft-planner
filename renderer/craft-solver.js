@@ -1752,8 +1752,8 @@ function* solverLevelWork(G,opts){
   // (As soon as the items that are known take longer than there is time for, at the pace so far, it is given up, and fewer lines get the rest. i: the place that is done, n: how many there are.)
   const late=(i,n)=>{ if((i&4095)===4095 && solverHeapShort()){ room.short=true; throw SOLVER_FULL; } const now=clock(); return now>=until?"time":until<Infinity && now-began>=SOLVER_SIZE_AFTER[0]*(until-began) && (now-began)*n>(until-began)*(i+1)?"size":false; };
   // The solver core does the loop below, and what a step does to a note. It asks for what the rules say of a case, once. (null: it can't, and the loop below does it.)
-  const listed=solverCore && solverCore.levels?yield* solverCore.levels({G,M,notes,lists,cuts,open,dead,none,plain,whittles,again,startNote,rollAt,maxStates,room,flat,had,late,about:opts.about,spot:w=>{ spotOf(w); return [spotList[w].id,spotCut[w].id]; },removed:b=>[...lessOf(b)].flatMap(([g,[w]])=>[g,w])}):null;
-  let start=0; if(listed) ({start,ordinary,limited}=listed); else try{
+  const listed=solverCore && solverCore.levels?yield* solverCore.levels({G,M,notes,lists,cuts,open,dead,none,plain,whittles,again,startNote,rollAt,maxStates,room,flat,late,about:opts.about,spot:w=>{ spotOf(w); return [spotList[w].id,spotCut[w].id]; },removed:b=>[...lessOf(b)].flatMap(([g,[w]])=>[g,w])}):null;
+  let start=0; if(listed) { ({start,ordinary,limited}=listed); had.set(listed.had); } else try{
     start=item(G.start,startNote);
     for(let i=0;i<base.n;i++){
       const b=base.of[i], n=note.of[i]; if(b<0) continue;
@@ -2465,22 +2465,28 @@ function* solverLimitGraphWork(G,opts){
       const level=Math.min(from,...on.map(r=>r[0])); let sure=!unknown && on.every(r=>r[0]>level || r[1]===level) && (from>level || to===level);
       if(sure && from===level){ const many=new Map(); if(list.n<3) (list.n===1?[n]:notes.pairOf(n)).forEach((v,k)=>{ if(v===c) many.set(list.kinds[k],(many.get(list.kinds[k])||0)+1); }); else { const {q,at}=list.notes[n], part=q.of[c]; if(q.lo[part]!==c-1 || q.hi[part]!==c) sure=false; else list.sorts.forEach((g,y)=>{ if(at[y][part]) many.set(g,at[y][part]); }); } for(const o of out) if(o.g!=null){ o.k=many.get(o.g)||0; if(!o.k) sure=false; } }
       return {out,sure}; };
+    // (Can the omen be used on item s, by what is known of it?)
+    const noted=s=>s.r==="rare" && !s.u && !s.pend && !s.q && !solverMarked(s) && !M.btypes.some((t,k)=>t.flag==="x" && s.b[k]);
     const omen=(b,n,a,held)=>{
-      const {s}=itemOf(b); if(s===SOLVER_DEAD || s.r!=="rare" || s.u || s.pend || s.q || solverMarked(s) || M.btypes.some((t,k)=>t.flag==="x" && s.b[k])) return null; const got=held.got===undefined?held.got=lowest(b,n):held.got; if(!got) return null; const mixes=[]; let whole=got.sure;
+      const {s}=itemOf(b); if(s===SOLVER_DEAD || !noted(s)) return null; const got=held.got===undefined?held.got=lowest(b,n):held.got; if(!got) return null; const mixes=[]; let whole=got.sure;
       for(const {w,k,rest} of got.out){
         // (An item that is lost for good: no better than starting again at once, so it need not be among the choices.)
         if(w===-1){ if(dead<0) whole=false; else mixes.push([[[item(dead,0),1]],k]); continue; } const d=w<0?-1:parts.spotDraw[w*parts.per+M.levels.indexOf(a.minLvl)]; if(d===-1) throw SOLVER_NO_LIMIT; if(d<0){ whole=false; continue; }
         spotOf(w); const l2=spotList[w], L2=spotCut[w], left=rest?[...new Set(rest)]:lists[b].n?notes.move(lists[b],n,cuts[b],L2).map(([m])=>m):[0]; mixes.push([[[any(left.map(m=>drawn(d,l2,L2,m))),1]],k]); }
       if(!mixes.length) return null; if(!whole) return [[choice(mixes.map(m=>m[0])),1]]; const all=mixes.reduce((v,m)=>v+m[1],0); return blend(mixes.map(([m,k])=>[m,k/all])); };
-    const again=M.C.startPrice==null?-1:plain.findIndex(a=>a.kind==="rebuy"), G0=G.flat; item(G.start,startNote); const start=at.get(G.start,lists[G.start].n?startNote:0);
-    for(let i=0;i<base.n;i++){
+    const again=M.C.startPrice==null?-1:plain.findIndex(a=>a.kind==="rebuy"), G0=G.flat;
+    // (The solver core does the loop below and what it calls, where it can: see solverLevelWork.)
+    const told=(b,number)=>{ const {s,less,more}=itemOf(b), on=s===SOLVER_DEAD?[]:M.T.map((t,i)=>s.t[i] && !s.f[i]?levelsOf(i,!!s.c[i]):null).filter(Boolean); return [s!==SOLVER_DEAD && noted(s)?1:0,on.length,...on.flat(),...(less?[less.length,...less.flatMap(([w,o])=>[w,o==null?-1:o])]:[-1]),more.length,...more.flatMap(([m,outs])=>[m,outs.length,...outs.flatMap(([p,j,c])=>[p,j,number(c)])])]; };
+    const listed=solverCore && solverCore.limit?yield* solverCore.limit({G,M,notes,lists,cuts,dead,none:empty,plain,whittles,again,startNote,maxStates,room,flat,free:freeAt,spot:w=>{ spotOf(w); return [spotList[w].id,spotCut[w].id]; },item:told}):null; if(listed && listed.limited) return back(listed.limited);
+    if(!listed) item(G.start,startNote); const start=listed?listed.start:at.get(G.start,lists[G.start].n?startNote:0);
+    if(!listed) for(let i=0;i<base.n;i++){
       const b=base.of[i], n=note.of[i]; if(b<0) continue; const own=[], step=(m,mix)=>{ if(!mix) return; const stay=mix.reduce((v,[j,p])=>j===i?v+p:v,0); if(stay>=1-1e-12) return; const f=1/(1-stay), to=mix.filter(x=>x[0]!==i); own.push([m,to.map(x=>x[0]),to.map(x=>x[1]*f),f]); };
       if(!G.done[b]){ for(let u=G0.from[b],end=u+G0.count[b];u<end;u++) step(G0.entry(u),results(b,n,u)); if(again>=0 && b===G.start && n!==startNote) step(again,[[start,1]]); const held={}; whittles.forEach((a,q)=>{ if(M.C.itemLvl>=a.minLvl) step(plain.length+q,omen(b,n,a,held)); });
         for(const [m,outs] of itemOf(b).more) step(m,blend(outs.map(([p,j,c])=>{ if(j<0) throw SOLVER_NO_LIMIT; return [G.done[j] || j===dead?[[item(j,0),1]]:after(lists[b],cuts[b],n,c,lists[j],cuts[j],n2=>item(j,n2)),p]; }))); }
       if(own.length>=2**SOLVER_STEPS || own.some(e=>e[1].length>=2**16)) throw SOLVER_NO_LIMIT; flat.open(i,own.length); for(const [m,to,p,f] of own) flat.add(m,to,p,0,to.length,f); if(base.n>maxStates) return back("positions"); if((i&255)===255) yield {what:"limit",done:i,of:base.n};
     }
-    const N=base.n; flat.place(N); flat.close(); room.give(12*at.a.length); const places=base.of.slice(0,N), through=Uint8Array.from(places,(b,i)=>flat.count[i]===1 && (b<0 || G.through[b])?1:0), done=Uint8Array.from(places,b=>b>=0 && G.done[b]?1:0); if(notes.lists.some(l=>l.notes.length>=2**20)) return back("step"); notes.forget();
-    const H=Object.assign(Object.create(SolverGraph.prototype),{C:G.C,M:Object.assign({},M,{des:null}),G,menu,base:places,note:note.of.slice(0,N),flat,done,through,start,room,mark,gone:null,made:{read:new Map()}}); return Object.assign(H,yield* solverSafeWork(flat,done,null,null,true),opts.keep?{placeOf:st=>{ const b=index.of(solverPosition(G.M,st)); if(b==null) return -1; const n=lists[b].n?noteOf(st):0; const d=passes(b), x=d<0?b:-1-d; for(let i=0;i<N;i++) if(places[i]===x && note.of[i]===n) return i; return -1; }}:{});
+    const N=listed?listed.base.length:base.n; flat.place(N); flat.close(); room.give(listed?listed.over:12*at.a.length); const places=listed?listed.base:base.of.slice(0,N), through=Uint8Array.from(places,(b,i)=>flat.count[i]===1 && (b<0 || G.through[b])?1:0), done=Uint8Array.from(places,b=>b>=0 && G.done[b]?1:0); if(!listed && notes.lists.some(l=>l.notes.length>=2**20)) return back("step"); notes.forget();
+    const H=Object.assign(Object.create(SolverGraph.prototype),{C:G.C,M:Object.assign({},M,{des:null}),G,menu,base:places,note:listed?listed.note:note.of.slice(0,N),flat,done,through,start,room,mark,gone:null,made:{read:new Map()}}); return Object.assign(H,yield* solverSafeWork(flat,done,null,null,true),opts.keep?{placeOf:st=>{ const b=index.of(solverPosition(G.M,st)); if(b==null) return -1; const n=lists[b].n?noteOf(st):0; const d=passes(b), x=d<0?b:-1-d; for(let i=0;i<N;i++) if(places[i]===x && H.note[i]===n) return i; return -1; }}:{});
   }catch(e){ if(e===SOLVER_NO_LIMIT) return back("step"); if(e!==SOLVER_FULL) throw e; return back("memory"); }
 }
 

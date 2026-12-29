@@ -1,4 +1,4 @@
-/* The solving of a finished graph in Rust (solver-core/, as WebAssembly in solver-core-wasm.js), in the place of solverRoundsWork and solverSafePlacesWork, and the listing of the items with levels (solverLevelWork). It does the same
+/* The solving of a finished graph in Rust (solver-core/, as WebAssembly in solver-core-wasm.js), in the place of solverRoundsWork and solverSafePlacesWork, and the listing of the items with levels and of the lower limit (solverLevelWork, solverLimitGraphWork). It does the same
  * arithmetic in the same order, so costs, steps and rounds are the same to the last bit (tests/solver-core.test.cjs). Where it can't be loaded, or anything fails in it, the JavaScript does the work.
  *
  * Memory. A graph can take gigabytes, so there are never two of a large one: its blocks move into the module's memory one after another, and those of the graph (SolverFlat) are views on them from
@@ -10,7 +10,7 @@
   const NO_ROOM=Symbol("no room in the module"), homes=new WeakMap(); let shared=null, module=null;
   // most: how many pages of 64 KB a module's memory may get (4 GB is the most there can be). used: how many solvings went through a module, moved: how many graphs have their home in one, failed: how often the JavaScript had to do it after all.
   // clock: set by who measures; then spent says how long it took to bring the graphs over, to work, and to bring the answers back.
-  const core={most:65536,home:HOME,used:0,moved:0,failed:0,why:null,clock:null,spent:{over:0,work:0,back:0},listed:0,rounds:roundsWork,safe:safeWork,levels:levelsWork};
+  const core={most:65536,home:HOME,used:0,moved:0,failed:0,why:null,clock:null,spent:{over:0,work:0,back:0},listed:0,rounds:roundsWork,safe:safeWork,levels:levelsWork,limit:limitWork};
   class Module{
     constructor(home){
       this.home=home; this.busy=false; this.dead=false; this.room=this.ask=null; this.steps=[]; this.results=[]; this.memory=new WebAssembly.Memory({initial:Math.min(32,core.most),maximum:core.most}); this.seen=this.memory.buffer;
@@ -87,44 +87,56 @@
     },M=>({safe:M.view(Uint8Array,M.x.got(0)>>>0,N).slice(),first:M.view(Uint32Array,M.x.got(1)>>>0,N).slice()}));
     return got||(yield* solverSafePlacesWork(flat,done,given,gone,down,more));
   }
-  // The main loop of solverLevelWork, and the arithmetic of the notes (solverNotes). x: what solverLevelWork has worked out before it. What the rules of the game say of a case is asked for (ask; the numbers of the questions are those of
-  // Ask in solver-core/src/notes.rs): how likely each level of a modifier is, what can still come, what a Flux makes of a level, what is left after a removal. The steps are written where the solving looks for them, so
+  // The main loops of solverLevelWork and solverLimitGraphWork, and the arithmetic of the notes (solverNotes). x: what they have worked out before. What the rules of the game say of a case is asked for (ask; the numbers of the questions
+  // are those of Ask in solver-core/src/notes.rs): how likely each level of a modifier is, what can still come, what a Flux makes of a level, what is left after a removal. The steps are written where the solving looks for them, so
   // the module of a large graph is that graph's home from the start. (A small one is copied out, and the module lists the next one.) Returns what the loop leaves behind, or null: then the JavaScript has to do it.
   const PLAIN=["from","count","entry","done","through","open","seen","of","n","to","p","c","drawOf","drawSpot","drawTo","drawP","drawC","spotDraw","list","cut","changes","fromKey","fromW","pairs","gone","whittles","lines"], TALK=28, LONGEST=65536; let lister=null;
-  function* levelsWork(x){
-    const {G,M:L,notes,lists,cuts,open,dead,none,plain,whittles,again,startNote,rollAt,maxStates,room,flat,had,late,about,spot,removed}=x, {parts}=G, {lv}=L, G0=G.flat, B=lists.length, steps=G0.steps, draws=parts.drawSpot.length, begun=room.used, or=v=>v==null?SOLVER_NONE:v;
-    if(!whittles.length || parts.changes.some(c=>c && c.i!=null && c.i<2 && !c.z && c.key==null && !c.from)) return null;
+  // begin(w, few): starts the work; few: the numbers that both need. word(w): what is said at a look, look(w): what is looked at then (it says why the list ends, if it does). more: further answers. put: further lists.
+  function* listWork({G,M:L,notes,lists,cuts,dead,none,plain,whittles,again,startNote,maxStates,room,flat,spot,open},{begin,word,look,more,put:further}){
+    const {parts}=G, {lv}=L, G0=G.flat, B=lists.length, steps=G0.steps, draws=parts.drawSpot.length, begun=room.used, or=v=>v==null?SOLVER_NONE:v, known=parts.changes.slice();
+    if(!whittles.length || known.some(c=>c && c.i!=null && c.i<2 && !c.z && c.key==null && !c.from)) return null;
     let M=null; try{ M=lister||new Module(true); }catch(e){ core.why=e; } lister=null; if(!M){ core.failed++; return null; } const w=M.x; M.busy=true; M.room=n=>room.take(n);
     const put=(name,Kind,list,n=list.length)=>{ const at=w.levels_list(PLAIN.indexOf(name),n)>>>0; if(!n) return; if(!at) throw NO_ROOM; M.view(Kind,at,n).set(list.length===n?list:list.subarray(0,n)); };
+    // (Eight numbers of a change that comes with a result, solverAdd: none is null.)
+    const numbers=c=>c?[c.o==null?null:c.o,c.i==null?null:c.i,c.key||0,c.best?1:0,c.z||0,c.turn?c.turn.k==null?1:2+c.turn.k:0]:[null,null,0,0,0,0];
     const names=new Map(), nameOf=text=>{ let k=names.get(text); if(k==null) names.set(text,k=names.size); return k; }, answers=[
       ([g])=>{ const {cls,at}=lv.prior(g); return [...cls,...at.flatMap(l=>[l.length,...l.flat()])]; },([key])=>lv.draw(key).cls,
-      a=>{ const known=[[],[]], {gone}=notes.lists[a[1]]; let k=2; for(const l of known) for(let n=a[k++];n>0;n--){ l.push([a[k],a[k+1],a[k+2]]); k+=3; } const cls=lv.given(a[0],{known,gone,name:known.map(l=>l.join(";")).join("/")+"/"+gone.join()}); return [cls.room,...cls]; },
-      ([c,k])=>{ const way=lv.turns(parts.changes[c].turn); return [way.same?1:0,...way.of(k?k-1:null).flat()]; },([s])=>{ const l=notes.lists[s]; return [nameOf(l.gone.join()),l.n,...l.kinds,l.notes.length,...l.notes.flatMap(({q,at,c,mask})=>[q.id,c,mask,...at.flat()])]; },
-      ([q])=>notes.cuts[q].hi,([s,g])=>[notes.without(notes.lists[s],g).id],([s,g])=>[notes.withOne(notes.lists[s],g).id],([at])=>spot(at),([b])=>removed(b)];
+      a=>{ const there=[[],[]], {gone}=notes.lists[a[1]]; let k=2; for(const l of there) for(let n=a[k++];n>0;n--){ l.push([a[k],a[k+1],a[k+2]]); k+=3; } const cls=lv.given(a[0],{known:there,gone,name:there.map(l=>l.join(";")).join("/")+"/"+gone.join()}); return [cls.room,...cls]; },
+      ([c,k])=>{ const way=lv.turns(known[c].turn); return [way.same?1:0,...way.of(k?k-1:null).flat()]; },([s])=>{ const l=notes.lists[s]; return [nameOf(l.gone.join()),l.n,...l.kinds,l.notes.length,...l.notes.flatMap(({q,at,c,mask})=>[q.id,c,mask,...at.flat()])]; },
+      ([q])=>notes.cuts[q].hi,([s,g])=>[notes.without(notes.lists[s],g).id],([s,g])=>[notes.withOne(notes.lists[s],g).id],([at])=>spot(at),...more(known),([c])=>[...numbers(known[c]).map(v=>v==null?-1:v),0,known[c].from?known[c].from.length:0,...(known[c].from||[]).flat()]];
     let talk=null, at=0; const said=()=>{ if(!talk || talk.buffer!==M.memory.buffer) talk=M.view(Float64Array,at,LONGEST); return talk; };
     M.ask=(what,n)=>{ const out=answers[what](Array.from(said().subarray(0,n))); if(out.length>LONGEST) throw NO_ROOM; said().set(out); return out.length; };
     try{
       put("from",Uint32Array,G0.from,B); put("count",Uint16Array,G0.count,B); { const at=w.levels_list(PLAIN.indexOf("entry"),steps)>>>0; if(!at && steps) throw NO_ROOM; const entry=M.view(Uint16Array,at,steps); for(let i=0;i<B;i++) for(let u=G0.from[i],end=u+G0.count[i];u<end;u++) entry[u]=G0.entry(u); }
-      put("done",Uint8Array,G.done,B); put("through",Uint8Array,G.through,B); put("open",Uint8Array,open); if(G.seen) put("seen",Uint8Array,G.seen,B); const all=parts.of[steps]; put("of",Uint32Array,parts.of,steps); put("n",Uint16Array,parts.n,steps); put("to",Int32Array,parts.to,all); put("p",Float64Array,parts.p,all); put("c",Uint32Array,parts.c,all);
+      put("done",Uint8Array,G.done,B); put("through",Uint8Array,G.through,B); const all=parts.of[steps]; put("of",Uint32Array,parts.of,steps); put("n",Uint16Array,parts.n,steps); put("to",Int32Array,parts.to,all); put("p",Float64Array,parts.p,all); put("c",Uint32Array,parts.c,all);
       const drawn=parts.drawOf[draws]; put("drawOf",Uint32Array,parts.drawOf,draws+1); put("drawSpot",Uint32Array,parts.drawSpot); put("drawTo",Int32Array,parts.drawTo,drawn); put("drawP",Float64Array,parts.drawP,drawn); put("drawC",Uint32Array,parts.drawC,drawn); put("spotDraw",Int32Array,parts.spotDraw);
-      put("list",Uint32Array,Uint32Array.from(lists,l=>l.id)); put("cut",Uint8Array,Uint8Array.from(cuts,q=>q?q.id:0)); const fromKey=[], fromW=[], changes=new Uint32Array(8*parts.changes.length); parts.changes.forEach((c,k)=>{ if(!c){ changes[8*k]=changes[8*k+1]=SOLVER_NONE; return; } const first=fromKey.length; if(c.from) for(const [key,v] of c.from){ fromKey.push(key); fromW.push(v); }
-        changes.set([or(c.o),or(c.i),c.key||0,c.best?1:0,c.z||0,c.turn?c.turn.k==null?1:2+c.turn.k:0,first,c.from?c.from.length:0],8*k); }); put("changes",Uint32Array,changes); put("fromKey",Uint32Array,Uint32Array.from(fromKey)); put("fromW",Float64Array,Float64Array.from(fromW));
-      const needs=plain.map(a=>Object.keys(a.ledger)); put("pairs",Uint8Array,Uint8Array.from(plain.flatMap((a,u)=>plain.map((b,v)=>(needs[v].length<needs[u].length && needs[v].every(k=>needs[u].includes(k))?1:0)|(a.kind===b.kind?2:0))))); if(G.gone) put("gone",Uint8Array,Uint8Array.from(G.gone,g=>g?1:0));
-      put("whittles",Uint32Array,Uint32Array.from(whittles,a=>L.C.itemLvl>=a.minLvl?L.levels.indexOf(a.minLvl):SOLVER_NONE)); put("lines",Float64Array,Float64Array.from(L.lines)); at=w.levels_list(TALK,0)>>>0; if(!at) throw NO_ROOM;
-      w.levels_begin(G.start,startNote,dead<0?SOLVER_NONE:dead,parts.per,again<0?SOLVER_NONE:again,rollAt,plain.length,none.id,maxStates,lv.top,notes.lists.length,notes.cuts.length); let limited=false;
-      for(;;){ const s=timed("work",()=>w.levels_go()); if(s===0) break; if(s!==1){ limited=s===2?"positions":"memory"; break; } yield {what:"levels",done:w.levels_got(2),of:about}; try{ limited=late(w.levels_got(1)-1,w.levels_got(0)); }catch(e){ if(e!==SOLVER_FULL) throw e; limited="memory"; } if(limited) break; }
-      const over=w.levels_over(); w.levels_end(); const got=k=>w.levels_got(k)>>>0, list=(Kind,k,n)=>M.view(Kind,got(k),n).slice(), N=got(0), end={start:got(3),ordinary:got(2),limited,over,wide:got(8),base:null,note:null}; had.set(M.view(Uint8Array,got(12),B)); if(limited){ free(M); core.listed++; return end; }
+      put("list",Uint32Array,Uint32Array.from(lists,l=>l.id)); put("cut",Uint8Array,Uint8Array.from(cuts,q=>q?q.id:0)); const fromKey=[], fromW=[], changes=new Uint32Array(8*parts.changes.length);
+      parts.changes.forEach((c,k)=>{ const first=fromKey.length; if(c && c.from) for(const [key,v] of c.from){ fromKey.push(key); fromW.push(v); } changes.set([...numbers(c).map(or),first,fromKey.length-first],8*k); }); put("changes",Uint32Array,changes); put("fromKey",Uint32Array,Uint32Array.from(fromKey)); put("fromW",Float64Array,Float64Array.from(fromW));
+      put("whittles",Uint32Array,Uint32Array.from(whittles,a=>L.C.itemLvl>=a.minLvl?L.levels.indexOf(a.minLvl):SOLVER_NONE)); put("lines",Float64Array,Float64Array.from(L.lines)); further(put); at=w.levels_list(TALK,0)>>>0; if(!at) throw NO_ROOM;
+      begin(w,[G.start,startNote,dead<0?SOLVER_NONE:dead,parts.per,again<0?SOLVER_NONE:again],[plain.length,none.id,maxStates,lv.top,notes.lists.length,notes.cuts.length]); let limited=false;
+      for(;;){ const s=timed("work",()=>w.levels_go()); if(s===0) break; if(s!==1){ limited=s===2?"positions":s===3?"memory":"step"; break; } yield word(w); try{ limited=look(w); }catch(e){ if(e!==SOLVER_FULL) throw e; limited="memory"; } if(limited) break; }
+      const over=w.levels_over(); w.levels_end(); const got=k=>w.levels_got(k)>>>0, list=(Kind,k,n)=>M.view(Kind,got(k),n).slice(), N=got(0), end={start:got(3),ordinary:got(2),limited,over,wide:got(8),base:null,note:null,had:null}; if(open) end.had=list(Uint8Array,12,B); if(limited){ free(M); core.listed++; return end; }
       end.base=list(Int32Array,10,N); end.note=list(Int32Array,11,N); notes.numbered(list(Uint32Array,16,got(21)),list(Uint32Array,17,got(22)),list(Uint8Array,18,got(23)));
       const {blocks,to}=flat; flat.places=N; flat.steps=got(4); flat.results=got(5); flat.held=got(20); flat.from=new Uint32Array(got(6)); flat.from.set(M.view(Uint32Array,got(13),N)); flat.count=new Uint16Array(got(6)); flat.count.set(M.view(Uint16Array,got(14),N)); flat.p=new Float64Array(got(7)); flat.p.set(M.view(Float64Array,got(15),flat.held)); w.levels_clear();
       const home=flat.steps>=core.home; for(let b=0;b*STEPS<flat.steps;b++){ M.steps[b]=w.steps(b)>>>0; blocks.push(M.stepViews(M.steps[b])); if(!home) for(const k of ["at","row","n","m"]) blocks[b][k]=blocks[b][k].slice(); } for(let c=0;c*RESULTS<flat.results;c++){ M.results[c]=w.results(c)>>>0; to.push(M.view(Int32Array,M.results[c],RESULTS)); if(!home) to[c]=to[c].slice(); }
       if(home){ M.seen=M.memory.buffer; M.look(flat,true); homes.set(flat,M); core.moved++; M.busy=false; M.room=M.ask=null; } else free(M); core.listed++; return end;
     }catch(e){
-      if(e!==NO_ROOM && !(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError)) throw e; core.failed++; core.why=e; room.back(begun); flat.blocks.length=flat.to.length=0; had.fill(0); return null;
+      if(e!==NO_ROOM && !(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError)) throw e; core.failed++; core.why=e; room.back(begun); flat.blocks.length=flat.to.length=0; return null;
     }
+  }
+  function* levelsWork(x){
+    const {G,plain,open,late,about,rollAt,removed}=x; return yield* listWork(x,{more:()=>[([b])=>removed(b),null],
+      put:put=>{ put("open",Uint8Array,open); if(G.seen) put("seen",Uint8Array,G.seen,open.length); if(G.gone) put("gone",Uint8Array,Uint8Array.from(G.gone,g=>g?1:0)); const needs=plain.map(a=>Object.keys(a.ledger)); put("pairs",Uint8Array,Uint8Array.from(plain.flatMap((a,u)=>plain.map((b,v)=>(needs[v].length<needs[u].length && needs[v].every(k=>needs[u].includes(k))?1:0)|(a.kind===b.kind?2:0))))); },
+      begin:(w,a,b)=>w.levels_begin(...a,rollAt,...b),word:w=>({what:"levels",done:w.levels_got(2),of:about}),look:w=>late(w.levels_got(1)-1,w.levels_got(0))});
+  }
+  // (item(b, number): what holds for every note of item b, itemOf there; number(c): the number of a change that comes with a result.)
+  function* limitWork(x){
+    const {free:freeAt,item}=x; return yield* listWork(x,{more:known=>{ const by=new Map(known.map((c,k)=>[c?JSON.stringify(c):"",k])), number=c=>{ if(!c) return 0; const key=JSON.stringify(c); let k=by.get(key); if(k==null){ k=known.push(c)-1; by.set(key,k); } return k; }; return [null,([b])=>item(b,number)]; },
+      put:()=>{},begin:(w,a,b)=>w.limit_begin(...a,freeAt,...b),word:w=>({what:"limit",done:w.levels_got(1)-1,of:w.levels_got(0)}),look:()=>false});
   }
   // (The module has listed a graph that does not live in it. It takes the next one, unless it has grown large.)
   const free=M=>{ M.busy=false; M.room=M.ask=null; M.steps=[]; M.results=[]; if(M.memory.buffer.byteLength>KEEP) return; try{ M.x.levels_clear(); lister=M; }catch(e){} };
-  levelsWork.forget=()=>{ lister=null; };      // (for the tests: the module that is at hand goes)
+  core.levels.forget=()=>{ lister=null; };      // (for the tests: the module that is at hand goes)
   try{
     const text=atob(SOLVER_CORE_WASM), bytes=new Uint8Array(text.length); for(let k=0;k<bytes.length;k++) bytes[k]=text.charCodeAt(k); module=new WebAssembly.Module(bytes); shared=new Module(false); solverCore=core;
   }catch(e){ solverCore=null; }
