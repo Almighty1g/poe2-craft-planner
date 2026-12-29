@@ -1355,7 +1355,8 @@ class SolverItems{
   get keys(){ return solverView(this.n,i=>solverKey(this.stateOf(i))); }
   pack(s){
     const w=this.held, {t,f,c,b,j,jc,jd,jf}=s, a=s.mk.prefix, z=s.mk.suffix; let x=0, k=3;
-    w[0]=(s.r==="rare"?2:s.r==="magic"?1:0)|(s.pend?s.pend<<2|(s.os==="any"?0:s.os==="prefix"?1:2)<<6|s.ol<<8:0)|(s.u?0:s.hd)<<15|s.q<<16|(s.am?s.am==="prefix"?1:2:0)<<17|s.rn<<19|s.dz<<23;
+    const r=s.r[0];      // (No item without a rarity: that ends here, as it does in solverKey.)
+    w[0]=(r==="n"?0:r==="m"?1:2)|(s.pend?s.pend<<2|(s.os==="any"?0:s.os==="prefix"?1:2)<<6|s.ol<<8:0)|(s.u?0:s.hd)<<15|s.q<<16|(s.am?s.am==="prefix"?1:2:0)<<17|s.rn<<19|s.dz<<23;
     w[1]=j.prefix|j.suffix<<4|jc.prefix<<8|jc.suffix<<12|jd.prefix<<16|jd.suffix<<20|jf.prefix<<24|jf.suffix<<28; w[2]=a[0]|a[1]<<4|a[2]<<8|z[0]<<12|z[1]<<16|z[2]<<20|s.bm<<24;
     for(let i=0,n=this.of_,at=0;i<n;i++){ x|=(t[i]|f[i]<<1|c[i]<<2)<<at; at+=3; if(at===30 || i===n-1){ w[k++]=x; x=at=0; } } for(let i=0,n=this.kinds,at=0;i<n;i++){ x|=b[i]<<at; at+=4; if(at===32 || i===n-1){ w[k++]=x; x=at=0; } }
     w[k]=s.u; w[k+1]=s.up; w[k+2]=s.nq; w[k+3]=s.w; w[k+4]=s.lk;
