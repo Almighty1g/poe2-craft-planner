@@ -376,6 +376,8 @@ function pvReason(c){
   if(c.kind==="desecrate" && p.abyssalMark) return pvWords(c).some(w=>/not asked for/.test(w))
     ?`The Mark is on the wrong side for your mod. The bone turns it into a desecrated ${p.abyssalMark} you didn't ask for.`
     :`The bone takes the Mark away and puts an unrevealed desecrated ${p.abyssalMark} in its place. It needs no free slot and no Necromancy omen.`;
+  // The Fracturing Orb: the one step of an ordinary craft that can leave an item that nothing finishes. Said on the card itself, not only on the card of the lost item.
+  if(c.kind==="fracture") return "The orb locks one mod at random, for good. "+(pvFatal(c)?"If it locks a mod you don't want, this item can't be finished any more, and the plan starts over.":"Every mod it can lock here is one you want.");
   if(c.kind==="socket"){
     const serles=pvRune(c)===AUGMENT_RUNES.serles;
     return `The item can then hold ${serles?"one more suffix":"a second crafted mod, the kind essences give"}. The rune is permanent: you can't take it out or replace it, and nothing else fits in that socket.${serles?` Players report that you can wear only one item with ${AUGMENT_RUNES.serles}.`:""} If your item has a free socket, leave out the ${ORBS.artificer.n}.`;
@@ -500,6 +502,8 @@ function planShoppingHTML(plan,basePrice,startPrice){
 }
 // The tools a plan had to do without, and the way to type a price for them.
 const pvSkipped=names=>names.length?`<p class="legend planwarn"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. <button class="btn sm ghost typeprices" type="button">Type prices</button></p>`:"";
+// Can a result of this card's step leave an item that cannot be finished? (The engine's word for the Fracturing Orb's bad result, craft-solver.js.)
+function pvFatal(c){ return JSON.stringify([c.results||null,(c.items||[]).map(i=>i.results||i.outcomes||null)]).includes("has to go"); }
 // No reveal chance is typed, and a bone could give these wanted mods (plan.boneUntyped): the bone is a tool that was skipped, like one without a price.
 const PV_CHANCE_FIELD="🦴 Chance that one reveal offers a mod I want";
 // The yardstick (plan.boneYard; craft-engine.js, boneYard): what the chance of a reveal would be IF reveals drew their three offers by the roll weights. Nobody knows that they do.

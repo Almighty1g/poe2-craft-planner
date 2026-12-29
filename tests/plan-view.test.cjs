@@ -474,3 +474,9 @@ test('the typed chance is for an Ancient bone (the choice beside the field, desF
   for (const was of [{chance: 0.25, chanceFor: null, easiest: {suffix: 'Old Mod T2'}}, {chance: 0.25, easiest: {suffix: 'Old Mod T2'}}]) assert.doesNotMatch(top(was), /in the last plan/);
   assert.doesNotMatch(text(usual.V.planViewHTML(usual.view, {finish: true, boneWas: {chance: 0.25, chanceFor: 'ancient', easiest: {suffix: 'Old Mod T2'}}})), /in the last plan/);
 });
+
+test('the Fracturing Orb\'s card says on the card itself that locking a wrong mod ends the item', () => {
+  const E = page(), V = E.context, src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../renderer/plan-view.js'), 'utf8');
+  assert.equal(V.pvFatal({results: [{what: 'locks a modifier that has to go'}]}), true); assert.equal(V.pvFatal({items: [{results: [{what: 'locks a modifier that has to go'}]}]}), true); assert.equal(V.pvFatal({results: [{what: 'locks W0 T1'}]}), false);
+  assert.match(src, /if\(c\.kind==="fracture"\) return "The orb locks one mod at random, for good\. "\+\(pvFatal\(c\)\?"If it locks a mod you don't want, this item can't be finished any more, and the plan starts over\."/);
+});
