@@ -941,3 +941,16 @@ test('a saved craft with a mod that a patch has made another one: it loads, says
   assert.equal(issues.length, 1); assert.match(issues[0].line, /5–8% increased Attack Speed.*Celestial Alloy now gives .*Critical Hit Chance/); assert.deepEqual(issues[0].candidates, [alloy.id]); assert.equal(issues[0].resolution, null);
   assert.deepEqual(JSON.parse(JSON.stringify(h.UI.captureCraft())).picks.map(p => p.id), [other.id]);
 });
+
+test('an item text without the lines in braces (a trade site, an old copy): the box says that every line was read as a mod of its own, so a mod with two lines is not passed over in silence', () => {
+  // One prefix with two lines ("Emperor's": Physical Damage and Accuracy) and one suffix. With the game's lines in braces it is read as that prefix.
+  const head = 'Item Class: One Hand Maces\nRarity: Rare\nSkull Roar\nMarauding Mace\n--------\nRequires: Level 77, 212 Str\n--------\nItem Level: 80\n--------\n', picked = h => Object.keys(h.context.BASES || engine.BASES).length && JSON.parse(JSON.stringify(h.UI.captureCraft())).picks.length;
+  const told = loadUI(); told.paste(head + '{ Prefix Modifier "Emperor\'s" (Tier: 7) — Damage, Physical, Attack }\n71(65-74)% increased Physical Damage\n+166(150-174) to Accuracy Rating\n{ Suffix Modifier "of Celebration" (Tier: 8) — Attack, Speed }\n28(26-28)% increased Attack Speed', 'One Hand Mace', 'finish');
+  assert.equal(picked(told), 2); assert.match(told.element('#pastemsg').textContent, /^Read 2 mods, set to “keep”\. They are first in the list\. Set the ones you don't want to “remove”, and pick what to add\.$/);
+  // Without them the two lines are two prefixes, each with a tier that fits its number. That can't be told from the text, so it is said.
+  const bare = loadUI(); bare.paste(head + '71% increased Physical Damage\n+166 to Accuracy Rating\n28% increased Attack Speed', 'One Hand Mace', 'finish');
+  assert.equal(picked(bare), 3); assert.equal(bare.UI.state().importIssues.length, 0, 'nothing is asked');
+  assert.match(bare.element('#pastemsg').textContent, /^Read 3 mods, set to “keep”\. They are first in the list\. .* ⚠ This text doesn't say which mod each line is, so every line was read as a mod of its own\. If a mod of your item has two lines, it is wrong here: check the picks, or point at the item in the game, press Ctrl\+C and paste again\.$/);
+  // An item that has nothing but an unrevealed mod or a mark needs no such words: those lines say what they are.
+  const hidden = loadUI(); hidden.paste(head + 'Desecrated Prefix', 'One Hand Mace', 'finish'); assert.doesNotMatch(hidden.element('#pastemsg').textContent, /doesn't say which mod/);
+});
