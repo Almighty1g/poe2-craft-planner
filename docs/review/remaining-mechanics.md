@@ -2045,7 +2045,7 @@ A comparison that looked like a breach of it (the Solar Amulet dearer at 50% tha
 
 ### 26.4 Looked at and left out
 
-- **Recombinators.** The client of 1.0.1 still has their texts and an "Omen of Recombination". Patch notes 0.5.0: "The Recombinator has been disabled. The Omen of Recombination has been removed." The notes and hotfix notes of 1.0.0 and 1.0.1 do not mention them again, and the price feed has no item of theirs. So they are taken to be gone. No text of 1.0 says so in as many words.
+- **Recombinators.** The client of 1.0.1 still has their texts and an "Omen of Recombination". Patch notes 0.5.0: "The Recombinator has been disabled. The Omen of Recombination has been removed." The notes and hotfix notes of 1.0.0 and 1.0.1 do not mention them again, and the price feed has no item of theirs. Confirmed by a player in the game, December 2026: the Recombinator is not in 1.0. So it is no step.
 - **Hinekora's Lock.** "Allows an item to foresee the result of the next Currency item used on it. Modifying the item in any way removes the ability to foresee." A plan with it would choose by results that the search's "one step, its average" cannot express. Not a step, and on a list with that reason (`tests/currency-list.test.cjs`).
 - **Omen of Catalysing Exaltation**: 23.6. It matters where the dear modifier is of a catalyst's kind, as "+3 to Level of all Spell Skills" on an amulet; the plan says that it is not counted.
 
