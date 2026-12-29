@@ -457,6 +457,23 @@ test('a search that used up its set amount of work says so, in those words, and 
   assert.match(plain(V.planOpen({...plan, provenCheapest: false, spent: true}).why).join(' '), /The search used up its set amount of work, the same on every computer, so it may have left something out\./);
 });
 
+test('a search with a bone that used up its work never costs more than the same craft without a bone, and says that the bone was left out', () => {
+  // A reveal chance of 1 in 2,000: the bone is no help, and without it the craft costs 20,145 ex. With an amount of work that ends the search early the plan with a bone alone came to 23,567 up to 65,798 ex.
+  const x = boneRing(['W0', 'W1'], {desChance: 0.0005, basePrice: 3}, {'Chaos Orb': 1, 'Exalted Orb': 1, 'Omen of Whittling': 3}), {E, C, V} = x, X = E.context, alone = most => X.solverRun(X.solverApartWork(X.solverPlanWork(C, {maxWork: most})));
+  const bare = E.solvePlan(Object.assign({}, C, {desChance: null}), {maxWork: false}), near = (a, b) => assert.ok(Math.abs(a / b - 1) < 1e-6, `${a} ${b}`); let dearer = 0;
+  for (const most of [1e5, 2e5, 4e5, 7e5]) {
+    const had = alone(most), plan = E.solvePlan(C, {maxWork: most, proof: true}); assert.ok(plan.ok); near(plan.expected, bare.expected); if (had.ok && had.expected > 1.01 * plan.expected) dearer++;
+    // Nothing is known of what a bone could save: no "cheapest", no lower limit, no better one later, and not the words for a chance that was not typed.
+    assert.deepEqual([plan.boneDropped, plan.provenCheapest, plan.least, plan.proof, plan.boneUntyped], [true, false, null, undefined, undefined]);
+    const shown = text(V.planViewHTML({...x.view, plan}, {finish: true})); assert.match(shown, /^Best plan found for this craft /); assert.match(shown, /The bone was left out: with it the search gave up after a set amount of work, the same on every computer, and had no cheaper plan\./);
+    assert.doesNotMatch(shown, /no reveal chance is typed|but none below|No plan costs less than|ran out of time/); assert.ok(!plan.steps.some(s => s.kind === 'desecrate' || s.kind === 'reveal'));
+  }
+  assert.ok(dearer >= 2, `${dearer} of the plans with a bone were dearer`);
+  // Where the bone's plan is the cheaper one it stays, used up or not; and a search that was done is not touched.
+  const y = boneRing(['W0', 'W1'], {desChance: 0.001}, {'Chaos Orb': 1}), cut = y.E.solvePlan(y.C, {maxWork: 3e5}); assert.deepEqual([cut.spent, cut.boneDropped], [true, undefined]); assert.ok(cut.steps.some(s => s.kind === 'desecrate')); assert.ok(y.E.solverCheck == null || cut.solution);
+  assert.deepEqual([x.plan.spent, x.plan.boneDropped], [undefined, undefined]);
+});
+
 test('the typed chance is for an Ancient bone (the choice beside the field, desFor): the notes say which bone, and the line of the yardstick says "with an Ancient bone"', () => {
   const x = boneRing(['W0'], {desChance: 0.25, desFor: 'ancient'}, {'Ancient Collarbone': 30}), {plan, V, view} = x, P = x.E.context, des = plan.desecration;
   assert.equal(des.chanceFor, 'ancient'); assert.equal(Math.round(plan.expected), 155); assert.ok(plan.steps.some(s => s.kind === 'desecrate'));

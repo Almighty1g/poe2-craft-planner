@@ -3446,7 +3446,17 @@ function solverFluxOpen(C,G,opts){
 const CATALYSING_NOTE="Omen of Catalysing Exaltation isn't counted: it makes a mod of the kind of the ring's or amulet's quality more likely, but the game doesn't say by how much. It could make this craft cheaper.";
 const solverCatalysing=C=>takesCatalysts(C.base) && priceSource("Omen of Catalysing Exaltation")!=="guess" && (C.targets||[]).some(t=>!t.des && !t.blood && targetRollable(C,t) && ((C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type)||{}).tags||[]).some(x=>CATALYSTS[x]));
 function solvePlan(C,opts){ return solverRun(solvePlanWork(C,opts)); }
-function* solvePlanWork(C,opts){ return yield* solverApartWork(solverPlanWork(C,opts||{})); }
+// A search with a bone can use up its amount of work on a craft that it would finish without one, and then its plan in hand can cost more than the one without a bone (seen at a reveal chance of
+// 1%). A plan without a bone is one of this craft too. So the craft is searched without it as well, with an amount of work of its own, and the cheaper plan is the answer. boneDropped: it is that
+// one. Nothing is known then of what a bone could save, so such a plan is never the cheapest and has no lower limit.
+function* solvePlanWork(C,opts){
+  opts=opts||{}; const plan=yield* solverApartWork(solverPlanWork(C,opts)), none=!plan.ok && plan.reason==="search-limited" && plan.detail==="time" && !(opts.maxMs>0);
+  if(!(plan.ok?plan.spent && !plan.stopped:none) || C.desChance==null || craftDesWanted(C) || !boneCandidates(C).length) return plan;
+  // (The plan in hand keeps only its own steps meanwhile: two whole searches would take twice the memory.)
+  if(plan.ok){ delete plan.proof; plan.solution=solverSlim(plan.solution); }
+  let bare; try{ bare=yield* solverApartWork(solverPlanWork(Object.assign({},C,{desChance:null,desFor:null}),Object.assign({},opts,{boneDropped:true}))); }catch(e){ if(e!==SOLVER_STOP) throw e; return plan.ok?Object.assign(plan,{stopped:true}):plan; }
+  return bare.ok && !(plan.ok && plan.expected<=bare.expected)?bare:plan;
+}
 function* solverPlanWork(asked,opts){
   let C=solverContext(asked,opts);
   const startError=simStateError(craftStart(C),itemCap(C,craftStart(C)));
@@ -3582,12 +3592,12 @@ function* solverPlanWork(asked,opts){
   let bound=!every?null:every.G.whittles.length?every.whittling?every.whittling.atBest:null:every.plain.converged?every.plain.expected:null; const holds=b=>more===1 && b!=null && R.expected<=b*(1+SOLVER_PROVEN);
   // (openFlux: what nobody knows of the Fluxes in this craft. That limit then has to allow for all of it: solverFluxReadings. Where it cannot, there is none. fluxOpen: the readings that alone stand between
   // this plan and "cheapest", or between it and a limit.)
-  const openFlux=solverFluxOpen(C,G,opts), other=holds(bound); if(openFlux.length && bound!=null){ let b=null; if(!openFlux.includes("level") && every.G.M.flux && !every.G.slim && !stopped) try{ b=yield* solverBoundWork(every.G,every.plain,Object.assign({flux:true},left())); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; } bound=b?Math.min(bound,b.least):null; }
+  const openFlux=solverFluxOpen(C,G,opts), other=!opts.boneDropped && holds(bound); if(openFlux.length && bound!=null){ let b=null; if(!openFlux.includes("level") && every.G.M.flux && !every.G.slim && !stopped) try{ b=yield* solverBoundWork(every.G,every.plain,Object.assign({flux:true},left())); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; } bound=b?Math.min(bound,b.least):null; }
   const fluxOpen=openFlux.length && (bound==null || other && !holds(bound))?openFlux:[];
   // (What a bone could do besides, solverRevealReadings and solverBareBone: the omen's limit has it. Without the omen the plan's own cost is the limit of its graph, and that of the
   // graph with those steps is worked out here. boneOpen: the plan is not proven the cheapest, and they may be why.)
   if(bound!=null && every.G.M.des && !every.G.whittles.length){ let b=null; if(!every.G.slim && !stopped) try{ b=yield* solverBoundWork(every.G,every.plain,Object.assign({flux:openFlux.length>0 && !openFlux.includes("level") && !!every.G.M.flux},left())); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; } bound=b?Math.min(bound,b.least):null; }
-  const within=holds(bound), boneOpen=!!(every && every.G.M.des) && !within;
+  const within=!opts.boneDropped && holds(bound), boneOpen=!!(every && every.G.M.des) && !within;
   // (untried: marks that the rules allow in more places than the search puts them, see solverMarksUntried. Then nothing is proven, and no lower limit is stated.)
   // Where the marks per item were limited by the search (no room for all of them, or on request: opts.maxMarks), a plan with more of
   // them on an item can cost less. marksLimited: how many this search allowed, where that can keep a cheaper plan out: a Forgemark that takes a modifier's
@@ -3598,7 +3608,7 @@ function* solverPlanWork(asked,opts){
   const marked=G.menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD), lifted=new Set(marked.filter(a=>a.grade==="upgrading").map(a=>a.cls.up!=null?a.cls.up:a.cls.lock));
   const slots=solverSlots(C);
   const marksLimited=G.marksPerItem>0 && G.marksPerItem<slots && (marked.some(a=>a.grade!=="upgrading") || lifted.size>G.marksPerItem)?G.marksPerItem:null;
-  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length && !boneOut.length && work.done<work.most, least=marksLimited || untried.length || boneOut.length?null:bound;
+  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length && !boneOut.length && work.done<work.most, least=marksLimited || untried.length || boneOut.length || opts.boneDropped?null:bound;
   // (Of a plan from a smaller search: what the omen's search did without, against the largest one that was made.)
   const {way}=largest, runesDropped=stepsOf(way.craft)<stepsOf(full), lacks=best===largest?[]:[best.way.most<way.most?"Forgemarks":"",stepsOf(C)<stepsOf(way.craft)?"runes":"",way.has && !best.way.has?ABYSS_ESSENCE:"",uses(way.flux)>uses(best.way.flux)?"Fluxes":""].filter(Boolean);
   let whittling=best.whittling||largest.whittling; if(whittling){ const without=best.whittling && best.whittling.searched?[...new Set((best.whittling.without||[]).concat(lacks))]:[]; whittling=Object.assign({},whittling,{atBest:least}); delete whittling.without; if(without.length) whittling.without=without; }
@@ -3614,7 +3624,7 @@ function* solverPlanWork(asked,opts){
   const marksNote=untried.length?`The game's rules let a ${untried.join(" or a ")} go on a modifier you want as well. The planner does not try that yet, and a craft that does could cost less. So this plan is not called the cheapest, and no lower limit is given.`:null;
   const steps=solverBranches(R,opts,passing), counts=passing.counts; solverUnlike(R,steps); if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
   // What a better limit is worked out from when the plan is there (solverProveWork). It is no part of the plan's data.
-  const keep=plan=>{ if(opts.proof && every && !every.G.slim && !stopped && !provenCheapest && !marksLimited && (!untried.length || solverMarksBounded(C,opts)) && !openFlux.includes("level") && (!openFlux.length || every.G.M.flux)) Object.defineProperty(plan,"proof",{value:{G:every.G,R:every.plain,own:every.own,marks:untried.length>0,flux:openFlux.length>0},configurable:true}); return plan; };
+  const keep=plan=>{ if(opts.proof && !opts.boneDropped && every && !every.G.slim && !stopped && !provenCheapest && !marksLimited && (!untried.length || solverMarksBounded(C,opts)) && !openFlux.includes("level") && (!openFlux.length || every.G.M.flux)) Object.defineProperty(plan,"proof",{value:{G:every.G,R:every.plain,own:every.own,marks:untried.length>0,flux:openFlux.length>0},configurable:true}); return plan; };
   return keep({ok:true,expected:more*R.expected,positions:Math.max(...searched.map(run=>Math.max(run.G.positions,run.R.positions))),
     // calculated: the plan's own number, by its averages and guesses; expected is higher where the plan turned out to cost more. weighed:
     // how that was found, {off, margin, tries} (solverWeigh; null: the plan does not go by levels, or there was no time for it).
@@ -3635,7 +3645,8 @@ function* solverPlanWork(asked,opts){
     fluxes:G.fluxed,...(fluxOpen.length?{fluxOpen,otherwiseCheapest:other && !marksLimited && !untried.length}:{}),
     // (boneOpen: the plan counts on one modifier per reveal and on no bone without a Necromancy omen, and that alone stands between it and "cheapest". boneOut: wanted modifiers that a bone might
     // give and that this craft does not take from one, boneLeftOut. boneUntyped: no chance was typed, and a bone could give these. boneUnpriced: and no bone for the item has a price either. boneYard: what the chance would be if reveals drew like ordinary rolls, a yardstick that is shown and never used, craft-engine.js.)
-    ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(boneUntyped(C).length?{boneUntyped:boneUntyped(C),...(bonePriced(C)?{}:{boneUnpriced:true})}:{}),...(boneYard(C).length?{boneYard:boneYard(C)}:{}),
+    ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(opts.boneDropped?{boneDropped:true}:boneUntyped(C).length?{boneUntyped:boneUntyped(C),...(bonePriced(C)?{}:{boneUnpriced:true})}:{}),...(boneYard(C).length?{boneYard:boneYard(C)}:{}),
+    // (boneDropped: a chance was typed, but the search with a bone used up its work and had no plan as cheap as this one, which has none: solvePlanWork.)
     // catalysing: Omen of Catalysing Exaltation has a price and could serve this craft. It is no step of the search: how much it does is not known (CATALYSING_NOTE).
     ...(solverCatalysing(C)?{catalysing:true}:{}),
     // memory: how many bytes the search could keep, how many it did at most, and short: whether that was too little for something it would have looked at.

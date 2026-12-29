@@ -2033,6 +2033,7 @@ No bench craft changed because of the bone: only two have a typed chance, and ea
 ### 26.2 What ends a search
 
 - **An amount of work, not the clock** (25.8): a search ends the same on every computer. A plan whose search used it up carries `spent`, is not called the cheapest, and the page says "gave up after a set amount of work, the same on every computer".
+- **Used up with a bone: searched again without one.** At a very low reveal chance the search with a bone can end early with a plan that costs more than the one without a bone, though that is a plan for the same craft (seen on an amulet at a typed 1%: 371,435 against 359,561). So a search with a bone that ends `spent`, or has no plan by then, is followed by one without a bone, with an amount of work of its own, and the cheaper plan is the answer (`solvePlanWork`). If that is the one without: `boneDropped`, never the cheapest, no lower limit, and the page says that the bone was left out and why. It is not done where only a bone gives a wanted modifier. The other tools that can be left out (Forgemarks, runes, Essence of the Abyss, Fluxes) don't need it: the smallest search is made first, and its plan stays in hand.
 - **The program's own memory** (`solverHeapShort`): where listing the items would fill the heap, the search is given up for a smaller one on the ladder (fewer Fluxes, fewer marks), and the plan says what was left out. A rung whose estimate is no smaller than one just given up for memory is not begun.
 
 ### 26.3 No easier craft costs more

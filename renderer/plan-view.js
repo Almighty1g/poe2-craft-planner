@@ -552,8 +552,9 @@ function planOpen(plan){
   if(w.linesOf) why.push(`For ${omen} the plan only tells ${w.lines} of the ${w.linesOf} levels of your mods apart, so it uses the omen less than it could.`);
   if(w.without) why.push(`With ${omen} the search had no ${short} for ${pvJoin(w.without)}.`);
   if(ways.length) why.push(`${pvJoin(ways)} can roll or come from an essence. The search had no ${short} to look at both in full.`);
-  if(!plan.converged && !plan.stopped) why.push(plan.memory && plan.memory.short?"The search ran out of memory before it was done.":plan.spent?"The search gave up after a set amount of work, the same on every computer, before it was done.":"The search ran out of time.");
+  if(!plan.converged && !plan.stopped) why.push(plan.memory && plan.memory.short?"The search ran out of memory before it was done.":plan.spent?"The search gave up after a set amount of work, the same on every computer, before it was done.":"The search ended before it was sure of the cheapest plan.");
   else if(plan.spent && !plan.stopped) why.push("The search used up its set amount of work, the same on every computer, so it may have left something out.");
+  if(plan.boneDropped) why.push("The bone was left out: with it the search gave up after a set amount of work, the same on every computer, and had no cheaper plan.");
   if(plan.memory && plan.memory.short && !plan.stopped) why.push(`It could use ${pvBytes(plan.memory.most)} of memory on this PC. Close other programs and try again to let it look further.`);
   // (marksLimited: the search had Forgemarks as steps and placed that many per item at most, because it had no room for more or was asked to, marksAsked. The game sets no limit,
   // so a plan with more could cost less; cheapestWithinMarks: nothing else stands against this plan.)
