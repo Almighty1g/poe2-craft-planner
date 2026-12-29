@@ -42,14 +42,14 @@ pub struct Levels {
 
 impl Levels {
     pub fn new(x: Plain, b: Begin, rules: &dyn Rules) -> Levels {
-        let items = x.done.len(); let changes = Change::read(&x.changes); let mut notes = Notes::new(b.top, x.lines.clone()); notes.know(b.lists - 1, b.cuts - 1, rules); let spots = vec![(NONE, 0); x.spot_draw.len() / b.per];
+        let items = x.done.len(); let changes = Change::read(&x.changes); let mut notes = Notes::new(b.top, x.lines.clone()); notes.know(b.lists, b.cuts, rules); let spots = vec![(NONE, 0); x.spot_draw.len() / b.per];
         Levels { x, b, changes, items, notes, base: Vec::new(), note: Vec::new(), flat: Build::default(), at: Table::default(), had: vec![0; items], ordinary: 0, next: 0, start: NONE, spots, less: Vec::new(), kept: vec![(NONE, 0); items], kept_steps: Vec::new(), sum: vec![0.0; 4096], touched: Vec::new(), to: Vec::new(), p: Vec::new(), starts: Vec::new(),
             places: Counted::new(4), noted: Counted::new(4), steps: Counted::new(4), sums: 4096, spare: Vec::new() }
     }
     fn list(&mut self) -> Mix { let mut l = self.spare.pop().unwrap_or_default(); l.clear(); l }
     fn set(&mut self, key: u64, i: u32, rules: &dyn Rules) -> Result<(), Full> { let old = self.at.wide(); if self.at.grows() { rules.take(24.0 * old as f64)?; } self.at.set([key], i); if self.at.wide() > old { rules.take(-12.0 * old as f64)?; } Ok(()) }
     fn place(&mut self, base: i32, n: u32, rules: &dyn Rules) -> Result<u32, Full> { let i = self.base.len(); self.places.push(i, rules)?; self.base.push(base); self.noted.push(i, rules)?; self.note.push(n); Ok(i as u32) }
-    fn spot(&mut self, w: usize, rules: &dyn Rules) -> (u32, u32) { if self.spots[w].0 == NONE { let got = rules.ask(Ask::Spot, &[w as u32]); self.notes.know(got[0] as u32, got[1] as u32, rules); self.spots[w] = (got[0] as u32, got[1] as u8); } (self.spots[w].0, self.spots[w].1 as u32) }
+    fn spot(&mut self, w: usize, rules: &dyn Rules) -> (u32, u32) { if self.spots[w].0 == NONE { let got = rules.ask(Ask::Spot, &[w as u32]); self.notes.know(got[0] as u32 + 1, got[1] as u32 + 1, rules); self.spots[w] = (got[0] as u32, got[1] as u8); } (self.spots[w].0, self.spots[w].1 as u32) }
 
     /// The draw that an item which owes a modifier passes on to.
     fn passes(&self, b: usize) -> Option<usize> { if self.x.through[b] == 0 || self.x.count[b] != 1 { return None; } let u = self.x.from[b] as usize; if self.x.n[u] != 1 { return None; } let to = self.x.to[self.x.of[u] as usize]; if to < 0 { Some((-1 - to) as usize) } else { None } }

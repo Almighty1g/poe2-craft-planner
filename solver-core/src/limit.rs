@@ -49,12 +49,12 @@ pub fn text(x: f64, out: &mut String) {
 
 impl Limit {
     pub fn new(x: Plain, b: Begin, rules: &dyn Rules) -> Limit {
-        let mut notes = Notes::new(b.top, x.lines.clone()); notes.even = true; notes.know(b.lists - 1, b.cuts - 1, rules); let changes = Change::read(&x.changes); let spots = vec![(NONE, 0); x.spot_draw.len() / b.per];
+        let mut notes = Notes::new(b.top, x.lines.clone()); notes.even = true; notes.know(b.lists, b.cuts, rules); let changes = Change::read(&x.changes); let spots = vec![(NONE, 0); x.spot_draw.len() / b.per];
         Limit { items: x.done.len(), draws: x.draw_spot.len(), x, b, changes, notes, base: Vec::new(), note: Vec::new(), flat: Build::default(), at: Table::default(), next: 0, start: NONE, places: Counted::new(4), noted: Counted::new(4), spots, known: Table::default(), held: Vec::new(), mixes: Names::default(), choices: Names::default(), chosen: Vec::new(), own: Vec::new(), to: Vec::new(), p: Vec::new(), spare: Vec::new(), ids: Vec::new(), key: Vec::new(), found: Vec::new() }
     }
     fn of(&self, b: usize) -> At { At { list: self.x.list[b], cut: self.x.cut[b] as u32 } }
     fn finished(&self, b: usize) -> bool { self.x.done[b] != 0 || b == self.b.dead as usize }
-    fn spot(&mut self, w: usize, rules: &dyn Rules) -> At { if self.spots[w].0 == NONE { let got = rules.ask(Ask::Spot, &[w as u32]); self.notes.know(got[0] as u32, got[1] as u32, rules); self.spots[w] = (got[0] as u32, got[1] as u8); } At { list: self.spots[w].0, cut: self.spots[w].1 as u32 } }
+    fn spot(&mut self, w: usize, rules: &dyn Rules) -> At { if self.spots[w].0 == NONE { let got = rules.ask(Ask::Spot, &[w as u32]); self.notes.know(got[0] as u32 + 1, got[1] as u32 + 1, rules); self.spots[w] = (got[0] as u32, got[1] as u8); } At { list: self.spots[w].0, cut: self.spots[w].1 as u32 } }
     fn set(&mut self, key: u64, i: u32, rules: &dyn Rules) -> Or<()> { let old = self.at.wide(); if self.at.grows() { rules.take(24.0 * old as f64)?; } self.at.set([key], i); if self.at.wide() > old { rules.take(-12.0 * old as f64)?; } Ok(()) }
     fn place(&mut self, base: i32, n: u32, rules: &dyn Rules) -> Or<u32> { let i = self.base.len(); self.places.push(i, rules)?; self.base.push(base); self.noted.push(i, rules)?; self.note.push(n); Ok(i as u32) }
     fn passes(&self, b: usize) -> Option<usize> { if self.x.through[b] == 0 || self.x.count[b] != 1 { return None; } let u = self.x.from[b] as usize; if self.x.n[u] != 1 { return None; } let to = self.x.to[self.x.of[u] as usize]; if to < 0 { Some((-1 - to) as usize) } else { None } }

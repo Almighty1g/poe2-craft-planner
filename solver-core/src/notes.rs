@@ -79,18 +79,18 @@ impl Notes {
     pub fn new(top: usize, lines: Vec<f64>) -> Notes { Notes { top, lines, slots: vec![NONE; 1024], ..Notes::default() } }
 
     // ---------- what the page knows ----------
-    /// The lists and cuts up to this number, as the page has them.
-    pub fn know(&mut self, list: u32, cut: u32, rules: &dyn Rules) {
-        while self.cuts.len() <= cut as usize { let id = self.cuts.len() as u32; assert!(id < 256); let hi: Vec<usize> = rules.ask(Ask::Cut, &[id]).iter().map(|&h| h as usize).collect(); assert!(hi.len() <= PARTS); let mut lo = vec![0]; lo.extend(&hi[..hi.len() - 1]); let of = (0..=self.top).map(|c| hi.iter().position(|&h| c <= h).unwrap_or(0)).collect(); self.cuts.push(Rc::new(Cut { hi, lo, of })); }
-        while self.lists.len() <= list as usize {
+    /// The first so many lists and cuts, as the page has them.
+    pub fn know(&mut self, lists: u32, cuts: u32, rules: &dyn Rules) {
+        while self.cuts.len() < cuts as usize { let id = self.cuts.len() as u32; assert!(id < 256); let hi: Vec<usize> = rules.ask(Ask::Cut, &[id]).iter().map(|&h| h as usize).collect(); assert!(hi.len() <= PARTS); let mut lo = vec![0]; lo.extend(&hi[..hi.len() - 1]); let of = (0..=self.top).map(|c| hi.iter().position(|&h| c <= h).unwrap_or(0)).collect(); self.cuts.push(Rc::new(Cut { hi, lo, of })); }
+        while self.lists.len() < lists as usize {
             let id = self.lists.len() as u32; let got: Vec<u32> = rules.ask(Ask::List, &[id]).iter().map(|&x| x as u32).collect(); let n = got[1] as usize; let kinds = got[2..2 + n].to_vec(); let mut sorts: Vec<u32> = Vec::new(); for &k in &kinds { if !sorts.contains(&k) { sorts.push(k); } }
             assert!(sorts.len() <= SORTS && kinds.iter().all(|&k| k < 65536)); let many = sorts.iter().map(|g| kinds.iter().filter(|&k| k == g).count() as u8).collect(); let long = sorts.len(); self.lists.push(List { gone: got[0], kinds, sorts, many, notes: Vec::new(), less: Vec::new(), plus: Vec::new() }); let mut x = 3 + n;
-            for _ in 0..got[2 + n] { let (cut, class, mask) = (got[x], got[x + 1], got[x + 2]); x += 3; self.know(0, cut, rules); let parts = self.cuts[cut as usize].hi.len(); let mut rows = Rows::default(); for row in rows.iter_mut().take(long) { for v in row.iter_mut().take(parts) { *v = got[x] as u8; x += 1; } } self.some(id, cut, &rows, class as usize, mask); }
+            for _ in 0..got[2 + n] { let (cut, class, mask) = (got[x], got[x + 1], got[x + 2]); x += 3; self.know(0, cut + 1, rules); let parts = self.cuts[cut as usize].hi.len(); let mut rows = Rows::default(); for row in rows.iter_mut().take(long) { for v in row.iter_mut().take(parts) { *v = got[x] as u8; x += 1; } } self.some(id, cut, &rows, class as usize, mask); }
         }
     }
     pub fn size(&self, list: u32) -> usize { self.lists[list as usize].kinds.len() }
-    fn without(&mut self, s: u32, g: u32, rules: &dyn Rules) -> u32 { if let Some(e) = self.lists[s as usize].less.iter().find(|e| e.0 == g) { return e.1; } let t = rules.ask(Ask::Without, &[s, g])[0] as u32; self.know(t, 0, rules); self.lists[s as usize].less.push((g, t)); t }
-    fn with_one(&mut self, s: u32, g: u32, rules: &dyn Rules) -> u32 { if let Some(e) = self.lists[s as usize].plus.iter().find(|e| e.0 == g) { return e.1; } let t = rules.ask(Ask::With, &[s, g])[0] as u32; self.know(t, 0, rules); self.lists[s as usize].plus.push((g, t)); t }
+    fn without(&mut self, s: u32, g: u32, rules: &dyn Rules) -> u32 { if let Some(e) = self.lists[s as usize].less.iter().find(|e| e.0 == g) { return e.1; } let t = rules.ask(Ask::Without, &[s, g])[0] as u32; self.know(t + 1, 0, rules); self.lists[s as usize].less.push((g, t)); t }
+    fn with_one(&mut self, s: u32, g: u32, rules: &dyn Rules) -> u32 { if let Some(e) = self.lists[s as usize].plus.iter().find(|e| e.0 == g) { return e.1; } let t = rules.ask(Ask::With, &[s, g])[0] as u32; self.know(t + 1, 0, rules); self.lists[s as usize].plus.push((g, t)); t }
     fn prior(&mut self, g: u32, rules: &dyn Rules) -> Rc<Kind> {
         let g = g as usize; if self.kinds.len() <= g { self.kinds.resize(g + 1, None); } if let Some(k) = &self.kinds[g] { return k.clone(); }
         let got = rules.ask(Ask::Prior, &[g as u32]); let mut x = self.top + 1; let at = (0..=self.top).map(|_| { let n = got[x] as usize; x += 1; (0..n).map(|_| { x += 2; (got[x - 2], got[x - 1]) }).collect() }).collect(); let k = Rc::new(Kind { cls: got[..=self.top].to_vec(), at }); self.kinds[g] = Some(k.clone()); k

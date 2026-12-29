@@ -201,3 +201,9 @@ test('numbers as JavaScript writes them', () => {
   const some = [0, 1, 0.1, 0.5, 1 / 3, 2 / 3, 1e-6, 1e-7, 1.5e-7, 123456789, 1e21, 1.7976931348623157e308, 5e-324, 0.000001234, 1 - 2 ** -53, 2 ** 53, 1e20, 123456789012345680000]; for (let k = 0; k < 40000; k++) some.push(R() * 10 ** Math.floor(R() * 30 - 20), R() * R(), Math.floor(R() * 1e6) / 1000);
   for (const v of some) { const n = x.number_text(v), text = Buffer.from(memory.buffer, x.number_at() >>> 0, n).toString(); assert.equal(text, String(v)); }
 });
+
+test('a start that nothing can be done with: a list of one item, in both', () => {
+  const E = createEngine({core: true}), X = E.context; setPrices(E, {'Exalted Orb': 1, 'Orb of Annulment': 4, 'Chaos Orb': 1, 'Omen of Whittling': 1}, {});
+  const base = madeUpBase('Ring', [['p0', 'prefix', [[20, 100]]], ['p1', 'prefix', [[20, 100]]], ['s0', 'suffix', [[10, 100]]], ['W', 'prefix', [[70, 100]]]]), flat = (id, more) => Object.assign(E.flatten(base.mods.find(m => m.id === id), 0), more), C = Object.assign(E.planContext(base, [], [flat('s0', {fractured: true}), flat('p1')], [flat('W')], 82, 'rare', 'finish', {leftovers: false}), {league: 'challenge'});
+  const G = E.solverGraph(X.solverContext(C, {}), {}); assert.equal(G.stateAt(G.start), 'dead'); assert.equal(G.keys.length, 1); const T = twin(E), H = X.solverRun(X.solverLevelWork(G, {})), L = X.solverRun(X.solverLimitGraphWork(G, {})); assert.deepEqual(T.wrong, []); assert.equal(H.flat.places, 1); assert.equal(H.flat.steps, 0); assert.equal(L.flat.places, 1);
+});
