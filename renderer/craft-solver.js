@@ -23,7 +23,10 @@ function solverModel(C,opts){
   // either: one that rolls and that an essence gives, in a search that does not tell the two apart (solverSmallest). However it came, it counts
   // as crafted: so it can take the place of another crafted modifier for nothing, and never one that is not there.
   const want=(C.targets||[]).filter(t=>!t.des).map(t=>({id:t.id,side:t.type,tier:simTier(t),groups:t.groups||[],name:t.name,either:(C.either||[]).includes(t.id) && !t.crafted,
-    needsCrafted:!!t.crafted,needsFractured:!!t.fractured,source:t.source||null,des:false,must:t.must!=null?!!t.must:!!t.isKeeper,flat:t,
+    needsCrafted:!!t.crafted,needsFractured:!!t.fractured,source:t.source||null,des:false,must:t.mustFracture||(t.must!=null?!!t.must:!!t.isKeeper),flat:t,
+    // (mustLock: it has to be fractured on the finished item, the player's choice, mustFracture. On the item and not fractured yet it is a wanted modifier like any other: a step on the way, and
+    // the item is not finished. needsFractured is the older notion: one of the starting item that is fractured and stays.)
+    mustLock:!!t.mustFracture,
     blood:!!t.blood && !t.isKeeper}));      // (blood: the Bloodforged modifier the craft is after, bloodTarget: only a Bloodvial brings it)
   (C.des||[]).filter(d=>d.keeper).forEach(d=>{ const m=d.state||d; want.push({id:m.id,side:m.type,tier:simTier(m),groups:m.groups||[],name:m.name,
     needsCrafted:false,needsFractured:false,source:null,des:true,must:true,flat:m}); });
@@ -64,6 +67,8 @@ function solverModel(C,opts){
   // A must that cannot be put back once it is gone: a desecrated modifier when the search cannot desecrate, one that
   // had to be crafted and has no essence, one that has to be fractured, one that only the Genesis Tree gives. An item without it cannot be finished.
   T.forEach((t,i)=>{ t.lost=!!(t.must && ((t.des && !(des && des.at[i]>=0)) || ((t.needsCrafted||t.source) && !t.essU.length && !t.essR.length) || t.needsFractured || treeOnly(base,t.flat))); });
+  // (locks: some wanted modifier has to be fractured. selfLocks: an essence gives it fractured, so it can still come so on an item that has a fractured modifier.)
+  T.forEach(t=>{ t.selfLocks=t.essU.concat(t.essR).some(r=>r.output.fractured); }); const locks=T.some(t=>t.mustLock);
   // Every ordinary modifier of the base is a target, a blocker of one or more targets (same group), or "other".
   const W=L=>Object.fromEntries(sides.map(x=>[x,0]));
   const hit=T.map(()=>({})), hitQ=T.map(()=>({})), low=T.map(()=>({})), junk={}, btypes=[], bindex=new Map(), bw=[];      // (hitQ: the tiers that need the quality)
@@ -179,7 +184,7 @@ function solverModel(C,opts){
   // Without a chance for the reveal a desecrated modifier still to be added is not part of the search; the plan then
   // ends on a Rare item that has a slot open for it on its side (reserve) and no desecrated modifier in the way.
   const pending=C.desChance==null?craftDesToAdd(C):null;
-  const M={C,base,ilvl,levels,T,n,need,hit,hitQ,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,
+  const M={C,base,ilvl,levels,T,n,need,locks,hit,hitQ,low,junk,btypes,bw,free,most,cw,taken,sides,blockerType,leftovers,mustGo,named:[...mustGo.values()],hits,
     // (lines, notes: only in a search with levels, solverLines; track: the steps note which unwanted modifier leaves or comes.)
     lines:null,notes:null,track:false,pool:{others,find,roots},kindMods,
     quality:catalysts?quality:null,flux:F,
@@ -765,13 +770,16 @@ function solverPosition(M,st,odd){
   // An item that has lost a must which cannot be put back is one that cannot be finished, as a removal that takes
   // such a modifier says (solverRemove).
   for(let i=0;i<M.n;i++) if(!s.t[i] && M.T[i].lost) return SOLVER_DEAD;
-  if(solverBloodless(M,s)) return SOLVER_DEAD;
+  if(solverBloodless(M,s) || solverLockless(M,s)) return SOLVER_DEAD;
   if(found && found.length) s.note=M.notes.read(found,solverCut(M,s)).note;
   return s;
 }
 // A craft that cannot do without its Bloodforged modifier (M.blood.needed): an item with a fractured modifier takes no mark, so one
 // that has neither that modifier nor its Bloodmark cannot be finished.
 function solverBloodless(M,s){ return !!M.blood && M.blood.needed && !s.t[M.blood.i] && !s.bm && (s.jf.prefix+s.jf.suffix>0 || s.f.some(x=>x)); }
+// A craft with a wanted modifier that has to be fractured (M.locks): an item with a fractured modifier takes no Fracturing Orb and no mark. So one that has another fractured modifier, and
+// not that one, cannot be finished. (Not while a Reforge is under way: a mark that is still on the item may give it. And not where an essence gives it fractured.)
+function solverLockless(M,s){ return M.locks && !solverMarked(s) && (s.jf.prefix+s.jf.suffix>0 || s.f.some(x=>x)) && M.T.some((t,i)=>t.mustLock && !s.f[i] && !t.selfLocks); }
 // Which of the wanted modifiers that a bone may give an Unrevealed Desecrated modifier can become: on its side, of the lord that a lich omen named, of the minimum
 // level of an Ancient bone, of the item's level or below. One bit each (0: none). real: of an item, where the lord counts whether or not the item takes that lord's omen.
 function solverHiddenCan(M,side,lord,minLvl,real){
@@ -806,6 +814,8 @@ function solverDone(M,s){
   // A desecrated modifier that is still to come needs a Rare item with a slot open on its side.
   if(M.reserve && (s.r!=="rare" || solverCount(M,s,M.reserve)>=craftLimits(solverCap(M,s),"rare")[M.reserve])) return false;
   // (A wanted modifier at a tier that needs the quality counts once the catalysts have been used.)
+  // (One that has to be fractured counts once it is.)
+  if(M.locks) for(let i=0;i<M.n;i++) if(M.T[i].mustLock && !s.f[i]) return false;
   let on=0; for(let i=0;i<M.n;i++){ if(s.t[i] && (s.q || !(s.nq>>i&1))) on++; else if(M.T[i].must) return false; }
   if(on<M.need) return false;
   if(s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix) return false;
@@ -911,11 +921,15 @@ function solverNextUpgrade(M,s){
 const solverWhittles=a=>a.kind==="chaos" && a.removal==="whittle";
 // How a result reads that brings a wanted modifier at a tier which has the value asked for only with the quality.
 const SOLVER_NEEDS_QUALITY="at a tier that needs the quality: ";
+// And one that leaves a wanted modifier which has to be fractured without a way to be: another modifier is fractured now.
+const SOLVER_WRONG_LOCK=", and not one that has to be fractured";
 // What one of the engine's actions does to a position, or null when it cannot be used there.
 function solverOutcomes(M,s,a){
   const out=solverOutcomesOf(M,s,a);
   // (A result that leaves the item without a way to a Bloodforged modifier which the craft cannot do without: solverBloodless.)
   if(out && M.blood && M.blood.needed) for(const r of out) if(r[1]!==SOLVER_DEAD && solverBloodless(M,r[1])){ r[1]=SOLVER_DEAD; r[2]+=", and an item with a fractured modifier takes no Bloodmark"; }
+  // (The same for one that has to be fractured, where another modifier now is: solverLockless.)
+  if(out && M.locks) for(const r of out) if(r[1]!==SOLVER_DEAD && solverLockless(M,r[1])){ r[1]=SOLVER_DEAD; r[2]=r[2].replace(/, which now stays for good$|: it stays for good$/,"")+SOLVER_WRONG_LOCK; }
   return out;
 }
 function solverOutcomesOf(M,s,a){
@@ -1618,6 +1632,8 @@ function solverSize(M,menu){
     vials=kept?0:new Set(menu.filter(a=>a.kind==="mark" && a.grade===BLOOD).map(a=>a.tool)).size;
   const hidden=!!M.des && menu.some(a=>a.kind==="desecrate"), des=hidden || sides.some(x=>start.jd[x]) || start.dz>0, locked=start.f.reduce((n,x)=>n+x,start.jf.prefix+start.jf.suffix);
   // The ways to fill a side: a list of [slots taken, fractured, crafted, desecrated, how many ways]. Everything that can be on it is a choice of its own.
+  // (sole: only a wanted modifier that has to be fractured is ever a fractured one on an item that can still be finished, where no mark can bring several.)
+  const sole=M.locks && !marks && !vials && !locked;
   const fill=(x,slots,most,crafted)=>{ let ways=[[0,0,0,0,1]];
     const choose=options=>{ const sum=new Map(); for(const w of ways) for(const o of options){ const n=w[0]+o[0], f=w[1]+o[1], c=w[2]+o[2], d=w[3]+o[3]; if(n>slots || f>most || c>crafted || d>1) continue; const k=n+16*f+256*c+4096*d; sum.set(k,(sum.get(k)||0)+w[4]*o[4]); } ways=[...sum].map(([k,q])=>[k&15,k>>4&15,k>>8&15,k>>12,q]); };
     const none=[0,0,0,0,1], can=k=>M.bw[k][0]>0 || start.b[k]>0, as=b=>[1,0,b.flag==="c"?1:0,b.flag==="d"?1:0,1], upTo=(n,one)=>[...Array(n+1)].map((_,k)=>[...one.map(v=>k*v),1]);
@@ -1626,14 +1642,14 @@ function solverSize(M,menu){
       else if(t.blood){ if(most>0) options.push([1,1,0,0,1]); }      // (it only comes fractured)
       else { const has=M.hit[i][0]>0 || start.t[i] && !start.c[i], from=gives.has(t.id) || start.c[i], rolls=has || t.either && from, made=from && !t.either;
         // (loose: it can also be there at a tier that has the value asked for only with the quality of the catalysts.)
-        const loose=M.flux && M.flux.of[i]?Math.max(1,M.flux.of[i].good.length):M.hitQ[i][0]>0 || start.nq>>i&1?2:1; for(const f of bound(i) && start.f[i]?[1]:most>0?[0,1]:[0]){ if(rolls) options.push([1,f,0,0,loose]); if(made && !(f && !orb && !start.f[i])) options.push([1,f,1,0,t.essU.concat(t.essR).some(r=>r.ti<=t.strict) && t.essU.concat(t.essR).some(r=>r.ti>t.strict)?2:1]); }
+        const loose=M.flux && M.flux.of[i]?Math.max(1,M.flux.of[i].good.length):M.hitQ[i][0]>0 || start.nq>>i&1?2:1; for(const f of bound(i) && start.f[i]?[1]:most>0 && !(sole && !t.mustLock)?[0,1]:[0]){ if(rolls) options.push([1,f,0,0,loose]); if(made && !(f && !orb && !start.f[i])) options.push([1,f,1,0,t.essU.concat(t.essR).some(r=>r.ti<=t.strict) && t.essU.concat(t.essR).some(r=>r.ti>t.strict)?2:1]); }
         if(des && (M.des && M.des.at[i]>=0 || start.dz===i+1)) options.push([1,0,0,1,1]);      // (as the desecrated one)
         if(!bound(i)) btypes.forEach((b,k)=>{ if(b.side===x && b.mask[0]===i && (can(k) || k===t.lowType && M.low[i][0]>0)) options.push(as(b)); }); }
       choose(options); });
     // (Of a family that Fluxes follow one at most is there: of any class, crafted where an essence gives one, or fractured for good.)
-    if(M.flux) for(const f of M.flux.fams) if(f.side===x && f.i<0 && !(f.mask.length && T[f.mask[0]].side===x)) choose([none,...f.k.filter((k,c)=>f.e==="chaos" || M.flux.fams.some(g=>g.line===f.line && g.e!=="chaos" && g.cls[c].w[0]>0) || start.b[k]).map(k=>as(btypes[k])),...f.ck.filter(k=>k!=null).map(k=>as(btypes[k])),...(M.leftovers && most>0 && !f.go?[[1,1,0,0,1]]:[])]);
+    if(M.flux) for(const f of M.flux.fams) if(f.side===x && f.i<0 && !(f.mask.length && T[f.mask[0]].side===x)) choose([none,...f.k.filter((k,c)=>f.e==="chaos" || M.flux.fams.some(g=>g.line===f.line && g.e!=="chaos" && g.cls[c].w[0]>0) || start.b[k]).map(k=>as(btypes[k])),...f.ck.filter(k=>k!=null).map(k=>as(btypes[k])),...(M.leftovers && most>0 && !sole && !f.go?[[1,1,0,0,1]]:[])]);
     btypes.forEach((b,k)=>{ if(b.side===x && can(k) && !(b.flux && M.flux.fams[b.flux.at].i<0) && !(b.mask.length && T[b.mask[0]].side===x)) choose(b.flag==="x"?upTo(start.b[k],[1,0,0,0]):[none,as(b)]); });      // (x: ones of the starting item that nobody can name; there can be several)
-    if(M.junk[0][x]>0 || start.j[x]) choose(upTo(slots,[1,0,0,0])); if(start.jc[x]) choose(upTo(start.jc[x],[1,0,1,0])); if(M.leftovers && most>0) choose(upTo(most,[1,1,0,0]));
+    if(M.junk[0][x]>0 || start.j[x]) choose(upTo(slots,[1,0,0,0])); if(start.jc[x]) choose(upTo(start.jc[x],[1,0,1,0])); if(M.leftovers && most>0 && !sole) choose(upTo(most,[1,1,0,0]));
     // (A desecrated modifier that nobody asked for, and on the side of the wanted one a hidden one that can be it. The Mark of the Abyssal Lord counts as
     // one of them: a bone takes its place, and it never stands next to one.)
     if(des) choose([none,[1,0,0,1,1+(hidden?new Set(menu.filter(a=>a.kind==="desecrate").map(a=>solverBoneCan(M,a,x)).filter(Boolean)).size:0)]]); if(abyss) choose([none,[1,0,1,1,1]]); return ways; };
@@ -2316,7 +2332,7 @@ function solverMarkable(M,s){
 // Only weights matter, not levels: what a Reforge brings is fractured, so neither the omen nor a note ever asks for its level.)
 function solverReforges(M,s){
   if(s===SOLVER_DEAD || s.up || s.bm || !solverMarked(s)) return []; const x=solverMarks(s,"prefix")?"prefix":"suffix", g=s.mk[x].findIndex(n=>n>0), L=MARK_GRADES[SOLVER_GRADES[g]].minLvl, u=solverClone(s); u.mk[x][g]--;
-  const raw=solverAdd(M,u,[x],L,"rare"); if(!raw) return []; const list=raw.map(([p,v])=>{ const i=M.T.findIndex((t,k)=>v.t[k] && !u.t[k]); if(i>=0){ v.f[i]=1; solverFluxSet(M,v,i,0); return [p,v,M.T[i].groups]; } const stays=solverFluxStays(M,u,v); if(stays>=0){ v.b[stays]--; v.jf[x]++; v.lk|=1<<M.btypes[stays].flux.at; return [p,v,M.btypes[stays].groups]; } if(v.j[x]>u.j[x]){ if(!M.leftovers) return [p,SOLVER_DEAD,null]; v.j[x]--; v.jf[x]++; return [p,v,null]; } return [p,SOLVER_DEAD,M.btypes[v.b.findIndex((n,k)=>n>u.b[k])].groups]; });
+  const raw=solverAdd(M,u,[x],L,"rare"); if(!raw) return []; const list=raw.map(([p,v])=>{ const i=M.T.findIndex((t,k)=>v.t[k] && !u.t[k]); if(i>=0){ v.f[i]=1; solverFluxSet(M,v,i,0); return [p,v,M.T[i].groups]; } const stays=solverFluxStays(M,u,v); if(stays>=0){ v.b[stays]--; v.jf[x]++; v.lk|=1<<M.btypes[stays].flux.at; return [p,v,M.btypes[stays].groups]; } if(v.j[x]>u.j[x]){ if(!M.leftovers) return [p,SOLVER_DEAD,null]; v.j[x]--; v.jf[x]++; return [p,v,null]; } return [p,SOLVER_DEAD,M.btypes[v.b.findIndex((n,k)=>n>u.b[k])].groups]; }).map(e=>e[1]!==SOLVER_DEAD && solverLockless(M,e[1])?[e[0],SOLVER_DEAD,e[2]]:e);
   // (other: the counted ones, and the part of the whole draw that their largest cluster has at most. The weight of the draw is that of a result over its chance.)
   const other=list.findIndex(e=>!e[2]); let most=0; if(other>=0){ const kx=Math.min(M.most,u.j[x]+u.jf[x]-solverLocked(M,u,x)), y=x==="prefix"?"suffix":"prefix", ky=Math.min(M.most,u.j[y]+u.jf[y]-solverLocked(M,u,y)), gone=new Set(); let own=M.free[x][L][kx][ky]; for(const k of M.named) if(u.b[k]) M.hits[k].forEach(c=>gone.add(c)); solverHeld(M,u).forEach(z=>M.crafts[z].clusters.forEach(c=>gone.add(c))); for(const c of gone) own-=M.cw[c][x][L]*(1-M.taken[x][kx][c])*(1-M.taken[y][ky][c]); most=list[other][0]*Math.min(1,Math.max(...M.cw.map(w=>w[x][L]))/own); }
   const out=[], seen=new Set(), less=(take,part)=>{ const key=take.join()+"|"+part; if(!take.length && !part || seen.has(key)) return; seen.add(key); let sum=0; const left=list.map(([p,v],k)=>[take.includes(k)?0:k===other?Math.max(0,p-part):p,v]).filter(e=>e[0]>1e-15); for(const e of left) sum+=e[0]; if(sum>1e-12) out.push(left.map(([p,v])=>[p/sum,v])); };
@@ -2730,7 +2746,7 @@ const solverHidden=(M,s)=>s.u?solverUSide(M,s):s.hd?(s.jd.prefix?"prefix":"suffi
 function solverDescribe(M,s){
   if(s===SOLVER_DEAD) return "an item that cannot be finished";
   const rarity=s.r[0].toUpperCase()+s.r.slice(1), parts=[];
-  M.T.forEach((t,i)=>{ parts.push(t.name+(s.t[i]?" on"+(M.flux && M.flux.slot[i]>=0 && !s.f[i]?` (tier class ${solverFluxClass(M,s,i)+1})`:"")+(s.f[i]?" (fractured)":"")+(s.dz===i+1 && !t.des?" (desecrated)":"")+(s.c[i] && !M.T[i].either?" (crafted)":"")+(s.nq>>i&1?s.q?" (with the quality)":" (needs the quality)":""):s.up>>i&1?" under an Upgrading Forgemark":solverBlocked(M,s,i)?" blocked":" missing")); });
+  M.T.forEach((t,i)=>{ parts.push(t.name+(s.t[i]?" on"+(M.flux && M.flux.slot[i]>=0 && !s.f[i]?` (tier class ${solverFluxClass(M,s,i)+1})`:"")+(s.f[i]?" (fractured)":t.mustLock?" (still to be fractured)":"")+(s.dz===i+1 && !t.des?" (desecrated)":"")+(s.c[i] && !M.T[i].either?" (crafted)":"")+(s.nq>>i&1?s.q?" (with the quality)":" (needs the quality)":""):s.up>>i&1?" under an Upgrading Forgemark":solverBlocked(M,s,i)?" blocked":" missing")); });
   M.btypes.forEach((b,k)=>{ if(s.b[k]) parts.push(b.name?`${b.name} still to remove`:b.flag==="x"?`${s.b[k]} ${b.side}${s.b[k]>1?"es":""} that the planner does not know`:b.flux && !b.mask.length?`${b.flux.label}${b.flux.crafted?" (crafted)":""}, not asked for`:`${s.b[k]} modifier${s.b[k]>1?"s":""} that block${s.b[k]>1?"":"s"} ${b.mask.map(i=>M.T[i].name).join(" and ")}`); });
   for(const x of M.sides){ const d=s.hd?0:s.jd[x], n=s.j[x]+s.jc[x]+d; if(n) parts.push(`${n} other ${x}${n>1?"es":""}`+(s.jc[x]?" (one crafted)":"")+(d?" (one desecrated)":""));
     if(s.jf[x]) parts.push(`${s.jf[x]} fractured other ${x}${s.jf[x]>1?"es":""} that stay${s.jf[x]>1?"":"s"}`); }
@@ -2796,6 +2812,8 @@ function solverPositionData(M,s){
   // (tiers: of a wanted resistance whose good tiers are not all the same to a Flux, which of them it has.)
   const tiers={}; if(M.flux) M.T.forEach((t,i)=>{ if(s.t[i] && !s.f[i] && M.flux.slot[i]>=0){ const f=M.flux.of[i], of=f.cls[solverFluxClass(M,s,i)].tiers.map(ti=>f.raw.tiers[ti].t); tiers[t.name]=of.length>1?of[0]+" to "+of[of.length-1]:of[0]; } });
   return {rarity:s.r,on:names(i=>s.t[i]===1),missing:names(i=>!s.t[i] && !blocked(i)),blocked:names(blocked),
+    // (toFracture: on the item, and still to be fractured. Present only when there is one.)
+    ...(M.locks && M.T.some((t,i)=>t.mustLock && s.t[i] && !s.f[i])?{toFracture:names(i=>M.T[i].mustLock && s.t[i]===1 && !s.f[i])}:{}),
     fractured:names(i=>s.f[i]===1),crafted:names(i=>s.c[i]===1 && !M.T[i].either),
     // (desecrated: the wanted ordinary modifier that is on the item as its desecrated one, from a bone. Present only when there is one.)
     ...(s.dz>0 && !M.T[s.dz-1].des?{desecrated:[M.T[s.dz-1].name]}:{}),
@@ -3508,6 +3526,33 @@ function solverSmallest(C,opts){
 // many milliseconds more than that, whichever is less, counted from the start of it all.
 const SOLVER_BUDGET=6e10, SOLVER_AT_ONCE=2500, SOLVER_COSTS={flux:0.4,few:0.02,runes:0.1,every:0.06,second:0.11,first:0.17,abyss:0.4,essence:0.05,either:0.03}, SOLVER_OMEN=0.6;
 const SOLVER_LISTING=0.45, SOLVER_FITS=0.9, SOLVER_LAST=0.3, SOLVER_GRACE=0.3, SOLVER_MORE=[1.3,2000];
+// What keeps a craft from ending with the modifiers fractured that have to be (mustFracture): null, or {detail, names?, leftOut?}. Only what is certain without a search:
+//   A desecrated modifier is never fractured, and one that the bone is kept for comes as a desecrated one.
+//   One Fracturing Orb locks one modifier, on a Rare item with at least four that can be, and an item with a fractured modifier takes neither orb nor mark. So the orb gives one. Several come from
+//   one Reforge alone, a Bloodforged modifier among them. A Reforge gives only what rolls: a modifier that has to be crafted, or that only an essence gives, is not among them.
+// marks: the craft has no other way than a Reforge of Forgemarks.
+function solverFractureRefusal(C,opts){
+  const all=(C.targets||[]).concat((C.desTargets||[]).filter(t=>!(C.targets||[]).includes(t))).filter(t=>t.mustFracture), names=l=>l.map(t=>t.name); if(!all.length) return null;
+  const des=all.filter(t=>t.des); if(des.length) return {detail:"fracture_of_a_desecrated_modifier",names:names(des)};
+  const boned=all.filter(t=>t.bone && !t.isKeeper); if(boned.length) return {detail:"fracture_of_a_modifier_from_a_bone",names:names(boned)};
+  // (An essence that gives its modifier fractured does so on any item: Essence of the Breach.)
+  const self=t=>essenceRecipes(C,t,"u").concat(essenceRecipes(C,t,"r")).some(r=>r.output.fractured), has=t=>C.start.mods.some(m=>m.fractured && simSatisfies(m,t)), open=all.filter(t=>!self(t) && !has(t)); if(!open.length) return null;
+  // (On an item with a fractured modifier it takes a fresh base, and no fresh base has the fractured modifier that this item has and that must stay.)
+  if(C.start.mods.some(m=>m.fractured) && (C.basePrice==null || C.targets.some(t=>t.fractured && (t.must!=null?t.must:t.isKeeper)))) return {detail:"fracture_on_a_fractured_item",names:names(open),tried:C.basePrice!=null};
+  const league=C.league||"challenge", here=a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league)), priced=a=>opts&&opts.guessed || Object.keys(a.ledger).every(k=>priceSource(keyName(k).name)!=="guess"), menu=solverApart(()=>craftMenu(C)).filter(here);
+  const forge=menu.filter(a=>{ const g=MARK_GRADES[a.grade]; return a.kind==="mark" && a.grade!==BLOOD && !(g.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && C.itemLvl>g.maxItemLvl) && C.itemLvl>=g.minLvl; });
+  const by=(t,a)=>!t.crafted && !t.source && (a.grade==="upgrading"?targetUpgradable(C,t) || targetLockable(C,t):targetRollable(C,t));
+  const blood=craftBloodWanted(C), bled=!!blood && (blood.must===true || craftGoal(C).atLeast>=craftGoal(C).wanted), needed=all.filter(t=>!self(t)), several=needed.length+(bled?1:0)>1;
+  const room=Math.max(...(C.runeSteps?runeSets(C).map(set=>runeLimits(C,set)):[C.cap]).map(cap=>craftLimits(cap,"rare").total)), orb=several || room<4?[]:menu.filter(a=>a.kind==="fracture");
+  const stuck=needed.filter(t=>!orb.length && !forge.some(a=>by(t,a))); if(stuck.length) return {detail:several?"several_fractured_and_no_forgemark_for_one":"no_way_to_fracture",names:names(stuck),...(bled?{blood:true}:{})};
+  const short=needed.filter(t=>!orb.some(priced) && !forge.some(a=>priced(a) && by(t,a))); if(short.length) return {detail:"needs_a_forgemark_without_a_price",names:names(short),leftOut:[...new Set(orb.concat(forge.filter(a=>short.some(t=>by(t,a)))).flatMap(a=>Object.keys(a.ledger)).map(k=>keyName(k).name).filter(n=>priceSource(n)==="guess"))].sort()};
+  return null;
+}
+// How many Forgemarks one Reforge has to turn at least in this craft, because it needs more than one fractured modifier (0: one will do, or the orb). A search with fewer per item says nothing of it.
+function solverMarksNeeded(C){
+  const n=(C.targets||[]).filter(t=>t.mustFracture && !essenceRecipes(C,t,"u").concat(essenceRecipes(C,t,"r")).some(r=>r.output.fractured)).length, blood=craftBloodWanted(C), g=craftGoal(C);
+  return n>1 || n>0 && !!blood && (blood.must===true || g.atLeast>=g.wanted)?n:0;
+}
 // The craft as its goal is checked. A wanted modifier that is asked for by value counts at the worst tier that has the value with the
 // quality of the craft's catalysts, where those are a step of the search (they have a price); else at the tier that has it by itself.
 // (So a value whose own tier is above the item's level is no impossible goal when a tier within it does with the quality.)
@@ -3593,6 +3638,8 @@ function* solverPlanWork(asked,opts){
     const here=bled.blood.filter(v=>toolAvailable("mark:"+v,C.league||"challenge"));
     if(!here.some(v=>opts.guessed || priceSource(v)!=="guess")) return Object.assign({ok:false,reason:"impossible-goal",detail:"needs_a_bloodvial_without_a_price",leftOut:here},setting);
   }
+  // A wanted modifier that has to be fractured (mustFracture), where that cannot be done, or has no price.
+  const unlocked=solverFractureRefusal(C,opts); if(unlocked){ const {detail,names,...more}=unlocked; return Object.assign({ok:false,reason:"impossible-goal",detail,fracture:Object.assign({names},more),...(more.leftOut?{leftOut:more.leftOut}:{})},setting); }
   // A desecrated modifier above the item's level cannot be revealed on it.
   const hoped=C.desChance!=null?craftDesToAdd(C):null;
   if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"},setting);
@@ -3667,6 +3714,8 @@ function* solverPlanWork(asked,opts){
   // (A starting item with a fractured modifier takes no Bloodmark, and buying another one like it changes nothing: where the craft cannot
   // do without its Bloodforged modifier, that is why there is no plan.)
   const stuck=!!G.M.blood && G.M.blood.needed && C.start.mods.some(m=>m.fractured)?"bloodvial_not_on_a_fractured_item":again;
+  // (Where it takes several Forgemarks on one item and no search with so many had room, nothing is known of the craft.)
+  if(!R.certain && G.marksPerItem!=null && G.marksPerItem<solverMarksNeeded(C) && !stopped && opts.maxMarks==null) return Object.assign({ok:false,reason:"search-limited",detail:failed?failed.G.limited==="size"?timed?"time":"positions":failed.G.limited:"memory",positions:R.positions},setting);
   if(!R.certain) return Object.assign({ok:false,reason:"no-certain-plan",...(stuck?{detail:stuck}:{}),positions:R.positions,leftOut:G.leftOut,solution:R},setting);
   // The number of a plan that goes by modifier levels rests on guesses where a note does not say them. So it is held against the rules on
   // full items (solverWeigh). Where the plan surely costs more than it says, the higher number is given out, and all that is still to

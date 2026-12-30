@@ -78,6 +78,8 @@ const noSuchMod = (E, base, id) => { const other = E.changedMod(base, id); retur
 //   leftovers: true   modifiers that were not asked for may stay on the finished item. Those in start.remove still go.
 //   atLeast: n        at least n of the wanted modifiers (targets and start.keep together) are enough. A modifier in
 //                     start.keep is a must unless it says must: false; a target is a must when it says must: true.
+// mustFracture: true on a target or a kept modifier: it has to be fractured on the finished item (and is a must). The solver plans
+//   for it; the staged strategies have no plan for such a craft (reason 'needs-a-fractured-modifier').
 // solver: {trials, maxStates, maxBytes, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
 //   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
 //   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds (default 3000).
@@ -121,7 +123,14 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   if (baseType != null && !kind) throw Error(E.baseTypesOf(base).length ? 'baseType must be one of: ' + E.baseTypesOf(base).join(', ') : `baseType: the planner knows no ${base.name} of another kind`);
   // bone: true on a wanted or kept modifier: an ordinary modifier as a desecrated one, from a bone (see README, "An ordinary modifier
   // through a bone"). It is then the craft's one desecrated modifier, and desChance is the chance that a reveal offers it.
-  const flat = ({id, tier = 0, crafted = false, fractured = false, must, bone}) => {
+  // mustFracture: true on a wanted modifier (a target, or one in start.keep that is not fractured yet): it has to be fractured on the finished item. It is a must then.
+  const locked = ({id, must, mustFracture}) => {
+    if (mustFracture != null && typeof mustFracture !== 'boolean') throw Error('mustFracture must be a boolean');
+    if (mustFracture && must === false) throw Error(`${id}: a modifier that has to be fractured has to be on the item, so must: false does not go with mustFracture: true`);
+    if (mustFracture && (base.mods.find(m => m.id === id) || {}).blood) throw Error(`mustFracture: a Bloodforged modifier (${id}) always comes fractured`);
+    return mustFracture ? {mustFracture: true} : {};
+  };
+  const flat = ({id, tier = 0, crafted = false, fractured = false, must, bone, mustFracture}) => {
     // (The id of an entry that is gone, because an essence gives what another entry rolls: that one, at the tier with the same numbers.)
     const was = base.mods.some(m => m.id === id) ? null : E.formerMod(base, id, tier), raw = was ? was.mod : base.mods.find(m => m.id === id);
     if (!raw) throw Error(noSuchMod(E, base, id));
@@ -130,22 +139,22 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
     if (bone != null && typeof bone !== 'boolean') throw Error('bone must be a boolean');
     if (bone && (raw.des || raw.essOnly || raw.blood)) throw Error(`bone: true is for an ordinary modifier of the base; ${raw.name} is ${raw.des ? 'one that only desecration gives' : raw.blood ? 'one that only a Bloodvial gives' : 'one that only an essence gives'}`);
-    return Object.assign(bone ? E.flattenBone(raw, tier) : E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {}, must != null ? {must} : {});
+    return Object.assign(bone ? E.flattenBone(raw, tier) : E.flatten(raw, tier), crafted ? {crafted: true} : {}, fractured ? {fractured: true} : {}, must != null ? {must} : {}, locked({id, must, mustFracture}));
   };
   // A wanted modifier can be asked for by value instead of by tier: {id, minValue: 120} is "+120 or more to maximum Life" (a modifier
   // whose text has one number). The lowest tier that always has the value is then the wanted tier; on a ring or amulet the solver
   // may take a worse tier and the catalysts that make it good enough (see README, Quality). qualityTag names the kind of catalyst
   // to plan with (a key of E.CATALYSTS); by default the one that helps most.
-  const byValue = ({id, minValue, must}) => {
+  const byValue = ({id, minValue, must, mustFracture}) => {
     const raw = base.mods.find(m => m.id === id && !m.des);
     if (!raw) throw Error(noSuchMod(E, base, id));
     if (!(typeof minValue === 'number' && Number.isFinite(minValue) && minValue > 0)) throw Error(`minValue of ${id} must be a number above 0`);
     if (E.tierFloor(raw, 0) == null) throw Error(`${raw.name} cannot be asked for by value: its text has more than one number, or none`);
     if (must != null && typeof must !== 'boolean') throw Error('must must be a boolean');
-    return E.wantValue(raw, minValue, must != null ? {must} : {});
+    return E.wantValue(raw, minValue, {...(must != null ? {must} : {}), ...locked({id, must, mustFracture})});
   };
   if (qualityTag != null && !E.CATALYSTS[qualityTag]) throw Error('qualityTag must be one of: ' + Object.keys(E.CATALYSTS).join(', '));
-  const asked = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must, bone: t.bone}));
+  const asked = targets.map(t => t.minValue != null ? byValue(t) : flat({id: t.id, tier: t.tier, must: t.must, bone: t.bone, mustFracture: t.mustFracture}));
   // (One that only the Genesis Tree gives can be on the starting item. No step of a plan adds it, a bone neither.)
   const fromTree = asked.filter(m => m.tree);
   if (fromTree.length) return {ok: false, reason: 'target-cannot-roll', targets: fromTree.map(t => ({id: t.id, name: t.name, tier: t.tierLabel, needsItemLevel: t.ilvl})),
@@ -223,6 +232,12 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
     message: `${needs.map(t => t.name).join(' and ')}: no tier has that value by itself. Only quality (catalysts on a ring or amulet) can make it, and only the order worked out per craft plans with it: see solver.`,
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {}), ...(m.bone ? {bone: true} : {})})),
     solver: solved, solverSha256: E.solverSha256, goal: E.craftGoal(C), engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
+  // One that has to be fractured: the tested strategies cannot aim for that. The solver's answer stands alone.
+  const toLock = C.targets.filter(t => t.mustFracture);
+  if (toLock.length) return JSON.parse(JSON.stringify({ok: false, reason: 'needs-a-fractured-modifier', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
+    message: `${toLock.map(t => t.name).join(' and ')}: to be fractured on the finished item. Only the order worked out per craft can aim for that: see solver.`,
+    targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {}), ...(m.mustFracture ? {mustFracture: true} : {})})),
+    solver: solved, solverSha256: E.solverSha256, goal: E.craftGoal(C), engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
   // The tested strategies know no sockets: they take a rune to be on every item or on none. For an item that has one they take it
   // to be there. (They work on that one item and never start over, so a fresh base, which has none, does not come up.)
   const more = (has('serles') && !serlesTriumph) || (has('astrids') && !astridsCreativity);
@@ -268,7 +283,7 @@ function solverAnswer(E, C, seed, options) {
 // The solver's answer for one craft, as plain data.
 function solverSummary(E, C, seed, {trials = 400, maxStates, maxBytes, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null} = {}) {
   const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxBytes > 0 ? {maxBytes} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
-  if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, positions: plan.positions, leftOut: plan.leftOut, goal: plan.goal, goalNote: plan.goalNote};
+  if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, ...(plan.fracture ? {fracture: plan.fracture} : {}), positions: plan.positions, leftOut: plan.leftOut, goal: plan.goal, goalNote: plan.goalNote};
   const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
   // What the played-out average says about the solver's number: the margin (two standard errors), whether the two
   // agree, and when they do not, why (verdict and note; "cut-short" means only that the limits of time or of steps
