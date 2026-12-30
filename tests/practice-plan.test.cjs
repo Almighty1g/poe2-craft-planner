@@ -137,6 +137,8 @@ test('a plan that stops before the bone says so: when its part is finished, and 
   const g = E.practiceGuide(C, PL, boned.P); assert.equal(g.outside, 'bone'); assert.match(g.text, /^This plan stops before the bone, because no reveal chance was typed\./);
   const open = E.practiceDo(C, boned.P, {tool: 'reveal'}, PL); assert.equal(open.did.assumed.typed, false); assert.equal(open.P.reveal.offers.length, 3);
   const took = E.practiceDo(C, open.P, {pick: 0}, PL); assert.equal(E.practiceGuide(C, PL, took.P).outside, took.P.item.mods.some(m => m.id === des.id) ? undefined : 'bone');
+  // A step that the plan can't weigh says so, and has no number.
+  assert.deepEqual(plain(boned.did.weighed), {known: false, text: 'The plan can\'t weigh this step: the item is one it has no step for, or part of the step has no price.'});
   const r = E.practiceResult(C, PL, took.P, {place: false}); assert.equal(r.parts, null, 'steps that the plan could not weigh'); assert.match(r.text.join(' '), /luck and your own choices can't be told apart|Not finished yet/);
 });
 
@@ -334,8 +336,8 @@ test('how a run compares: finished or not, against the plan\'s average, what of 
   assert.equal(E.practiceResult(C, PL, P, {trials: 50, seed: 2}).place, null); assert.equal(E.practiceResult(C, PL, P, {place: false}).place, null);
   // A run with a choice of its own: an Orb of Alchemy where the plan has another step. The choice has its cost, and the parts still add up.
   let Q = E.practiceStart(C, {seed: 5}); const guide = E.practiceGuide(C, PL, Q); assert.notEqual(guide.step.tool, 'orb:alch'); const cost = E.practiceCompare(C, PL, Q, {tool: 'orb:alch'});
-  assert.equal(cost.known, true); assert.ok(cost.cost > 0, 'the plan\'s step is the cheaper one'); { const own = E.practiceDo(C, Q, guide.step, PL).did.weighed; assert.equal(own.choice, 0, 'the plan\'s own step'); assert.ok(Number.isFinite(own.luck)); assert.equal(E.practiceDo(C, Q, guide.step).did.weighed, null, 'without a plan'); }
-  const strayStep = E.practiceDo(C, Q, {tool: 'orb:alch'}, PL); Q = strayStep.P; assert.ok(Math.abs(strayStep.did.weighed.choice - cost.cost) < 1e-9); assert.ok(Math.abs(Q.tally.choice - cost.cost) < 1e-9); assert.ok(Math.abs(Q.tally.last.choice - cost.cost) < 1e-9);
+  assert.equal(cost.known, true); assert.ok(cost.cost > 0, 'the plan\'s step is the cheaper one'); { const own = E.practiceDo(C, Q, guide.step, PL).did.weighed; assert.equal(own.choice, 0, 'the plan\'s own step'); assert.ok(Number.isFinite(own.luck)); assert.equal(own.own, true); assert.equal(own.text, 'That was the plan\'s own step.'); assert.equal(E.practiceDo(C, Q, guide.step).did.weighed, null, 'without a plan'); }
+  const strayStep = E.practiceDo(C, Q, {tool: 'orb:alch'}, PL); Q = strayStep.P; assert.ok(Math.abs(strayStep.did.weighed.choice - cost.cost) < 1e-9); assert.equal(strayStep.did.weighed.own, false); assert.match(strayStep.did.weighed.text, /^That costs (about as much as|[\d,.]+ ex more than) the plan's own step, on average\.$/); assert.ok(Math.abs(Q.tally.choice - cost.cost) < 1e-9); assert.ok(Math.abs(Q.tally.last.choice - cost.cost) < 1e-9);
   for (let n = 0; n < 100000; n++) { const g = E.practiceGuide(C, PL, Q); if (g.done) break; Q = E.practiceDo(C, Q, g.step, PL).P; }
   const strayed = E.practiceResult(C, PL, Q, {place: false}); assert.ok(Math.abs(strayed.parts.choice - cost.cost) < 1e-7); assert.ok(Math.abs(strayed.against - strayed.parts.choice - strayed.parts.luck) < 1e-6); assert.equal(strayed.parts.own, 1); assert.equal(r.parts.own, 0);
   assert.match(strayed.text.join(' '), cost.cost < 0.005 * plan.expected ? /Your own choices cost about as much as the plan's steps would have\./ : /Your own choices cost [\d,.]+ ex more than the plan's steps would have, on average\./); assert.doesNotMatch(strayed.text.join(' '), /You followed the plan/);

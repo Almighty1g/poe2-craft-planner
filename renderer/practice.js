@@ -325,7 +325,7 @@ function practiceDo(C,P,ask,plan){
     // The reveal shows what is on offer; the item changes when one is picked (practicePick). The omen is used up now.
     const shown=practiceOffers(C,st,R), reveal={offers:shown.offers,again:!!a.echoes,basis:shown.basis,looks:1,echoes:!!a.echoes};
     const now={at:R.at,omens:left,spent,reveal,tally:plan?practiceTally(C,plan,P,{st,a,reveal}):P.tally};
-    return {P:practiceNext(P,now,Object.assign(line,{text:"Three mods are on offer."})),did:Object.assign(base,{parts:[],offers:practiceOffered(C,st,reveal),text:"Three mods are on offer. Pick one.",weighed:practiceWeighed(plan,now.tally)})};
+    return {P:practiceNext(P,now,Object.assign(line,{text:"Three mods are on offer."})),did:Object.assign(base,{parts:[],offers:practiceOffered(C,st,reveal),text:"Three mods are on offer. Pick one.",weighed:practiceWeighed(plan,now.tally,P.tally)})};
   }
   const parts=[]; let item=st, note="";
   // One result of the rules, drawn as a trial of the plan draws it, and the item after it. A result that is no item is a fault of the engine: say so loudly.
@@ -341,11 +341,17 @@ function practiceDo(C,P,ask,plan){
   if(a.kind==="reforge") while(item.mods.some(m=>m.mark)){ const stuck=draw(a); if(stuck){ note=" Nothing could come of the last mark, so it is still on the item. Nobody knows what the game does then."; break; } }
   const did=Object.assign(base,{parts,text:practiceTold(C,st,item,parts)+note},practiceChange(st,item,parts));
   const now={at:R.at,item,omens:left,spent,tally:plan?practiceTally(C,plan,P,{st,a,item}):P.tally};
-  return {P:practiceNext(P,now,Object.assign(line,{text:did.text})),did:Object.assign(did,{weighed:practiceWeighed(plan,now.tally)})};
+  return {P:practiceNext(P,now,Object.assign(line,{text:did.text})),did:Object.assign(did,{weighed:practiceWeighed(plan,now.tally,P.tally)})};
 }
-// With a plan: what this step cost against the plan's own step (choice) and how its result turned out against the step's average (luck), {choice, luck};
-// null where that can't be told (practiceTally), or without a plan.
-const practiceWeighed=(plan,tally)=>plan && tally && tally.last?{choice:tally.last.choice,luck:tally.last.luck}:null;
+// With a plan: what this step cost against the plan's own step (choice) and how its result turned out against the step's average (luck), with a sentence
+// for the player: {known: true, choice, luck, own: it was the plan's own step, text}; {known: false, text} where that can't be told (practiceTally: never a
+// number then); null without a plan. was: the tally before the step.
+function practiceWeighed(plan,tally,was){
+  if(!plan || !tally) return null; const last=tally.last, own=!!last && tally.own===(was?was.own:0);
+  if(!last) return {known:false,text:"The plan can't weigh this step: the item is one it has no step for, or part of the step has no price."};
+  const small=Math.abs(last.choice)<0.005*Math.max(1,tally.start||0);
+  return {known:true,choice:last.choice,luck:last.luck,own,text:own?"That was the plan's own step.":small?"That costs about as much as the plan's own step, on average.":`That costs ${costDisp(Math.abs(last.choice))} ${last.choice<0?"less":"more"} than the plan's own step, on average.`};
+}
 // What a step did, for the page: the places (in the item before) of what went and of what was locked, and the places (in the item after) of what came.
 function practiceChange(before,after,parts){
   const gone=parts.filter(p=>p.removed).map(p=>before.mods.findIndex(m=>m===p.removed||m.id===p.removed.id)).filter(k=>k>=0), came=parts.filter(p=>p.added).map(p=>after.mods.findIndex(m=>m===p.added||m.id===p.added.id)).filter(k=>k>=0);
@@ -441,7 +447,7 @@ function practicePick(C,P,ask,plan){
     if(!open.again) return practiceRefused(P,"no_second_look");
     const shown=practiceOffers(C,st,R), reveal=Object.assign({},open,{offers:shown.offers,again:false,looks:open.looks+1}), text="Three new mods are on offer. Pick one.";
     const now={at:R.at,reveal,tally:plan?practiceTally(C,plan,P,{st,again:true,reveal}):P.tally};
-    return {P:practiceNext(P,now,{name:"Look again",omens:[],cost:0,text}),did:{name:"Look again",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts:[],offers:practiceOffered(C,st,reveal),unsure,assumed,text,weighed:practiceWeighed(plan,now.tally)}};
+    return {P:practiceNext(P,now,{name:"Look again",omens:[],cost:0,text}),did:{name:"Look again",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts:[],offers:practiceOffered(C,st,reveal),unsure,assumed,text,weighed:practiceWeighed(plan,now.tally,P.tally)}};
   }
   const offer=open.offers[ask.pick], hidden=st.mods.find(m=>m.unrevealed); if(!offer || !hidden) return practiceRefused(P,"no_such_offer");
   // The item after the pick, by the engine's own result of a reveal: the unrevealed modifier goes, the chosen one comes.
@@ -449,7 +455,7 @@ function practicePick(C,P,ask,plan){
   if(simStateError(item,itemCap(C,item))) throw new Error("practice: a reveal gave an item that cannot exist");
   const parts=[{kind:"reveal",ledger:open.echoes?{"omen:ab_echoes":1}:{},removed:hidden,added,fractured:null,before:st,state:item}], text=`You took “${practiceModText(added)}”.`;
   const now={at:R.at,item,reveal:null,tally:plan?practiceTally(C,plan,P,{st,picked:ask.pick,item}):P.tally};
-  return {P:practiceNext(P,now,{name:"Pick",omens:[],cost:0,text}),did:Object.assign({name:"Pick",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts,unsure,assumed,text,weighed:practiceWeighed(plan,now.tally)},practiceChange(st,item,parts))};
+  return {P:practiceNext(P,now,{name:"Pick",omens:[],cost:0,text}),did:Object.assign({name:"Pick",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts,unsure,assumed,text,weighed:practiceWeighed(plan,now.tally,P.tally)},practiceChange(st,item,parts))};
 }
 
 // What a step can do to the item, with the chances of this very item (craftOutcomes): for those who want to see the odds before they click.
