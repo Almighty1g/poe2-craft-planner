@@ -52,6 +52,9 @@ page calls the same functions itself, or `practiceCall(C, null, {fn, args})`.
 The item is the engine's own (`{rarity, mods, runes, quality}`), and each mod also has `vals`, the numbers it rolled. Do not read the
 item's fields on the page: ask `practiceView`.
 
+Every text that comes back (`text`, `why`, `unsure`, a mod's line) is plain text for the player, not HTML: escape it like any other
+text (`escapeHTML`). Costs are numbers in Exalted Orbs: show them with `costDisp`.
+
 ## The functions
 
 | Function | Gives |
@@ -128,9 +131,11 @@ Nobody knows what the game offers. This is what practice takes, and `did.unsure`
 **`practiceGuide`** answers one of:
 - `{done: true, text}`: the item is finished.
 - `{outside, text}`: the plan has no step for this item. `text` says so in a sentence.
-- `{step, text, price, toGo, why, then, unsure}`: `step` is an `ask` for `practiceDo`; `text` the step ("Use Chaos Orb with Omen of
-  Whittling"); `toGo` what is still to pay from here, on average; `why` what the step is for; `then` what can come of it, with the
-  chances of this very item; `unsure` what it rests on.
+- `{step, text, price, toGo, why, then, chances, unsure, have, need, goes}`: `step` is an `ask` for `practiceDo`; `text` the step
+  ("Use Chaos Orb with Omen of Whittling"); `toGo` what is still to pay from here, on average; `why` what the step is for; `then` what
+  can come of it, with the chances of this very item, as lines to show (`chances` has the same as numbers); `unsure` what it rests
+  on; `have` and `need` the wanted mods that are on the item and those still to get; `goes`, with Omen of Whittling, the places of
+  the mods that the orb can take.
 - at an open reveal `{pick, step, text, why, each}` or `{again: true, step, ...}`: which offer to take. `each` is what is still to pay
   with each offer (null where the plan has no step for that item).
 

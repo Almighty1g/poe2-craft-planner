@@ -61,7 +61,7 @@ const PRACTICE_WHY={
   item_level_above_bone:"A Gnawed bone works on items up to item level 64.",
   already_desecrated:"The item already has a desecrated mod. Take that one off before you use another bone.",
   bone_needs_open_slot:"There is no free slot on the side the omen names. Nobody knows what a bone takes off a full item, so practice leaves that out.",
-  omen_not_for_this_bone:"The lich omens work on weapons, rings, amulets and belts, and not with a Gnawed bone.",
+  omen_not_for_this_bone:"The omen that is switched on works on weapons, rings, amulets and belts only, and not with a Gnawed bone.",
   nothing_to_reveal:"There is no unrevealed desecrated mod on the item.",
   reveal_needs_a_chance:"Type a chance for the reveal first.",
   reveal_for_another_modifier:"This reveal is for another mod.",
@@ -649,9 +649,11 @@ const PRACTICE_OUTSIDE={
 // The plan's step for the session's item, for the page:
 //   {done: true, text}                                the item is finished
 //   {outside: why, text}                              the plan has no step for this item; text says so
-//   {step: {tool, omens, mod}, text, price, toGo, why, then, unsure}
+//   {step: {tool, omens, mod}, text, price, toGo, why, then, chances, unsure, have, need, goes}
 //       step is what practiceDo takes; text the step as a sentence ("Use Chaos Orb with Omen of Whittling"); toGo what is still to pay from here,
-//       on average; why what it is for; then what can come of it, with the chances of this very item; unsure what it rests on that is not confirmed.
+//       on average; why what it is for; then what can come of it, with the chances of this very item, as lines to show, and chances the same as
+//       numbers ([{chance, what}]); unsure what it rests on that is not confirmed; have and need: the wanted mods that are on the item and those
+//       still to get, by name; goes: with Omen of Whittling, the places of the mods that the orb can take.
 //   at an open reveal: {pick: the place of the offer to take, or again: true, text, why, each: what is still to pay with each offer}
 function practiceGuide(C,plan,P){
   const st=P.item, named=k=>`“${practiceModText(st.mods[k])}”`; if(P.reveal) return practiceRevealGuide(C,plan,P);
@@ -671,7 +673,8 @@ function practiceGuide(C,plan,P){
   const get=p.dead?[]:p.missing.concat(p.blocked), go=p.dead?[]:p.toRemove; if(!PV_AGAIN[card.kind]) lines.push(get.length?`Still to get: ${pvJoin(get)}.`:"",go.length?`Still to go: ${pvJoin(go)}.`:"");
   const then=a.marks?[`One Reforge turns all ${a.marks} marks on your item. The planner can't work out what comes of them all together on this very item, so it gives no chances here.`]
     :PV_AGAIN[card.kind]||card.results.length===1&&pvReason(card)?[]:pvResults(card).map(t=>t.replace(/back to this card$/,"an item like this one again"));
-  return {step:Object.assign({tool:keys.length?keys.join("+"):a.kind,omens:practiceOmenKeys(a.ledger)},a.on!=null?{mod:a.on}:{}),text:pvStep(card),price:a.price,toGo:a.toGo,why:lines.filter(Boolean).join(" "),then,unsure:pvUnsure(card),...(a.goes?{goes:a.goes}:{})};
+  return {step:Object.assign({tool:keys.length?keys.join("+"):a.kind,omens:practiceOmenKeys(a.ledger)},a.on!=null?{mod:a.on}:{}),text:pvStep(card),price:a.price,toGo:a.toGo,why:lines.filter(Boolean).join(" "),then,
+    chances:a.marks?[]:a.results.map(r=>({chance:r.chance,what:r.what||"an item like this one again"})),unsure:pvUnsure(card),have:p.dead?[]:p.on,need:get,...(a.goes?{goes:a.goes}:{})};
 }
 // At an open reveal: which offer to take, by what is still to pay with each, or to look again.
 function practiceRevealGuide(C,plan,P){

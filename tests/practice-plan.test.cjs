@@ -86,6 +86,8 @@ test('what the guide says is the plan\'s own step, with what it is for and the c
     assert.ok(g.text.length > 5 && g.why.length > 10, g.text); kinds.add(asked.kind);
     // The chances are those of planStepFor, and they are whole.
     if (g.then.length) for (const line of g.then) assert.match(line, /^(\d+%|under 1%) /);
+    assert.deepEqual(plain(g.chances.map(c => c.chance)), plain(asked.results.map(r => r.chance))); assert.ok(Math.abs(g.chances.reduce((n, c) => n + c.chance, 0) - 1) < 1e-9); assert.ok(g.chances.every(c => c.what.length > 3));
+    if (!asked.position.dead) assert.deepEqual(plain(g.have.concat(g.need).sort()), plain(PL.M.T.map(t => t.name).sort()));
     const a = E.practiceActions(C, P).tools.find(t => t.id === g.step.tool); assert.equal(a.can, true, `${g.text}: ${a.why}`);
     // (The list has the price with the omens that are switched on; the step names its own.)
     P = E.practiceDo(C, P, g.step, PL).P;
