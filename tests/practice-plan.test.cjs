@@ -236,7 +236,9 @@ for (const name of OUTLINED) test(`the outline of a plan is short, and every cla
       within(among, crafts, share, 'the first to come'); assert.ok(share >= (mods.length === 1 ? 0.6 : 0.8), `said of ${mods.length}, at ${share}`); for (const m of mods) assert.ok(l.text.includes(`“${m}”`));
     }
     if (l.part === 'lock' && l.claim.which !== undefined) { within(sum.lock[1], sum.lock[0], l.claim.hit, 'the lock'); within(sum.lock[2], sum.lock[0], l.claim.lost, 'the lock that loses the item');
-      if (/can't be finished any more: start over/.test(l.text)) assert.ok(sum.lock[2] >= (sum.lock[0] - sum.lock[1] - sum.lock[2]), 'more often lost than kept'); }
+      // (What a lock on another mod leaves: said of all of them only where it holds for nine in ten.)
+      const kept = sum.lock[0] - sum.lock[1] - sum.lock[2], missed = sum.lock[2] + kept;
+      if (/When it locks another one, the item can't be finished any more: start over\./.test(l.text)) assert.ok(kept <= 0.15 * missed, 'nearly always lost'); if (/When it locks another one, that mod stays on the item\./.test(l.text)) assert.ok(sum.lock[2] <= 0.15 * missed, 'nearly always kept'); }
     if (l.part === 'bone') { assert.ok(Math.abs(sum.bones / crafts - l.claim.bones) < 0.05 + 0.08 * l.claim.bones, 'bones for each craft'); if (l.claim.hit != null) within(sum.looks[1], sum.looks[0], l.claim.hit, 'a reveal that brings a wanted mod');
       const by = map => [...map].filter(([key]) => key.endsWith('|bone')).reduce((n, e) => n + e[1], 0);
       within(by(sum.last), crafts, l.claim.last, 'the bone\'s mod comes last'); within(by(sum.first), crafts, l.claim.first, 'the bone\'s mod comes first');
@@ -270,12 +272,12 @@ test('the outline says what the plan does, in the words of its own steps', () =>
   const lines = name => plain(solved(name).E.practiceOutline(solved(name).PL).lines), text = name => lines(name).map(l => l.text).join(' | ');
   // Two mods: either may come first; the lock; then the other one, where most of the cost goes; and what can go wrong.
   const two = lines('two mods on a ring'); assert.deepEqual(two.map(l => l.part), ['start', 'lock', 'fill', 'lost', 'end']);
-  assert.match(two[0].text, /^First get “\+80–99 to maximum Life” or “\+31–35% to Fire Resistance” onto the item, whichever comes\. Use .*Start over when none of your mods is on the item: a fresh base costs 5 ex, and by the plan's count that is less than going on\. About 13 bases go into each finished item\.$/);
+  assert.match(two[0].text, /^First get “\+80–99 to maximum Life” or “\+31–35% to Fire Resistance” onto the item, whichever comes\. Use .*Start over when none of your mods is on the item: a fresh base costs 5 ex, and by the plan's count that is less than going on\. That happens about 13 times for each finished item\.$/);
   assert.match(two[1].text, /^Lock one of your mods with a Fracturing Orb, so that nothing can take it off again\. The orb picks at random: it locks a mod you want 2\d% of the time\. When it locks another one, the item can't be finished any more: start over\.$/);
   assert.match(two[2].text, /^Then go for what is still missing, mostly “.*” or “.*”, with Chaos Orb and Orb of Annulment\.$/); assert.ok(two[2].share > 0.7);
   assert.match(two[3].text, /mostly when a Fracturing Orb locks a mod you don't want/); assert.match(two[4].text, /^Stop when every mod you want is on and nothing else is\. On average the whole craft costs 986 ex\.$/);
   // A bone: said to come last only where it does, with the chance that was typed.
-  assert.match(text('a step before the reveal'), /Use the bone last: Preserved Cranium, then reveal\. A reveal brings a mod you want 10% of the time, by the chance you typed\. It takes about 11 bones for each finished item\. A miss is taken off with Orb of Annulment and Omen of Light\./);
+  assert.match(text('a step before the reveal'), /Use the bone last: Preserved Cranium, then reveal with Omen of Abyssal Echoes, which gives a second look\. A reveal brings a mod you want 10% of the time, by the chance you typed\. It takes about 11 bones for each finished item\. A miss is taken off with Orb of Annulment and Omen of Light\./);
   assert.match(text('Essence of the Abyss'), /\| Use the bone: Preserved Collarbone, then reveal\. A reveal brings a mod you want 30% of the time.*Essence of the Abyss puts its Mark on the item first/);
   assert.match(text('a rune in a new socket'), /Put Serle's Triumph in a new socket: the item then holds one more suffix\. The rune stays in for good\./);
   assert.match(text('an Upgrading Forgemark'), /^Put Sanguar Oil on a mod you want, then reforge: it comes back one tier better and locked\. \| Then go for “\+6–10% to Cold Resistance” with Chaos Orb\./);

@@ -886,8 +886,8 @@ function practiceOutline(plan){
   const share=p=>total>0?p.spend/total:0, using=(p,skip)=>{ const list=p.tools.filter(([k])=>!k.startsWith("base:") && !(skip&&skip(k))), sum=list.reduce((n,t)=>n+t[1],0); let got=0; const out=[];
     for(const [k,spend] of list){ if(out.length>=3 || out.length && got>=0.85*sum) break; out.push(tool(k)); got+=spend; } return out; };
   // Starting over, as a part does it: said with its reason only where nine in ten of those starts are from an item with none of the wanted mods on it.
-  const over=p=>{ if(!(p.bases>=0.5)) return ""; const again=p.tools.find(([k])=>k===SAME_ITEM), fresh=p.tools.find(([k])=>k===NEW_BASE), base=fresh&&(!again||fresh[2]>=again[2]), n=practiceAbout(p.bases);
-    return ` ${p.bare>=0.9*p.bases?"Start over when none of your mods is on the item":"At times the plan starts over here"}: ${base?`a fresh base costs ${costDisp(C.basePrice)}`:`another item like yours costs ${costDisp(C.startPrice)}`}, and by the plan's count that is less than going on. About ${n} ${base?(n==="1"?"base goes":"bases go"):(n==="1"?"such item goes":"such items go")} into each finished item.`; };
+  const over=p=>{ if(!(p.bases>=0.5)) return ""; const again=p.tools.find(([k])=>k===SAME_ITEM), fresh=p.tools.find(([k])=>k===NEW_BASE), base=fresh&&(!again||fresh[2]>=again[2]);
+    return ` ${p.bare>=0.9*p.bases?"Start over when none of your mods is on the item":"At times the plan starts over here"}: ${base?`a fresh base costs ${costDisp(C.basePrice)}`:`another item like yours costs ${costDisp(C.startPrice)}`}, and by the plan's count that is less than going on. That happens about ${practiceAbout(p.bases)} times for each finished item.`; };
   const add=(part,text,claim)=>{ const p=parts[part]; lines.push({part,text,share:share(p),uses:p.uses,at:p.at,claim:Object.assign({share:share(p)},claim)}); };
   // Which mods come first, in the try that finishes: one mod where the first to come is that one alone in three of five finished crafts, else
   // the two that come first most often where the first ones are among them in four of five. (share: the chance that the first to come are all among those named.)
@@ -901,7 +901,7 @@ function practiceOutline(plan){
   }
   if(parts.lock && lock.uses>0){
     const top=lock.by.indexOf(Math.max(...lock.by)), which=lock.hit>0 && lock.by[top]>=0.8*lock.hit?said(M.T[top].name):lock.hit>0?"one of your mods":null, miss=lock.lost+lock.other;
-    add("lock",which?`Lock ${which} with a Fracturing Orb, so that nothing can take it off again. The orb picks at random: it locks a mod you want ${practicePct(lock.hit/lock.uses)} of the time.${miss>0.005*lock.uses?lock.lost>=lock.other?" When it locks another one, the item can't be finished any more: start over.":" When it locks another one, that mod stays on the item.":""}`
+    add("lock",which?`Lock ${which} with a Fracturing Orb, so that nothing can take it off again. The orb picks at random: it locks a mod you want ${practicePct(lock.hit/lock.uses)} of the time.${miss>0.005*lock.uses?lock.other<0.1*miss?" When it locks another one, the item can't be finished any more: start over.":lock.lost<0.1*miss?" When it locks another one, that mod stays on the item.":" When it locks another one, that mod stays on the item, or the item can't be finished any more.":""}`
       :"Use a Fracturing Orb.",{hit:lock.hit/lock.uses,lost:lock.lost/lock.uses,which:which&&lock.by[top]>=0.8*lock.hit?M.T[top].name:null});
   }
   if(parts.marks){
@@ -920,8 +920,10 @@ function practiceOutline(plan){
   }
   if(parts.bone && bone.uses>0){
     const p=parts.bone, by=x=>x?x.filter(s=>s.bone).reduce((n,s)=>n+s.share,0):0, lastBone=by(last), firstBone=by(first), bones=p.tools.filter(([k])=>k.startsWith("bone:")).map(([k])=>tool(k)), when=lastBone>=0.7 && firstBone<0.7?"Use the bone last":firstBone>=0.7 && lastBone<0.7?"Use the bone first":"Use the bone";
-    add("bone",`${when}: ${join(bones)}, then reveal.${bone.looks>0?` A reveal brings a mod you want ${practicePct(bone.hit/bone.looks)} of the time, by the chance you typed.`:""} It takes about ${practiceAbout(bone.uses)} ${bone.uses>=1.5?"bones":"bone"} for each finished item.${bone.abyss>0?" Essence of the Abyss puts its Mark on the item first, and the bone takes the Mark's place.":""}${bone.clears>0?" A miss is taken off with Orb of Annulment and Omen of Light.":""}`,
-      {bones:bone.uses,hit:bone.looks>0?bone.hit/bone.looks:null,last:lastBone,first:firstBone});
+    // (The second look: named where nine in ten of the plan's reveals have the omen.)
+    const echo=(p.tools.find(([k])=>k==="omen:ab_echoes")||[0,0,0])[2]>=0.9*bone.looks && bone.looks>0;
+    add("bone",`${when}: ${join(bones)}, then reveal${echo?" with Omen of Abyssal Echoes, which gives a second look":""}.${bone.looks>0?` A reveal brings a mod you want ${practicePct(bone.hit/bone.looks)} of the time, by the chance you typed.`:""} It takes about ${practiceAbout(bone.uses)} ${bone.uses>=1.5?"bones":"bone"} for each finished item.${bone.abyss>=0.9*bone.uses?" Essence of the Abyss puts its Mark on the item first, and the bone takes the Mark's place.":bone.abyss>0?" At times Essence of the Abyss puts its Mark on the item first, and the bone takes the Mark's place.":""}${bone.clears>0?" A miss is taken off with Orb of Annulment and Omen of Light.":""}`,
+      {bones:bone.uses,hit:bone.looks>0?bone.hit/bone.looks:null,last:lastBone,first:firstBone,echoes:echo});
   }
   if(parts.rune){ const p=parts.rune, runes=p.tools.filter(([k])=>k.startsWith("rune:")).map(([k])=>tool(k)); add("rune",`Put ${join(runes)} in a new socket: the item then holds ${runes.includes(AUGMENT_RUNES.serles)?"one more suffix":"a second crafted mod"}${runes.length>1?" and a second crafted mod":""}. The rune stays in for good.`,{runes}); }
   if(parts.quality){ const p=parts.quality, cats=p.tools.map(([k])=>tool(k)); add("quality",`Last, use ${join(cats)} until the item has all the quality it takes: that makes a mod you asked for by value large enough.`,{tools:cats}); }
