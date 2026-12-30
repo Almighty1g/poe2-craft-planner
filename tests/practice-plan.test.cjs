@@ -49,7 +49,9 @@ function follow({E, C, PL}, seed, told) {
 }
 // What the runs of one craft show, counted once: the costs, and what the outline's claims are held against.
 const RUNS = {'two mods on a ring': 300, 'four mods on a ring': 60, 'an essence above the item\'s level': 300, 'a Liquid Emotion on a full side': 300, 'an Upgrading Forgemark': 300, 'Essence of the Abyss': 300, 'a bone on the Mark on the wrong side': 300,
-  'a mod to remove that is in the way': 150, 'a rune in a new socket': 200, 'a step before the reveal': 120, 'a Bloodvial beside a Forgemark': 60, 'catalysts for a value': 300, 'a Flux': 200};
+  'a mod to remove that is in the way': 150, 'a rune in a new socket': 200, 'a step before the reveal': 120, 'a Bloodvial beside a Forgemark': 60, 'catalysts for a value': 300, 'a Flux': 200,
+  // (A plan that goes by the levels of the mods, for Omen of Whittling: its items are kept another way, so it is among them.)
+  'Omen of Whittling on several mods': 40};
 const played = new Map();
 function playOut(name) {
   if (played.has(name)) return played.get(name);
@@ -229,7 +231,7 @@ test('a run that strays: what it spent is the plan\'s average, its choices, its 
 
 // ---------- 4. the outline ----------
 const OUTLINED = ['two mods on a ring', 'four mods on a ring', 'only mods to take off', 'an essence above the item\'s level', 'a Liquid Emotion on a full side', 'an Upgrading Forgemark', 'Essence of the Abyss', 'a bone on the Mark on the wrong side', 'a mod to remove that is in the way',
-  'a rune in a new socket', 'a step before the reveal', 'a Bloodvial beside a Forgemark', 'catalysts for a value', 'a Flux'];
+  'a rune in a new socket', 'a step before the reveal', 'a Bloodvial beside a Forgemark', 'catalysts for a value', 'a Flux', 'Omen of Whittling on several mods'];
 // The plan's graph walked at random, as often as asked: each walk is one finished craft, with the starts over in it. It counts what the outline claims,
 // by nothing but the chances of the steps: so the claims, which are worked out by solving equations, are held against plain counting.
 function walked(name, crafts) {
