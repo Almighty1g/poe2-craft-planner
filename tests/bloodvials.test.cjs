@@ -419,7 +419,7 @@ test('a goal with a Bloodforged modifier that has no plan says why: no price for
   assert.equal(box('bloodvial_needs_item_level'), 'A Bloodvial needs item level 65 A Bloodforged mod has modifier level 65, so the planner uses a Bloodvial only on an item of level 65 or higher.');
   assert.match(box('bloodvial_not_on_a_fractured_item'), /^This item can't take a Bloodvial It has a fractured mod, and an item with a fractured mod takes no mark \(the game's glossary says so of Forgemarks, and that Bloodmarks behave the same\)\. Type what a fresh base costs/); assert.match(raw('bloodvial_not_on_a_fractured_item'), /class="btn sm ghost typebase"/);
   const noWay = V.planNoneHTML({plan: {ok: false, reason: 'no-certain-plan', detail: 'bloodvial_not_on_a_fractured_item', leftOut: ['Auric Gold']}}, false);
-  assert.match(text(noWay), /A fresh base doesn't help either: the planner can't make the fractured mod you keep a second time\. To plan a new item with both, pick the mods under Custom Craft, where none of them has to be fractured\.$/); assert.doesNotMatch(noWay, /typebase|typeprices/);
+  assert.match(text(noWay), /A fresh base doesn't help either: the planner can't make the fractured mod you keep a second time\. To plan a new item with both, pick the mods under Custom Craft\. There a mod only has to be fractured if you tick “Must be fractured” on it\.$/); assert.doesNotMatch(noWay, /typebase|typeprices/);
   assert.match(box('one_bloodforged_modifier_per_item'), /^One Bloodforged mod per item Your item has a Bloodforged mod already\./);
 });
 
