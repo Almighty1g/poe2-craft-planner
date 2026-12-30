@@ -508,11 +508,13 @@ function practiceLook(plan,st,sure){
   const odd=M.des?st.mods.filter(m=>m.des && !m.unrevealed && !M.T.some(t=>t.des && t.id===m.id)):[];
   const stand=odd.length?Object.assign({},st,{mods:st.mods.map(m=>odd.includes(m)?desOther(m.type):m)}):st;
   if(!sure && simStateError(stand,itemCap(C,stand))) return {outside:"illegal"};
-  const look=item=>{ const s=solverPosition(M,item), dead=s===SOLVER_DEAD, done=!dead&&solverDone(M,s), i=done?null:R.index.of(s); return {item,s,dead,done,i:i==null||R.done[i]||R.through[i]||!R.choice[i]?null:i}; };
+  const at=s=>{ const i=R.index.of(s); return i==null||R.done[i]||R.through[i]||!R.choice[i]?null:i; };
+  const look=item=>{ const s=solverPosition(M,item), dead=s===SOLVER_DEAD, done=!dead&&solverDone(M,s); return {item,s,dead,done,i:dead||done?null:at(s)}; };
   let x=look(st); const exact=!odd.length||x.i!=null||x.done; if(!exact) x=look(stand);
   if(x.done) return {s:x.s,done:true,toGo:0,i:null};
-  // (The solver also calls an item dead that has a modifier which the plan never meets. Lost is only one that is dead with everything unwanted taken off that an orb can still take off.)
-  if(x.dead && x.i!=null && solverPosition(M,Object.assign({},stand,{mods:stand.mods.filter(m=>m.fractured&&!m.mark||M.T.some(t=>simSatisfies(m,t.flat)))}))!==SOLVER_DEAD) x.i=null;
+  // (The solver also calls an item dead that has a modifier which the plan never meets. Lost is only one that is dead with everything unwanted taken off that an
+  // orb can still take off: for that one the plan has its step, giving the item up.)
+  if(x.dead && solverPosition(M,Object.assign({},stand,{mods:stand.mods.filter(m=>m.fractured&&!m.mark||M.T.some(t=>simSatisfies(m,t.flat)))}))===SOLVER_DEAD) x.i=at(x.s);
   if(x.i==null) return {s:x.s,outside:"unknown"};
   const step=R.menu[R.choice[x.i].m];
   if(step.kind==="mark" && !solverMarkTarget(M,x.item,step.cls)) return {s:x.s,outside:"unknown"};
@@ -567,24 +569,26 @@ function practiceOpenWorth(C,plan,st,reveal){
 //   luck    how the result turned out against the average of that step (what is still to pay now, less what was to be expected of the step)
 //   drift   the plan's own rounding: what the plan's step really costs on this very item, less what the plan says of items like it
 // open counts the steps that could not be weighed (the item left what the plan covers, or a step has no price): then the three say nothing of the whole run.
+// own counts the steps that were not the plan's own.
 // ev: {st, a, item} for a step, {st, a, reveal} for a reveal's first look, {st, again, reveal} for its second, {st, picked, item} for the choice.
 function practiceTally(C,plan,P,ev){
-  const T=Object.assign({},P.tally||{start:practiceLook(plan,P.start).toGo,luck:0,choice:0,drift:0,open:0}), {st}=ev, miss=()=>Object.assign(T,{open:T.open+1,last:null});
+  const T=Object.assign({},P.tally||{start:practiceLook(plan,P.start).toGo,luck:0,choice:0,drift:0,open:0,own:0}), {st}=ev, miss=()=>Object.assign(T,{open:T.open+1,own:T.own+1,last:null});
   if(T.start==null) return miss();
-  const add=(choice,luck,drift)=>Object.assign(T,{choice:T.choice+choice,luck:T.luck+luck,drift:T.drift+drift,last:{choice,luck}});
+  // (own: how many steps were not the plan's own.)
+  const add=(choice,luck,drift,same)=>Object.assign(T,{choice:T.choice+choice,luck:T.luck+luck,drift:T.drift+drift,own:T.own+(same?0:1),last:{choice,luck}});
   if(ev.picked!=null || ev.again){
     // (worth: what the open reveal was worth before this choice, kept with it.)
     const was=P.reveal.worth; if(was==null) return miss();
-    if(ev.again){ const aim=practiceAim(C,plan,st), now=practiceOpenWorth(C,plan,st,ev.reveal); if(!aim || now.worth==null) return miss(); const mean=aim.q*aim.hit+(1-aim.q)*aim.miss; ev.reveal.worth=now.worth; return add(mean-was,now.worth-mean,0); }
-    const got=practiceLook(plan,ev.item,true).toGo; return got==null?miss():add(got-was,0,0);
+    if(ev.again){ const aim=practiceAim(C,plan,st), now=practiceOpenWorth(C,plan,st,ev.reveal); if(!aim || now.worth==null) return miss(); const mean=aim.q*aim.hit+(1-aim.q)*aim.miss; ev.reveal.worth=now.worth; return add(mean-was,now.worth-mean,0,Math.abs(mean-was)<1e-9); }
+    const got=practiceLook(plan,ev.item,true).toGo; return got==null?miss():add(got-was,0,0,Math.abs(got-was)<1e-9);
   }
   const x=practiceLook(plan,st), {a}=ev, price=practiceCost(C,a.ledger); if(x.toGo==null || !x.step || price.unpriced.length) return miss();
   // The plan's own step on this item, weighed the same way, so that it comes to 0 against itself.
   const same=practiceSame(plan,x,st,a), own=same?null:practiceStepWorth(C,plan,st,x), mine=a.kind==="reveal"?practiceRevealWorth(C,plan,st,a):practiceWorth(C,plan,st,a);
   if(mine.worth==null || !same && own.worth==null) return miss();
   const q=price.cost+mine.worth, best=same?q:own.cost+own.worth;
-  if(a.kind==="reveal"){ const now=practiceOpenWorth(C,plan,st,ev.reveal); if(now.worth==null) return miss(); ev.reveal.worth=now.worth; return add(q-best,now.worth-mine.worth,best-x.toGo); }
-  const after=practiceLook(plan,ev.item,true).toGo; return after==null?miss():add(q-best,after-mine.worth,best-x.toGo);
+  if(a.kind==="reveal"){ const now=practiceOpenWorth(C,plan,st,ev.reveal); if(now.worth==null) return miss(); ev.reveal.worth=now.worth; return add(q-best,now.worth-mine.worth,best-x.toGo,same); }
+  const after=practiceLook(plan,ev.item,true).toGo; return after==null?miss():add(q-best,after-mine.worth,best-x.toGo,same);
 }
 // The reveal by the plan's count: with the chance h that the wanted modifier is offered (two looks with the omen) what is to pay with it, else with one that was not asked for.
 function practiceRevealWorth(C,plan,st,a){
@@ -683,8 +687,8 @@ function practiceSpread(C,plan,start,opts){
 //   finished, spent, unpriced (what has no price and is not in it), steps, undone (how many steps were taken back)
 //   average    what a craft that follows the plan costs on average from the item this run began with (null: the plan has no step for that item)
 //   against    spent less average, for a finished run
-//   parts      {choice, luck, rounding}: what that difference is made of (practiceTally; luck has the plan's own rounding in it), or null where a
-//              step could not be weighed
+//   parts      {choice, luck, rounding, own}: what that difference is made of (practiceTally; luck has the plan's own rounding in it; own: how many
+//              steps were not the plan's), or null where a step could not be weighed
 //   place      {cheaper, trials, low, median, high}: of crafts that follow the plan, played out trials times, the share that cost more than this run,
 //              with the cost that one in ten stays below, the middle one, and the one that one in ten goes above; null where that can't be
 //              told soundly (not finished, the run did not begin where the plan has a step, too few tries for the work allowed)
@@ -693,7 +697,7 @@ function practiceSpread(C,plan,start,opts){
 const PRACTICE_PLACE=200;      // (fewer tries than this say too little about where a cost lies)
 function practiceResult(C,plan,P,opts){
   const spent=practiceSpent(C,P), finished=!P.reveal && practiceFinished(C,P.item,plan)===true, T=P.tally, average=T?T.start:practiceLook(plan,P.start).toGo, text=[];
-  const parts=T && !T.open && average!=null?{choice:T.choice,luck:T.luck+T.drift,rounding:T.drift}:null, sum=x=>costDisp(Math.abs(x));
+  const parts=T && !T.open && average!=null?{choice:T.choice,luck:T.luck+T.drift,rounding:T.drift,own:T.own}:null, sum=x=>costDisp(Math.abs(x));
   const spread=finished && average!=null && !(opts&&opts.place===false)?practiceSpread(C,plan,P.start,opts):null;
   const place=spread && spread.trials>=PRACTICE_PLACE?{cheaper:spread.costs.filter(c=>c>spent.cost).length/spread.trials,trials:spread.trials,low:spread.low,median:spread.median,high:spread.high}:null;
   text.push(finished?`Finished in ${P.steps} step${P.steps===1?"":"s"}.`:"Not finished yet.",`You spent ${costDisp(spent.cost)}.`);
@@ -702,7 +706,7 @@ function practiceResult(C,plan,P,opts){
   else if(finished){
     const d=spent.cost-average; text.push(`A craft that follows the plan costs ${costDisp(average)} on average. ${Math.abs(d)<0.005*Math.max(1,average)?"Yours cost about the same.":`Yours cost ${sum(d)} ${d<0?"less":"more"}.`}`);
     if(parts){ const small=x=>Math.abs(x)<0.005*Math.max(1,average);
-      text.push(small(parts.choice)?"You followed the plan.":`Your own choices cost ${sum(parts.choice)} ${parts.choice<0?"less":"more"} than the plan's steps would have, on average.`,
+      text.push(!parts.own?"You followed the plan.":small(parts.choice)?"Your own choices cost about as much as the plan's steps would have.":`Your own choices cost ${sum(parts.choice)} ${parts.choice<0?"less":"more"} than the plan's steps would have, on average.`,
         small(parts.luck)?"Your luck was average.":`Your rolls came out ${sum(parts.luck)} ${parts.luck<0?"cheaper":"dearer"} than average: that part is luck.`); }
     else text.push("Part of this run was on items that the plan has no step for, so luck and your own choices can't be told apart.");
     if(place) text.push(`Of ${place.trials} crafts that followed the plan, ${Math.round(100*place.cheaper)} in 100 cost more than yours.`);
@@ -785,11 +789,13 @@ function practiceForward(K,chance,inside){
   }
   return flow;
 }
-// Which part of the plan a step belongs to (see above). fresh: a wanted mod is on the item that the starting item did not have.
-function practicePart(a,dead,fresh){
-  const k=a.kind; if(k==="desecrate" || k==="reveal" || k==="annul" && a.side==="des" || a.abyss) return "bone";
-  if(k==="mark" || k==="reforge") return "marks"; if(k==="fracture") return "lock"; if(k==="socket") return "rune"; if(k==="quality") return "quality";
-  return (k==="restart"||k==="rebuy") && dead?"lost":fresh?"fill":"start";
+// Which part of the plan a step belongs to (see above). fresh: a wanted mod is on the item that the starting item did not have. forged: the step before it
+// was a Reforge. (Starting over right after a Reforge belongs to the marks: the Reforge did not bring what the plan needs. The plan's search turns the marks
+// of one Reforge one after the other and can give the item up in between; a player's Reforge turns them all, and the item is given up after it.)
+function practicePart(a,dead,fresh,forged){
+  const k=a.kind, over=k==="restart"||k==="rebuy"; if(k==="desecrate" || k==="reveal" || k==="annul" && a.side==="des" || a.abyss) return "bone";
+  if(k==="mark" || k==="reforge" || over && forged) return "marks"; if(k==="fracture") return "lock"; if(k==="socket") return "rune"; if(k==="quality") return "quality";
+  return over && dead?"lost":fresh?"fill":"start";
 }
 const practicePct=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(100*x)+"%", practiceAbout=x=>x>=9.5?String(Math.round(x)):String(Math.round(x*10)/10), practiceSaid=name=>`“${name}”`;
 // The numbers behind the outline: {K (the chain), total, parts, ends, first, last, lock, bone, lost}. parts: by name {spend, uses, at, tools: [[name, spend, uses]], bases}.
@@ -797,11 +803,14 @@ const practicePct=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(100*x)+"%", p
 // whose last try brings no wanted mod at all. null where a group of items was too large to work out exactly.
 function practiceFacts(plan){
   const {R,M}=plan, K=practiceChain(plan), {n,succ,visits,on,locked,dead,done,step,price,toGo}=K, A0=on[0], fresh=v=>on[v]&~A0, names=mask=>M.T.filter((t,k)=>mask>>k&1).map(t=>t.name);
-  const parts={}, part=v=>step[v]?practicePart(step[v],dead[v],fresh(v)):null; let total=0;
+  const parts={}, over=v=>!!step[v] && (step[v].kind==="restart"||step[v].kind==="rebuy"), forged=new Float64Array(n); let total=0;
+  // (forged: how many of an item's visits come right after a Reforge. Only starting over is shared out by it.)
+  for(let u=0;u<n;u++) if(step[u] && step[u].kind==="reforge") for(const [w,p] of succ[u]) if(over(w)) forged[w]+=visits[u]*p;
   // (bare: how many of a part's fresh starts are from an item with none of the wanted mods on it; missing: for each wanted mod, how much of the part's spending is on items without it.)
-  for(let v=0;v<n;v++){ const name=part(v); if(!name) continue; const p=parts[name]||(parts[name]={spend:0,uses:0,at:0,tools:new Map(),bases:0,bare:0,missing:M.T.map(()=>0)}), a=step[v], spend=visits[v]*price[v];
-    total+=spend; p.spend+=spend; p.uses+=visits[v]; p.at+=visits[v]*toGo[v]; if(a.kind==="restart"||a.kind==="rebuy"){ p.bases+=visits[v]; if(!on[v]) p.bare+=visits[v]; } else M.T.forEach((t,k)=>{ if(!(on[v]>>k&1)) p.missing[k]+=spend; });
-    for(const k in a.ledger){ const tool=p.tools.get(k)||[0,0]; tool[0]+=visits[v]*a.ledger[k]*(price[v]?plan.C.p(k):0); tool[1]+=visits[v]*a.ledger[k]; p.tools.set(k,tool); } }
+  const count=(v,name,times)=>{ if(!(times>0)) return; const p=parts[name]||(parts[name]={spend:0,uses:0,at:0,tools:new Map(),bases:0,bare:0,missing:M.T.map(()=>0)}), a=step[v], spend=times*price[v];
+    total+=spend; p.spend+=spend; p.uses+=times; p.at+=times*toGo[v]; if(over(v)){ p.bases+=times; if(!on[v]) p.bare+=times; } else M.T.forEach((t,k)=>{ if(!(on[v]>>k&1)) p.missing[k]+=spend; });
+    for(const k in a.ledger){ const tool=p.tools.get(k)||[0,0]; tool[0]+=times*a.ledger[k]*plan.C.p(k); tool[1]+=times*a.ledger[k]; p.tools.set(k,tool); } };
+  for(let v=0;v<n;v++){ if(!step[v]) continue; const after=over(v)?Math.min(visits[v],forged[v]):0; count(v,practicePart(step[v],dead[v],fresh(v),true),after); count(v,practicePart(step[v],dead[v],fresh(v),false),visits[v]-after); }
   for(const name in parts){ const p=parts[name]; p.at=p.uses?p.at/p.uses:0; p.tools=[...p.tools].map(([k,[spend,uses]])=>[k,spend,uses]).sort((a,b)=>b[1]-a[1] || b[2]-a[2]); }
   // The chance that a try which is at an item gets finished before the plan is back at the start.
   const ends=practiceBack(K,()=>[1,0],v=>done[v]?1:0), sets=map=>[...map].map(([key,share])=>({mods:names(+key.split("|")[0]),share,bone:key.endsWith("|bone")})).sort((a,b)=>b.share-a.share);
@@ -824,7 +833,7 @@ function practiceFacts(plan){
     if(kind==="desecrate") bone.uses+=visits[v]; if(kind==="reveal") bone.looks+=visits[v]; if(kind==="annul" && a.side==="des") bone.clears+=visits[v]; if(a.abyss) bone.abyss+=visits[v];
     if(kind==="fracture") lock.uses+=visits[v];
     for(const [w,p] of succ[v]){ const f=visits[v]*p;
-      if(dead[w] && !dead[v]){ lost.flow+=f; lost.by.set(kind,(lost.by.get(kind)||0)+f); }
+      if(dead[w] && !dead[v] && kind!=="reforge"){ lost.flow+=f; lost.by.set(kind,(lost.by.get(kind)||0)+f); }      // (after a Reforge: counted with the marks)
       if(kind==="reveal" && on[w]&~on[v]) bone.hit+=f;
       if(kind==="fracture"){ const got=locked[w]&~locked[v]; if(dead[w]) lock.lost+=f; else if(got){ lock.hit+=f; M.T.forEach((t,k)=>{ if(got>>k&1) lock.by[k]+=f; }); } else lock.other+=f; } } }
   return {K,total,parts,ends,first,last,lock,bone,lost,names};
@@ -857,11 +866,12 @@ function practiceOutline(plan){
       :"Use a Fracturing Orb.",{hit:lock.hit/lock.uses,lost:lock.lost/lock.uses,which:which&&lock.by[top]>=0.8*lock.hit?M.T[top].name:null});
   }
   if(parts.marks){
-    const p=parts.marks, own=p.tools.map(([k])=>k.slice(5)), upgrading=own.filter(n=>Object.values(MARK_TOOLS).some(g=>g.upgrading===n)), vials=own.filter(n=>bloodVials(C.base).includes(n)), plain=own.filter(n=>!upgrading.includes(n) && !vials.includes(n)), text=[];
+    const p=parts.marks, own=p.tools.filter(([k])=>k.startsWith("mark:")).map(([k])=>k.slice(5)), upgrading=own.filter(n=>Object.values(MARK_TOOLS).some(g=>g.upgrading===n)), vials=own.filter(n=>bloodVials(C.base).includes(n)), plain=own.filter(n=>!upgrading.includes(n) && !vials.includes(n)), text=[];
     if(plain.length) text.push(`Put ${join(plain)} on mods you don't need, then reforge: each mark turns into a new random mod that is locked.`);
     if(upgrading.length) text.push(`Put ${join(upgrading)} on a mod you want, then reforge: it comes back one tier better and locked.`);
     if(vials.length) text.push(`Put ${join(vials)} on a suffix you don't need, then reforge: the Bloodmark turns into one of the vial's mods, locked. An item gets one try.`);
-    add("marks",text.join(" "),{tools:own});
+    if(p.bases>=0.5) text.push(`When the Reforge doesn't bring what the plan needs, it starts over: about ${practiceAbout(p.bases)} times for each finished item.`);
+    add("marks",text.join(" "),{tools:own,bases:p.bases});
   }
   if(parts.fill){
     // (What it rolls for: the wanted mods that are missing where a quarter or more of this part's spending goes.)
@@ -877,7 +887,7 @@ function practiceOutline(plan){
   if(parts.rune){ const p=parts.rune, runes=p.tools.filter(([k])=>k.startsWith("rune:")).map(([k])=>tool(k)); add("rune",`Put ${join(runes)} in a new socket: the item then holds ${runes.includes(AUGMENT_RUNES.serles)?"one more suffix":"a second crafted mod"}${runes.length>1?" and a second crafted mod":""}. The rune stays in for good.`,{runes}); }
   if(parts.quality){ const p=parts.quality, cats=p.tools.map(([k])=>tool(k)); add("quality",`Last, use ${join(cats)} until the item has all the quality it takes: that makes a mod you asked for by value large enough.`,{tools:cats}); }
   if(parts.lost && parts.lost.bases>=0.05){
-    const p=parts.lost, cause=[...lost.by].sort((a,b)=>b[1]-a[1])[0], why={fracture:"a Fracturing Orb locks a mod you don't want",reforge:"a mark turns into a mod that has to go",reveal:"a reveal misses"}[cause&&cause[0]]||"a mod you need is gone for good, or one you can't keep is locked";
+    const p=parts.lost, cause=[...lost.by].sort((a,b)=>b[1]-a[1])[0], why={fracture:"a Fracturing Orb locks a mod you don't want"}[cause&&cause[0]]||"a mod you need is gone for good, or one you can't keep is locked";
     add("lost",`Give the item up when it can't be finished any more: mostly when ${why}. That happens about ${practiceAbout(p.bases)} times for each finished item.`,{bases:p.bases,cause:cause?cause[0]:null,causeShare:cause&&lost.flow>0?cause[1]/lost.flow:null});
   }
   // In the order a craft meets them; the catalysts are its last step, and what can go wrong comes after everything else. Seven lines at most: the ones that cost least go first.

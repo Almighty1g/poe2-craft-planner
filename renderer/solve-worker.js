@@ -1,16 +1,17 @@
 /* Works a craft out away from the page, so the window keeps responding while it thinks. It loads the same engine, solver and plan files
  * the page uses. The first message is a craft. While the search runs it says how far it is ({word}), and ends it when it is told to ({stop}): then what it had in hand
  * is the answer. After the plan the worker stays. It goes on playing the plan, to check what it costs ({checked}), works out a better lower limit where there can be one ({proved}), and answers what this plan does with
- * single items (planStepFor), without any new search. The page ends it when the plan is dropped. */
-importScripts("data.js","client-facts.js","craft-engine.js","craft-solver.js","plan-view.js");
+ * single items (planStepFor), without any new search, and runs practice on the plan's craft ({practice}: practiceCall, practice.js). The page ends it when the plan is dropped. */
+importScripts("data.js","client-facts.js","craft-engine.js","craft-solver.js","plan-view.js","practice.js");
 // (The solver core: the same results, sooner. Where it can't be loaded the JavaScript above does all of it.)
 try{ importScripts("solver-core-wasm.js","solver-core.js"); }catch(e){}
-let kept=null, search=null;      // kept: what it takes to answer for single items (planKeep); the page itself draws only the listed steps
+let kept=null, search=null, practised=null;      // kept: what it takes to answer for single items (planKeep); the page itself draws only the listed steps. practised: the plan as practice takes it (practicePlan)
 onmessage=e=>{
-  const {id,args,league,prices,options,ask,stop}=e.data;
+  const {id,args,league,prices,options,ask,stop,practice}=e.data;
   try{
     if(stop){ if(search) search.stop(); return; }
     if(ask){ postMessage({id,answers:ask.map(item=>planStepFor(kept,item))}); return; }
+    if(practice){ postMessage({id,answers:practiceCall(practised.C,practised,practice)}); return; }
     Object.assign(PRICES,prices);
     const [itemLvl,start,targets,des,mode,opts]=args.rest;
     const C=simCtx(BASES[args.base],itemLvl,start,targets,des,mode,opts);
@@ -20,7 +21,7 @@ onmessage=e=>{
       const {solution,...shown}=plan;      // (plan.proof, what that limit is worked out from, is none of its data: it is not in here either)
       postMessage({id,solved:{plan:shown,sim,check,html}}); search=null; if(!plan.ok) return;
       // (From here on only what the plan does is needed, not what it could have done: that frees most of the memory.)
-      plan.solution=solverSlim(solution); kept=planKeep(plan);
+      plan.solution=solverSlim(solution); kept=planKeep(plan); practised=practicePlan(plan,kept);
       planDrive(planAfterWork(plan,({checked,proved})=>{ if(checked) postMessage({id,checked}); else if(proved) postMessage({id,proved}); }),null,20).done.catch(()=>{});
     }).catch(error=>postMessage({id,error:String(error&&error.message||error)}));
   }catch(error){ postMessage({id,error:String(error&&error.message||error)}); }
