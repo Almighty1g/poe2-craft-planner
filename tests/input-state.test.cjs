@@ -55,7 +55,9 @@ function loadUI() {
       fractured: {checked: false, dataset: {id: m.id, flag: 'fractured'}},
       // (The two boxes of an ordinary mod: "Desecrated", a fact of a mod that is on the item (Finish tab), and "keep the bone for this one", a choice on a mod
       // to add (every tab). A mod that only desecration, an essence or a Bloodvial gives has neither.)
-      ...(m.des || m.essOnly || m.blood ? {} : {desecrated: {checked: false, dataset: {id: m.id, flag: 'desecrated'}}, bone: {checked: false, dataset: {id: m.id, flag: 'bone'}}})
+      ...(m.des || m.essOnly || m.blood ? {} : {desecrated: {checked: false, dataset: {id: m.id, flag: 'desecrated'}}, bone: {checked: false, dataset: {id: m.id, flag: 'bone'}}}),
+      // ("Must be fractured", a choice for the finished item on every tab. A desecrated mod can't be, and a Bloodforged one always is.)
+      ...(m.des || m.blood ? {} : {mustFracture: {checked: false, dataset: {id: m.id, flag: 'mustFracture'}}})
     }]));
   }
   ctx.modcols = {
@@ -63,7 +65,7 @@ function loadUI() {
     querySelector(selector) {
       const id = /data-id="([^"]+)"/.exec(selector)?.[1];
       const row = rows[id]; if (!row) return null;
-      if (selector.includes('modflag')) { const flag = /data-flag="([^"]+)"/.exec(selector)[1]; return flag === 'bone' ? row.bone || null : flag === 'desecrated' ? ctx.mode === 'finish' && row.desecrated || null : ctx.mode === 'finish' ? row[flag] : null; }
+      if (selector.includes('modflag')) { const flag = /data-flag="([^"]+)"/.exec(selector)[1]; return flag === 'bone' || flag === 'mustFracture' ? row[flag] || null : flag === 'desecrated' ? ctx.mode === 'finish' && row.desecrated || null : ctx.mode === 'finish' ? row[flag] : null; }
       if (selector.includes('minval')) return ctx.mode === 'perfect' ? null : row.min || null;
       if (selector.includes('rolesel')) return ctx.mode === 'finish' ? row.role : null;
       if (selector.includes('tiersel')) return ctx.mode === 'perfect' ? null : row.tier;
@@ -631,6 +633,29 @@ test('a new item on the Custom tab: a typed reveal chance goes to the plan for a
   // "Desecrated" shows on a mod that is on the item, the choice on one that is still to come.
   const css = fs.readFileSync(path.join(repo, 'renderer/style.css'), 'utf8');
   assert.match(css, /\.finishrow:has\(select\.rolesel option\[value=add\]:checked\) \.bonelab,\.finishrow:has\(select\.rolesel option\[value=up\]:checked\) \.bonelab\{display:inline-flex/); assert.match(css, /\.finishrow:has\(select\.rolesel option\[value=add\]:checked\) \.factlab\{display:none\}/);
+});
+
+test('"Must be fractured": on a mod to come and on one that stays and is not fractured yet; through Generate, save, craft code and "Plan from this item"', () => {
+  const AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), life = byName(AMULET, '+# to maximum Life'), fire = byName(AMULET, '+#% to Fire Resistance'), locks = list => JSON.parse(JSON.stringify(list.filter(m => m.mustFracture).map(m => m.id))), same = x => JSON.parse(JSON.stringify(x));
+  // The Custom tab.
+  const h = loadUI(); pick(h, AMULET, ['+# to maximum Life', '+#% to Fire Resistance'], 0); const none = same(h.UI.captureCraft()); assert.ok(none.picks.every(p => !('mustFracture' in p)), 'without the choice a saved craft is what it was');
+  h.row(life).mustFracture.checked = true; h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.deepEqual(locks(h.calls[0].targets), [life]); assert.ok(!h.calls[0].targets.some(t => t.fractured));
+  const saved = same(h.UI.captureCraft()); assert.deepEqual(saved.picks.map(p => [p.id, p.mustFracture === true, p.fractured]).sort(), [[life, true, false], [fire, false, false]].sort()); { const code = h.UI.craftCode(), g = loadUI(); g.element('#importbox').value = code; g.element('#importbtn').click(); assert.equal(g.row(life).mustFracture.checked, true); assert.equal(g.row(fire).mustFracture.checked, false); assert.deepEqual(locks(g.calls[0].targets), [life]); }
+  // The Finish tab: to add, to make better, and to keep. On a mod that goes, or one that is fractured already, the choice says nothing.
+  const f = loadUI(); f.element('#base').value = AMULET; f.context.setMode('finish'); f.element('#rarity').value = 'rare'; f.tag(life, 'add', 0); f.tag(fire, 'keep', 0); f.row(life).mustFracture.checked = true; f.generate(); assert.equal(f.element('#warn').textContent, ''); assert.deepEqual(locks(f.calls[0].targets), [life]);
+  f.tag(life, 'up', 1); f.row(life).up.value = '0'; { const rows = f.UI.selectedFinish(); assert.deepEqual(same(rows.map(r => [r.id, r.role, !!r.mustFracture])).sort(), [[life, 'junk', false], [life, 'add', true], [fire, 'keep', false]].sort()); }
+  f.tag(life, 'junk'); assert.deepEqual(locks(f.UI.selectedFinish()), []); f.tag(life, 'keep', 0); assert.deepEqual(locks(f.UI.selectedFinish()), [life]);
+  // Everything stays and one mod is to be fractured: there is something to do.
+  f.generate(); assert.equal(f.element('#warn').textContent, ''); { const C = f.calls.at(-1), t = C.targets.find(t => t.id === life); assert.equal(t.isKeeper, true); assert.equal(t.mustFracture, true); assert.equal(C.start.mods.find(m => m.id === life).fractured, false); }
+  f.row(life).fractured.checked = true; assert.deepEqual(locks(f.UI.selectedFinish()), []); f.generate(); assert.match(f.element('#warn').textContent, /^Nothing is left to do/);
+  // An older craft or code that says "fractured" of a mod to add: refused as it was, never taken for the new choice, and the page says which box to use.
+  const old = loadUI(); old.UI.applyCraft({version: 2, bones: 'any', base: AMULET, mode: 'finish', rarity: 'rare', ilvl: 82, picks: [{id: life, role: 'add', ti: 0, crafted: false, fractured: true}, {id: fire, role: 'keep', ti: 0}]}); assert.deepEqual([old.row(life).fractured.checked, old.row(life).mustFracture.checked], [true, false]);
+  old.generate(); assert.equal(old.calls.length, 0); assert.match(old.element('#warn').textContent, /^Fractured marks an existing locked modifier; it cannot be promised for a new target\. “Fractured” is ticked on “.*Life”\. Untick it\. If you want the plan to fracture that mod, tick “Must be fractured”\.$/);
+  const wish = loadUI(); wish.UI.applyCraft({version: 2, bones: 'any', base: AMULET, mode: 'custom', ilvl: 82, picks: [{id: life, ti: 0, crafted: false, fractured: true}]}); wish.generate(); assert.equal(wish.element('#warn').textContent, ''); assert.deepEqual(locks(wish.calls[0].targets), []);
+  // "Plan from this item": the goal goes along, on the mod that is on the pasted item as on the one that is still missing.
+  const amulet = engine.BASES[AMULET], at = (id, more) => engine.sMod(engine.flatten(amulet.mods.find(m => m.id === id), 0), 0, more), from = mods => { const p = loadUI(); p.UI.planned(saved); p.UI.askFinish(itemText(amulet, {rarity: 'rare', mods}, 82)); return p; };
+  { const p = from([at(life)]); assert.deepEqual([p.row(life).role.value, p.row(fire).role.value], ['keep', 'add']); assert.deepEqual(locks(p.UI.selectedFinish()), [life]); }
+  { const p = from([at(fire)]); assert.equal(p.row(life).role.value, 'add'); assert.deepEqual(locks(p.UI.selectedFinish()), [life]); } { const p = from([at(life, {fractured: true})]); assert.equal(p.row(life).role.value, 'keep'); assert.equal(p.UI.selectedFinish().find(m => m.id === life).fractured, true); assert.deepEqual(locks(p.UI.selectedFinish()), []); }
 });
 
 test('the reveal chance field: on every base that takes bones, with what the number means; a base without bones never passes a chance on', () => {

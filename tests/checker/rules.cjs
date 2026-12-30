@@ -778,4 +778,21 @@ function after(item, result) {
   return Object.assign({}, item, result.socketed ? {[result.socketed]: 1} : {}, result.quality ? {quality: result.quality} : {}, {rarity: result.rarity, mods, pending: result.pending || 0, owed: result.pending > 0 ? result.owed || null : null});
 }
 
-module.exports = {CATALYSTS, takesCatalysts, mostQuality, sureQuality, OWN_QUALITY, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, VIALS, bloodforged, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};
+// Is this item what the player asked for? goal: {wanted: [{id (or ids: any of these), side, tier (the worst that will do, null: any), crafted, fractured}], atLeast (how many of them), leftovers (others may stay)}.
+// A wanted one that has to be fractured is needed whatever atLeast says, and the item has to have it fractured: [glossary: Fractured Modifiers] only that keeps a modifier for good, and a
+// desecrated one is never it. Everything that is still wrong, in the form of problems(); an empty list: the item is finished.
+function unfinished(item, goal) {
+  const out = [], is = (m, w) => !unnamed(m) && (w.ids || [w.id]).includes(m.id) && sideOf(item, m) === w.side && (w.tier == null || m.tier <= w.tier) && (!w.crafted || !!m.crafted), found = new Set(); let on = 0;
+  if (item.pending) out.push({rule: 'goal-modifier-owed', text: 'the last orb still owes a modifier'});
+  if (item.mods.some(m => m.mark || m.unrevealed)) out.push({rule: 'goal-unfinished-modifier', text: 'a Forgemark or an unrevealed modifier is on the item'});
+  for (const w of goal.wanted) {
+    const has = item.mods.find(m => !found.has(m) && is(m, w)); if (has) { found.add(has); on++; }
+    if (w.fractured && !has) out.push({rule: 'goal-missing', text: `${w.id} has to be fractured and is not on the item`});
+    else if (w.fractured && (!has.fractured || isDesecrated(item, has))) out.push({rule: 'goal-not-fractured', text: `${w.id} is on the item and not fractured`});
+  }
+  if (on < (goal.atLeast == null ? goal.wanted.length : goal.atLeast)) out.push({rule: 'goal-missing', text: `${on} of the ${goal.wanted.length} wanted modifiers are on the item`});
+  if (!goal.leftovers && item.mods.some(m => !found.has(m))) out.push({rule: 'goal-leftover', text: 'a modifier that nobody asked for is on the item'});
+  return out;
+}
+
+module.exports = {unfinished, CATALYSTS, takesCatalysts, mostQuality, sureQuality, OWN_QUALITY, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, VIALS, bloodforged, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};

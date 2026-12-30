@@ -55,6 +55,12 @@ const SOCKETED = {serles: 'plusSuffix', astrids: 'plusCrafted'}, rune = r => (r.
 const engineResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? (r.fractured.id || r.fractured) : '-'].join(' ') + rune(r);
 const checkerResultKey = r => [r.rarity, modKey(r.removed), r.added ? modKey(r.added) + marks(r.added) : '-', r.fractured ? r.fractured.id || r.fractured.n : '-'].join(' ') + rune(r);
 
+// What the craft is after, for the checker (rules.cjs, unfinished): only for a craft with a modifier that has to be fractured. Else null.
+// (One that is asked for by value goes without a tier here: which tier has the value is the engine's arithmetic, and no rule of the game. A desecrated one still to be added counts where the
+// craft has a chance for the reveal; without one the plan stops before the bone.)
+const goalOf = C => { if (!C.targets.some(t => t.mustFracture)) return null; const tier = t => typeof t.minValue === 'number' ? null : Number.isInteger(t.tierIdx) ? t.tierIdx : t.ti || 0, all = C.targets.concat((C.des || []).map(d => d.state || d), C.desChance != null ? C.desTargets || [] : []), wanted = all.filter((t, i) => all.findIndex(x => x.id === t.id && x.type === t.type) === i);
+  return {atLeast: C.atLeast, leftovers: !!C.leftovers, wanted: wanted.map(t => ({id: t.id, ...(t.anyOf ? {ids: t.anyOf} : {}), side: t.type, tier: tier(t), crafted: !!t.crafted, fractured: !!(t.mustFracture || t.fractured)}))}; };
+
 // Replay one traced trial through the checker. Returns every step the checker would not have allowed,
 // every result it says cannot happen, and every item that differs from the one it works out itself.
 function replayTrial(E, C, trial) {
@@ -77,6 +83,8 @@ function replayTrial(E, C, trial) {
     }
     item = itemOf(E, C, step.state);                 // carry on from the engine's item, so one difference is reported once
   });
+  // (And is the item that the craft ended with the one that was asked for?)
+  const goal = trial.status === 'completed' ? goalOf(C) : null; if (goal) checker.unfinished(item, goal).forEach(p => found.push({step: trial.trace.length, rule: p.rule, text: p.text}));
   return found;
 }
 
@@ -109,4 +117,4 @@ function compareAction(E, C, st, action) {
   return {agree: true, results: theirs.size, ...base};
 }
 
-module.exports = {itemOf, modOf, toolsOf, optionsOf, chosenOn, itemKey, modKey, replayTrial, compareAction, engineResultKey, checkerResultKey};
+module.exports = {goalOf, itemOf, modOf, toolsOf, optionsOf, chosenOn, itemKey, modKey, replayTrial, compareAction, engineResultKey, checkerResultKey};
