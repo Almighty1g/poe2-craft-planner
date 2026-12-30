@@ -89,6 +89,9 @@ function planDraw(M,s,step,st,seen,goes,id){
     // add up: that is exact, and it keeps the number of items small. (After the last mark of one side, what came on that side is to
     // the other side's draws only what the two sides share: on most bases nothing, on a belt Thorns.)
     const rest=st.mods.filter(m=>!m.mark), bare=m=>m.fractured?Object.assign({},m,{fractured:false}):m, to=(...ms)=>look(Object.assign({},st,{mods:rest.concat(ms.map(bare))})), from=to(), kinds=new Map(), kind=m=>{ const at=m.id+"."+m.ti; if(!kinds.has(at)) kinds.set(at,key(to(m))); return kinds.get(at); };
+    // (An item that could not be finished without its marks: one in the middle of a Reforge, with a mod that the first marks have fractured already. No player holds such an item, and what
+    // comes of the rest cannot be said in the plan's words. Before, the page stopped with an error here.)
+    if(from===SOLVER_DEAD) return PV_TOO_MANY;
     // What the mark can become: an Upgrading one its own modifier (nothing is drawn), the Bloodmark one of its vial's, any other one that rolls on its side.
     const pool=m=>m.keeps?[]:m.mark===BLOOD?bloodPool(M.C.base,m.vial):M.C.table(m.type,MARK_GRADES[m.mark].minLvl).items.map(c=>c.mod);
     // left: the marks still on the item, or null for an orb's second modifier (which may be any). -> what a new modifier keeps out of the draws to come.

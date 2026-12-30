@@ -136,6 +136,17 @@ test('in the middle of a Reforge: an item whose last chance for a mod that has t
   const cards = [...V.planCards(plan)]; assert.deepEqual(cards.filter(c => !c.position.dead && between(c)).map(c => V.pvItem(c)), []);
 });
 
+test('an item pasted in the middle of a Reforge (no player holds one): the paste box answers, and gives no chances', () => {
+  const mods = [mod('p0'), mod('p1'), mod('p2'), mod('s0'), mod('s1'), mod('s2')], {E, V, C, base} = ring(mods, [['p0', LOCK], ['s0', LOCK]], {'Orb of Alchemy': 1, 'Auric Gold': 3, 'Orb of Annulment': 2, 'Exalted Orb': 1, 'Fracturing Orb': 10}, {basePrice: 7, leftovers: true});
+  const plan = E.solvePlan(C), S = plan.solution, policy = E.solverPolicy(S.C, S), rng = E.mulberry(3), seen = new Map();
+  // Items of played-out crafts with two or more marks left and a mod that an earlier mark of the same Reforge has fractured.
+  for (let t = 0; t < 40; t++) { const trial = E.simTrial(S.C, policy, rng, {trace: true}); for (const {state: st} of trial.trace) if (st.mods.filter(m => m.mark).length > 1 && st.mods.some(m => m.fractured && !m.mark)) seen.set(st.mods.map(m => m.id + (m.fractured ? '!' : '')).sort().join(), st); }
+  assert.ok(seen.size >= 3, `${seen.size} such items`); const kept = V.planKeep(plan); let told = 0;
+  for (const st of seen.values()) { const item = {rarity: st.rarity, mods: st.mods.map(m => m.mark ? {side: m.type, mark: m.mark} : {id: m.id, side: m.type, ti: m.ti, crafted: false, fractured: !!m.fractured})}, said = V.planStepFor(kept, item);
+    if (said.kind === 'reforge') { told++; assert.ok(said.marks > 1 && said.results.length === 0, JSON.stringify(plain(said))); } else assert.equal(said.kind, 'restart', JSON.stringify(plain(said))); }
+  assert.ok(told >= 1);
+});
+
 test('a crafted mod that has to be fractured: the Fracturing Orb\'s card says that nobody has seen the orb lock a crafted mod', () => {
   const ess = mod('p2', {essOnly: true, tiers: [{t: 'T1', ilvl: 1, weight: 0, val: 'p2 T1'}], ess: [{n: 'Essence of the Body', kind: 'r', ti: 0, lvl: 1}]});
   const r = ring(FOUR.concat([ess]), [['p2', LOCK]], {...ALCH, 'Essence of the Body': 1, 'Orb of Annulment': 1}, {basePrice: 7, leftovers: true}), plan = r.E.solvePlan(r.C), orbs = plan.steps.filter(s => s.kind === 'fracture');
