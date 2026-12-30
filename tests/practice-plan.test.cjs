@@ -375,6 +375,9 @@ test('the page asks the plan through one call, on the page itself and in the pla
   assert.equal((await own.practice({fn: 'compare', args: [P, {tool: 'orb:alch'}]})).known, true); assert.equal((await own.practice({fn: 'result', args: [next.P, {place: false}]})).finished, false);
   assert.equal((await own.practice({fn: 'undo', args: [next.P]})).P.steps, 0); assert.deepEqual(plain((await own.practice({fn: 'omen', args: [P, 'sin_exalt']})).P.omens), ['omen:sin_exalt']);
   await assert.rejects(own.practice({fn: 'nothing'}), /no such call/); own.close();
+  // A craft without a plan: there is nothing to practise on, and the call says so (on the page as in the worker).
+  { const life = b.mods.find(m => m.name === '+# to maximum Life' && !m.des), none = await E.context.solveCraft(Object.assign(E.planContext(b, [], [], [E.flatten(life, 0)], 5, 'normal', 'custom', {basePrice: 5}), {league: 'challenge'})).answer;
+    assert.equal(none.plan.ok, false); await assert.rejects(none.practice({fn: 'start', args: [{seed: 1}]}), /no craft to practise on yet/); }
   // With a worker: the call goes to it under a number of its own, and its answer comes back to the one who asked.
   const sent = []; class Mock { postMessage(m) { sent.push(m); setTimeout(() => this.onmessage({data: m.practice ? (m.practice.fn === 'bad' ? {id: m.id, error: 'x'} : {id: m.id, answers: {echo: m.practice}}) : {id: 1, solved: {plan: {ok: true, expected: 1}}}}), 1); } terminate() {} }
   Object.assign(E.context, {Worker: Mock}); vm.runInContext(code + ';globalThis.solveCraft=solveCraft;', E.context);
