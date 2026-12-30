@@ -11,7 +11,7 @@ onmessage=e=>{
   try{
     if(stop){ if(search) search.stop(); return; }
     if(ask){ postMessage({id,answers:ask.map(item=>planStepFor(kept,item))}); return; }
-    if(practice){ postMessage({id,answers:practiceCall(practised.C,practised,practice)}); return; }
+    if(practice){ postMessage({id,answers:practiceCall(practised&&practised.C,practised,practice)}); return; }
     Object.assign(PRICES,prices);
     const [itemLvl,start,targets,des,mode,opts]=args.rest;
     const C=simCtx(BASES[args.base],itemLvl,start,targets,des,mode,opts);

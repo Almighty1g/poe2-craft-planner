@@ -93,6 +93,20 @@ test('what the guide says is the plan\'s own step, with what it is for and the c
   assert.ok(kinds.size >= 5, [...kinds].join());
 });
 
+test('a plan that stops before the bone says so: when its part is finished, and for an item with a desecrated mod', () => {
+  // A ring that wants Life and a desecrated suffix, with no chance typed for the reveal.
+  const E = priced({...MARKETS.LIVE_LIKE, 'Preserved Collarbone': 30, 'Omen of Dextral Necromancy': 10}), ring = baseNamed(E, 'Ring'), des = ring.mods.find(m => m.des && m.type === 'suffix' && !m.faction);
+  const C0 = craft(E, ring, {want: [E.flatten(modNamed(ring, '+# to maximum Life'), 4), E.flatten(des, 0)], basePrice: 5}), plan = E.context.V.planForPage(C0, {trials: 0}).plan; assert.equal(plan.ok && plan.conditional, true);
+  const PL = E.practicePlan(plan), C = PL.C; let {P, faults} = follow({E, C, PL}, 12 + SHIFT); assert.deepEqual(faults, []);
+  assert.match(E.practiceGuide(C, PL, P).text, /^The part this plan covers is finished: every ordinary mod you want is on\. What is left is your desecrated mod\./); assert.equal(E.practiceView(C, P, PL).finished, true);
+  // The player goes on with a bone all the same: practice lets them, the plan has no step for it, and says why. The reveal goes by the roll weights, and says so.
+  const boned = E.practiceDo(C, P, {tool: 'bone:Preserved Collarbone', omens: ['dex_necro']}, PL); assert.equal(boned.refused, undefined, boned.refused && boned.refused.why);
+  const g = E.practiceGuide(C, PL, boned.P); assert.equal(g.outside, 'bone'); assert.match(g.text, /^This plan stops before the bone, because no reveal chance was typed\./);
+  const open = E.practiceDo(C, boned.P, {tool: 'reveal'}, PL); assert.equal(open.did.assumed.typed, false); assert.equal(open.P.reveal.offers.length, 3);
+  const took = E.practiceDo(C, open.P, {pick: 0}, PL); assert.equal(E.practiceGuide(C, PL, took.P).outside, took.P.item.mods.some(m => m.id === des.id) ? undefined : 'bone');
+  const r = E.practiceResult(C, PL, took.P, {place: false}); assert.equal(r.parts, null, 'steps that the plan could not weigh'); assert.match(r.text.join(' '), /luck and your own choices can't be told apart|Not finished yet/);
+});
+
 // ---------- 2. the same answer as for a pasted item ----------
 // Walks that do not follow the plan: now and then its step, mostly something else. Every item on the way is put to both.
 function strayWalk({E, C, PL}, seed, steps, each, own = 0.55) {
@@ -285,7 +299,8 @@ test('how a run compares: finished or not, against the plan\'s average, what of 
   assert.equal(E.practiceResult(C, PL, P, {trials: 50, seed: 2}).place, null); assert.equal(E.practiceResult(C, PL, P, {place: false}).place, null);
   // A run with a choice of its own: an Orb of Alchemy where the plan has another step. The choice has its cost, and the parts still add up.
   let Q = E.practiceStart(C, {seed: 5}); const guide = E.practiceGuide(C, PL, Q); assert.notEqual(guide.step.tool, 'orb:alch'); const cost = E.practiceCompare(C, PL, Q, {tool: 'orb:alch'});
-  assert.equal(cost.known, true); assert.ok(cost.cost > 0, 'the plan\'s step is the cheaper one'); Q = E.practiceDo(C, Q, {tool: 'orb:alch'}, PL).P; assert.ok(Math.abs(Q.tally.choice - cost.cost) < 1e-9); assert.ok(Math.abs(Q.tally.last.choice - cost.cost) < 1e-9);
+  assert.equal(cost.known, true); assert.ok(cost.cost > 0, 'the plan\'s step is the cheaper one'); { const own = E.practiceDo(C, Q, guide.step, PL).did.weighed; assert.equal(own.choice, 0, 'the plan\'s own step'); assert.ok(Number.isFinite(own.luck)); assert.equal(E.practiceDo(C, Q, guide.step).did.weighed, null, 'without a plan'); }
+  const strayStep = E.practiceDo(C, Q, {tool: 'orb:alch'}, PL); Q = strayStep.P; assert.ok(Math.abs(strayStep.did.weighed.choice - cost.cost) < 1e-9); assert.ok(Math.abs(Q.tally.choice - cost.cost) < 1e-9); assert.ok(Math.abs(Q.tally.last.choice - cost.cost) < 1e-9);
   for (let n = 0; n < 100000; n++) { const g = E.practiceGuide(C, PL, Q); if (g.done) break; Q = E.practiceDo(C, Q, g.step, PL).P; }
   const strayed = E.practiceResult(C, PL, Q, {place: false}); assert.ok(Math.abs(strayed.parts.choice - cost.cost) < 1e-7); assert.ok(Math.abs(strayed.against - strayed.parts.choice - strayed.parts.luck) < 1e-6); assert.equal(strayed.parts.own, 1); assert.equal(r.parts.own, 0);
   assert.match(strayed.text.join(' '), cost.cost < 0.005 * plan.expected ? /Your own choices cost about as much as the plan's steps would have\./ : /Your own choices cost [\d,.]+ ex more than the plan's steps would have, on average\./); assert.doesNotMatch(strayed.text.join(' '), /You followed the plan/);
@@ -324,4 +339,7 @@ test('the page asks the plan through one call, on the page itself and in the pla
   assert.deepEqual(there, plain(E.practiceStart(here.C, {seed: 9}))); assert.deepEqual(said({fn: 'turn', args: [there, {tool: 'orb:gtransmute'}]}), plain(E.practiceCall(here.C, here, {fn: 'turn', args: [there, {tool: 'orb:gtransmute'}]})));
   assert.deepEqual(said({fn: 'outline'}), plain(E.practiceOutline(here)));
   box.onmessage({data: {id: 21, practice: {fn: 'nothing'}}}); assert.match(out.filter(x => x.id === 21).pop().error, /no such call/);
+  // Asked before there is a plan, the worker says so and does not break.
+  const early = [], young = vm.createContext({setTimeout, clearTimeout, console, postMessage: m => early.push(m), atob}); young.importScripts = (...names) => vm.runInContext(names.map(read).join('\n'), young); vm.runInContext(read('solve-worker.js'), young);
+  young.onmessage({data: {id: 3, practice: {fn: 'start', args: [{}]}}}); assert.match(early.pop().error, /no craft to practise on yet/);
 });

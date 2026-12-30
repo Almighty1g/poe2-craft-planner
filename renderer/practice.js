@@ -92,7 +92,7 @@ function practiceWhy(code,C,st,a){
   if(code==="item_level_above_mark" && a && MARK_GRADES[a.grade]) return `This works on items up to item level ${MARK_GRADES[a.grade].maxItemLvl}. Yours is ${level}.`;
   if(code==="needs_two_open_slots" && a && a.side!=="any") return `With Omen of Greater Exaltation the orb needs two free ${a.side} slots.`;
   if(code==="essence_needs_room_on_its_side" && a && a.abyss) return "One side of the item is full. Switch on a Crystallisation omen to say which side the essence takes a mod from.";
-  if(code==="essence_needs_room_on_its_side" && a && a.emotion===undefined && a.side!=="any") return "The side the essence's mod goes on is full, and the omen names the other side. Switch to the other Crystallisation omen.";
+  if(code==="essence_needs_room_on_its_side" && a && a.side!=="any") return "The side the essence's mod goes on is full, and the omen names the other side. Switch to the other Crystallisation omen.";
   return PRACTICE_WHY[code]||PRACTICE_WHY.no_way;
 }
 // What a step rests on that nobody has confirmed in the game, by short codes; practiceUnsure gives the sentences. (The codes are those
@@ -120,6 +120,11 @@ const PRACTICE_UNSURE={
   reveal_typed:"what a reveal offers. Practice offers a mod you want as often as you typed, and fills the other places from what the bone could give.",
   reveal_weights:"what a reveal offers. Nobody knows, so practice draws the three like ordinary rolls, by the roll weights, and counts a mod that only bones give like an average mod of that side."};
 const practiceUnsure=codes=>[...new Set(codes)].map(c=>PRACTICE_UNSURE[c]).filter(Boolean);
+// Two results come from odds that nobody knows: what a reveal offers, and what a Bloodmark turns into. A step with such a result says what it went by:
+// {typed: it was the player's own chance, text}; null for any other step.
+const PRACTICE_ASSUMED={reveal_typed:"This reveal went by the chance you typed.",reveal_weights:"Nobody knows what a reveal offers. This one was drawn by the roll weights.",
+  bloodmark_typed:"What the Bloodmark turned into went by the chance you typed.",bloodmark_even:"Nobody knows the odds of a Bloodvial. Each of the vial's mods was taken as equally likely."};
+const practiceAssumed=codes=>{ const code=codes.find(c=>PRACTICE_ASSUMED[c]); return code?{typed:/_typed$/.test(code),text:PRACTICE_ASSUMED[code]}:null; };
 
 // ---------- a random generator whose place is a number ----------
 // The simulator's own generator (mulberry, craft-engine.js), with its place held outside: a session is plain data, so where it
@@ -300,8 +305,9 @@ const practiceRefused=(P,code,C,st,a)=>({P,refused:{code,why:practiceWhy(code,C,
 // ---------- doing a step ----------
 // ask: {tool: its id, omens: the keys of the omens to use with it (without it: those that are switched on), mod: for a mark, the place of
 // the modifier it goes on}. Gives {P, did} or {P, refused: {code, why}}; nothing is used up by a step that is refused.
-// did: {name, omens, ledger, cost, unpriced, kind, parts: every single result the rules gave ([{kind, ledger, removed, added, fractured, state}],
-// as a trial's trace has them: an Orb of Alchemy has four), removed, added, fractured (places and texts, for the page), unsure, text}.
+// did: {name, omens, ledger, cost, unpriced, kind, parts: every single result the rules gave ([{kind, ledger, removed, added, fractured, before, state}],
+// as a trial's trace has them: an Orb of Alchemy has four), removed, added, fractured (places, for the page), text (what happened, in a sentence),
+// unsure (what the step rests on that is not confirmed in game), assumed (practiceAssumed), weighed (practiceWeighed)}.
 // plan (optional, practicePlan): the step is then also weighed against the plan (practiceTally).
 function practiceDo(C,P,ask,plan){
   if(ask.pick!=null || ask.again) return practicePick(C,P,ask,plan);
@@ -314,12 +320,12 @@ function practiceDo(C,P,ask,plan){
   if(a.kind==="mark" && a.modId==null) return practiceRefused(P,"mark_needs_a_modifier");
   const code=practiceRefusal(C,st,a); if(code) return practiceRefused(P,code,C,st,a);
   const R=practiceRandom(P.at), unsure=practiceOpen(C,st,a), {cost,unpriced}=practiceCost(C,a.ledger), name=practiceToolName(t), used=practiceOmenKeys(a.ledger);
-  const line={name,omens:used.map(o=>keyName(o).name),cost}, left=omens.filter(o=>!used.includes(o)), spent=practiceSpend(P.spent,a.ledger), base={name,omens:line.omens,ledger:Object.assign({},a.ledger),cost,unpriced,kind:a.kind,unsure:practiceUnsure(unsure)};
+  const line={name,omens:used.map(o=>keyName(o).name),cost}, left=omens.filter(o=>!used.includes(o)), spent=practiceSpend(P.spent,a.ledger), base={name,omens:line.omens,ledger:Object.assign({},a.ledger),cost,unpriced,kind:a.kind,unsure:practiceUnsure(unsure),assumed:practiceAssumed(unsure)};
   if(a.kind==="reveal"){
     // The reveal shows what is on offer; the item changes when one is picked (practicePick). The omen is used up now.
     const shown=practiceOffers(C,st,R), reveal={offers:shown.offers,again:!!a.echoes,basis:shown.basis,looks:1,echoes:!!a.echoes};
     const now={at:R.at,omens:left,spent,reveal,tally:plan?practiceTally(C,plan,P,{st,a,reveal}):P.tally};
-    return {P:practiceNext(P,now,Object.assign(line,{text:"Three mods are on offer."})),did:Object.assign(base,{parts:[],offers:practiceOffered(C,st,reveal),text:"Three mods are on offer. Pick one."})};
+    return {P:practiceNext(P,now,Object.assign(line,{text:"Three mods are on offer."})),did:Object.assign(base,{parts:[],offers:practiceOffered(C,st,reveal),text:"Three mods are on offer. Pick one.",weighed:practiceWeighed(plan,now.tally)})};
   }
   const parts=[]; let item=st, note="";
   // One result of the rules, drawn as a trial of the plan draws it, and the item after it. A result that is no item is a fault of the engine: say so loudly.
@@ -335,8 +341,11 @@ function practiceDo(C,P,ask,plan){
   if(a.kind==="reforge") while(item.mods.some(m=>m.mark)){ const stuck=draw(a); if(stuck){ note=" Nothing could come of the last mark, so it is still on the item. Nobody knows what the game does then."; break; } }
   const did=Object.assign(base,{parts,text:practiceTold(C,st,item,parts)+note},practiceChange(st,item,parts));
   const now={at:R.at,item,omens:left,spent,tally:plan?practiceTally(C,plan,P,{st,a,item}):P.tally};
-  return {P:practiceNext(P,now,Object.assign(line,{text:did.text})),did};
+  return {P:practiceNext(P,now,Object.assign(line,{text:did.text})),did:Object.assign(did,{weighed:practiceWeighed(plan,now.tally)})};
 }
+// With a plan: what this step cost against the plan's own step (choice) and how its result turned out against the step's average (luck), {choice, luck};
+// null where that can't be told (practiceTally), or without a plan.
+const practiceWeighed=(plan,tally)=>plan && tally && tally.last?{choice:tally.last.choice,luck:tally.last.luck}:null;
 // What a step did, for the page: the places (in the item before) of what went and of what was locked, and the places (in the item after) of what came.
 function practiceChange(before,after,parts){
   const gone=parts.filter(p=>p.removed).map(p=>before.mods.findIndex(m=>m===p.removed||m.id===p.removed.id)).filter(k=>k>=0), came=parts.filter(p=>p.added).map(p=>after.mods.findIndex(m=>m===p.added||m.id===p.added.id)).filter(k=>k>=0);
@@ -424,19 +433,20 @@ function practiceOffered(C,st,reveal){ return reveal.offers.map(m=>practiceLine(
 // The player's choice at an open reveal. ask: {pick: the place of the offer} or {again: true} (the second look that Omen of Abyssal Echoes gives).
 function practicePick(C,P,ask,plan){
   const open=P.reveal, st=P.item; if(!open) return practiceRefused(P,"no_reveal_open");
-  const R=practiceRandom(P.at), unsure=practiceUnsure([open.basis==="typed"?"reveal_typed":"reveal_weights"]);
+  const R=practiceRandom(P.at), basis=[open.basis==="typed"?"reveal_typed":"reveal_weights"], unsure=practiceUnsure(basis), assumed=practiceAssumed(basis);
   if(ask.again){
     if(!open.again) return practiceRefused(P,"no_second_look");
     const shown=practiceOffers(C,st,R), reveal=Object.assign({},open,{offers:shown.offers,again:false,looks:open.looks+1}), text="Three new mods are on offer. Pick one.";
-    return {P:practiceNext(P,{at:R.at,reveal,tally:plan?practiceTally(C,plan,P,{st,again:true,reveal}):P.tally},{name:"Look again",omens:[],cost:0,text}),did:{name:"Look again",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts:[],offers:practiceOffered(C,st,reveal),unsure,text}};
+    const now={at:R.at,reveal,tally:plan?practiceTally(C,plan,P,{st,again:true,reveal}):P.tally};
+    return {P:practiceNext(P,now,{name:"Look again",omens:[],cost:0,text}),did:{name:"Look again",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts:[],offers:practiceOffered(C,st,reveal),unsure,assumed,text,weighed:practiceWeighed(plan,now.tally)}};
   }
   const offer=open.offers[ask.pick], hidden=st.mods.find(m=>m.unrevealed); if(!offer || !hidden) return practiceRefused(P,"no_such_offer");
   // The item after the pick, by the engine's own result of a reveal: the unrevealed modifier goes, the chosen one comes.
   const added=practiceValued(offer,R), result={rarity:st.rarity,removed:hidden,added,fractured:null}, item=craftResultState(st,result);
   if(simStateError(item,itemCap(C,item))) throw new Error("practice: a reveal gave an item that cannot exist");
   const parts=[{kind:"reveal",ledger:open.echoes?{"omen:ab_echoes":1}:{},removed:hidden,added,fractured:null,before:st,state:item}], text=`You took “${practiceModText(added)}”.`;
-  return {P:practiceNext(P,{at:R.at,item,reveal:null,tally:plan?practiceTally(C,plan,P,{st,picked:ask.pick,item}):P.tally},{name:"Pick",omens:[],cost:0,text}),
-    did:Object.assign({name:"Pick",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts,unsure,text},practiceChange(st,item,parts))};
+  const now={at:R.at,item,reveal:null,tally:plan?practiceTally(C,plan,P,{st,picked:ask.pick,item}):P.tally};
+  return {P:practiceNext(P,now,{name:"Pick",omens:[],cost:0,text}),did:Object.assign({name:"Pick",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts,unsure,assumed,text,weighed:practiceWeighed(plan,now.tally)},practiceChange(st,item,parts))};
 }
 
 // ---------- what the page shows ----------
@@ -495,7 +505,8 @@ function practiceActions(C,P){
 // its worker, while the plan still has its solution. more: what the plan gives out over its own calculation (planKeep).
 function practicePlan(plan,kept){
   const R=solverSlim(plan.solution);
-  return {R,C:R.C,M:R.M,kept:kept||planKeep(Object.assign({},plan,{solution:R})),more:plan.expected/plan.calculated,expected:plan.expected,goal:plan.goal||null,made:{}};
+  // (conditional: the plan stops before the bone, because no chance was typed for the reveal.)
+  return {R,C:R.C,M:R.M,kept:kept||planKeep(Object.assign({},plan,{solution:R})),more:plan.expected/plan.calculated,expected:plan.expected,goal:plan.goal||null,conditional:!!plan.conditional,made:{}};
 }
 // What the plan makes of an item, as planStepFor does it (plan-view.js, planStepOf; a test holds the two against each other), without
 // the words: {s: the item as the plan sees it, i: its place in the plan, step: the plan's step there, toGo: what is still to pay on
@@ -611,7 +622,8 @@ const PRACTICE_OUTSIDE={
   unknown:"The plan never comes to an item like this one, so it can't say what is best here. Take a step back, or start over.",
   stranger:"The item has a mod that the planner doesn't know, and the plan was not made for an item with it.",
   blocks:"A desecrated mod on the item keeps a mod you want off it. The plan doesn't go into that, so it can't say what is best here.",
-  quality:"The item has quality on it, so nothing else can be used on it. Take a step back, or start over."};
+  quality:"The item has quality on it, so nothing else can be used on it. Take a step back, or start over.",
+  bone:"This plan stops before the bone, because no reveal chance was typed. So it has no step for an item with a desecrated mod."};
 // The plan's step for the session's item, for the page:
 //   {done: true, text}                                the item is finished
 //   {outside: why, text}                              the plan has no step for this item; text says so
@@ -622,7 +634,9 @@ const PRACTICE_OUTSIDE={
 function practiceGuide(C,plan,P){
   const st=P.item, named=k=>`“${practiceModText(st.mods[k])}”`; if(P.reveal) return practiceRevealGuide(C,plan,P);
   const a=planStepFor(plan.kept,practiceAsked(st));
-  if(a.done) return {done:true,toGo:0,text:"Finished. Your item has everything you asked for. Stop here."};
+  if(a.done) return {done:true,toGo:0,text:plan.conditional && !st.mods.some(m=>m.des)?"The part this plan covers is finished: every ordinary mod you want is on. What is left is your desecrated mod. The plan stops before it, because no reveal chance was typed."
+    :"Finished. Your item has everything you asked for. Stop here."};
+  if(a.outside && plan.conditional && st.mods.some(m=>m.des)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone};
   if(a.outside) return {outside:a.outside,text:a.outside==="blocks"?`${named(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`:PRACTICE_OUTSIDE[a.outside]||PRACTICE_OUTSIDE.unknown};
   const card=planCards({steps:[Object.assign({chance:1,results:[]},a)]})[0], keys=practiceToolKeys(a.ledger), p=a.position, lines=[];
   // (An item with quality on it takes nothing but catalysts: the rules' own "quality is last".)
@@ -916,7 +930,7 @@ const PRACTICE_CALLS={
   // All that a page shows after a step, in one go.
   turn:(C,plan,P,ask)=>{ const got=ask?practiceDo(C,P,ask,plan):{P}; return Object.assign(got,{view:practiceView(C,got.P,plan),actions:practiceActions(C,got.P),guide:plan?practiceGuide(C,plan,got.P):null}); }};
 function practiceCall(C,plan,ask){
-  const fn=PRACTICE_CALLS[ask&&ask.fn]; if(!fn) throw new Error("practice: no such call");
+  const fn=PRACTICE_CALLS[ask&&ask.fn]; if(!fn) throw new Error("practice: no such call"); if(!C) throw new Error("practice: there is no craft to practise on yet");
   return fn(C,plan||null,...(ask.args||[]));
 }
 

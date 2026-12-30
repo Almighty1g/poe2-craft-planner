@@ -268,7 +268,8 @@ test('a reveal shows three different modifiers that the bone could give, and the
     assert.ok(Math.abs(E.craftOutcomes(C, P.item, {kind: 'reveal', echoes: false, ledger: {}}).find(o => !o.added.unknown).p - chance) < 1e-12);
     looks(C, P, n, got => { const {offers} = got.P.reveal; assert.equal(offers.length, 3); assert.equal(new Set(offers.map(m => m.id)).size, 3);
       for (const m of offers) { assert.equal(m.type, 'suffix'); assert.ok(m.des); assert.equal(E.legalAdd({rarity: 'rare', mods: P.item.mods.filter(x => !x.unrevealed)}, m, C.cap), true); }
-      if (offers.some(m => m.id === want.id)) hits++; assert.equal(got.P.reveal.basis, 'typed'); assert.equal(got.P.item, P.item, 'the item changes when one is picked'); });
+      if (offers.some(m => m.id === want.id)) hits++; assert.equal(got.P.reveal.basis, 'typed'); assert.equal(got.P.item, P.item, 'the item changes when one is picked');
+      assert.deepEqual(plain(got.did.assumed), {typed: true, text: 'This reveal went by the chance you typed.'}); });
     near(hits, n, chance, `typed ${chance}`);
   }
 });
@@ -305,7 +306,7 @@ test('without a typed chance: a wanted ordinary modifier is offered as often as 
   const C = Object.assign(E.planContext(ring, [], [], [E.flatten(life, 2)], 82, 'normal', 'custom', {}), {league: 'challenge'}); let P = null;
   for (let seed = 1; seed < 500 && !P; seed++) { const x = withBone(C, ['sin_necro'], 'bone:Preserved Collarbone', seed + SHIFT); if (x && x.item.mods.some(m => m.unrevealed) && !x.item.mods.some(m => m.id === life.id || m.groups.some(g => life.groups.includes(g)))) P = x; }
   const yard = E.context.boneYardstick(C, C.targets[0], 0).chance, counts = new Map(); let hits = 0; assert.ok(yard > 0.01 && yard < 0.5);
-  looks(C, P, n, got => { assert.equal(got.P.reveal.basis, 'weights'); for (const m of got.P.reveal.offers) { counts.set(m.id, (counts.get(m.id) || 0) + 1); if (m.id === life.id) { hits++; assert.ok(m.ti <= 2 && m.des); } } });
+  looks(C, P, n, got => { assert.equal(got.P.reveal.basis, 'weights'); assert.equal(got.did.assumed.typed, false); assert.match(got.did.assumed.text, /^Nobody knows what a reveal offers\./); for (const m of got.P.reveal.offers) { counts.set(m.id, (counts.get(m.id) || 0) + 1); if (m.id === life.id) { hits++; assert.ok(m.ti <= 2 && m.des); } } });
   near(hits, n, yard, 'the yardstick');
   // The others: every modifier of the side that can come is offered, and one that only bones give about as often as an average ordinary one.
   const rest = {rarity: 'rare', mods: P.item.mods.filter(m => !m.unrevealed)}, could = ring.mods.filter(m => m.type === 'prefix' && m.id !== life.id && !m.essOnly && !m.blood && !m.tree && m.tiers.some(t => t.ilvl <= 82 && (m.des || t.weight > 0)) && E.legalAdd(rest, E.sMod(m, 0, m.des ? undefined : {des: true}), C.cap));
@@ -329,6 +330,23 @@ test('a lich omen: one of the three is of its lord; an Ancient bone: nothing bel
   // While three are on offer nothing else can be done, and the list says why.
   const open = E.practiceDo(C, P, {tool: 'reveal'}).P, acts = E.practiceActions(C, open); assert.equal(acts.reveal.offers.length, 3); assert.ok(acts.tools.every(t => !t.can && t.why === E.PRACTICE_WHY.reveal_open));
   assert.equal(E.practiceDo(C, open, {tool: 'orb:exalt'}).refused.code, 'reveal_open'); assert.equal(E.practiceDo(C, open, {pick: 7}).refused.code, 'no_such_offer'); assert.equal(E.practiceOmen(C, open, 'sin_exalt').refused.code, 'reveal_open');
+});
+
+test('what a Bloodmark turns into goes by the chance that was typed, or by equal chances, and the result says which', () => {
+  const blood = baseNamed('Ring').mods.filter(m => m.blood), n = 4000;
+  for (const [name, typed] of [['a ring for a Bloodforged modifier', true], ['a bare ring', false]]) {
+    const C = CRAFTS[name]; let P = null;
+    // A Rare ring with a Bloodmark of Rithva in place of a suffix, and nothing fractured.
+    for (let seed = 1; seed < 300 && !P; seed++) { let X = E.practiceDo(C, E.practiceStart(C, {seed: seed + SHIFT}), {tool: 'orb:alch'}).P; const at = X.item.mods.findIndex(m => m.type === 'suffix'), got = at < 0 ? null : E.practiceDo(C, X, {tool: 'mark:Bloodvial of Rithva', mod: at}); if (got && !got.refused) P = got.P; }
+    assert.ok(P.item.mods.some(m => m.mark === 'blood')); const a = {kind: 'reforge', ledger: {}}, chances = new Map(E.craftOutcomes(C, P.item, a).map(o => [o.added.id, o.p])), counts = new Map();
+    for (let k = 0; k < n; k++) { const got = E.practiceDo(C, Object.assign({}, P, {at: (3 + SHIFT + 49979687 * k) >>> 0}), {tool: 'reforge'}), came = got.P.item.mods.find(m => blood.some(b => b.id === m.id));
+      assert.ok(came && came.fractured); counts.set(came.id, (counts.get(came.id) || 0) + 1); assert.equal(got.did.assumed.typed, typed); assert.match(got.did.assumed.text, typed ? /went by the chance you typed/ : /^Nobody knows the odds of a Bloodvial\./); }
+    assert.ok(chiZ(counts, chances, n) < 5); assert.equal(counts.size, chances.size);
+    // With a typed chance the wanted one comes that often; without one every mod of the vial that can come is as likely as the next.
+    if (typed) { const want = C.targets.find(t => t.blood); near(counts.get(want.id) || 0, n, 0.4, 'the typed chance'); } else for (const p of chances.values()) assert.ok(Math.abs(p - 1 / chances.size) < 1e-12);
+  }
+  // Any other step rests on no such odds.
+  const C = CRAFTS['a bare ring']; assert.equal(E.practiceDo(C, E.practiceStart(C, {seed: 1}), {tool: 'orb:alch'}).did.assumed, null);
 });
 
 // ---------- 4. a session ----------

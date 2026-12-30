@@ -91,9 +91,14 @@ up. An omen for another orb stays on. `off` names the omens that would go off if
 with this step, in place of the ones that are switched on for that tool (the plan's step comes this way). At an open reveal:
 `{pick: place}` or `{again: true}`.
 
-**`did`**: `{name, omens, ledger, cost, unpriced, kind, text, unsure, removed, added, fractured, parts}`. `text` says what happened in
-a sentence. `removed` and `fractured` are places in the item before the step, `added` places in the item after it. `parts` has every
-single result the rules gave, as a trial's trace has them (an Orb of Alchemy has four); the tests replay them through the rules checker.
+**`did`**: `{name, omens, ledger, cost, unpriced, kind, text, unsure, assumed, weighed, removed, added, fractured, parts}`. `text` says
+what happened in a sentence. `removed` and `fractured` are places in the item before the step, `added` places in the item after it.
+- `assumed` is there for the two results that come from odds nobody knows, a reveal and what a Bloodmark turns into: `{typed, text}`.
+  `typed` is true when the player's own chance was used; `text` says in a sentence what the result went by. Show it with the result.
+- `weighed` is there with a plan: `{choice, luck}`, what this step cost against the plan's own step and how its result turned out
+  against the step's average. It is null where that can't be told.
+- `parts` has every single result the rules gave, as a trial's trace has them (an Orb of Alchemy has four); the tests replay them
+  through the rules checker.
 
 ## The reveal
 
