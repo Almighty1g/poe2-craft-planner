@@ -96,8 +96,8 @@ function practiceWhy(code,C,st,a){
   return PRACTICE_WHY[code]||PRACTICE_WHY.no_way;
 }
 // What a step rests on that nobody has confirmed in the game, by short codes; practiceUnsure gives the sentences. (The codes are those
-// of the plan's steps, craft-solver.js, solverUnconfirmed, told here from the item itself; and three of practice's own: reveal_typed,
-// reveal_weights and greater_exaltation.)
+// of the plan's steps, craft-solver.js, solverUnconfirmed, told here from the item itself, and what the plan's notes say of the same steps:
+// the two reveals, the Bloodvial's odds, Omen of Greater Exaltation, which mod an essence takes off and which one a Fracturing Orb locks.)
 const PRACTICE_UNSURE={
   forgemark:"that the new mod comes on the side of the mod you marked, and with the usual odds.",
   bloodmark:"how often the Bloodmark turns into each of the vial's mods. Nobody has published those odds.",
@@ -115,7 +115,7 @@ const PRACTICE_UNSURE={
   patch_weight:"how often a mod you want comes now: patch 1.0.1 changed that, and its notes give only a percentage.",
   catalyst_quality:"how many catalysts it takes. Practice counts one for each 1% of quality; guides say a catalyst adds 1 to 2%.",
   greater_exaltation:"that both mods follow the side omen and the orb's minimum level, and come one after the other.",
-  equal_removal:"which mod it takes off. Practice takes each one it can remove as equally likely.",
+  equal_removal:"which mod the essence takes off. Practice takes each one it can remove as equally likely.",
   fracture_pick:"which mod it locks. Practice takes each one it can lock as equally likely, crafted ones too.",
   reveal_typed:"what a reveal offers. Practice offers a mod you want as often as you typed, and fills the other places from what the bone could give.",
   reveal_weights:"what a reveal offers. Nobody knows, so practice draws the three like ordinary rolls, by the roll weights, and counts a mod that only bones give like an average mod of that side."};
@@ -223,7 +223,7 @@ function practiceRefusal(C,st,a){
 }
 // What an action rests on that is not confirmed in game: codes of PRACTICE_UNSURE, told from the item and the action.
 function practiceOpen(C,st,a){
-  const out=[], marks=st.mods.filter(m=>m.mark), swap=a.kind==="essence_replace", removes=a.kind==="annul"||a.kind==="chaos"||swap;
+  const out=[], marks=st.mods.filter(m=>m.mark);
   if(a.kind==="mark"?a.grade!==BLOOD && a.grade!=="upgrading":a.kind==="reforge" && marks.some(m=>m.mark!==BLOOD && !m.keeps)) out.push("forgemark");
   if(a.kind==="mark"?a.grade===BLOOD:a.kind==="reforge" && marks.some(m=>m.mark===BLOOD)) out.push(a.kind==="mark"?"bloodmark":C.bloodChance!=null && craftBloodWanted(C)?"bloodmark_typed":"bloodmark_even");
   { const lifted=a.kind==="mark" && a.grade==="upgrading"?st.mods.find(m=>m.id===a.modId):a.kind==="reforge"?(marks.find(m=>m.keeps)||{}).keeps:null, raw=lifted&&C.base.mods.find(x=>x.id===lifted.id), up=raw&&raw.tiers[lifted.ti-1];
@@ -238,7 +238,8 @@ function practiceOpen(C,st,a){
   if(a.kind==="chaos" && a.removal==="whittle" && st.mods.some(m=>m.fractured || (m.crafted||m.des) && !m.fractured)) out.push("whittle_level");
   if(a.emotion && a.output && st.mods.filter(m=>m.type===a.output.type).length>=craftLimits(itemCap(C,st),"rare")[a.output.type]) out.push("emotion_side");
   if(a.kind==="exalt" && a.two) out.push("greater_exaltation");
-  if(removes && st.mods.filter(m=>!m.fractured).length>1 && !(a.kind==="chaos" && a.removal==="whittle")) out.push("equal_removal");
+  // (As the planner says it of its own steps: of an essence on a Rare item, and of the Fracturing Orb.)
+  if(a.kind==="essence_replace" && st.mods.filter(m=>!m.fractured).length>1) out.push("equal_removal");
   if(a.kind==="fracture") out.push("fracture_pick");
   if(SOLVER_ROLLS.includes(a.kind) && (C.targets||[]).some(t=>!t.des && !st.mods.some(m=>simSatisfies(m,t)) && (C.base.mods.find(x=>x.id===t.id && x.type===t.type && !x.des)||{}).w101)) out.push("patch_weight");
   if(a.kind==="reveal") out.push(C.desChance!=null?"reveal_typed":"reveal_weights");

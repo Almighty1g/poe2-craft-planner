@@ -222,6 +222,19 @@ const got = practiceDo(C, P, {tool: "orb:transmute"});                          
 P = practiceUndo(got.P).P;
 ```
 
+## What rests on an assumption
+
+The game publishes no odds. So practice rests on what the planner rests on, and says so with each step (`unsure`, `assumed`):
+- **Roll weights** are the community's (Craft of Exile's), as in every plan. On bases without known weights every mod is as likely
+  as the next.
+- **The numbers of a mod** roll evenly inside the tier's range: whole numbers, or steps of the last digit shown.
+- **A reveal**: see "The reveal". The chance for a wanted mod is the player's typed one, or the planner's yardstick; what else is
+  offered is practice's own model.
+- **A Bloodvial**: the player's typed chance for the wanted mod, else every mod of the vial is as likely as the next.
+- **Which mod an essence takes off a Rare item, and which one a Fracturing Orb locks**: each one that can be hit is as likely as the next.
+- Everything a plan's cards mark as "Not confirmed" (Forgemarks, essences above the item's level, Fluxes, a step before the reveal,
+  Omen of Whittling and crafted mods, two runes, catalysts) is marked on the same steps here.
+
 ## What it does not do
 
 - It has no step for what the rule functions do not know: Divine Orb, Vaal Orb, Hinekora's Lock, Omen of Catalysing Exaltation,
