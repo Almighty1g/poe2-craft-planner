@@ -3558,8 +3558,10 @@ function solverFractureRefusal(C,opts){
   const boned=all.filter(t=>t.bone && !t.isKeeper); if(boned.length) return {detail:"fracture_of_a_modifier_from_a_bone",names:names(boned)};
   // (An essence that gives its modifier fractured does so on any item: Essence of the Breach.)
   const self=t=>essenceRecipes(C,t,"u").concat(essenceRecipes(C,t,"r")).some(r=>r.output.fractured), has=t=>C.start.mods.some(m=>m.fractured && simSatisfies(m,t)), open=all.filter(t=>!self(t) && !has(t)); if(!open.length) return null;
-  // (On an item with a fractured modifier it takes a fresh base, and no fresh base has the fractured modifier that this item has and that must stay.)
-  if(C.start.mods.some(m=>m.fractured) && (C.basePrice==null || C.targets.some(t=>t.fractured && (t.must!=null?t.must:t.isKeeper)))) return {detail:"fracture_on_a_fractured_item",names:names(open),tried:C.basePrice!=null};
+  // (On an item with a fractured modifier it takes a fresh base, and no fresh base has the fractured modifier that this item has and that must stay. tried: a fresh base is of no use,
+  // whether it has a price or not: the answer then does not ask for that price.)
+  const stays=C.targets.some(t=>t.fractured && (t.must!=null?t.must:t.isKeeper));
+  if(C.start.mods.some(m=>m.fractured) && (C.basePrice==null || stays)) return {detail:"fracture_on_a_fractured_item",names:names(open),tried:stays};
   const league=C.league||"challenge", here=a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league)), priced=a=>opts&&opts.guessed || Object.keys(a.ledger).every(k=>priceSource(keyName(k).name)!=="guess"), menu=solverApart(()=>craftMenu(C)).filter(here);
   const forge=menu.filter(a=>{ const g=MARK_GRADES[a.grade]; return a.kind==="mark" && a.grade!==BLOOD && !(g.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && C.itemLvl>g.maxItemLvl) && C.itemLvl>=g.minLvl; });
   const by=(t,a)=>!t.crafted && !t.source && (a.grade==="upgrading"?targetUpgradable(C,t) || targetLockable(C,t):targetRollable(C,t));
