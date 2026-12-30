@@ -778,8 +778,13 @@ function solverPosition(M,st,odd){
 // that has neither that modifier nor its Bloodmark cannot be finished.
 function solverBloodless(M,s){ return !!M.blood && M.blood.needed && !s.t[M.blood.i] && !s.bm && (s.jf.prefix+s.jf.suffix>0 || s.f.some(x=>x)); }
 // A craft with a wanted modifier that has to be fractured (M.locks): an item with a fractured modifier takes no Fracturing Orb and no mark. So one that has another fractured modifier, and
-// not that one, cannot be finished. (Not while a Reforge is under way: a mark that is still on the item may give it. And not where an essence gives it fractured.)
-function solverLockless(M,s){ return M.locks && !solverMarked(s) && (s.jf.prefix+s.jf.suffix>0 || s.f.some(x=>x)) && M.T.some((t,i)=>t.mustLock && !s.f[i] && !t.selfLocks); }
+// not that one, cannot be finished. (Not where an essence gives it fractured. And while a Reforge is under way a mark that is still on the item may give it: an Upgrading one that is on it,
+// or one on its side, which can draw it as long as it is not on the item. With no such mark left the item is lost in the middle of the Reforge already: an item between two marks of one
+// Reforge is in nobody's hand, and it takes no new mark.)
+const solverLockOpen=(M,s,i)=>!!(s.up>>i&1) || (!s.t[i] && solverMarks(s,M.T[i].side)>0);
+// (The wanted modifiers of such an item that can no longer be fractured: none where it is not lost.)
+function solverLockedOut(M,s){ return !M.locks || !(s.jf.prefix+s.jf.suffix>0 || s.f.some(x=>x))?[]:M.T.filter((t,i)=>t.mustLock && !s.f[i] && !t.selfLocks && !solverLockOpen(M,s,i)); }
+function solverLockless(M,s){ return solverLockedOut(M,s).length>0; }
 // Which of the wanted modifiers that a bone may give an Unrevealed Desecrated modifier can become: on its side, of the lord that a lich omen named, of the minimum
 // level of an Ancient bone, of the item's level or below. One bit each (0: none). real: of an item, where the lord counts whether or not the item takes that lord's omen.
 function solverHiddenCan(M,side,lord,minLvl,real){
@@ -921,15 +926,15 @@ function solverNextUpgrade(M,s){
 const solverWhittles=a=>a.kind==="chaos" && a.removal==="whittle";
 // How a result reads that brings a wanted modifier at a tier which has the value asked for only with the quality.
 const SOLVER_NEEDS_QUALITY="at a tier that needs the quality: ";
-// And one that leaves a wanted modifier which has to be fractured without a way to be: another modifier is fractured now.
-const SOLVER_WRONG_LOCK=", and not one that has to be fractured";
+// And one that leaves a wanted modifier which has to be fractured without a way to be: another modifier is fractured now. The words name the one that is left out.
+const SOLVER_WRONG_LOCK=" can't be fractured any more";
 // What one of the engine's actions does to a position, or null when it cannot be used there.
 function solverOutcomes(M,s,a){
   const out=solverOutcomesOf(M,s,a);
   // (A result that leaves the item without a way to a Bloodforged modifier which the craft cannot do without: solverBloodless.)
   if(out && M.blood && M.blood.needed) for(const r of out) if(r[1]!==SOLVER_DEAD && solverBloodless(M,r[1])){ r[1]=SOLVER_DEAD; r[2]+=", and an item with a fractured modifier takes no Bloodmark"; }
   // (The same for one that has to be fractured, where another modifier now is: solverLockless.)
-  if(out && M.locks) for(const r of out) if(r[1]!==SOLVER_DEAD && solverLockless(M,r[1])){ r[1]=SOLVER_DEAD; r[2]=r[2].replace(/, which now stays for good$|: it stays for good$/,"")+SOLVER_WRONG_LOCK; }
+  if(out && M.locks) for(const r of out){ const left=r[1]===SOLVER_DEAD?[]:solverLockedOut(M,r[1]); if(left.length){ r[1]=SOLVER_DEAD; r[2]=r[2].replace(/, which now stays for good$|: it stays for good$/,"")+", and "+left.map(t=>t.name).join(" and ")+SOLVER_WRONG_LOCK; } }
   return out;
 }
 function solverOutcomesOf(M,s,a){

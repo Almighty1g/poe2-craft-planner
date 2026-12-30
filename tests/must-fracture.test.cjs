@@ -41,7 +41,7 @@ test('the goal: on the item is not enough, another fractured mod is the end of i
     assert.equal(says(list), want, list.join()); assert.equal(held(list).length === 0, want === 'done', `the checker on ${list.join()}: ${held(list)}`); }
   assert.deepEqual(held(['p0', 's0']), ['goal-not-fractured']); assert.ok(held(['s0']).includes('goal-missing'));
   // Each step on the item with four mods: the results are those of the rules, and every wrong lock is the same lost item.
-  const four = at(['p0', 's0', 'p1', 's1']), out = E.solverOutcomes(M, E.solverPosition(M, four), C.menu.find(a => a.kind === 'fracture')), lost = out.filter(o => o[1] === 'dead'); near(lost.reduce((n, o) => n + o[0], 0), 3 / 4); assert.ok(lost.every(o => /not one that has to be fractured$/.test(o[2])));
+  const four = at(['p0', 's0', 'p1', 's1']), out = E.solverOutcomes(M, E.solverPosition(M, four), C.menu.find(a => a.kind === 'fracture')), lost = out.filter(o => o[1] === 'dead'); near(lost.reduce((n, o) => n + o[0], 0), 3 / 4); assert.ok(lost.every(o => /, and p0 T1 can't be fractured any more$/.test(o[2])));
   // The tested recipes do not begin with such a craft.
   const policy = E.compileCraftPolicy(C, {}); assert.deepEqual(plain(E.nextCraftAction(C, policy, at(['p0', 's0']), {})), {stageId: 'validate', kind: 'terminal', status: 'failed', reason: 'missing_required_fracture'});
 });
@@ -117,6 +117,23 @@ test('the solver core gives the same answers to the last bit, with the levels of
     const plan = E.solvePlan(C, {maxStates: 2500, proof: true}); if (!plan.ok) continue; plans++; if (plan.solution.base) levels++; if (plan.proof) { const {least} = E.context.solverProve(plan, plan.proof) || {}; if (least != null) assert.ok(least <= plan.expected * (1 + 1e-9), `craft ${n}: ${least} against ${plan.expected}`); }
   }
   t.diagnostic(`${plans} plans, ${levels} with levels; ${JSON.stringify(pair.tally)}`); assert.deepEqual(pair.wrong, []); assert.ok(plans >= 14 && pair.tally.solved >= 14);
+});
+
+test('in the middle of a Reforge: an item whose last chance for a mod that has to be fractured is gone is lost at once, and no card shows an item between two marks', () => {
+  const mods = [mod('p0'), mod('p1'), mod('p2'), mod('s0'), mod('s1'), mod('s2')], prices = {'Orb of Alchemy': 1, 'Auric Gold': 3, 'Orb of Annulment': 2, 'Exalted Orb': 1, 'Fracturing Orb': 10};
+  const {E, V, C, base} = ring(mods, [['p0', LOCK], ['s0', LOCK]], prices, {basePrice: 7, leftovers: true}), plan = E.solvePlan(C), M = plan.solution.M, X = E.context;
+  const at = list => ({rarity: 'rare', mods: list.map(id => /^mark/.test(id) ? X.forgeMark({id: 'gone' + id, type: id.endsWith('p') ? 'prefix' : 'suffix', ti: 0, groups: []}, 'greater', null) : E.sMod(base.mods.find(m => m.id === id.slice(0, 2)), 0, {fractured: id.endsWith('!')}))}), lost = list => E.solverPosition(M, at(list)) === 'dead';
+  // Before the Reforge nothing is lost. In the middle of it: the prefix mark has become another prefix, so p0 can't come fractured any more; or p0 is on the item, where no mark can draw it.
+  for (const [list, want] of [[['p1', 'markp', 'marks'], false], [['markp', 's0!'], false], [['p0!', 'marks'], false], [['p1!', 'marks'], true], [['p0', 'markp', 's0!'], true], [['p1!', 'p2', 'marks', 's1'], true], [['p0!', 's1!'], true], [['p0!', 's0!', 's1!'], false]]) assert.equal(lost(list), want, list.join());
+  // The result that leaves it so says which mod is left out, and never of one that has to be fractured that it is none.
+  const marks = E.solverPosition(M, at(['p1!', 'p2', 'marks'])), out = E.solverOutcomes(M, E.solverPosition(M, at(['p2', 'markp', 'marks'])), C.menu.find(a => a.kind === 'reforge')).map(o => [o[1] === 'dead', o[2]]);
+  assert.equal(marks, 'dead'); assert.ok(out.some(([dead, why]) => dead && /, and p0 T1 can't be fractured any more$/.test(why)), JSON.stringify(out)); assert.ok(out.some(([dead, why]) => !dead && /^hits p0 T1, fractured$/.test(why)));
+  const last = E.solverOutcomes(M, E.solverPosition(M, at(['p1', 'p2', 'marks'])), C.menu.find(a => a.kind === 'reforge')); assert.ok(last.every(o => o[1] === 'dead')); assert.ok(last.some(o => /^hits s0 T1, fractured, and p0 T1 can't be fractured any more$/.test(o[2])), last.map(o => o[2]).join(' | '));
+  assert.ok(!last.some(o => /not one that has to be fractured/.test(o[2])));
+  // The plan costs what it did, and lists no item with a mark next to a fractured mod but for the Reforge itself, which no card shows.
+  near(plan.expected, exact({E, C})); const between = s => s.position.marks && (s.position.fractured.length || s.position.others.prefix.fractured || s.position.others.suffix.fractured);
+  assert.deepEqual([...plan.steps].filter(s => !s.done && !s.position.dead && between(s) && s.kind !== 'reforge').map(s => s.item), []); assert.ok(plan.steps.some(s => !s.done && !s.position.dead && between(s)), 'the Reforge goes on through such items');
+  const cards = [...V.planCards(plan)]; assert.deepEqual(cards.filter(c => !c.position.dead && between(c)).map(c => V.pvItem(c)), []);
 });
 
 test('the checker finds an engine that calls an item finished too early', () => {

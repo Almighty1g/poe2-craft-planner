@@ -193,6 +193,8 @@ fractured already.
 - More than one fractured modifier comes from one Reforge of several marks alone, a Bloodforged modifier beside a fractured one too (a Bloodforged modifier always
   comes fractured, so it takes no `mustFracture`). The search puts marks only on modifiers that nobody asked for, so it can miss a plan there.
 - A bone never gives such a modifier: a desecrated one is never fractured.
+- A result that leaves a modifier without a way to be fractured names it (`…, and <name> can't be fractured any more`). In the middle of a
+  Reforge that is so as soon as no mark is left that could give it: such an item is lost at once, and is no item of the plan's list.
 - Refused before the search, with `solver.fracture.names`: `fracture_of_a_desecrated_modifier`, `fracture_of_a_modifier_from_a_bone` (`bone: true` on it),
   `fracture_on_a_fractured_item` (no price for a fresh base, or a fractured modifier to keep that nothing makes again),
   `several_fractured_and_no_forgemark_for_one` (one of them never rolls here), `no_way_to_fracture`, and `needs_a_forgemark_without_a_price`
