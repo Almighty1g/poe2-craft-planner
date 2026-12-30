@@ -136,6 +136,17 @@ test('in the middle of a Reforge: an item whose last chance for a mod that has t
   const cards = [...V.planCards(plan)]; assert.deepEqual(cards.filter(c => !c.position.dead && between(c)).map(c => V.pvItem(c)), []);
 });
 
+test('a crafted mod that has to be fractured: the Fracturing Orb\'s card says that nobody has seen the orb lock a crafted mod', () => {
+  const ess = mod('p2', {essOnly: true, tiers: [{t: 'T1', ilvl: 1, weight: 0, val: 'p2 T1'}], ess: [{n: 'Essence of the Body', kind: 'r', ti: 0, lvl: 1}]});
+  const r = ring(FOUR.concat([ess]), [['p2', LOCK]], {...ALCH, 'Essence of the Body': 1, 'Orb of Annulment': 1}, {basePrice: 7, leftovers: true}), plan = r.E.solvePlan(r.C), orbs = plan.steps.filter(s => s.kind === 'fracture');
+  assert.ok(orbs.length && orbs.every(s => [...(s.unconfirmed || [])].includes('fracture_crafted')), JSON.stringify(orbs.map(s => s.unconfirmed)));
+  const html = text(r.V.planViewHTML({plan}, {})); assert.match(html, /Not confirmed in game: that a Fracturing Orb can lock a crafted mod \(one from an essence\)\. The plan needs the orb to lock yours\. If the orb can't do that, this plan won't work\./);
+  // One that rolls: the plan counts on nothing of the kind.
+  const plain = ring(FOUR, [['p0', LOCK]], {...ALCH, 'Orb of Annulment': 2}, {basePrice: 7}), p = plain.E.solvePlan(plain.C); assert.ok(p.steps.some(s => s.kind === 'fracture')); assert.ok(!p.steps.some(s => (s.unconfirmed || []).includes('fracture_crafted'))); assert.doesNotMatch(text(plain.V.planViewHTML({plan: p}, {})), /can lock a crafted mod/);
+  // A crafted mod of the starting item that is kept and has to be fractured: the same.
+  const kept = ring(FOUR.concat([ess]), [], {'Fracturing Orb': 10}, {keep: [['p2', {crafted: true, ...LOCK}], 'p1', 's0', 's1'], startPrice: 20}), k = kept.E.solvePlan(kept.C); near(k.expected, 100); assert.ok(k.steps.filter(s => s.kind === 'fracture').every(s => (s.unconfirmed || []).includes('fracture_crafted')));
+});
+
 test('the checker finds an engine that calls an item finished too early', () => {
   const {E, C} = ring(FOUR, [['p0', LOCK], 'p1', 's0', 's1'], ALCH, {basePrice: 7}), S = E.solvePlan(C).solution, trial = E.simTrial(S.C, E.solverPolicy(S.C, S), E.mulberry(3), {trace: true}); assert.deepEqual(bridge.replayTrial(E, S.C, trial), []);
   const cut = {...trial, trace: trial.trace.slice(0, -1)}; assert.deepEqual(bridge.replayTrial(E, S.C, cut).map(f => f.rule).filter(r => !/^goal-/.test(r)), []); assert.ok(bridge.replayTrial(E, S.C, cut).some(f => f.rule === 'goal-not-fractured' || f.rule === 'goal-missing'));

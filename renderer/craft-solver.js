@@ -3133,6 +3133,8 @@ function solverUnlike(R,steps){
 //                   often"): the game has no weights to check it against
 //   bloodmark       a Bloodvial, and the Reforge of its Bloodmark: which of the vial's modifiers comes (nobody has published the
 //                   odds), and that it is reforged together with the Forgemarks on the item
+//   fracture_crafted  a Fracturing Orb on an item whose modifier that has to be fractured is a crafted one: that the orb can lock a
+//                   crafted modifier (FRACTURE_CRAFTED_NOTE). Any other plan only counts it among the modifiers that the orb may lock; this one cannot do without it
 function solverUnconfirmed(M,s,a,locks){
   const C=M.C, live=s!==SOLVER_DEAD, side=a.output&&a.output.type;
   // (A Reforge turns every mark on the item: with Forgemarks and a Bloodmark on it, it rests on what is not known of either.)
@@ -3142,6 +3144,7 @@ function solverUnconfirmed(M,s,a,locks){
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
   return [forge && lifted<0?"forgemark":null,blood?"bloodmark":null,past?"upgrade_level":null,a.kind==="flux"?"flux_table":null,essenceAboveLevel(C,a)?"essence_level":null,essenceOnQualityBase(C,a)?"breach_on_breach":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,a.kind==="quality"?"catalyst_quality":null,
     live && solverWaits(s,a)?"before_reveal":null,
+    live && a.kind==="fracture" && M.locks && M.T.some((t,i)=>t.mustLock && s.t[i] && !s.f[i] && s.c[i])?"fracture_crafted":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null,
     live && SOLVER_ROLLS.includes(a.kind) && !(a.kind==="reforge" && !forge) && M.T.some((t,i)=>t.w101 && !s.t[i])?"patch_weight":null].filter(Boolean);

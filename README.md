@@ -193,6 +193,8 @@ fractured already.
 - More than one fractured modifier comes from one Reforge of several marks alone, a Bloodforged modifier beside a fractured one too (a Bloodforged modifier always
   comes fractured, so it takes no `mustFracture`). The search puts marks only on modifiers that nobody asked for, so it can miss a plan there.
 - A bone never gives such a modifier: a desecrated one is never fractured.
+- Where the modifier is a crafted one (an essence made it), the plan rests on the Fracturing Orb locking a crafted modifier. Nobody has
+  shown that in the game, so the orb's step carries the code `fracture_crafted` and the page says it at the top of the plan.
 - A result that leaves a modifier without a way to be fractured names it (`…, and <name> can't be fractured any more`). In the middle of a
   Reforge that is so as soon as no mark is left that could give it: such an item is lost at once, and is no item of the plan's list.
 - Refused before the search, with `solver.fracture.names`: `fracture_of_a_desecrated_modifier`, `fracture_of_a_modifier_from_a_bone` (`bone: true` on it),

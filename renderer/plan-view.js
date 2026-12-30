@@ -452,6 +452,8 @@ const PV_UNSURE={
   whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
   patch_weight:()=>"how often a mod you want comes now: patch 1.0.1 changed that, its notes give only a percentage, and the planner changed the weight by that much.",
   catalyst_quality:c=>`how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. The plan counts one for each 1%; guides say a catalyst adds 1 to 2%, so you may need fewer.`,
+  // (The mod that has to be fractured is a crafted one: the whole plan hangs on the orb locking it.)
+  fracture_crafted:()=>"that a Fracturing Orb can lock a crafted mod (one from an essence). The plan needs the orb to lock yours. If the orb can't do that, this plan won't work.",
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
 // The same over a whole plan: every reason once, in the order of the cards. texts: the reasons; at: for every card the numbers of its reasons (from 1); cards: for every reason
