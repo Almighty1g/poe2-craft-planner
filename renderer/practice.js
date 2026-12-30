@@ -857,7 +857,7 @@ function practiceOutline(plan){
   const lead=within(order.slice(0,1))>=0.6?order.slice(0,1):order.length>1 && within(order.slice(0,2))>=0.8?order.slice(0,2):[], leadShare=within(lead), leadNames=lead.map(k=>M.T[k].name);
   if(parts.start){
     const p=parts.start, tools=using(p), use=tools.length?` Use ${join(tools)}.`:"";
-    const head=first&&first.none>=0.5?"You have every mod you need. What is left is to take off the rest.":lead.length?` ${leadNames.map(said).join(" or ")} onto the item${lead.length>1?", whichever comes":""}.`:first&&first.length&&!first[0].bone?" one of your mods onto the item.":"";
+    const head=first&&first.none>=0.5?"You have every mod you need. What is left is to take off the rest.":lead.length?`\u0001 ${leadNames.map(said).join(" or ")} onto the item${lead.length>1?", whichever comes":""}.`:first&&first.length&&!first[0].bone?"\u0001 one of your mods onto the item.":"";
     add("start",(head+use+over(p)).trim(),{first:lead.length?{mods:leadNames,share:leadShare}:null,bases:p.bases,bare:p.bases>0?p.bare/p.bases:null,tools});
   }
   if(parts.lock && lock.uses>0){
@@ -877,7 +877,7 @@ function practiceOutline(plan){
     // (What it rolls for: the wanted mods that are missing where a quarter or more of this part's spending goes.)
     const p=parts.fill, need=M.T.map((t,k)=>({name:t.name,share:p.spend>0?p.missing[k]/p.spend:0})).filter(x=>x.share>=0.25).sort((x,y)=>y.share-x.share), tools=using(p);
         const names=need.map(x=>said(x.name)), what=!need.length||need.length>3?"the mods that are still missing":need.length===1 && need[0].share>=0.9?names[0]:`what is still missing, mostly ${names.length>1?names.slice(0,-1).join(", ")+" or "+names[names.length-1]:names[0]},`;
-    add("fill",` for ${what}${tools.length?` with ${join(tools)}`:""}.${over(p)}`,{bases:p.bases,bare:p.bases>0?p.bare/p.bases:null,missing:need,tools});
+    add("fill",`\u0002 for ${what}${tools.length?` with ${join(tools)}`:""}.${over(p)}`,{bases:p.bases,bare:p.bases>0?p.bare/p.bases:null,missing:need,tools});
   }
   if(parts.bone && bone.uses>0){
     const p=parts.bone, by=x=>x?x.filter(s=>s.bone).reduce((n,s)=>n+s.share,0):0, lastBone=by(last), firstBone=by(first), bones=p.tools.filter(([k])=>k.startsWith("bone:")).map(([k])=>tool(k)), when=lastBone>=0.7 && firstBone<0.7?"Use the bone last":firstBone>=0.7 && lastBone<0.7?"Use the bone first":"Use the bone";
@@ -893,7 +893,7 @@ function practiceOutline(plan){
   // In the order a craft meets them; the catalysts are its last step, and what can go wrong comes after everything else. Seven lines at most: the ones that cost least go first.
   const late=l=>l.part==="lost"?2:l.part==="quality"?1:0; lines.sort((a,b)=>late(a)-late(b) || b.at-a.at);
   while(lines.length>6){ const least=lines.filter(l=>l.part!=="start").reduce((a,b)=>b.share<a.share?b:a); lines.splice(lines.indexOf(least),1); }
-  lines.forEach((l,k)=>{ l.text=l.text.replace("\u0001",k?"Then get":"First get").replace("\u0002",k?"Then roll":"Roll"); });
+  lines.forEach((l,k)=>{ l.text=l.text.replace("\u0001",k?"Then get":"First get").replace("\u0002",k?"Then go":"Go"); });
   lines.push({part:"end",text:`${planStop({goal:plan.goal||craftGoal(C)})} On average the whole craft costs ${costDisp(plan.expected)}.`,share:null,uses:null,at:0,claim:{cost:plan.expected}});
   return plan.made.outline={cost:plan.expected,lines,first:first?first.map(s=>s):null,last:last?last.map(s=>s):null,none:first?first.none:null};
 }

@@ -1,0 +1,220 @@
+# The practice engine
+
+`renderer/practice.js` lets a player craft an item in the app without spending anything in the game. It is logic only: no page, no
+DOM. The page calls it and draws what comes back.
+
+- **The rules are the planner's own.** What can be used on an item is `craftRefusal`'s answer, and what comes of it is drawn by
+  `craftDraw`, with the weights the plan is worked out with (`craft-engine.js`). Nothing in `practice.js` states a crafting rule a
+  second time. The one thing it models itself is what a reveal offers (see "The reveal").
+- **A session is plain data.** Every function takes a session and gives a new one back. Nothing is changed in place, so a session can
+  be kept, copied, sent to a worker or saved as JSON.
+- **With a solved plan** it also says what the plan does with the item in hand, what another choice costs, what the plan's general
+  approach is, and how a finished run compares.
+
+It is loaded after `plan-ask.js` by the page, after `plan-view.js` by the plan's worker, and by `engine.cjs` for Node.
+
+## Where a session begins
+
+| Start from | How |
+| --- | --- |
+| a bare base | `practiceCraft({base, itemLevel, baseType, basePrice})` gives `{C, vals}`; then `practiceStart(C, {seed})` |
+| an item copied in the game | `practiceRead(text)` reads it; `practiceCraft(read)` and `practiceStart(C, {seed, vals})` start from it |
+| the item a planned craft starts from | `SOLVED.practice({fn: "start", args: [{seed}]})`: the plan's own craft, where the plan is |
+
+`C` is the craft, as every function of the engine takes one (`planContext`). `practiceCraft` makes one without a goal; a craft with a
+goal is the page's own (`lastPlanned.ctx`). `base` is the id of a base in `BASES`.
+
+`practiceRead(text, {base})` answers `{ok: true, base, name, itemLevel, baseType, item, notes}` or `{ok: false, problem, bases}`.
+`problem` is a sentence for the player. `bases` is there when the text fits several kinds of item (a wand, a staff): show them, and
+call again with the chosen `base`. Only the game's own text is taken (Ctrl+C on the item), which says of every mod what it is. An item
+with an unrevealed desecrated mod or a mark is refused with what to do first.
+
+**With a plan, practice runs where the plan is.** The plan stays in its worker, so the page asks through one call:
+`SOLVED.practice({fn, args})` gives a promise of the answer. `fn` is one of `start`, `reset`, `undo`, `omen`, `actions`, `view`, `do`,
+`guide`, `compare`, `outline`, `result`, `turn`; `args` is what the function takes after the craft and the plan. Without a plan the
+page calls the same functions itself, or `practiceCall(C, null, {fn, args})`.
+
+## The session
+
+```js
+{v: 1,
+ seed, from, at,     // the luck: the seed, where the run of random numbers stood after the start, and where it stands now
+ start, item,        // the item it began with, and the item now
+ omens,              // the keys of the omens that are switched on: ["omen:dex_exalt"]
+ reveal,             // while three mods are on offer: {offers, again, ...}; else null
+ spent,              // how many of each thing were used: {"orb:chaos": 12, "omen:whittle": 1}
+ steps, undone,      // how many steps were taken, and how many were taken back
+ log,                // the last 200 steps, for the page: [{name, omens, cost, text}]
+ past,               // what undo goes back to (the last 60 steps)
+ tally}              // with a plan: what the run's cost is made of (see practiceResult)
+```
+
+The item is the engine's own (`{rarity, mods, runes, quality}`), and each mod also has `vals`, the numbers it rolled. Do not read the
+item's fields on the page: ask `practiceView`.
+
+## The functions
+
+| Function | Gives |
+| --- | --- |
+| `practiceStart(C, {seed, vals, item})` | a new session. Without `seed` the luck is new each time. `vals`: the player's own numbers, by mod id. `item`: another item to begin with, in the form that `planStepFor` takes |
+| `practiceView(C, P, plan)` | what to draw: `{base, baseType, itemLevel, rarity, mods, runes, quality, omens, reveal, spent, steps, undone, canUndo, finished, seed, log}` |
+| `practiceActions(C, P)` | everything that can be done now: `{omens, tools, reveal}` |
+| `practiceOmen(C, P, key, on)` | `{P, off}`: an omen switched on or off. `off` names the omens that went off because the rules never use them together with it |
+| `practiceDo(C, P, ask, plan)` | `{P, did}` or `{P, refused: {code, why}}`. A step that is refused uses nothing up |
+| `practiceUndo(P)` | `{P}`: one step back. The item, the omens, what was spent and the luck: the same step again gives the same result |
+| `practiceReset(C, P, {seed})` | the session from its start again. Without `seed`: the same luck again. With one: other luck |
+| `practicePlan(plan, kept)` | a solved plan as practice takes it. The worker and the page make it; a page never needs to |
+| `practiceGuide(C, plan, P)` | the plan's step for the item in hand |
+| `practiceCompare(C, plan, P, ask)` | what another choice costs against the plan |
+| `practiceOutline(plan)` | the plan's general approach, in a few lines |
+| `practiceResult(C, plan, P, opts)` | how the run stands |
+| `practiceCall(C, plan, {fn, args})` | any of the above by name; `turn` is `do` (or nothing), then `view`, `actions` and `guide` in one answer |
+
+**`view.mods[]`**: `{side, text, tier, level, fractured, crafted, desecrated, mark, unrevealed, wanted}`. `text` has the rolled
+numbers in it ("+87 to maximum Life"); `wanted` is true for a mod the craft asks for. `view.spent` is `{cost, unpriced, counts}`:
+`counts[]` is `{name, count, price, cost}`, the dearest first. A tool without a price is named in `unpriced` and is not in `cost`.
+`view.finished` is true, false, or null for a craft without a goal.
+
+**`actions.tools[]`**: `{id, name, group, kind, omens, price, unpriced, can, why, unsure, count, mods}`.
+- `can` says whether it can be used now. When it can't, `why` is the reason as a short sentence. No code ever reaches the player.
+- `omens` names the switched-on omens that this tool would use up; `price` is the tool with those omens.
+- `unsure` lists what the step rests on that nobody has confirmed in the game, as sentences. Start them with "Not confirmed:".
+- `mods` is there for a mark, which goes on a mod of the player's choice: for each mod of the item `{mod, can, why}`.
+- `count` is there for catalysts: how many it takes.
+- `group` is a heading to sort the tools under ("Orbs", "Essences", "Bones", "Marks", "Catalysts", "Fluxes", "Runes", "At a bench",
+  "Start over").
+
+**`actions.omens[]`**: `{key, name, on, price, off}`. Omens work as in the game: switch one on, and the next step it acts on uses it
+up. An omen for another orb stays on. `off` names the omens that would go off if this one came on.
+
+**`ask`**, for `practiceDo` and `practiceCompare`: `{tool: id}`, with `mod: place` for a mark. `omens: [keys]` names the omens to use
+with this step, in place of the ones that are switched on for that tool (the plan's step comes this way). At an open reveal:
+`{pick: place}` or `{again: true}`.
+
+**`did`**: `{name, omens, ledger, cost, unpriced, kind, text, unsure, removed, added, fractured, parts}`. `text` says what happened in
+a sentence. `removed` and `fractured` are places in the item before the step, `added` places in the item after it. `parts` has every
+single result the rules gave, as a trial's trace has them (an Orb of Alchemy has four); the tests replay them through the rules checker.
+
+## The reveal
+
+A bone leaves an unrevealed mod. The tool `reveal` then shows three mods, and the item changes when one is picked:
+
+```js
+let got = practiceDo(C, P, {tool: "reveal", omens: ["ab_echoes"]});   // got.did.offers: three lines, like view.mods
+got = practiceDo(C, got.P, {again: true});                             // the second look that Omen of Abyssal Echoes gives, once
+got = practiceDo(C, got.P, {pick: 1});                                 // take the second one
+```
+
+While three are on offer nothing else can be done; `actions.reveal` and `view.reveal` have `{offers, again}`.
+
+Nobody knows what the game offers. This is what practice takes, and `did.unsure` says so on every reveal:
+1. A mod the craft wants is among the three **exactly as often as the planner counts on**: the chance that was typed, or its share
+   for a mod that rolls less often (`craftOutcomes` for the reveal). With several such mods, each has its own chance.
+2. Without a typed chance it takes what the page already shows beside the field: the chance if a reveal drew its three offers like
+   ordinary rolls (`boneYardstick`).
+3. The other places are filled by weight from everything else the bone could give on that side: the mods that only bones give and
+   the ordinary ones that roll there. A mod that only bones give has no known weight; it counts like an average ordinary one. After a
+   lich omen one of the three is of that lord. None is of a kind that is already on the item.
+
+## With a plan
+
+**`practiceGuide`** answers one of:
+- `{done: true, text}`: the item is finished.
+- `{outside, text}`: the plan has no step for this item. `text` says so in a sentence.
+- `{step, text, price, toGo, why, then, unsure}`: `step` is an `ask` for `practiceDo`; `text` the step ("Use Chaos Orb with Omen of
+  Whittling"); `toGo` what is still to pay from here, on average; `why` what the step is for; `then` what can come of it, with the
+  chances of this very item; `unsure` what it rests on.
+- at an open reveal `{pick, step, text, why, each}` or `{again: true, step, ...}`: which offer to take. `each` is what is still to pay
+  with each offer (null where the plan has no step for that item).
+
+It is the same answer as "the next step for a pasted item" (`planStepFor`); a test holds the two against each other.
+
+**`practiceCompare`** answers `{known: true, cost, after, plan, basis}` or `{known: false, why}`.
+- `cost` is what is still to pay after this choice, on average, less after the plan's own step. It is 0 for the plan's own step.
+- `basis: "item"`: every result of the choice was looked up in the plan, with the chances of this very item. `basis: "plan"`: a step
+  that adds several mods at once (Orb of Alchemy, Omen of Greater Exaltation, a Reforge of several marks) or a reveal is taken with the
+  plan's own averages. Say "about" for those.
+- `known: false`: it can't be worked out from the plan, and `why` says so (the item can leave what the plan covers, a tool has no
+  price). There is never a number then.
+
+**`practiceOutline`** answers `{cost, lines, first, last, none}`. `lines[]` is `{part, text, share, uses, at, claim}`, three to seven of
+them, in the order a craft meets them, and the last one says when to stop.
+- `share` is the part of the plan's average cost that goes into the line's steps; `uses` how often a finished craft takes one of them.
+- `claim` has what the text says as numbers. Every claim is worked out from the plan's graph, and the tests hold each one against the
+  graph walked at random and against the plan played out on full items. A line says "First get X" only where X is the first wanted mod
+  to come in at least three of five finished crafts (four of five when it names two).
+- `first` and `last`: which wanted mods come first and last in the try that finishes, each way with its share.
+
+**`practiceResult`** answers `{finished, spent, unpriced, steps, undone, average, against, parts, place, text}`.
+- `average` is what a craft that follows the plan costs from the item this run began with; `against` is `spent - average`.
+- `parts` is `{choice, luck, rounding, own}`: what the player's own choices cost against the plan's steps, and what is luck. They add
+  up to `against` exactly. It is null when a step could not be weighed; `text` then says that luck and choices can't be told apart.
+- `place` is `{cheaper, trials, low, median, high}`: the plan was played out `trials` times, and `cheaper` is the share of those crafts
+  that cost more than this run. It is null for a run that is not finished, and with `{place: false}`. It can take a moment for a long
+  craft, so ask for it once, at the end.
+- `text` is the same in sentences, ready to show.
+
+## A worked example
+
+A page that practises a planned craft: start, list, do, guidance, outline, undo. `show` stands for whatever the page draws.
+(`tests/practice-start.test.cjs` runs this block as it stands.)
+
+```js
+// The craft, as Generate makes it: a ring that wants Life and Fire Resistance, each at its third tier. A fresh base costs 5 ex.
+const ring = Object.values(BASES).find(b => b.name === "Ring"), want = name => flatten(ring.mods.find(m => m.name === name && !m.des), 2);
+const ctx = Object.assign(planContext(ring, [], [], [want("+# to maximum Life"), want("+#% to Fire Resistance")], 82, "normal", "custom", {basePrice: 5}), {league: "challenge"});
+// Solved as the page solves it. SOLVED.practice(ask) runs a call where the plan is, on the plan's own craft.
+const SOLVED = await solveCraft(ctx).answer, ask = (fn, ...args) => SOLVED.practice({fn, args});
+
+// 1. The plan's approach, before the first click.
+const outline = await ask("outline");
+show(outline.lines.map(l => (l.share == null ? "" : Math.round(100 * l.share) + "% of the cost: ") + l.text));
+
+// 2. Start from the craft's starting item. With a seed, "the same luck again" is a reset.
+let P = await ask("start", {seed: 42});
+
+// 3. Everything the page draws for a session, in one call: the item, every tool, and the plan's step.
+let turn = await ask("turn", P);
+show(turn.view.rarity, turn.view.mods.map(m => m.text), turn.view.spent.cost);
+show(turn.actions.tools.filter(t => t.can).map(t => `${t.name} (${t.unpriced.length ? "no price" : t.price + " ex"})`));
+show(turn.actions.tools.filter(t => !t.can).slice(0, 3).map(t => `${t.name}: ${t.why}`));
+show(turn.guide.text, turn.guide.why, turn.guide.toGo, turn.guide.then);
+
+// 4. Do the plan's step.
+turn = await ask("turn", P, turn.guide.step); P = turn.P;
+show(turn.did.text, turn.view.mods.map(m => m.text));
+
+// 5. Or do something else. Ask first what it costs against the plan.
+const other = {tool: "orb:alch"}, cost = await ask("compare", P, other);
+show(cost.known ? `About ${cost.cost.toFixed(1)} ex more than the plan's step, on average.` : cost.why);
+turn = await ask("turn", P, other); P = turn.P;
+// Omens are switched on as in the game: the next Exalted Orb adds a suffix, and uses the omen up.
+P = (await ask("omen", P, "dex_exalt")).P;
+turn = await ask("turn", P, {tool: "orb:exalt"}); P = turn.P;
+show(turn.refused ? turn.refused.why : turn.did.text);
+
+// 6. One step back, and how the run stands.
+P = (await ask("undo", P)).P;
+show((await ask("result", P, {place: false})).text);
+SOLVED.close();
+```
+
+Without a plan the calls are the same functions, called on the page:
+
+```js
+const {C, vals} = practiceCraft({base: "1", itemLevel: 82, basePrice: 5});     // or practiceCraft(practiceRead(pastedText))
+let P = practiceStart(C, {seed: 42, vals});
+const {tools, omens} = practiceActions(C, P);
+const got = practiceDo(C, P, {tool: "orb:transmute"});                          // got.P, got.did, or got.refused.why
+P = practiceUndo(got.P).P;
+```
+
+## What it does not do
+
+- It has no step for what the rule functions do not know: Divine Orb, Vaal Orb, Hinekora's Lock, Omen of Catalysing Exaltation,
+  Omen of Greater Annulment, the Omens of the Blessed, of Sanctification and of Homogenising Exaltation.
+- Quality comes last, as in a plan: once catalysts are on the item, nothing else can be used on it.
+- A step that the rules refuse because nobody knows what the game does is refused here too, with the reason.
+- An item with an unrevealed desecrated mod or a mark is not read from a pasted text.
+- Where a plan's Reforge turns several marks, practice turns them all in one step, as the game does. The plan's search takes them one
+  by one and can give the item up in between; that costs the same, and the outline counts those starts with the marks.

@@ -256,13 +256,13 @@ test('the outline says what the plan does, in the words of its own steps', () =>
   const two = lines('two mods on a ring'); assert.deepEqual(two.map(l => l.part), ['start', 'lock', 'fill', 'lost', 'end']);
   assert.match(two[0].text, /^First get “\+80–99 to maximum Life” or “\+31–35% to Fire Resistance” onto the item, whichever comes\. Use .*Start over when none of your mods is on the item: a fresh base costs 5 ex, and by the plan's count that is less than going on\. About 13 bases go into each finished item\.$/);
   assert.match(two[1].text, /^Lock one of your mods with a Fracturing Orb, so that nothing can take it off again\. The orb picks at random: it locks a mod you want 2\d% of the time\. When it locks another one, the item can't be finished any more: start over\.$/);
-  assert.match(two[2].text, /^Then roll for what is still missing, mostly “.*” or “.*”, with Chaos Orb and Orb of Annulment\.$/); assert.ok(two[2].share > 0.7);
+  assert.match(two[2].text, /^Then go for what is still missing, mostly “.*” or “.*”, with Chaos Orb and Orb of Annulment\.$/); assert.ok(two[2].share > 0.7);
   assert.match(two[3].text, /mostly when a Fracturing Orb locks a mod you don't want/); assert.match(two[4].text, /^Stop when every mod you want is on and nothing else is\. On average the whole craft costs 986 ex\.$/);
   // A bone: said to come last only where it does, with the chance that was typed.
   assert.match(text('a step before the reveal'), /Use the bone last: Preserved Cranium, then reveal\. A reveal brings a mod you want 10% of the time, by the chance you typed\. It takes about 11 bones for each finished item\. A miss is taken off with Orb of Annulment and Omen of Light\./);
   assert.match(text('Essence of the Abyss'), /\| Use the bone: Preserved Collarbone, then reveal\. A reveal brings a mod you want 30% of the time.*Essence of the Abyss puts its Mark on the item first/);
   assert.match(text('a rune in a new socket'), /Put Serle's Triumph in a new socket: the item then holds one more suffix\. The rune stays in for good\./);
-  assert.match(text('an Upgrading Forgemark'), /^Put Sanguar Oil on a mod you want, then reforge: it comes back one tier better and locked\. \| Then roll for “\+6–10% to Cold Resistance” with Chaos Orb\./);
+  assert.match(text('an Upgrading Forgemark'), /^Put Sanguar Oil on a mod you want, then reforge: it comes back one tier better and locked\. \| Then go for “\+6–10% to Cold Resistance” with Chaos Orb\./);
   assert.match(text('a Bloodvial beside a Forgemark'), /Put Bloodvial of Rithva on a suffix you don't need, then reforge: the Bloodmark turns into one of the vial's mods, locked\. An item gets one try\./);
   assert.match(text('catalysts for a value'), /\| Last, use Flesh Catalyst until the item has all the quality it takes/);
   // Four mods, where none leads: no mod is named as the first.

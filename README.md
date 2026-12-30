@@ -23,6 +23,7 @@ poe2-craft-planner-app/
 │  ├─ item-reader.js  reads an item's text as the game copies it: its base, its modifiers and their tiers (no DOM)
 │  ├─ plan-view.js    turns that order into the page's cards, notes and shopping list (no DOM)
 │  ├─ plan-ask.js     "paste your item, get the next step": what the plan does with exactly that item (no DOM)
+│  ├─ practice.js     practice: craft an item here by the same rules without spending anything, with the plan's step, its outline and what a choice costs (no DOM; docs/practice-engine.md)
 │  ├─ price-book.js   the user's own prices merged with the live ones, and the list of everything that can have a price
 │  ├─ solve-worker.js runs the solver beside the page, so the window keeps responding, and then answers for pasted items
 │  ├─ data.js         mod database (from Craft of Exile)
