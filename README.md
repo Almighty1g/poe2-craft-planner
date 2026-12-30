@@ -569,6 +569,9 @@ The page draws `solver.steps`, so a new step shows up by itself, but some of it 
   through every step of every base. A tool without a price is never given one: the plan names it as skipped.
 - a new kind of modifier or mark on an item needs its line in `readItem`, its reading in `askRead` and its state in `planStepFor`. Only
   `planSolved`, `planForPage`, `planKeep`, `planStepFor` and `planDraw` know the solver's insides.
+- practice (`renderer/practice.js`, `docs/practice-engine.md`) lists the engine's own steps, so a new step is there by itself. A new refusal
+  code of the rule functions needs its sentence in `PRACTICE_WHY`, and a new kind of step (`CRAFT_KINDS`) a craft in
+  `tests/practice-rules.test.cjs` on which it can be used: the tests fail until both are there.
 
 What the page asks of the solver: `essencesBelowLevel` as the box says (ticked by default, like the engine);
 `startRunes` for the runes ticked as being in a found item; `runeSteps: true` only when the box "whenever that's cheaper"

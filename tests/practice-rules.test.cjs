@@ -55,6 +55,8 @@ function crafts() {
     'body armour (runes)': make(body, [], 82),
     'a two-hand mace': make(mace, [], 79),
     'a Ruby (emotions)': make(ruby, [], 75),
+    // A Magic ring that was bought with a mod on it, and what another one like it costs: it can be bought again.
+    'a ring that was bought': Object.assign(E.planContext(ring, [], [flat(ring, '+# to maximum Life', 3)], [], 82, 'magic', 'finish', {startPrice: 7, basePrice: 5}), {league: 'challenge'}),
   };
 }
 const CRAFTS = crafts();
@@ -91,11 +93,14 @@ const SAMPLES = (() => {
 })();
 const KINDS = ['transmute', 'transmute:min', 'augment', 'regal', 'regal:prefix', 'regal:suffix', 'exalt', 'exalt:prefix', 'exalt:suffix', 'exalt:two', 'exalt:two:prefix', 'exalt:min', 'annul', 'annul:prefix', 'annul:suffix', 'annul:des', 'chaos', 'chaos:whittle', 'chaos:prefix', 'chaos:suffix', 'chaos:min',
   'alch', 'essence_upgrade', 'essence_replace', 'essence_replace:prefix', 'essence_replace:suffix', 'essence_replace:emotion', 'essence_replace:abyss', 'fracture', 'flux', 'desecrate:prefix', 'desecrate:suffix', 'desecrate:prefix:lich', 'desecrate:mark', 'reveal',
-  'mark:plain', 'mark:greater', 'mark:perfect', 'mark:upgrading', 'mark:blood', 'reforge:plain', 'reforge:greater', 'reforge:upgrading', 'reforge:blood', 'socket', 'quality', 'restart'];
+  'mark:plain', 'mark:greater', 'mark:perfect', 'mark:upgrading', 'mark:blood', 'reforge:plain', 'reforge:greater', 'reforge:upgrading', 'reforge:blood', 'socket', 'quality', 'restart', 'rebuy'];
 
 test('the walks come to every kind of step that the rules know', () => {
   const seen = [...SAMPLES.keys()], has = k => seen.some(s => s === k || s.startsWith(k + ':') || k.split(':').every(part => s.split(':').includes(part)));
   assert.deepEqual(KINDS.filter(k => !has(k)), []);
+  // Every kind of action in the engine's own list is one that practice takes (but the modifier an orb still owes, which is no step of a player's):
+  // a kind that the engine learns has to turn up here.
+  assert.deepEqual(plain(E.CRAFT_KINDS.filter(k => k !== 'roll' && !seen.some(s => s.split(':')[0] === k))), []);
   assert.ok(seen.length >= 60, `${seen.length} kinds of step`);
 });
 
