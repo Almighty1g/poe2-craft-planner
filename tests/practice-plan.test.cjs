@@ -13,6 +13,7 @@ const vm = require('node:vm');
 const {MARKETS} = require('./support/markets.cjs');
 const {prng, pick} = require('./support/random-crafts.cjs');
 const {read, html, cut, plain, page, priced, baseNamed, modNamed, craft, CRAFTS} = require('./support/page-kit.cjs');
+const {randomCraft} = require('./support/solver-kit.cjs');
 
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 // A ring that wants Life and Fire Resistance, each at its third tier, with nothing else on it: the craft the page's own tests use.
@@ -93,6 +94,36 @@ test('what the guide says is the plan\'s own step, with what it is for and the c
     P = E.practiceDo(C, P, g.step, PL).P;
   }
   assert.ok(kinds.size >= 5, [...kinds].join());
+});
+
+// Crafts drawn at random, in three markets (as the solver's own tests draw them): whatever shape a plan has, the guidance leads to the finished item at the plan's
+// cost, and the outline's claims hold on the plan's graph.
+test('on 16 random crafts: following the guidance ends on the finished item at the plan\'s cost, and the outline holds on the plan\'s graph', () => {
+  const R = prng(6161 + SHIFT), part = (E, ...x) => vm.runInContext('practicePart', E.context)(...x); let checked = 0, lines = 0, named = 0;
+  for (let n = 0; n < 16; n++) {
+    const market = pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS']), E = priced(MARKETS[market]), made = randomCraft(E, R), basePrice = pick(R, [1, 5, 40]);
+    const C0 = Object.assign(E.planContext(made.base, [], [], made.targets, made.ilvl, 'normal', 'custom', {basePrice}), {league: pick(R, ['challenge', 'standard'])}), plan = E.solvePlan(C0);
+    const what = `${made.base.name}, item level ${made.ilvl}, ${made.targets.map(t => t.tierLabel + ' ' + t.name).join(' + ')}, ${market}, base price ${basePrice}`; assert.equal(plan.ok, true, `${what}: ${plan.reason}`);
+    const PL = E.practicePlan(plan), C = PL.C, runs = plan.length > 400 ? 12 : 40, costs = [];
+    for (let run = 0; run < runs; run++) { const got = follow({E, C, PL}, 100 * n + run + SHIFT); assert.deepEqual(got.faults, [], what); assert.equal(E.practiceView(C, got.P, PL).finished, true, what); costs.push(E.practiceView(C, got.P, PL).spent.cost);
+      const T = got.P.tally; assert.ok(T && !T.open && !T.own && Math.abs(costs[run] - (T.start + T.luck + T.drift)) < 1e-6 * Math.max(1, costs[run]), `${what}: ${JSON.stringify(T)}`); }
+    const mean = costs.reduce((a, b) => a + b, 0) / runs, se = Math.sqrt(costs.reduce((a, b) => a + (b - mean) ** 2, 0) / (runs - 1) / runs), room = 4 * Math.max(se, E.solverSpread(plan.solution) / Math.sqrt(runs)) + 0.02 * plan.expected;
+    assert.ok(Math.abs(mean - plan.expected) <= room, `${what}: ${mean.toFixed(1)} over ${runs} runs, the plan says ${plan.expected.toFixed(1)} (give or take ${room.toFixed(1)})`); checked++;
+    // The outline: short, its parts share out the cost, and its claims hold on the graph walked at random.
+    const O = E.practiceOutline(PL), F = E.practiceFacts(PL), K = F.K, start = K.on[0], crafts = 1500, sum = {spend: {}, total: 0, first: new Map()}, W = prng(77 + n);
+    assert.ok(O.lines.length >= 2 && O.lines.length <= 7, what); assert.ok(Math.abs(Object.values(F.parts).reduce((x, p) => x + p.spend, 0) / F.total - 1) < 1e-9, what);
+    for (let c = 0; c < crafts; c++) { let v = 0, first = null, before = '';
+      for (let guard = 0; !K.done[v]; guard++) { assert.ok(guard < 5e6 && K.step[v], what); const a = K.step[v], name = part(E, a, K.dead[v], K.on[v] & ~start, before === 'reforge'); sum.spend[name] = (sum.spend[name] || 0) + K.price[v]; sum.total += K.price[v]; before = a.kind;
+        let r = W(), w = K.succ[v][K.succ[v].length - 1][0]; for (const [to, p] of K.succ[v]) { r -= p; if (r < 0) { w = to; break; } }
+        if (a.kind === 'restart' || a.kind === 'rebuy' || w === 0 && v !== 0) { first = null; v = w; continue; }
+        if (first == null && K.on[w] & ~start) first = (K.on[w] & ~start) + (a.kind === 'reveal' ? '|bone' : ''); v = w; }
+      if (first != null) sum.first.set(first, (sum.first.get(first) || 0) + 1); }
+    for (const l of O.lines.slice(0, -1)) { const spent = (sum.spend[l.part] || 0) / sum.total; assert.ok(Math.abs(spent - l.share) < 0.04 + 0.12 * l.share, `${what}, ${l.part}: ${(100 * spent).toFixed(1)}% against ${(100 * l.share).toFixed(1)}%`); lines++;
+      assert.ok(/^[A-Z].*\.$/.test(l.text) && l.text.length <= 430 && !/\b(modifier|position|undefined|NaN|null)\b|[a-z]_[a-z]/i.test(l.text.replace(/“[^”]*”/g, 'X')), l.text);
+      if (/^(First|Then) get “/.test(l.text)) { const {mods, share} = l.claim.first, among = [...sum.first].filter(([key]) => !key.endsWith('|bone') && namesOf(PL, parseInt(key, 10)).every(x => mods.includes(x))).reduce((x, e) => x + e[1], 0);
+        within(among, crafts, share, `${what}: the first to come`, 0.01); assert.ok(share >= (mods.length === 1 ? 0.6 : 0.8)); named++; } }
+  }
+  assert.equal(checked, 16); assert.ok(lines >= 40 && named >= 8, `${lines} lines, ${named} of them name what comes first`);
 });
 
 test('a plan that stops before the bone says so: when its part is finished, and for an item with a desecrated mod', () => {
