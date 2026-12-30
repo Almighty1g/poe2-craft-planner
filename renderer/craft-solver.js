@@ -3135,6 +3135,8 @@ function solverUnlike(R,steps){
 //                   odds), and that it is reforged together with the Forgemarks on the item
 //   fracture_crafted  a Fracturing Orb on an item whose modifier that has to be fractured is a crafted one: that the orb can lock a
 //                   crafted modifier (FRACTURE_CRAFTED_NOTE). Any other plan only counts it among the modifiers that the orb may lock; this one cannot do without it
+//   mark_level      a Greater or Perfect Forgemark, or the Reforge that turns it, on the side of a modifier that has to be fractured and has no tier of the mark's
+//                   minimum modifier level (solverMarkBelow): that the mark can turn into it at all
 function solverUnconfirmed(M,s,a,locks){
   const C=M.C, live=s!==SOLVER_DEAD, side=a.output&&a.output.type;
   // (A Reforge turns every mark on the item: with Forgemarks and a Bloodmark on it, it rests on what is not known of either.)
@@ -3145,9 +3147,20 @@ function solverUnconfirmed(M,s,a,locks){
   return [forge && lifted<0?"forgemark":null,blood?"bloodmark":null,past?"upgrade_level":null,a.kind==="flux"?"flux_table":null,essenceAboveLevel(C,a)?"essence_level":null,essenceOnQualityBase(C,a)?"breach_on_breach":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,a.kind==="quality"?"catalyst_quality":null,
     live && solverWaits(s,a)?"before_reveal":null,
     live && a.kind==="fracture" && M.locks && M.T.some((t,i)=>t.mustLock && s.t[i] && !s.f[i] && s.c[i])?"fracture_crafted":null,
+    live && M.locks && solverMarkBelow(M,s,a)?"mark_level":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null,
     live && SOLVER_ROLLS.includes(a.kind) && !(a.kind==="reforge" && !forge) && M.T.some((t,i)=>t.w101 && !s.t[i])?"patch_weight":null].filter(Boolean);
+}
+// A Greater or Perfect Forgemark turns into a modifier "with a Minimum Modifier Level of 35" (50). Of the orbs with such a level the game says: "Added random modifiers are at least this level,
+// except if a specific modifier type would be excluded entirely", and the planner draws a mark's modifier the same way (craft-engine.js, eligibleTiers): a modifier whose every tier is below
+// the level comes at its best one. No text says that of a mark. Is this step such a mark, or the Reforge of one, on the side of a modifier that has to be fractured, is still to come, and has
+// no tier of that level within the item's? Then the mark gives it by that reading alone. (Only in a craft with such a modifier: any other plan can do without what the mark brings.)
+function solverMarkBelow(M,s,a){
+  const below=(t,g)=>{ const raw=M.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.side), L=MARK_GRADES[SOLVER_GRADES[g]].minLvl; return !!raw && L>0 && !raw.tiers.some(x=>x.ilvl<=M.ilvl && x.ilvl>=L && x.weight>0); };
+  const open=(t,i)=>t.mustLock && !s.f[i] && !s.t[i] && !t.selfLocks, g=SOLVER_GRADES.indexOf(a.grade);
+  if(a.kind==="mark"){ if(g<1 || !a.cls) return false; const x=a.cls.j||(a.cls.b!=null && M.btypes[a.cls.b]?M.btypes[a.cls.b].side:null); return M.T.some((t,i)=>open(t,i) && t.side===x && below(t,g)); }
+  return a.kind==="reforge" && M.T.some((t,i)=>open(t,i) && [1,2].some(k=>s.mk[t.side][k]>0 && below(t,k)));
 }
 // The steps that draw a modifier from the pool of what can roll.
 const SOLVER_ROLLS=["transmute","augment","regal","exalt","alch","roll","chaos","reforge"];

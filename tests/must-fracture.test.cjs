@@ -158,6 +158,24 @@ test('a crafted mod that has to be fractured: the Fracturing Orb\'s card says th
   const kept = ring(FOUR.concat([ess]), [], {'Fracturing Orb': 10}, {keep: [['p2', {crafted: true, ...LOCK}], 'p1', 's0', 's1'], startPrice: 20}), k = kept.E.solvePlan(kept.C); near(k.expected, 100); assert.ok(k.steps.filter(s => s.kind === 'fracture').every(s => (s.unconfirmed || []).includes('fracture_crafted')));
 });
 
+test('a mod that has to be fractured and whose tiers are all below a Greater or Perfect Forgemark\'s level: the mark and its Reforge say what they rest on', () => {
+  // p0: level 45 at best. s0: 60. A Perfect mark (level 50 and up) gives p0 only if a mod that would be left out comes at its best tier, as the game says of the orbs; a Greater one (35) gives both anyway.
+  const mods = [['p0', 'prefix', [[45, 30], [1, 100]]], mod('p1'), mod('p2'), ['s0', 'suffix', [[60, 50], [1, 100]]], mod('s1'), mod('s2')], prices = {'Orb of Alchemy': 1, 'Orb of Annulment': 2, 'Exalted Orb': 1, 'Fracturing Orb': 10};
+  const codes = gold => { const r = ring(mods, [['p0', LOCK], ['s0', LOCK]], {...prices, ...gold}, {basePrice: 7, leftovers: true}), plan = r.E.solvePlan(r.C); assert.equal(plan.ok, true, plan.detail); near(plan.expected, exact(r));
+    return {plan, V: r.V, on: kind => [...plan.steps].filter(s => s.kind === kind && !s.position.dead).map(s => [...(s.unconfirmed || [])].includes('mark_level'))}; };
+  const perfect = codes({'Eternal Gold': 3}), greater = codes({'Auric Gold': 3});
+  assert.ok(perfect.on('reforge').some(Boolean) && perfect.on('mark').some(Boolean)); assert.ok(!greater.on('reforge').some(Boolean) && !greater.on('mark').some(Boolean) && greater.on('reforge').length > 0);
+  // (Only the marks on p0's side: a Perfect mark gives s0 by the plain text.)
+  const sides = [...perfect.plan.steps].filter(s => s.kind === 'mark').map(s => [/prefix|p0 T1/.test(s.step), [...(s.unconfirmed || [])].includes('mark_level')]); assert.ok(sides.some(x => x[0]) && sides.some(x => !x[0]) && sides.every(([prefix, said]) => prefix === said), JSON.stringify(sides));
+  assert.match(text(perfect.V.planViewHTML({plan: perfect.plan}, {})), /Not confirmed in game: that a Greater or Perfect Forgemark can turn into a mod whose tiers are all below the mark's level \(35 or 50\)\. The plan takes such a mod to come at its best tier, as the game says of Exalted Orbs\. If the game leaves it out, this mark can't give you the mod you want fractured\./);
+  assert.doesNotMatch(text(greater.V.planViewHTML({plan: greater.plan}, {})), /whose tiers are all below the mark's level/);
+  // On a real ring of level 83: the best tier of the Rarity prefix has level 47. Beside a Bloodforged mod only a Forgemark fractures it, and a Perfect one by that reading alone.
+  const real = gold => { const E = priced({...MARKETS.CHEAP_OMENS, 'Bloodvial of Rithva': 50, ...gold}), base = baseNamed(E, 'Ring'), rarity = base.mods.find(m => m.name === '#% increased Rarity of Items found' && m.type === 'prefix'), storms = E.flatten(base.mods.find(m => m.blood && /Storms/.test(m.tiers[0].val)), 0);
+    assert.deepEqual([...rarity.tiers].map(x => x.ilvl), [47, 29, 10]); const plan = E.solvePlan(Object.assign(E.planContext(base, [], [], [Object.assign(E.flatten(rarity, 0), LOCK), storms], 83, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'}), {maxStates: 4000});
+    assert.equal(plan.ok, true, plan.detail); return [...plan.steps].filter(s => s.kind === 'reforge').some(s => (s.unconfirmed || []).includes('mark_level')); };
+  assert.equal(real({'Eternal Gold': 8}), true); assert.equal(real({'Auric Gold': 8}), false);
+});
+
 test('the sentence that says when to stop reads as one', () => {
   const V = page().context.V, stop = goal => V.planStop({goal}), F = ['Life'];
   assert.equal(stop({wanted: 2, atLeast: 2, must: [], leftovers: false, fractured: F}), 'Stop when every mod you want is on, Life is fractured, and nothing else is on it.');
