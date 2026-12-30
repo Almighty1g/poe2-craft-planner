@@ -637,6 +637,9 @@ a plan (`search-limited`); `planNoneHTML` says so and what the player can do.
 and into the checker, each written from the source, not copied from the other. A known defect is a test marked
 `todo` that states what the rules say; fixing the defect makes it pass, and the mark is then removed.
 `POE2_CHECK_SEED=7 npm test` runs the random parts on other items.
+`tests/support/own-rules.cjs` goes one step further for small crafts with a modifier that has to be fractured: it lists every item and every
+step from the rules alone, with none of the planner's functions, and works out the least cost. `tests/fracture-rules.test.cjs` holds the
+search against it: the cost, what the plan's steps cost by those rules, and how each item is read (finished, lost).
 
 ## Develop it (in VS Code)
 1. **Open the folder:** VS Code → File → Open Folder → `poe2-craft-planner-app`.
