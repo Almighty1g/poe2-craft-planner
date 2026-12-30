@@ -617,8 +617,8 @@ test('a new item on the Custom tab: a typed reveal chance goes to the plan for a
   const two = ask([crit, fire], '25'); assert.equal(two.warn, ''); assert.deepEqual(boneIds(two.h, two.C), [crit, fire].sort());
   // The box without a chance: a plan is still asked for, without a bone, and the choice is kept for when a chance is typed.
   const later = ask([crit], ''); assert.equal(later.warn, ''); assert.equal(later.C.desChance, null); assert.equal(later.C.targets.find(t => t.id === crit).bone, true); assert.equal(later.h.UI.captureCraft().picks.find(p => p.id === crit).bone, true);
-  // Beside a mod that only desecration gives the bone is taken: the box is refused in plain words. Without the box the craft goes through, and the bone is that mod's.
-  assert.match(ask([crit], '25', [lich.id]).warn, /^“[^”]*Glory on use” only comes from a bone, and an item holds one desecrated mod\. So the bone can't be kept for “[^”]*increased Critical Damage Bonus”: untick “🦴 keep the bone for this one” on it\.$/);
+  // Beside a mod that only desecration gives the bone is taken: a tick on another mod says nothing (its box is not shown), and the bone is that mod's. Off the list again, the tick counts as before.
+  const beside = ask([crit], '25', [lich.id]); assert.equal(beside.warn, ''); assert.equal(wanted(beside).id, lich.id); assert.deepEqual(boneIds(beside.h, beside.C), [lich.id]); assert.equal(beside.h.UI.captureCraft().picks.find(p => p.id === crit).bone, undefined);
   const tied = ask([], '25', [lich.id]); assert.equal(tied.warn, ''); assert.equal(wanted(tied).id, lich.id); assert.deepEqual(boneIds(tied.h, tied.C), [lich.id]);
   // A value on the mod that the bone is kept for: which tier a reveal gives is not known, so the page asks for one or the other.
   assert.equal(ask([life], '25', [], [life, '120']).warn, '“+# to maximum Life”: the bone can\'t be kept for a mod that is asked for by value, because which tier a reveal gives is not known. Clear the value and pick a tier, or untick the 🦴 box.');

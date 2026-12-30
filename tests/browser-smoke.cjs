@@ -236,6 +236,10 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       const first = (await page.locator('.planview .step:not(.asked)').first().innerText()).replace(/\s+/g, ' '), fresh = await pasted(copied(82)); assert.ok(first.includes(/^Use (.+?) [\d.,]+ ex/.exec(fresh)[1]), `${first} | ${fresh}`);
       const next = await pasted(copied(82, [life, 2], [fire, 6])); assert.match(next, /^(Use|Start over) .* Read from your item: Rare item\. Yours: \+\d+ to maximum Life \(T3, level \d+\)\. Also on it: \+\d+% to Fire Resistance \(T7, level \d+\)\./);
       await screenshot('paste-next-step.png', '#askitem');
+      // Beside the plan: the item you want, and under it the one in hand, with a tick on the mod that is wanted.
+      const have = async () => (await page.locator('#haveitem').innerText()).replace(/\s+/g, ' ');
+      assert.match((await page.locator('.planside').innerText()).replace(/\s+/g, ' '), /^What you want .* What you have now /); assert.match(await have(), /Item level 82 ✓ \+\d+ to maximum Life T3 \+\d+% to Fire Resistance T7$/);
+      await screenshot('item-in-hand.png', '.planside');
       assert.match(await pasted(copied(82, [life, 1], [cold, 0], [fire, 6])), /^Finished Your item has everything you asked for\. Stop here\./);
       // Pasted next to the box, and of another item level: said so, and offered as a plan of its own.
       assert.match(await pasted(copied(70, [life, 2], [fire, 6]), 'body'), /^Your item is fine, but it needs its own plan This plan was made for item level 82, and yours is 70\./);
@@ -326,6 +330,10 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.equal(await page.locator(`#cb_${life}`).isChecked(), true); assert.ok(await page.locator(flag(life, 'bone')).isVisible()); assert.equal(await page.locator(flag(life, 'bone')).isChecked(), false); assert.equal(await page.locator(flag(life, 'desecrated')).count(), 0);
       assert.deepEqual(await page.evaluate(() => selected().map(m => [!!m.des, !!m.bone])), [[false, false]]); assert.match(await page.locator('#importreview').innerText(), /Desecrated/);
       await page.locator(flag(life, 'bone')).check(); assert.deepEqual(await page.evaluate(() => selected().map(m => [!!m.des, !!m.bone])), [[false, true]]);
+      // With a mod picked that only a bone gives, the bone is that mod's: the box is on no other mod. Off again, the box is back with its tick.
+      const lich = await page.evaluate(() => BASES['1'].mods.find(m => m.des).id);
+      await page.locator(`#cb_${lich}`).check(); assert.equal(await page.locator('.bonelab:visible').count(), 0); assert.deepEqual(await page.evaluate(() => selected().map(m => !!m.bone && !m.des)), [false, false]);
+      await page.locator(`#cb_${lich}`).uncheck(); assert.ok(await page.locator(flag(life, 'bone')).isVisible()); assert.deepEqual(await page.evaluate(() => selected().map(m => !!m.bone)), [true]);
     });
     console.log(`Browser smoke complete: ${completed.length} scenarios passed.`);
   } catch (error) {

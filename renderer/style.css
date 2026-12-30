@@ -141,6 +141,7 @@ input.minval{width:5.5em} .valhint{color:var(--muted)}
 .finishrow:has(select.rolesel option[value=add]:checked) .bonelab,.finishrow:has(select.rolesel option[value=up]:checked) .bonelab{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 7px}
 /* "Desecrated" is a fact about a mod that is on the item: a mod to add has the choice in its place. */
 .finishrow:has(select.rolesel option[value=add]:checked) .factlab{display:none}
+#modcols.boneonly .mod .bonelab{display:none}
 .finishrow select.tiersel:has(option[value="-1"]:checked){border:2px solid var(--care)}
 .mod.byvalue:not(:has(.finishrow)) select.tiersel,.mod.byvalue .finishrow:has(select.rolesel option[value=add]:checked) select.tiersel,.mod.byvalue select.uptier{opacity:.6}
 .mod.conflict{background:none} .mod.conflict .mt,.mod.conflict .best{color:#978d82} .mod.conflict .mt::after{content:" (can't be with a mod you picked)";color:var(--care);font-size:14px}
@@ -235,6 +236,8 @@ details.rests,details.oldplan{margin-top:16px}
 
 .itempreview{background:var(--field);border:1px solid var(--edge);margin:0 0 16px;text-align:center}
 .ip-head{padding:9px 10px;border-bottom:1px solid var(--line)} .ip-name,.ip-base{color:var(--rare);font-size:18px;line-height:1.25} .ip-base{font-size:16px}
+.ip-title{margin:0;padding:8px 12px;text-align:left;font-size:18px;border-bottom:1px solid var(--line);background:var(--raised)} .ip-level,.ip-none{color:var(--muted);font-size:14px}
+.ip-normal .ip-name,.ip-normal .ip-base{color:var(--txt)} .ip-magic .ip-name,.ip-magic .ip-base{color:var(--magic)} .ip-tick{color:var(--good,#7ac47a);font-weight:700} .itempreview:has(.ip-tick) .ip-mod:not(.ip-mine):not(.ip-des) .ip-text{opacity:.8}
 .ip-body{padding:10px 12px} .ip-mod{color:var(--magic);display:flex;gap:8px;justify-content:space-between;text-align:left;padding:2px 0} .ip-val{color:#c6cbff;font-weight:600} .ip-tier{color:var(--muted)}
 .ip-des,.ip-des .ip-val{color:var(--bone)} .ip-tag{font-size:13px;border:1px solid #6b5a90;border-radius:3px;padding:0 5px} .ip-corrupt{color:var(--care);font-size:14px;text-align:left;margin:4px 0}
 .shoplist{background:var(--raised);border-radius:4px;padding:14px 16px;margin-bottom:16px} .shoplist h4{margin:0 0 8px;font-size:18px} .shoplist h4 span{font:400 14px var(--body)}
@@ -259,6 +262,8 @@ details.rests,details.oldplan{margin-top:16px}
   .setupgrid{grid-template-columns:minmax(0,1fr) 292px} .setupgrid.wide{grid-template-columns:minmax(0,1fr)}
   .side{border-left:1px solid var(--line);padding-left:26px}
   .plangrid{grid-template-columns:minmax(0,1fr) 310px}
+  /* (The pictures of the item stay in sight beside the box where the next one is pasted.) */
+  .planside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow-y:auto;scrollbar-width:thin}
 }
 @media(min-width:760px){ .planhead{grid-template-columns:1fr 1fr} .leads{grid-template-rows:auto 1fr} .planhead .lead.now{margin:-26px 14px 0 0;padding-top:28px} }
 @media(min-width:900px){ #importreview ul{columns:2;column-gap:30px} }

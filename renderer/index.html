@@ -345,6 +345,7 @@ function updateConflicts(){
     if(cb) cb.disabled = conflict && !picked;   // block picking a 2nd of the group; still allow unpicking
     if(rs) rs.disabled = conflict && rs.value==="none"; // existing junk must remain editable
   });
+  modcols.classList.toggle("boneonly",boneIsTaken());
   showPicks();
 }
 // What is picked, in the bar that stays in sight: one button per mod, which goes to its row. It only shows what the rows say.
@@ -532,7 +533,14 @@ function setModFlags(id,flags){
 // A mod that is still to come (a pick for a new item, one to add, the better tier of "want it better") can have the bone kept for it: the choice.
 const rowRole=id=>{ const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`); return rs?rs.value:"add"; };
 const rowOnItem=id=>["keep","junk","up"].includes(rowRole(id)), rowToCome=id=>["add","up"].includes(rowRole(id));
-const boneKept=id=>rowToCome(id)&&!!readModFlags(id).bone;
+// An item holds one desecrated mod. With one picked that only a bone gives, the bone is for that one: the box to keep it for another mod isn't shown, and a tick
+// that was there says nothing until that mod is off the list again.
+function boneIsTaken(){
+  const b=BASES[baseSel.value], ids=mode==="finish"?[...modcols.querySelectorAll("select.rolesel")].filter(rs=>["keep","up","add"].includes(rs.value)).map(rs=>rs.dataset.id)
+    :[...modcols.querySelectorAll("input[type=checkbox]:checked:not(.modflag)")].map(cb=>cb.dataset.id);
+  return !!b&&b.mods.some(m=>m.des&&ids.includes(m.id));
+}
+const boneKept=id=>rowToCome(id)&&!!readModFlags(id).bone&&!boneIsTaken();
 // The flags of a row as a saved craft keeps them: only the words that count.
 function pickFlags(id){ const f=readModFlags(id); return {crafted:f.crafted,fractured:f.fractured,...(rowOnItem(id)&&f.desecrated?{desecrated:true}:{}),...(boneKept(id)?{bone:true}:{})}; }
 // A row as a mod for the engine. asBone: an ordinary mod that is the desecrated one on the item, or one to add that the bone is kept for
@@ -1093,17 +1101,44 @@ function itemPreviewHTML(base, mods, any){
   const pre=mods.filter(m=>m.type==="prefix"), suf=mods.filter(m=>m.type==="suffix");
   const rows=(any?`<div class="ip-corrupt">Any ${any} of these:</div>`:"")+[...pre,...suf].map(line).join("");
   const jewelNote = base.jewel ? `<div class="ip-corrupt">+1 more possible via Vaal corruption</div>` : "";
-  return `<div class="itempreview">
+  return `<div class="itempreview"><h4 class="ip-title">What you want</h4>
     <div class="ip-head"><div class="ip-name">${rareName()}</div><div class="ip-base">${base.name}</div></div>
     <div class="ip-body">${rows}${jewelNote}</div>
   </div>`;
+}
+// Under it the item in hand: the one the plan starts from, then the last one that was pasted. A mod you want has a tick.
+// have: {rarity, level, names (the game's), rows [{type, text, tier, mine, fractured, crafted, des}]}
+const haveMine=(id,type,ti)=>lastItemMods.some(t=>t.id===id&&t.type===type&&ti<=simTier(t));
+function haveFromText(item,base){
+  const rows=item.mods.map(e=>{
+    const found=e.unrevealed||e.mark?[]:readMatches(base,e,item.told,item.quality), one=found.length===1&&found[0].tiers.length?found[0]:null;
+    return {type:e.side||(one&&one.m.type)||"suffix",text:e.text.replace(/(\d)\([^)]*\)/g,"$1"),tier:one&&one.tiers.length===1?one.m.tiers[one.tiers[0]].t:"",
+      mine:found.length>0&&found.every(f=>f.tiers.length&&f.tiers.every(ti=>haveMine(f.m.id,f.m.type,ti))),fractured:!!e.fractured,crafted:!!e.crafted,des:!!e.desecrated||!!e.unrevealed};
+  });
+  return {rarity:item.rarity,level:item.itemLevel,names:item.names,rows};
+}
+// (The start of a craft that was put in by hand has no text: its mods are the rows of the Finish tab.)
+function haveAtStart(){
+  const ctx=lastPlanned&&lastPlanned.ctx, p=ctx&&ctx.plan; if(!p||!lastBase) return null;
+  const text=ctx.mode==="finish"&&importMeta.source==="paste"?readItem($("#pasteitem").value):null; if(text&&text.mods.length&&text.itemLevel===p.itemLvl) return haveFromText(text,lastBase);
+  return {rarity:p.rarity,level:p.itemLvl,names:[],rows:[...p.keepers,...p.junk].map(m=>({type:m.type,text:m.name,tier:m.tierLabel||"",mine:haveMine(m.id,m.type,simTier(m)),fractured:!!m.fractured,crafted:!!m.crafted,des:!!(m.des||m.bone)}))
+    .concat(ctx.mode==="finish"?importOthers.map(o=>({type:o.type,text:o.line.replace(/(\d)\([^)]*\)/g,"$1"),tier:"",mine:false,fractured:!!o.fractured,crafted:!!o.crafted,des:!!o.des})):[])};
+}
+function haveHTML(have){
+  if(!have||!lastBase) return "";
+  const rarity=["normal","magic","rare"].includes(have.rarity)?have.rarity:"normal", names=have.names.length?have.names:[lastBase.name], tag=t=>` <span class="ip-tag">${t}</span>`;
+  const line=r=>`<div class="ip-mod${r.des?" ip-des":""}${r.mine?" ip-mine":""}"><span class="ip-text">${r.mine?'<span class="ip-tick" title="You want this one">✓</span> ':""}${escapeHTML(r.text)}${r.fractured?tag("fractured"):""}${r.crafted?tag("crafted"):""}${r.des?tag("desecrated"):""}</span>${r.tier?`<span class="ip-tier">${escapeHTML(r.tier)}</span>`:""}</div>`;
+  const rows=["prefix","suffix"].flatMap(x=>have.rows.filter(r=>r.type===x)).map(line).join("");
+  return `<div class="itempreview ip-${rarity}"><h4 class="ip-title">What you have now</h4>
+    <div class="ip-head">${names.map((n,i)=>`<div class="${i?"ip-base":"ip-name"}">${escapeHTML(n)}</div>`).join("")}<div class="ip-level">Item level ${have.level}</div></div>
+    <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}</div></div>`;
 }
 function renderPlan(html){
   out.innerHTML=`<div class="sharebar">${lastBack?'<button type="button" class="btn sm" id="backplan">Back to my last plan</button>':""}<button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
     `<button type="button" class="btn sm ghost" id="copycode">Copy craft code</button>`+
     `<span class="copymsg" id="copymsg" role="status"></span></div>`+
     planAnswerHTML(html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),
-      itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0));
+      itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)+`<div id="haveitem">${haveHTML(haveAtStart())}</div>`);
   out.style.display="block";
   seeAnswer();
   attachShareHandlers(); setUpCards();
@@ -1442,6 +1477,8 @@ out.addEventListener("click",e=>{ const mark=e.target.closest(".tonote"), note=m
 let asked=null, askRun=0;
 function askShow(read){
   asked=read; const el=$("#askanswer"), jewel=!!BASES[SOLVED.about.base].jewel; el.innerHTML=askHTML(read,SOLVED.about,!jewel);
+  // The picture of the item in hand. (Not of a text that is no item for this craft.)
+  { const now=$("#haveitem"), t=read.text; if(now&&t&&(!read.problem||read.offer)&&t.itemLevel!=null&&readBases(t).ids.includes(SOLVED.about.base)) now.innerHTML=haveHTML(haveFromText(t,lastBase)); }
   // One card at a time: with the step for the item in hand there, the first step of the plan is out of date.
   { const first=$(".planhead .lead.now"); if(first) first.hidden=!!read.answer; }
   (el.querySelector(".askoption")||$("#askitem")).focus({preventScroll:true}); el.scrollIntoView({block:"nearest"});
