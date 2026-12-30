@@ -1451,14 +1451,22 @@ async function askFor(read){
   try{ got=await askPlan(read,SOLVED.about,plan.ask); }catch(e){ got={title:"This plan is gone",problem:"It can't be asked any more. Generate it again."}; }
   if(run===askRun && plan===SOLVED && $("#askanswer")) askShow(got);
 }
-const askPaste=text=>{ $("#askitem").value=""; return askFor(askRead(text,SOLVED.about)); };
+// The item stays in the box, so that it can be seen what the answer is for. The next paste takes its place. typed: the player changes the text by hand.
+function askPaste(text,typed){
+  const box=$("#askitem"); if(!typed){ box.value=text.replace(/\r/g,"").trim(); if(box.setSelectionRange) box.setSelectionRange(0,0); }
+  if(box.style){ box.style.height="auto"; box.style.height=Math.min(box.scrollHeight+2,360)+"px"; if(!typed) box.scrollTop=0; }
+  return askFor(askRead(text,SOLVED.about));
+}
+function askClear(){ askRun++; asked=null; $("#askanswer").innerHTML=""; const box=$("#askitem"), first=$(".planhead .lead.now"); if(box.style) box.style.height=""; if(first) first.hidden=false; }
 document.addEventListener("paste",e=>{
   const box=$("#askitem"), here=e.target===box, text=e.clipboardData?e.clipboardData.getData("text"):"";
   if(!box || !SOLVED || !SOLVED.about || out.style.display==="none" || !here && (e.target.closest&&e.target.closest("input,textarea,select") || !/^(Item Class|Rarity):/m.test(text)) || !text.trim()) return;
   e.preventDefault(); askPaste(text);
 });
-// (Dropped text, or a paste that no event tells of.)
-out.addEventListener("input",e=>{ if(e.target.id==="askitem" && /\n/.test(e.target.value.trim())) askPaste(e.target.value); });
+// (Dropped text takes the place of the last item as well.)
+out.addEventListener("drop",e=>{ const text=e.target.id==="askitem"&&e.dataTransfer?e.dataTransfer.getData("text"):""; if(text.trim()&&SOLVED&&SOLVED.about){ e.preventDefault(); askPaste(text); } });
+// (Typed, or a paste that no event tells of. An empty box has no answer under it.)
+out.addEventListener("input",e=>{ if(e.target.id!=="askitem") return; if(!e.target.value.trim()) askClear(); else if(/\n/.test(e.target.value.trim())) askPaste(e.target.value,true); });
 out.addEventListener("click",e=>{
   const pick=e.target.closest(".askoption");
   if(pick && asked){ const {ask,options}=asked.parts[asked.question], o=options[+pick.dataset.n]; if(ask==="bone" && !o.outside) SOLVED.about.bone=true; askFor(askPick(asked,asked.question,+pick.dataset.n)); }      // (one answer on the bone is enough)

@@ -165,7 +165,7 @@ function askWhy(read,about,card){
 
 // ---------- on the page ----------
 // The box. It stays; what the plan says to the last item that was pasted comes under it (askHTML).
-const askBoxHTML=()=>`<div class="askbox"><label for="askitem"><b>After every step: copy your item in the game (Ctrl+C) and paste it here.</b> You get the one next step for exactly that item.</label>
+const askBoxHTML=()=>`<div class="askbox"><label for="askitem"><b>After every step: copy your item in the game (Ctrl+C) and paste it here.</b> You get the one next step for exactly that item. The next paste replaces it.</label>
     <textarea id="askitem" class="search" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste your item (Ctrl+V)"></textarea><div id="askanswer" aria-label="Your next step" role="status" aria-live="polite"></div></div>`;
 const askLine=(text,cls="why")=>text?`<p${cls&&` class="${cls}"`}>${text}</p>`:"", askCard=(title,body,cls)=>`<div class="asked step${cls?" "+cls:""}"><div><h4>${title}</h4>${body}</div></div>`;
 // What the plan says to the item as it was read (more: what goes under it).

@@ -74,8 +74,8 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     await page.waitForFunction(() => document.querySelector('#askanswer').innerHTML !== '', null, {timeout: 5000});
     return (await page.locator('#askanswer').innerText()).replace(/\s+/g, ' ');
   }
-  // The box is ready for the next item: empty, and the keyboard is in it.
-  const boxReady = async () => assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.querySelector('#askitem').value]), ['askitem', '']);
+  // The box shows the item that was pasted, all of it without a scroll bar up to its largest height, and the keyboard is in it.
+  const boxReady = async () => assert.deepEqual(await page.evaluate(() => { const box = document.querySelector('#askitem'); return [document.activeElement.id, /^(Item Class|Rarity):/.test(box.value), box.value.split('Rarity:').length, box.scrollHeight <= box.clientHeight + 2 || box.offsetHeight >= 355]; }), ['askitem', true, 2, true]);
   async function screenshot(name, target) {
     if (target) await page.locator(target).scrollIntoViewIfNeeded();
     else await page.evaluate(() => window.scrollTo(0, 0));

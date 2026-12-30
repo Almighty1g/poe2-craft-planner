@@ -340,7 +340,7 @@ test('a plan that stops before the desecration says so, and knows the wanted mod
   assert.match(await show(on(life, other)), /^This plan stops before the desecration No reveal chance was typed for it, so it has no step for an item with a desecrated mod\./);
 });
 
-test('on the page: a paste into the box, or next to it, is answered; the box is then ready for the next one, and no answer comes late', async () => {
+test('on the page: a paste into the box, or next to it, is answered; the item stays in the box, the next one takes its place, and no answer comes late', async () => {
   const x = CRAFTS['an Upgrading Forgemark'](), {plan} = answer(x.E, x.C, 0), {V, about, ask, tried} = asker(x.E, x.C, plan), ring = baseNamed(x.E, 'Ring'), mana = modNamed(ring, MANA), life = modNamed(ring, LIFE), heard = {}, focus = [];
   const item = (level, ...mods) => itemText(ring, {rarity: 'rare', mods}, level, prng(8)), start = item(30, {id: life.id, type: 'prefix', ti: 4}, {id: mana.id, type: 'prefix', ti: 8}), marked = item(30, {mark: 'upgrading', type: 'prefix'}, {id: mana.id, type: 'prefix', ti: 8});
   // The parts of the page that this code touches. An option is found by its button in the answer, like in a browser.
@@ -350,13 +350,16 @@ test('on the page: a paste into the box, or next to it, is answered; the box is 
   const shown = more => { const view = {plan, about: {...about}, ask, ...more}; V.set(view, null); return view; }, settle = () => new Promise(done => setTimeout(done, 5)), says = () => text(nodes['#askanswer'].innerHTML);
   const paste = (text, target = nodes['#askitem']) => { let taken = false; heard['page paste']({target, clipboardData: {getData: () => text}, preventDefault() { taken = true; }}); return taken; };
   const click = async (cls, n) => { heard['out click']({target: {closest: sel => sel === cls ? {dataset: {n: String(n)}} : null}}); await settle(); };
-  shown(); assert.equal(paste(start), true); await settle(); assert.match(says(), /^Use Sanguar Oil /); assert.equal(focus.pop(), 'askitem'); assert.equal(nodes['#askitem'].value, '');
+  shown(); assert.equal(paste(start), true); await settle(); assert.match(says(), /^Use Sanguar Oil /); assert.equal(focus.pop(), 'askitem'); assert.equal(nodes['#askitem'].value, start.replace(/\r/g, '').trim());
   // Next to the box only an item is taken, and nothing that another field takes.
-  assert.equal(paste(marked, node('body')), true); await settle(); assert.match(says(), /^One question first Which prefix /); assert.equal(focus.pop(), 'first option');
+  assert.equal(paste(marked, node('body')), true); assert.equal(nodes['#askitem'].value, marked.replace(/\r/g, '').trim()); await settle(); assert.match(says(), /^One question first Which prefix /); assert.equal(focus.pop(), 'first option');
   await click('.askoption', 0); assert.match(says(), /^Reforge at the Reforging Bench/); assert.equal(focus.pop(), 'askitem');
   assert.equal(paste('hello', node('body')), false); assert.equal(paste(start, node('input')), false); assert.equal(paste('  '), false); assert.match(says(), /^Reforge/); assert.equal(paste('hello'), true); await settle(); assert.match(says(), /^That isn't an item/);
   // Dropped into the box, or typed there line by line: read once it is more than a line.
-  nodes['#askitem'].value = 'Item Class: Rings'; heard['out input']({target: nodes['#askitem']}); await settle(); assert.match(says(), /^That isn't an item/); nodes['#askitem'].value = start; heard['out input']({target: nodes['#askitem']}); await settle(); assert.match(says(), /^Use Sanguar Oil /); assert.equal(nodes['#askitem'].value, '');
+  nodes['#askitem'].value = 'Item Class: Rings'; heard['out input']({target: nodes['#askitem']}); await settle(); assert.match(says(), /^That isn't an item/); nodes['#askitem'].value = start; heard['out input']({target: nodes['#askitem']}); await settle(); assert.match(says(), /^Use Sanguar Oil /); assert.equal(nodes['#askitem'].value, start);
+  // Dropped on the last item: it takes its place. Emptied by hand: no answer is left under it.
+  heard['out drop']({target: nodes['#askitem'], dataTransfer: {getData: () => marked}, preventDefault() {}}); await settle(); assert.match(says(), /^One question first/); assert.equal(nodes['#askitem'].value, marked.replace(/\r/g, '').trim());
+  nodes['#askitem'].value = ''; heard['out input']({target: nodes['#askitem']}); await settle(); assert.equal(says(), '');
   // The button for a new plan hands on the text as it was pasted. No plan is made by a paste.
   paste(item(82, {id: life.id, type: 'prefix', ti: 4})); await settle(); assert.match(says(), /^Your item is fine, but it needs its own plan/); focus.length = 0; await click('.askfinish'); assert.match(focus[0], /Item Level: 82/);
   // Two at once: the last one counts, even when the first is answered later. And nothing is shown of a plan that is gone.
