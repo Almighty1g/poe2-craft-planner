@@ -22,7 +22,10 @@ function twoMods() { const E = priced({...MARKETS.LIVE_LIKE}), ring = baseNamed(
 // The same with four mods, where which one comes first is open.
 function fourMods() { const E = priced({...MARKETS.CHEAP_OMENS}), ring = baseNamed(E, 'Ring'), at = (name, tier) => E.flatten(modNamed(ring, name), tier);
   return {E, C: craft(E, ring, {want: [at('+# to maximum Life', 1), at('+#% to Fire Resistance', 2), at('+#% to Cold Resistance', 2), at('+# to maximum Mana', 3)], basePrice: 5})}; }
-const MAKERS = {'two mods on a ring': twoMods, 'four mods on a ring': fourMods, ...CRAFTS};
+// A Rare ring that has both wanted mods and two more that have to go: nothing is to come, only to leave.
+function onlyRemoving() { const E = priced({...MARKETS.CHEAP_OMENS}), ring = baseNamed(E, 'Ring'), at = (name, tier) => E.flatten(modNamed(ring, name), tier);
+  return {E, C: craft(E, ring, {keep: [at('+# to maximum Life', 2), at('+#% to Fire Resistance', 2)], remove: [at('+# to maximum Mana', 8), at('+#% to Cold Resistance', 7)], want: [], rarity: 'rare', leftovers: false, startPrice: 40})}; }
+const MAKERS = {'two mods on a ring': twoMods, 'four mods on a ring': fourMods, 'only mods to take off': onlyRemoving, ...CRAFTS};
 // A craft with its plan, made once: {E, C (the craft as the plan's search took it), plan, PL (the plan as practice takes it)}.
 const made = new Map();
 function solved(name) {
@@ -219,13 +222,13 @@ test('a run that strays: what it spent is the plan\'s average, its choices, its 
 });
 
 // ---------- 4. the outline ----------
-const OUTLINED = ['two mods on a ring', 'four mods on a ring', 'an essence above the item\'s level', 'a Liquid Emotion on a full side', 'an Upgrading Forgemark', 'Essence of the Abyss', 'a bone on the Mark on the wrong side', 'a mod to remove that is in the way',
+const OUTLINED = ['two mods on a ring', 'four mods on a ring', 'only mods to take off', 'an essence above the item\'s level', 'a Liquid Emotion on a full side', 'an Upgrading Forgemark', 'Essence of the Abyss', 'a bone on the Mark on the wrong side', 'a mod to remove that is in the way',
   'a rune in a new socket', 'a step before the reveal', 'a Bloodvial beside a Forgemark', 'catalysts for a value', 'a Flux'];
 // The plan's graph walked at random, as often as asked: each walk is one finished craft, with the starts over in it. It counts what the outline claims,
 // by nothing but the chances of the steps: so the claims, which are worked out by solving equations, are held against plain counting.
 function walked(name, crafts) {
   const {E, PL} = solved(name), F = E.practiceFacts(PL), K = F.K, R = prng(31 + SHIFT), part = vm.runInContext('practicePart', E.context), start = K.on[0];
-  const sum = {spend: {}, bases: {}, first: new Map(), last: new Map(), lock: [0, 0, 0], looks: [0, 0], bones: 0, total: 0, none: 0, bare: {}};
+  const sum = {spend: {}, bases: {}, first: new Map(), last: new Map(), lock: [0, 0, 0], looks: [0, 0], bones: 0, total: 0, none: 0, bare: {}, lostBy: {}, lost: 0};
   for (let c = 0; c < crafts; c++) {
     let v = 0, first = null, last = null, before = '';
     for (let guard = 0; !K.done[v]; guard++) {
@@ -235,6 +238,7 @@ function walked(name, crafts) {
       if (a.kind === 'restart' || a.kind === 'rebuy') { sum.bases[name_] = (sum.bases[name_] || 0) + 1; if (!K.on[v]) sum.bare[name_] = (sum.bare[name_] || 0) + 1; first = last = null; v = w; continue; }
       if (w === 0 && v !== 0) { first = last = null; v = 0; continue; }
       if (a.kind === 'desecrate') sum.bones++; if (a.kind === 'reveal') { sum.looks[0]++; if (K.on[w] & ~K.on[v]) sum.looks[1]++; }
+      if (K.dead[w] && !K.dead[v] && a.kind !== 'reforge') { sum.lost++; sum.lostBy[a.kind] = (sum.lostBy[a.kind] || 0) + 1; }
       if (a.kind === 'fracture') { sum.lock[0]++; if (K.dead[w]) sum.lock[2]++; else if (K.locked[w] & ~K.locked[v]) sum.lock[1]++; }
       const came = K.on[w] & ~K.on[v], bone = a.kind === 'reveal' ? '|bone' : ''; if (came) last = came + bone; if (first == null && K.on[w] & ~start) first = (K.on[w] & ~start) + bone;
       v = w;
@@ -277,6 +281,10 @@ for (const name of OUTLINED) test(`the outline of a plan is short, and every cla
       within(by(sum.last), crafts, l.claim.last, 'the bone\'s mod comes last'); within(by(sum.first), crafts, l.claim.first, 'the bone\'s mod comes first');
       if (/^Use the bone last/.test(l.text)) assert.ok(l.claim.last >= 0.7 && l.claim.first < 0.7); if (/^Use the bone first/.test(l.text)) assert.ok(l.claim.first >= 0.7 && l.claim.last < 0.7); }
     if (l.part === 'fill') for (const x of l.claim.missing) assert.ok(x.share >= 0.25 && x.share <= 1 + 1e-9);
+    // What loses an item: a kind of step is named only where it is behind more than half of the lost items.
+    if (l.part === 'lost' && /mostly when a Fracturing Orb/.test(l.text)) { assert.equal(l.claim.cause, 'fracture'); within(sum.lostBy.fracture || 0, sum.lost, l.claim.causeShare, 'lost by the Fracturing Orb', 0.01); assert.ok(l.claim.causeShare > 0.5); }
+    // "You have every mod you need": the try that finishes brings no wanted mod at all, in at least half of all crafts.
+    if (/^You have every mod you need\./.test(l.text)) { assert.ok(O.none >= 0.5); within(sum.none, crafts, O.none, 'no mod to come'); }
   }
   // Which mods come first and which last, each way with its share: against the walks, and whole.
   if (O.first) { assert.ok(Math.abs(O.first.reduce((n, s) => n + s.share, 0) + O.none - 1) < 1e-9, 'the ways to begin add up to one');
@@ -316,6 +324,7 @@ test('the outline says what the plan does, in the words of its own steps', () =>
   assert.match(text('an Upgrading Forgemark'), /^Put Sanguar Oil on a mod you want, then reforge: it comes back one tier better and locked\. \| Then go for “\+6–10% to Cold Resistance” with Chaos Orb\./);
   assert.match(text('a Bloodvial beside a Forgemark'), /Put Bloodvial of Rithva on a suffix you don't need, then reforge: the Bloodmark turns into one of the vial's mods, locked\. An item gets one try\./);
   assert.match(text('catalysts for a value'), /\| Last, use Flesh Catalyst until the item has all the quality it takes/);
+  assert.match(text('only mods to take off'), /\| You have every mod you need\. What is left is to take off the rest\. Use Orb of Annulment\./);
   // Four mods, where none leads: no mod is named as the first.
   assert.match(text('four mods on a ring'), /^First get one of your mods onto the item\./);
 });

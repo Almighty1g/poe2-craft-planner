@@ -921,7 +921,7 @@ function practiceOutline(plan){
   if(parts.fill){
     // (What it rolls for: the wanted mods that are missing where a quarter or more of this part's spending goes.)
     const p=parts.fill, need=M.T.map((t,k)=>({name:t.name,share:p.spend>0?p.missing[k]/p.spend:0})).filter(x=>x.share>=0.25).sort((x,y)=>y.share-x.share), tools=using(p);
-        const names=need.map(x=>said(x.name)), what=!need.length||need.length>3?"the mods that are still missing":need.length===1 && need[0].share>=0.9?names[0]:`what is still missing, mostly ${names.length>1?names.slice(0,-1).join(", ")+" or "+names[names.length-1]:names[0]},`;
+    const names=need.map(x=>said(x.name)), what=!need.length||need.length>3?"the mods that are still missing":need.length===1 && need[0].share>=0.9?names[0]:`what is still missing, mostly ${names.length>1?names.slice(0,-1).join(", ")+" or "+names[names.length-1]:names[0]},`;
     add("fill",`\u0002 for ${what}${tools.length?` with ${join(tools)}`:""}.${over(p)}`,{bases:p.bases,bare:p.bases>0?p.bare/p.bases:null,missing:need,tools});
   }
   if(parts.bone && bone.uses>0){
@@ -934,8 +934,9 @@ function practiceOutline(plan){
   if(parts.rune){ const p=parts.rune, runes=p.tools.filter(([k])=>k.startsWith("rune:")).map(([k])=>tool(k)); add("rune",`Put ${join(runes)} in a new socket: the item then holds ${runes.includes(AUGMENT_RUNES.serles)?"one more suffix":"a second crafted mod"}${runes.length>1?" and a second crafted mod":""}. The rune stays in for good.`,{runes}); }
   if(parts.quality){ const p=parts.quality, cats=p.tools.map(([k])=>tool(k)); add("quality",`Last, use ${join(cats)} until the item has all the quality it takes: that makes a mod you asked for by value large enough.`,{tools:cats}); }
   if(parts.lost && parts.lost.bases>=0.05){
-    const p=parts.lost, cause=[...lost.by].sort((a,b)=>b[1]-a[1])[0], why={fracture:"a Fracturing Orb locks a mod you don't want"}[cause&&cause[0]]||"a mod you need is gone for good, or one you can't keep is locked";
-    add("lost",`Give the item up when it can't be finished any more: mostly when ${why}. That happens about ${practiceAbout(p.bases)} times for each finished item.`,{bases:p.bases,cause:cause?cause[0]:null,causeShare:cause&&lost.flow>0?cause[1]/lost.flow:null});
+    // (What loses an item: named where one kind of step does it more than half of the time. Else what "can't be finished" means, which holds for all of them.)
+    const p=parts.lost, cause=[...lost.by].sort((a,b)=>b[1]-a[1])[0], most=cause&&lost.flow>0?cause[1]/lost.flow:0, why=most>0.5 && cause[0]==="fracture"?"mostly when a Fracturing Orb locks a mod you don't want":"when a mod you need is gone for good, or one you can't keep is locked";
+    add("lost",`Give the item up when it can't be finished any more: ${why}. That happens about ${practiceAbout(p.bases)} times for each finished item.`,{bases:p.bases,cause:most>0.5?cause[0]:null,causeShare:cause?most:null});
   }
   // In the order a craft meets them; the catalysts are its last step, and what can go wrong comes after everything else. Seven lines at most: the ones that cost least go first.
   const late=l=>l.part==="lost"?2:l.part==="quality"?1:0; lines.sort((a,b)=>late(a)-late(b) || b.at-a.at);
