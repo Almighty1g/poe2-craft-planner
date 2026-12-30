@@ -423,6 +423,27 @@ test('what was spent is counted by the craft\'s prices, and a tool without a pri
   const bare = Object.assign(E.planContext(baseNamed('Ring'), [], [], [], 82, 'normal', 'custom', {}), {league: 'challenge'}); assert.equal(E.practiceActions(bare, E.practiceStart(bare, {seed: 1})).tools.find(t => t.id === 'base:new'), undefined);
 });
 
+test('the odds of a step, for those who want to see them before they click, are those of craftOutcomes for this very item', () => {
+  const C = CRAFTS['a ring with a goal'], [life, fire] = C.targets; let P = E.practiceDo(C, E.practiceStart(C, {seed: 21}), {tool: 'orb:alch'}).P; P = E.practiceDo(C, P, {tool: 'orb:annul'}).P; P = E.practiceDo(C, P, {tool: 'orb:annul'}).P;
+  for (const k of [0, 1]) if (P.item.mods.some(m => E.simSatisfies(m, C.targets[k]))) P = E.practiceDo(C, P, {tool: 'base:new'}).P;
+  if (P.item.rarity === 'normal') { P = E.practiceDo(C, P, {tool: 'orb:alch'}).P; P = E.practiceDo(C, P, {tool: 'orb:annul'}).P; }
+  // An Exalted Orb with the suffix omen: the chance to bring Fire Resistance at the wanted tier or a better one, summed over the results that do.
+  const ask = {tool: 'orb:exalt', omens: ['dex_exalt']}, odds = E.practiceOdds(C, P, ask), a = E.practiceWay(C, P.item, E.practiceTools(C).tools.get('orb:exalt'), ['omen:dex_exalt']);
+  const sum = t => E.craftOutcomes(C, P.item, a).reduce((n, o) => n + (E.simSatisfies(o.added, t) ? o.p : 0), 0);
+  if (odds.refused) assert.match(odds.refused.why, /free slot|nothing is left/); else { assert.deepEqual(plain(odds.adds), sum(fire) > 0 ? [{name: fire.name, chance: sum(fire)}] : []); assert.ok(!odds.adds.some(x => x.name === life.name), 'Life is a prefix'); assert.deepEqual(plain(odds.removes), []); }
+  // A Chaos Orb takes one of the mods that can go, each as likely as the next; a Fracturing Orb locks one of four.
+  const chaos = E.practiceOdds(C, P, {tool: 'orb:chaos'}); assert.equal(chaos.removes.length, P.item.mods.length); assert.ok(chaos.removes.every(r => Math.abs(r.chance - 1 / P.item.mods.length) < 1e-12)); assert.ok(chaos.adds.length >= 1);
+  let Q = P; while (Q.item.mods.length < 4) { const got = E.practiceDo(C, Q, {tool: 'orb:exalt'}); if (got.refused) break; Q = got.P; }
+  const lock = E.practiceOdds(C, Q, {tool: 'orb:fracture'}); assert.equal(lock.locks.length, Q.item.mods.length); assert.ok(Math.abs(lock.locks.reduce((n, x) => n + x.chance, 0) - 1) < 1e-12);
+  // A step that adds several mods at once has too many results to list; one that can't be used says why.
+  assert.equal(E.practiceOdds(C, E.practiceStart(C, {seed: 1}), {tool: 'orb:alch'}), null); assert.match(E.practiceOdds(C, E.practiceStart(C, {seed: 1}), {tool: 'orb:exalt'}).refused.why, /^This needs a Rare item/);
+  // A reveal: the chance that one look offers the wanted mod; with the omen, that one of two looks does.
+  const D = CRAFTS['a ring for a lord\'s desecrated modifier'], want = D.desTargets[0], B = boned(D, [want.type === 'prefix' ? 'sin_necro' : 'dex_necro']);
+  assert.deepEqual(plain(E.practiceOdds(D, B, {tool: 'reveal'}).adds), [{name: want.name, chance: 0.3}]); assert.ok(Math.abs(E.practiceOdds(D, B, {tool: 'reveal', omens: ['ab_echoes']}).adds[0].chance - 0.51) < 1e-12);
+  // The list says which omens go with a tool.
+  assert.deepEqual(plain(E.practiceActions(C, P).tools.find(t => t.id === 'orb:exalt').takes).sort(), ['Omen of Dextral Exaltation', 'Omen of Greater Exaltation', 'Omen of Sinistral Exaltation']);
+});
+
 // ---------- 5. words and speed ----------
 test('every refusal of the rules has a sentence of its own, and no code reaches the player', () => {
   const src = fs.readFileSync(path.join(__dirname, '../renderer/craft-engine.js'), 'utf8'), rules = src.slice(src.indexOf('function craftSpec('), src.indexOf('function craftRollPool('));

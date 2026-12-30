@@ -31,7 +31,7 @@ with an unrevealed desecrated mod or a mark is refused with what to do first.
 
 **With a plan, practice runs where the plan is.** The plan stays in its worker, so the page asks through one call:
 `SOLVED.practice({fn, args})` gives a promise of the answer. `fn` is one of `start`, `reset`, `undo`, `omen`, `actions`, `view`, `do`,
-`guide`, `compare`, `outline`, `result`, `turn`; `args` is what the function takes after the craft and the plan. Without a plan the
+`odds`, `guide`, `compare`, `outline`, `result`, `turn`; `args` is what the function takes after the craft and the plan. Without a plan the
 page calls the same functions itself, or `practiceCall(C, null, {fn, args})`.
 
 ## The session
@@ -61,6 +61,7 @@ item's fields on the page: ask `practiceView`.
 | `practiceActions(C, P)` | everything that can be done now: `{omens, tools, reveal}` |
 | `practiceOmen(C, P, key, on)` | `{P, off}`: an omen switched on or off. `off` names the omens that went off because the rules never use them together with it |
 | `practiceDo(C, P, ask, plan)` | `{P, did}` or `{P, refused: {code, why}}`. A step that is refused uses nothing up |
+| `practiceOdds(C, P, ask)` | what a step can do to this very item, before it is taken: `{adds: [{name, chance}], removes: [{mod, chance}], locks: [{mod, chance}]}`. `adds` is for the mods the craft wants. null for a step that adds several mods at once |
 | `practiceUndo(P)` | `{P}`: one step back. The item, the omens, what was spent and the luck: the same step again gives the same result |
 | `practiceReset(C, P, {seed})` | the session from its start again. Without `seed`: the same luck again. With one: other luck |
 | `practicePlan(plan, kept)` | a solved plan as practice takes it. The worker and the page make it; a page never needs to |
@@ -75,9 +76,10 @@ numbers in it ("+87 to maximum Life"); `wanted` is true for a mod the craft asks
 `counts[]` is `{name, count, price, cost}`, the dearest first. A tool without a price is named in `unpriced` and is not in `cost`.
 `view.finished` is true, false, or null for a craft without a goal.
 
-**`actions.tools[]`**: `{id, name, group, kind, omens, price, unpriced, can, why, unsure, count, mods}`.
+**`actions.tools[]`**: `{id, name, group, kind, omens, takes, price, unpriced, can, why, unsure, count, mods}`.
 - `can` says whether it can be used now. When it can't, `why` is the reason as a short sentence. No code ever reaches the player.
-- `omens` names the switched-on omens that this tool would use up; `price` is the tool with those omens.
+- `omens` names the switched-on omens that this tool would use up; `price` is the tool with those omens. `takes` names every omen
+  that goes with the tool.
 - `unsure` lists what the step rests on that nobody has confirmed in the game, as sentences. Start them with "Not confirmed:".
 - `mods` is there for a mark, which goes on a mod of the player's choice: for each mod of the item `{mod, can, why}`.
 - `count` is there for catalysts: how many it takes.

@@ -26,7 +26,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'bloodVials','bloodPool','bloodTarget','craftBloodWanted',
   // practice (renderer/practice.js)
   'practiceStart','practiceReset','practiceUndo','practiceOmen','practiceDo','practiceActions','practiceView','practiceItem','practiceAsked','practiceCraft','practiceRead',
-  'practicePlan','practiceGuide','practiceCompare','practiceOutline','practiceResult','practiceCall',
+  'practicePlan','practiceGuide','practiceCompare','practiceOutline','practiceResult','practiceCall','practiceOdds',
   // (its parts, for the tests)
   'practiceTools','practiceWay','practiceRefusal','practiceOffers','practiceRandom','practiceSlots','practiceRoll','practiceText','practiceWhy','practiceLook','practiceFacts','practiceSpread','PRACTICE_WHY','PRACTICE_UNSURE','PRACTICE_OUTSIDE','PRACTICE_OPEN'];
 

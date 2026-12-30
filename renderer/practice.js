@@ -390,7 +390,8 @@ function practiceModText(m,percent){ return m.mark?m.name:m.unrevealed?`Unreveal
 //      on a wanted modifier of that lord only; so does 1.)
 // With Omen of Abyssal Echoes the player may look a second time: a new draw of the same kind, as the planner takes it ("a second set of
 // three is as likely to hold the modifier as the first").
-// Gives {offers: the modifiers as they would be on the item, basis: "typed" or "weights"}.
+// Gives {offers: the modifiers as they would be on the item, basis: "typed" or "weights"}. Without R nothing is drawn: {hoped: the wanted modifiers
+// that one look can offer, each with its chance ([{p, mod}]), basis}.
 function practiceOffers(C,st,R){
   const hidden=st.mods.find(m=>m.unrevealed), side=hidden.type, rest={rarity:st.rarity,mods:st.mods.filter(m=>m!==hidden)}, cap=itemCap(C,st), least=hidden.minLvl||0, fits=m=>legalAdd(rest,m,cap);
   const wanted=(C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)), isWanted=x=>wanted.some(t=>t.id===x.id), typed=C.desChance!=null;
@@ -400,14 +401,16 @@ function practiceOffers(C,st,R){
   const only=C.base.mods.filter(x=>x.type===side && x.des).map(x=>[x,x.tiers.map((t,i)=>({t,i})).filter(({t})=>t.ilvl>=least && t.ilvl<=C.itemLvl)]).filter(e=>e[1].length);
   const pool=ordinary.map(([x,tiers])=>({x,tiers,w:weight(tiers)})).concat(only.map(([x,tiers])=>({x,tiers,w:average,lord:x.faction||null})));
   const as=(x,ti)=>sMod(x,ti,x.des?undefined:{des:true});
-  // 1. The wanted ones, each with its chance.
-  const sure=[];
-  if(typed){ const cands=boneCandidates(C); for(const t of cands){ const a=Object.assign({kind:"reveal",echoes:false,ledger:{}},cands.length>1?{want:t.id}:{}); if(t.type!==side || craftRefusal(C,st,a)) continue;
-    const hit=craftOutcomes(C,st,a).find(o=>o.added && !o.added.unknown); if(hit && hit.p>0) sure.push({p:hit.p,mod:hit.added}); } }
-  else for(const e of pool){ if(!isWanted(e.x)) continue; const t=wanted.find(t=>t.id===e.x.id), good=e.tiers.filter(({i})=>i<=simTier(t)); if(!good.length || t.type!==side || t.crafted || t.fractured || t.source || hidden.lord && e.lord!==hidden.lord) continue;      // (with a lich omen: one of its lord only, as the planner has it)
-    // (At the wanted tier or a better one, by the weights, as the yardstick counts it. The chance for one that only bones give: that of three draws by weight from the pool.)
-    const y=e.x.des?null:boneYardstick(C,t,least), p=y?y.chance:practiceAmong(pool.map(o=>o.w),pool.indexOf(e))*good.length/e.tiers.length, mod=as(e.x,practiceByWeight(good,g=>e.x.des?1:g.t.weight,R).i);
-    if(p>0 && fits(mod)) sure.push({p:Math.min(1,p),mod}); }
+  // 1. The wanted ones, each with its chance (hoped: with a typed chance the planner's own, {p, mod}; else {p, x, good: the tiers that are good enough}).
+  const hoped=()=>{ const out=[];
+    if(typed){ const cands=boneCandidates(C); for(const t of cands){ const a=Object.assign({kind:"reveal",echoes:false,ledger:{}},cands.length>1?{want:t.id}:{}); if(t.type!==side || craftRefusal(C,st,a)) continue;
+      const hit=craftOutcomes(C,st,a).find(o=>o.added && !o.added.unknown); if(hit && hit.p>0) out.push({p:hit.p,mod:hit.added}); } }
+    else for(const e of pool){ if(!isWanted(e.x)) continue; const t=wanted.find(t=>t.id===e.x.id), good=e.tiers.filter(({i})=>i<=simTier(t)); if(!good.length || t.type!==side || t.crafted || t.fractured || t.source || hidden.lord && e.lord!==hidden.lord || !fits(as(e.x,good[0].i))) continue;      // (with a lich omen: one of its lord only, as the planner has it)
+      // (At the wanted tier or a better one, by the weights, as the yardstick counts it. The chance for one that only bones give: that of three draws by weight from the pool.)
+      const y=e.x.des?null:boneYardstick(C,t,least), p=y?y.chance:practiceAmong(pool.map(o=>o.w),pool.indexOf(e))*good.length/e.tiers.length; if(p>0) out.push({p:Math.min(1,p),x:e.x,good}); }
+    return out; };
+  if(!R) return {hoped:hoped().map(h=>({p:h.p,mod:h.mod||as(h.x,h.good[h.good.length-1].i)})),basis:typed?"typed":"weights"};      // (only the chances are asked for)
+  const sure=hoped().map(h=>({p:h.p,mod:h.mod||as(h.x,practiceByWeight(h.good,g=>h.x.des?1:g.t.weight,R).i)}));
   const total=sure.reduce((n,s)=>n+s.p,0), scale=total>3?3/total:1, offers=[];
   if(sure.length){ for(let k=sure.length-1;k>0;k--){ const j=Math.floor(R()*(k+1)); [sure[k],sure[j]]=[sure[j],sure[k]]; } let from=0; const u=R(); for(const s of sure){ const to=from+s.p*scale; if(Math.floor(to-u)>Math.floor(from-u)) offers.push(s.mod); from=to; } }
   // 2. The other places.
@@ -449,6 +452,25 @@ function practicePick(C,P,ask,plan){
   return {P:practiceNext(P,now,{name:"Pick",omens:[],cost:0,text}),did:Object.assign({name:"Pick",omens:[],ledger:{},cost:0,unpriced:[],kind:"reveal",parts,unsure,assumed,text,weighed:practiceWeighed(plan,now.tally)},practiceChange(st,item,parts))};
 }
 
+// What a step can do to the item, with the chances of this very item (craftOutcomes): for those who want to see the odds before they click.
+// ask: as practiceDo takes it. {adds: [{name, chance}], removes: [{mod, chance}], locks: [{mod, chance}]} or {refused} or null.
+//   adds      for each mod the craft wants that the step can bring: the chance that it does, at the wanted tier or a better one
+//   removes   for each mod of the item (its place) that the step can take off: the chance that it is that one
+//   locks     the same for a Fracturing Orb
+// null for a step that adds several modifiers at once (an Orb of Alchemy, Omen of Greater Exaltation, a Reforge of several marks): its results are
+// too many to list. For a reveal: the chance that one look offers each wanted mod.
+function practiceOdds(C,P,ask){
+  const t=practiceTools(C).tools.get(ask.tool), st=P.item; if(!t || P.reveal) return practiceRefused(P,t?"reveal_open":"no_such_tool");
+  const a=practiceWay(C,st,t,ask.omens?ask.omens.map(o=>o.startsWith("omen:")?o:"omen:"+o):P.omens,ask.mod); if(!a) return practiceRefused(P,"omens_apart");
+  const code=a.kind==="mark"&&a.modId==null?"mark_needs_a_modifier":practiceRefusal(C,st,a); if(code) return practiceRefused(P,code,C,st,a);
+  if(a.kind==="reveal") return {adds:practiceOffers(C,st,null).hoped.map(h=>({name:h.mod.name,chance:a.echoes?1-(1-h.p)*(1-h.p):h.p})),removes:[],locks:[]};
+  if(a.kind==="alch" || a.kind==="exalt" && a.two || a.kind==="reforge" && st.mods.filter(m=>m.mark).length>1) return null;
+  const wanted=(C.targets||[]).concat(C.desTargets||[]), adds=wanted.map(()=>0), removes=st.mods.map(()=>0), locks=st.mods.map(()=>0);
+  for(const o of craftOutcomes(C,st,a)){ if(o.removed) removes[st.mods.indexOf(o.removed)]+=o.p; if(o.fractured) locks[st.mods.indexOf(o.fractured)]+=o.p; if(o.added) wanted.forEach((w,k)=>{ if(simSatisfies(o.added,w)) adds[k]+=o.p; }); }
+  const list=(chances,what)=>chances.map((chance,k)=>({[what]:k,chance})).filter(x=>x.chance>0);
+  return {adds:wanted.map((w,k)=>({name:w.name,chance:adds[k]})).filter(x=>x.chance>0),removes:list(removes,"mod"),locks:list(locks,"mod")};
+}
+
 // ---------- what the page shows ----------
 // One modifier: {side, text, tier ("T1", or "" where it has none), level, fractured, crafted, desecrated, mark, unrevealed, wanted}.
 function practiceLine(C,m,quality){
@@ -477,12 +499,12 @@ function practiceView(C,P,plan){
     spent:practiceSpent(C,P),steps:P.steps,undone:P.undone,canUndo:P.past.length>0,finished,seed:P.seed,log:P.log};
 }
 // Everything that can be done to the item now. omens: [{key, name, on, price, off: the omens that go off when this one comes on}].
-// tools: [{id, name, group, kind, omens: the names of the switched-on omens it would use up, price, unpriced, can, why (when it can't), unsure,
+// tools: [{id, name, group, kind, omens: the names of the switched-on omens it would use up, takes: the names of every omen that goes with it, price, unpriced, can, why (when it can't), unsure,
 // count (catalysts), mods (a mark: for each modifier of the item {mod, can, why})}]. While a reveal is open: its offers, and nothing else.
 function practiceActions(C,P){
   const {tools,omens,apart}=practiceTools(C), st=P.item, name=o=>keyName(o).name;
   const list=[]; for(const t of tools.values()){
-    const a=practiceWay(C,st,t,P.omens), row={id:t.id,name:practiceToolName(t),group:t.group,kind:t.kind,omens:a?practiceOmenKeys(a.ledger).map(name):[]};
+    const a=practiceWay(C,st,t,P.omens), row={id:t.id,name:practiceToolName(t),group:t.group,kind:t.kind,omens:a?practiceOmenKeys(a.ledger).map(name):[],takes:t.omens.map(name)};
     if(!a){ list.push(Object.assign(row,{price:null,unpriced:[],can:false,why:PRACTICE_WHY.omens_apart})); continue; }
     const {cost,unpriced}=practiceCost(C,a.ledger); Object.assign(row,{price:cost,unpriced});
     if(P.reveal){ list.push(Object.assign(row,{can:false,why:PRACTICE_WHY.reveal_open})); continue; }
@@ -925,6 +947,7 @@ const PRACTICE_CALLS={
   do:(C,plan,P,ask)=>practiceDo(C,P,ask,plan),
   guide:(C,plan,P)=>plan?practiceGuide(C,plan,P):null,
   compare:(C,plan,P,ask)=>plan?practiceCompare(C,plan,P,ask):null,
+  odds:(C,plan,P,ask)=>practiceOdds(C,P,ask),
   outline:(C,plan)=>plan?practiceOutline(plan):null,
   result:(C,plan,P,opts)=>plan?practiceResult(C,plan,P,opts):null,
   // All that a page shows after a step, in one go.
