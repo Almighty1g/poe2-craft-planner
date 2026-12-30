@@ -247,7 +247,8 @@ const WALKS = (() => {
   return {faults, kinds, sequences, steps, parts, bases: usedBases.size, compared, refusedBoth};
 })();
 
-test('2,500 random sequences of steps over every base: every item can exist, and the independent rules accept every step', () => {
+test('2,500 random sequences of steps over every base: every item can exist, and the independent rules accept every step', t => {
+  t.diagnostic(`${WALKS.sequences} sequences, ${WALKS.steps} steps, ${WALKS.parts} single results, ${WALKS.bases} bases, ${WALKS.kinds.size} kinds of step, ${WALKS.faults.count || WALKS.faults.length} faults`);
   assert.ok(WALKS.sequences > 2400 && WALKS.steps > 18000 && WALKS.parts > 20000, `${WALKS.sequences} sequences, ${WALKS.steps} steps, ${WALKS.parts} single results`);
   assert.ok(WALKS.bases >= 60, `${WALKS.bases} bases`);
   for (const kind of ['transmute', 'augment', 'regal', 'alch', 'exalt', 'annul', 'chaos', 'essence_upgrade', 'essence_replace', 'fracture', 'flux', 'desecrate', 'reveal', 'mark', 'reforge', 'socket', 'quality', 'restart', 'rebuy'])
@@ -255,8 +256,8 @@ test('2,500 random sequences of steps over every base: every item can exist, and
   assert.deepEqual(WALKS.faults, [], `${WALKS.faults.count || WALKS.faults.length} faults`);
 });
 
-test('for the tools of practice, the engine\'s rules and the independent ones agree on what can be used and on every chance', () => {
-  const n = Object.values(WALKS.compared).reduce((a, b) => a + b, 0); assert.ok(n > 4000 && WALKS.compared.agree > 0.97 * n && WALKS.refusedBoth > 1500, JSON.stringify(WALKS.compared));
+test('for the tools of practice, the engine\'s rules and the independent ones agree on what can be used and on every chance', t => {
+  const n = Object.values(WALKS.compared).reduce((a, b) => a + b, 0); t.diagnostic(`${JSON.stringify(WALKS.compared)}, both refuse: ${WALKS.refusedBoth}`); assert.ok(n > 4000 && WALKS.compared.agree > 0.97 * n && WALKS.refusedBoth > 1500, JSON.stringify(WALKS.compared));
   assert.deepEqual(Object.keys(WALKS.compared).filter(k => k !== 'agree' && !PLANNER_CHOICES.includes(k)), []);
 });
 
