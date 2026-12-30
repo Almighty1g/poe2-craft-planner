@@ -147,6 +147,14 @@ test('a crafted mod that has to be fractured: the Fracturing Orb\'s card says th
   const kept = ring(FOUR.concat([ess]), [], {'Fracturing Orb': 10}, {keep: [['p2', {crafted: true, ...LOCK}], 'p1', 's0', 's1'], startPrice: 20}), k = kept.E.solvePlan(kept.C); near(k.expected, 100); assert.ok(k.steps.filter(s => s.kind === 'fracture').every(s => (s.unconfirmed || []).includes('fracture_crafted')));
 });
 
+test('the sentence that says when to stop reads as one', () => {
+  const V = page().context.V, stop = goal => V.planStop({goal}), F = ['Life'];
+  assert.equal(stop({wanted: 2, atLeast: 2, must: [], leftovers: false, fractured: F}), 'Stop when every mod you want is on, Life is fractured, and nothing else is on it.');
+  assert.equal(stop({wanted: 2, atLeast: 2, must: [], leftovers: true, fractured: F}), 'Stop when every mod you want is on and Life is fractured. Extra mods can stay.');
+  assert.equal(stop({wanted: 3, atLeast: 2, must: ['Life'], leftovers: true, fractured: F}), 'Stop when at least 2 of your 3 mods are on, including Life, and Life is fractured. Extra mods can stay.');
+  assert.equal(stop({wanted: 3, atLeast: 2, must: ['Life', 'Mana'], leftovers: false, fractured: ['Life', 'Mana']}), 'Stop when at least 2 of your 3 mods are on, including Life and Mana, Life and Mana are fractured, and nothing else is on it.');
+});
+
 test('the checker finds an engine that calls an item finished too early', () => {
   const {E, C} = ring(FOUR, [['p0', LOCK], 'p1', 's0', 's1'], ALCH, {basePrice: 7}), S = E.solvePlan(C).solution, trial = E.simTrial(S.C, E.solverPolicy(S.C, S), E.mulberry(3), {trace: true}); assert.deepEqual(bridge.replayTrial(E, S.C, trial), []);
   const cut = {...trial, trace: trial.trace.slice(0, -1)}; assert.deepEqual(bridge.replayTrial(E, S.C, cut).map(f => f.rule).filter(r => !/^goal-/.test(r)), []); assert.ok(bridge.replayTrial(E, S.C, cut).some(f => f.rule === 'goal-not-fractured' || f.rule === 'goal-missing'));
@@ -155,7 +163,7 @@ test('the checker finds an engine that calls an item finished too early', () => 
 test('the cards, the goal line, the copied text and the pasted item say which mod is still to be fractured', async () => {
   const E = priced({'Orb of Alchemy': 1, 'Orb of Annulment': 5, 'Exalted Orb': 1, 'Chaos Orb': 3, 'Fracturing Orb': 10}), V = E.context.V, base = baseNamed(E, 'Ring'), life = modNamed(base, '+# to maximum Life'), mana = modNamed(base, '+# to maximum Mana'), fire = modNamed(base, '+#% to Fire Resistance'), cold = modNamed(base, '+#% to Cold Resistance');
   const C = Object.assign(E.planContext(base, [], [], [Object.assign(E.flatten(life, 7), LOCK), E.flatten(fire, 6)], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'}); C.recipe = {base: Object.keys(E.BASES).find(id => E.BASES[id] === base)};
-  const {plan} = V.planForPage(C, {trials: 5}), lifeName = E.flatten(life, 7).name; assert.equal(plan.ok, true, plan.detail); assert.match(V.planStop(plan), new RegExp(`^Stop when every mod you want is on, .*Life is fractured\\. Extra mods can stay\\.$`)); assert.deepEqual([...plan.goal.fractured], [lifeName]);
+  const {plan} = V.planForPage(C, {trials: 5}), lifeName = E.flatten(life, 7).name; assert.equal(plan.ok, true, plan.detail); assert.match(V.planStop(plan), new RegExp(`^Stop when every mod you want is on and .*Life is fractured\\. Extra mods can stay\\.$`)); assert.deepEqual([...plan.goal.fractured], [lifeName]);
   const html = text(V.planViewHTML({plan}, {})); assert.match(html, /to maximum Life \(still to be fractured\)/); assert.match(html, /You need it to lock .*Life\. If it locks another mod, this item can't be finished any more/); assert.match(html, /the wrong mod is fractured/); assert.match(V.planText(plan, 'x'), /still to be fractured/);
   const kept = V.planKeep(plan), about = V.askAbout(C, plan), at = (m, ti, more) => E.sMod(m, ti, more), told = async mods => { const read = V.askRead(itemText(base, {rarity: 'rare', mods}, 82), about); return text(V.askHTML(await V.askPlan(read, about, items => items.map(i => V.planStepFor(kept, i))), about, true)); };
   const four = [at(life, 2), at(fire, 2), at(mana, 5), at(cold, 5)];

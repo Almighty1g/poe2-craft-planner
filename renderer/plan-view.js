@@ -209,7 +209,7 @@ function planStop(plan){
   const g=plan.goal||{}, some=g.wanted>g.atLeast;
   const have=some?`at least ${g.atLeast} of your ${g.wanted} mods are on${g.must&&g.must.length?`, including ${pvJoin(g.must)}`:""}`:"every mod you want is on";
   // (The ones that have to be fractured: the player's own choice.)
-  if((g.fractured||[]).length) return `Stop when ${have}, ${pvJoin(g.fractured)} ${g.fractured.length>1?"are":"is"} fractured${g.leftovers?". Extra mods can stay.":", and nothing else is on it."}`;
+  if((g.fractured||[]).length) return `Stop when ${have}${g.leftovers?some&&g.must&&g.must.length?", and":" and":","} ${pvJoin(g.fractured)} ${g.fractured.length>1?"are":"is"} fractured${g.leftovers?". Extra mods can stay.":", and nothing else is on it."}`;
   return `Stop when ${have}${g.leftovers?". Extra mods can stay.":" and nothing else is."}`;
 }
 // What else is on the item, as a player would say it. named: which of your mods a mod is in the way of. short: those of
