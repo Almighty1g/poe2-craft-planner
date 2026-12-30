@@ -139,7 +139,13 @@ test('a plan that stops before the bone says so: when its part is finished, and 
   const boned = E.practiceDo(C, P, {tool: 'bone:Preserved Collarbone', omens: ['dex_necro']}, PL); assert.equal(boned.refused, undefined, boned.refused && boned.refused.why);
   const g = E.practiceGuide(C, PL, boned.P); assert.equal(g.outside, 'bone'); assert.match(g.text, /^This plan stops before the bone, because no reveal chance was typed\./);
   const open = E.practiceDo(C, boned.P, {tool: 'reveal'}, PL); assert.equal(open.did.assumed.typed, false); assert.equal(open.P.reveal.offers.length, 3);
-  const took = E.practiceDo(C, open.P, {pick: 0}, PL); assert.equal(E.practiceGuide(C, PL, took.P).outside, took.P.item.mods.some(m => m.id === des.id) ? undefined : 'bone');
+  assert.equal(E.practiceGuide(C, PL, open.P).outside, 'bone', 'at the open reveal as well');
+  // With a mod that was not asked for the plan still has no step. With the one that was, the item is finished: practice says so, though the plan stopped before it.
+  let miss = null, hit = null; for (let k = 0; k < 400 && !(miss && hit); k++) { const look = E.practiceDo(C, Object.assign({}, boned.P, {at: (k * 2654435761 + SHIFT) >>> 0}), {tool: 'reveal'}, PL), at = look.P.reveal.offers.findIndex(m => m.id === des.id);
+    if (at >= 0 && !hit) hit = E.practiceDo(C, look.P, {pick: at}, PL).P; if (at < 0 && !miss) miss = E.practiceDo(C, look.P, {pick: 0}, PL).P; }
+  assert.equal(E.practiceGuide(C, PL, miss).outside, 'bone'); assert.equal(E.practiceView(C, miss, PL).finished, false);
+  assert.equal(E.practiceView(C, hit, PL).finished, true); assert.match(E.practiceGuide(C, PL, hit).text, /^Finished\. Your item has everything you asked for\./);
+  const took = {P: miss};
   // A step that the plan can't weigh says so, and has no number.
   assert.deepEqual(plain(boned.did.weighed), {known: false, text: 'The plan can\'t weigh this step: the item is one it has no step for, or part of the step has no price.'});
   const r = E.practiceResult(C, PL, took.P, {place: false}); assert.equal(r.parts, null, 'steps that the plan could not weigh'); assert.match(r.text.join(' '), /luck and your own choices can't be told apart|Not finished yet/);

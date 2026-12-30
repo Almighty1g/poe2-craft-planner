@@ -493,9 +493,13 @@ function practiceSpent(C,P){
 const PRACTICE_GOALS=new WeakMap();
 function practiceModel(C,plan){ if(plan) return plan.M; let M=PRACTICE_GOALS.get(C); if(!M) PRACTICE_GOALS.set(C,M=solverModel(C)); return M; }
 // Is the item what the craft is after? null for a craft without a goal (practice on a bare base).
+// (A craft that wants a desecrated mod and has no chance for the reveal: its plan stops before the bone, on an item with a slot left for that mod. Practice
+// goes on where the player does: the item is finished as well once that mod is on it and everything else is as the plan leaves it.)
 function practiceFinished(C,st,plan){
   if(!(C.targets||[]).length && !(C.desTargets||[]).length && !(C.des||[]).length) return null;
-  const M=practiceModel(C,plan), s=solverPosition(M,st); return s!==SOLVER_DEAD && solverDone(M,s);
+  const M=practiceModel(C,plan), done=item=>{ const s=solverPosition(M,item); return s!==SOLVER_DEAD && solverDone(M,s); }; if(done(st)) return true;
+  const want=M.reserve?craftDesToAdd(C):null, on=want?st.mods.find(m=>simSatisfies(m,want)):null;
+  return !!on && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
 }
 // The session for the page: the item with its lines, what is switched on, what was spent, and whether the item is finished.
 function practiceView(C,P,plan){
@@ -663,9 +667,10 @@ const PRACTICE_OUTSIDE={
 //   at an open reveal: {pick: the place of the offer to take, or again: true, text, why, each: what is still to pay with each offer}
 function practiceGuide(C,plan,P){
   const st=P.item, named=k=>`“${practiceModText(st.mods[k])}”`; if(P.reveal) return practiceRevealGuide(C,plan,P);
+  const full="Finished. Your item has everything you asked for. Stop here."; if(plan.conditional && st.mods.some(m=>m.des && !m.unrevealed) && practiceFinished(C,st,plan)) return {done:true,toGo:0,text:full};
   const a=planStepFor(plan.kept,practiceAsked(st));
   if(a.done) return {done:true,toGo:0,text:plan.conditional && !st.mods.some(m=>m.des)?"The part this plan covers is finished: every ordinary mod you want is on. What is left is your desecrated mod. The plan stops before it, because no reveal chance was typed."
-    :"Finished. Your item has everything you asked for. Stop here."};
+    :full};
   if(a.outside && plan.conditional && st.mods.some(m=>m.des)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone};
   if(a.outside) return {outside:a.outside,text:a.outside==="blocks"?`${named(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`:PRACTICE_OUTSIDE[a.outside]||PRACTICE_OUTSIDE.unknown};
   const card=planCards({steps:[Object.assign({chance:1,results:[]},a)]})[0], keys=practiceToolKeys(a.ledger), p=a.position, lines=[];
@@ -685,7 +690,7 @@ function practiceGuide(C,plan,P){
 // At an open reveal: which offer to take, by what is still to pay with each, or to look again.
 function practiceRevealGuide(C,plan,P){
   const st=P.item, open=practiceOpenWorth(C,plan,st,P.reveal), {offers}=P.reveal, wanted=k=>plan.M.T.some(t=>simSatisfies(offers[k],t.flat)), said=k=>`“${practiceModText(offers[k])}”`;
-  if(open.best==null) return {outside:"unknown",each:open.each,text:"The plan has no step for an item with any of these mods, so it can't say which one to take."};
+  if(open.best==null) return plan.conditional?{outside:"bone",each:open.each,text:PRACTICE_OUTSIDE.bone}:{outside:"unknown",each:open.each,text:"The plan has no step for an item with any of these mods, so it can't say which one to take."};
   if(open.best==="again") return {again:true,step:{again:true},each:open.each,toGo:open.worth,text:"Look again",why:"None of these is the mod you want. Omen of Abyssal Echoes gives you one more look."};
   const k=open.best, none=!offers.some((m,j)=>wanted(j));
   return {pick:k,step:{pick:k},each:open.each,toGo:open.worth,text:`Take ${said(k)}`,why:wanted(k)?"It is a mod you want.":none?"None of these is a mod you want. This one costs the least to go on from.":"With this one the least is left to pay."};
