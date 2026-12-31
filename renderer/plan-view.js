@@ -14,7 +14,13 @@ const planAllNamed=plan=>{ if(plan.ok && plan.solution) for(const s of plan.step
 // (planForPageWork): it says how far it is (planWord), and whoever drives it can end it (planDrive). Then the best plan that it had in hand is the answer, and says so (plan.stopped).
 // The answer does not go by the time that anything took, so it is the same on every computer, and on one that is busy.
 function planForPage(C,options){ return solverRun(planForPageWork(C,options)); }
-function* planForPageWork(C,options){ const view=yield* solverForPageWork(C,Object.assign({proof:true},options)); planAllNamed(view.plan); if(view.plan.ok && grantsSkill(C.base)) view.plan.grantsSkill=true; return view; }
+function* planForPageWork(C,options){ const view=yield* solverForPageWork(C,Object.assign({proof:true,gamble:true},options)); planAllNamed(view.plan); if(view.plan.ok && grantsSkill(C.base)) view.plan.grantsSkill=true; return view; }
+// The riskier plan for the one item there is (craft-solver.js, solverRiskPlanWork), worked out when the sure one is there or when there is none: {plan, sim, check} like that one, {ask: true} where the player has to say first what the item is worth, or {none: why}.
+// What it is worked out from goes from the sure plan at once, so that nothing keeps it when this is done.
+function* planRiskWork(plan,options){
+  const {gamble}=plan, o=Object.assign({trials:300,steps:150000,seed:12345},options); delete plan.gamble; if(!gamble) return {none:"room"}; const got=yield* solverRiskPlanWork(gamble); if(!got.plan) return got;
+  planAllNamed(got.plan); if(grantsSkill(gamble.C.base)) got.plan.grantsSkill=true; const sim=o.trials>0?yield* solverSimulateWork(gamble.C,got.plan.solution,o.trials,o.seed,{most:o.steps}):null; return {plan:got.plan,sim,check:solverCheck(got.plan.expected,sim,()=>solverSpread(got.plan.solution))};
+}
 // Does every base of this kind grant a skill? (The client's table of them, CLIENT_FACTS.skillBases. Three amulets do as well: only the text of a pasted item tells.)
 const grantsSkill=base=>CLIENT_FACTS.skillBases[/\bWand$/.test(base.name)?"Wands":/\bStaff$/.test(base.name)?"Staves":base.name+"s"]==="all";
 // Perfect Flux: "Upgrades the Skills on an item to Level 20". It changes no modifier, so it is no part of the craft: a remark after the finished item. level: that of the pasted item's skill, where

@@ -173,7 +173,7 @@ function foreseen(assert, E, C, plan, {steps = 300, seed = 1, what = ''} = {}) {
   const S = plan.solution, policy = E.solverPolicy(C, S), rng = E.mulberry(seed), seen = new Set(), kinds = {}; let st = E.craftStart(S.C), results = 0;
   for (let walk = 0; walk < 40 * steps && seen.size < steps; walk++) {
     const key = E.solverKey(E.solverPosition(S.M, st)), a = E.solverNextAction(S.C, policy, st);
-    if (a.kind === 'terminal') { assert.equal(a.status, 'completed', `${what}: ${a.reason} on ${key}`); st = E.craftStart(S.C); continue; }
+    if (a.kind === 'terminal') { assert.ok(a.status === 'completed' || S.lost && a.status === 'ruined', `${what}: ${a.reason} on ${key}`); st = E.craftStart(S.C); continue; }      // (S.lost: a riskier plan for one item, which can end with the item ruined)
     const outs = E.craftOutcomes(S.C, st, a).filter(o => o.p > 0), full = key + '|' + st.mods.map(m => `${m.id}.${m.ti}${m.mark || ''}`).sort().join(' '), kind = a.kind === 'chaos' && a.removal === 'whittle' ? 'whittle' : a.kind;
     if (!seen.has(full) && (kinds[kind] || 0) < steps / 3) {
       seen.add(full); const i = S.index.get(key), to = new Set(S.choice[i].to); kinds[kind] = (kinds[kind] || 0) + 1;
