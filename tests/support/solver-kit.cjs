@@ -150,6 +150,12 @@ function stepAgainstRules(assert, P, C, G, st, a) {
   let real = a;
   if (a.kind === 'mark') { const m = P.context.solverMarkTarget(M, st, a.cls); if (!m) { assert.equal(mine, null, `no modifier of that class, so no step: ${why}`); return false; } real = Object.assign({}, a, {modId: m.id}); }
   if (P.craftRefusal(C, st, real)) { assert.equal(mine, null, `refused by the rules, so no step: ${why}`); return false; }
+  // One step the search can leave out: a lich omen with a bone on the Mark's place, on a side where no wanted modifier of that lord can come, and where every modifier of that lord is of a kind
+  // that an ordinary modifier can be of. The rules look at what is on the item; the search knows only how many others there are. It could bring nothing but a modifier nobody asked for.
+  if (!mine && a.kind === 'desecrate' && a.side === 'mark' && a.lord) {
+    const least = P.CLIENT_FACTS.bones[a.bone].minModLevel, mods = C.base.mods.filter(m => m.des && m.faction === a.lord && m.type === s.am && m.tiers.some(t => t.ilvl >= least && t.ilvl <= C.itemLvl)), kinds = new Set(C.base.mods.filter(m => !m.des).flatMap(m => m.groups));
+    assert.ok(mods.length && mods.every(m => m.groups.some(g => kinds.has(g))), `left out only where the search can't tell: ${why}`); assert.ok(P.craftOutcomes(C, st, a).every(o => !P.solverDone(M, P.solverPosition(M, P.craftResultState(st, o))))); return false;
+  }
   assert.ok(mine, `allowed by the rules: ${why}`);
   const want = new Map(), got = new Map();
   for (const o of P.craftOutcomes(C, st, real)) { const k = P.solverKey(P.solverPosition(M, P.craftResultState(st, o))); want.set(k, (want.get(k) || 0) + o.p); }

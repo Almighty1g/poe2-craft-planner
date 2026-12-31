@@ -945,6 +945,13 @@ function solverOutcomes(M,s,a){
   if(out && M.locks) for(const r of out){ const left=r[1]===SOLVER_DEAD?[]:solverLockedOut(M,r[1]); if(left.length){ r[1]=SOLVER_DEAD; r[2]=r[2].replace(/, which now stays for good$|: it stays for good$/,"")+", and "+left.map(t=>t.name).join(" and ")+SOLVER_WRONG_LOCK; } }
   return out;
 }
+// Can a modifier of the lord that a bone's lich omen names come on this side of the item whatever else is on it? True where the lord has one there, of a tier that the bone and the item's level
+// allow, of a kind that no ordinary modifier of this base is of. Where each of them is of a kind that something on the item can be, the search can't tell (it knows an unwanted modifier by its
+// side alone): then it does without that step, which only ever brings a modifier that nobody asked for.
+function solverLordSure(M,a,side){
+  const had=M.lordSure||(M.lordSure=new Map()), k=a.bone+"|"+a.lord+"|"+side; if(had.has(k)) return had.get(k); const {C}=M, least=(CLIENT_FACTS.bones[a.bone]||{}).minModLevel||0, plain=C.base.mods.filter(m=>!m.des);
+  const sure=C.base.mods.some(m=>m.des && m.faction===a.lord && m.type===side && m.tiers.some(t=>t.ilvl>=least && t.ilvl<=C.itemLvl) && !sharesGroup(plain,m)); had.set(k,sure); return sure;
+}
 function solverOutcomesOf(M,s,a){
   const C=M.C, both=M.sides, sidesOf=x=>x==="any"?both:[x];
   // Modifiers the last orb still owes come first: the next one is drawn on the side and from the level noted.
@@ -1079,10 +1086,9 @@ function solverOutcomesOf(M,s,a){
       // On an item with the Mark of the Abyssal Lord the bone takes the Mark's place, on the Mark's side: that is of use
       // where a wanted modifier that the bone may give is of that side; else the new modifier is one that was not asked for, whatever it is.
       if((a.side==="mark")!==!!s.am) return null;
-      // (With a lich omen only where the wanted modifier of that lord can come on the Mark's side. On the other side the bone alone does the same for less, and where none of that lord's
-      // modifiers can come there the rules refuse the omen: craft-engine.js, no_modifier_of_that_lord.)
+      // (With a lich omen the rules want a modifier of that lord that can come on that side: craft-engine.js, no_modifier_of_that_lord. solverLordSure: one always can, whatever is on the item.)
       if(s.am){ const u=solverClone(s), x=s.am, can=solverBoneCan(M,a,x); u.am=""; if(can){ u.u=can; return [[1,u,"an Unrevealed Desecrated modifier in place of the Mark"]]; }
-        if(a.lord) return null; u.jd[x]++; u.hd=1; return [[1,u,"an Unrevealed Desecrated "+x+" that was not asked for in place of the Mark"]]; }
+        if(a.lord && !solverLordSure(M,a,x)) return null; u.jd[x]++; u.hd=1; return [[1,u,"an Unrevealed Desecrated "+x+" that was not asked for in place of the Mark"]]; }
       // Without the Mark: a slot open on that side.
       if(solverCount(M,s,a.side)>=craftLimits(solverCap(M,s),"rare")[a.side]) return null;
       const u=solverClone(s); u.u=solverBoneCan(M,a,a.side); return [[1,u,"an Unrevealed Desecrated modifier"]];
