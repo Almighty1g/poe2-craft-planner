@@ -592,6 +592,9 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // its price in Exalted Orbs: opts.startPrice, or the one in PRICES. Without a price the planner never does it.
   const typedStart=opts&&opts.startPrice!=null?opts.startPrice:(typeof PRICES!=="undefined"?PRICES.startPrice:null);
   const startPrice=typeof typedStart==="number"&&Number.isFinite(typedStart)&&typedStart>=0?typedStart:null;
+  // opts.oneBase: the player has this one item and no other (an exceptional base, say), so neither of the two is a step, whatever is typed. The plan then has to be sure to finish on it:
+  // it has no step that can leave the item without a way on.
+  const oneBase=!!(opts&&opts.oneBase===true);
   // (The two typed prices are read from the context when they are asked for, so a caller that sets C.basePrice or
   // C.startPrice afterwards pays what it set.)
   const typedPrice=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:0;
@@ -621,7 +624,7 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // starting item is fractured already, and has to stay. Where a caller says both, the choice counts: the item itself says what is fractured on it, start.mods.)
   if(targets.some(t=>t.mustFracture)) targets=targets.map(t=>!t.mustFracture?t:Object.assign({},t,{must:true},t.fractured?{fractured:false}:{}));
   const typedBlood=opts&&opts.bloodChance, bloodChance=typeof typedBlood==="number"&&typedBlood>0&&typedBlood<=1?typedBlood:null;
-  const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,desFor:desChance!=null && opts && opts.desFor==="ancient"?"ancient":null,bloodChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
+  const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice:oneBase?null:basePrice,startPrice:oneBase?null:startPrice,...(oneBase?{oneBase}:{}),leftovers,atLeast,desChance,desFor:desChance!=null && opts && opts.desFor==="ancient"?"ancient":null,bloodChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
   return C;
 }
 // ---------- the runes as steps ----------

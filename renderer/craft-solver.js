@@ -3774,7 +3774,7 @@ function* solverPlanWork(asked,opts){
   // The cheapest plan of them all, and the largest search that was made: that one says what was left out.
   let best=searched.reduce((a,b)=>b.R.certain && (!a.R.certain || b.R.expected<=a.R.expected*(1+1e-9))?b:a), {R}=best; const largest=searched.reduce((a,b)=>b.way.lost<a.way.lost?b:a), {G}=largest, every=searched.find(whole)||null;
   // (detail: the price that would make a plan certain, where none was given: with it a craft that has gone wrong starts again.)
-  const again=C.start.rarity==="normal" && !C.start.mods.length?(C.basePrice==null?"needs_a_base_price":null):C.startPrice==null?"needs_a_start_price":null;
+  const again=asked.oneBase?"one_base":C.start.rarity==="normal" && !C.start.mods.length?(C.basePrice==null?"needs_a_base_price":null):C.startPrice==null?"needs_a_start_price":null;
   // (A starting item with a fractured modifier takes no Bloodmark, and buying another one like it changes nothing: where the craft cannot
   // do without its Bloodforged modifier, that is why there is no plan.)
   const stuck=!!G.M.blood && G.M.blood.needed && C.start.mods.some(m=>m.fractured)?"bloodvial_not_on_a_fractured_item":again;

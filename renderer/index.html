@@ -41,6 +41,7 @@
     <div class="goalrow notref">
       <label id="atleastrow" class="ilvlrow" title="Pick every mod you'd be happy with, then say how many you really need.">I need <select id="atleast"><option value="">all of my picks</option><option value="1">at least 1 of my picks</option><option value="2">at least 2 of my picks</option><option value="3">at least 3 of my picks</option><option value="4">at least 4 of my picks</option><option value="5">at least 5 of my picks</option></select> <span id="musthint" class="legend" style="display:none">Tick “must have” on any you can't do without.</span></label>
       <label id="leftrow" class="ilvlrow" title="Off: the finished item has only the mods you pick. On: random extra mods may stay, which is usually much cheaper. A mod you marked 'remove' always goes."><input id="leftovers" type="checkbox"> Extra mods may stay on the item (usually much cheaper)</label>
+      <label id="onerow" class="ilvlrow" title="For a base you can't replace, like an exceptional one. The plan never starts over or buys another, and leaves out every step that can ruin the item for good. It usually costs more."><input id="onebase" type="checkbox"> I only have this one base: never start over</label>
       <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
       <span id="hasrunerow" class="ilvlrow" style="display:none" title="Tick a rune that is in your item now, so the plan doesn't pay for it again.">Already socketed in my item: <label><input id="hasserles" type="checkbox">Serle's Triumph</label> <label><input id="hasastrids" type="checkbox">Astrid's Creativity</label></span>
     </div>
@@ -547,7 +548,7 @@ function wantsDesecrated(list){ return list.some(m=>m.des); }      // (a mod tha
 function goalOptions(count,desToAdd){
   const n=$("#atleast").value===""?null:+$("#atleast").value, desChance=takesBones()?readDesChance().chance:null, all=count+(desToAdd&&desChance!=null?1:0);
   // (desFor: the typed chance is for an Ancient bone, the choice beside the field. Only with a chance.)
-  return {leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance,...(desChance!=null&&$("#desfor").value==="ancient"?{desFor:"ancient"}:{}),essencesBelowLevel:$("#esslevel").checked,bloodChance:readBloodChance().chance};
+  return {...($("#onebase").checked?{oneBase:true}:{}),leftovers:$("#leftovers").checked,atLeast:n!=null&&n<all?n:null,desChance,...(desChance!=null&&$("#desfor").value==="ancient"?{desFor:"ancient"}:{}),essencesBelowLevel:$("#esslevel").checked,bloodChance:readBloodChance().chance};
 }
 // Bloodforged mods (craft-engine.js, Bloodvials). The row for the player's own chance shows on a base that has some.
 function showBloodRow(){ $("#bloodrow").style.display=(BASES[baseSel.value]||{mods:[]}).mods.some(m=>m.blood)?"":"none"; }
@@ -1028,7 +1029,7 @@ function captureCraft(){
   // Without the marker "desecrated" on a pick to add, or on a pick for a new item, was the choice "through a bone": applyCraft.)
   return {version:2,bones:"any",base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
-    leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value), ...($("#deschance").value.trim()!==""&&$("#desfor").value==="ancient"?{desFor:"ancient"}:{}), ...($("#bloodchance").value.trim()===""?{}:{bloodChance:Number($("#bloodchance").value)}),
+    ...($("#onebase").checked?{oneBase:true}:{}), leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value), ...($("#deschance").value.trim()!==""&&$("#desfor").value==="ancient"?{desFor:"ancient"}:{}), ...($("#bloodchance").value.trim()===""?{}:{bloodChance:Number($("#bloodchance").value)}),
     importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))}};
 }
 
@@ -1056,7 +1057,7 @@ function applyCraft(c){
   // that is cheaper is as it was saved; a craft that says nothing of it gets the default.
   const boxes=["serles","astrids"].filter(r=>c[r]===true), runes=Array.isArray(c.runes)?c.runes:nextMode==="finish"?boxes:[];
   $("#anyrune").checked=c.anyRune!==false;
-  $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
+  $("#onebase").checked=c.oneBase===true; $("#leftovers").checked=c.leftovers===true; $("#atleast").value=Number.isInteger(c.atLeast)&&c.atLeast>=1&&c.atLeast<=5?String(c.atLeast):"";
   $("#deschance").value=typeof c.desChance==="number"&&c.desChance>0&&c.desChance<=100?String(c.desChance):"";
   // (A craft from before the choice of the bone says nothing of it: the default, a Gnawed or Preserved bone.)
   $("#desfor").value=$("#deschance").value!==""&&c.desFor==="ancient"?"ancient":"";
@@ -1315,7 +1316,7 @@ function planAnswerHTML(recipe,desecration,shopping,preview=""){
   // (A recipe that stops before the bone says so next to its cost, as the plan does: pvPlus.)
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)}${AUTOSIM.best?"":escapeHTML(pvPlus(SOLVED.plan)||" + the bone")})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,boneWas:SOLVED.boneWas,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
+  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{oneBase:!!(lastPlanned&&lastPlanned.ctx.oneBase),basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,boneWas:SOLVED.boneWas,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`)+
     `</div><aside class="planside" aria-label="The finished item and what to buy">${preview}${planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)}</aside></div>`;
 }
@@ -1443,12 +1444,12 @@ async function showProved(solved){
     if(wide){ const again=line.querySelector("details"); if(again) again.open=true; } },renamed||!!cost);
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
-  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #atleast, #startprice, #startunit, #deschance, #desfor, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;
+  if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #onebase, #atleast, #startprice, #startunit, #deschance, #desfor, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;
   cancelPendingSimulation();
 }));
 
 // A plan that is on the page after its picks were changed is said to be for the old ones.
-const planAsked=c=>JSON.stringify([c.base,ownKind(BASES[c.base],baseType(BASES[c.base],c.kind))?c.kind:"",c.mode,c.ilvl,c.rarity,c.leftovers,c.atLeast,c.essencesBelowLevel,c.anyRune,c.runes,c.desChance,c.bloodChance||null,c.picks]);
+const planAsked=c=>JSON.stringify([c.base,ownKind(BASES[c.base],baseType(BASES[c.base],c.kind))?c.kind:"",c.mode,c.ilvl,c.rarity,!!c.oneBase,c.leftovers,c.atLeast,c.essencesBelowLevel,c.anyRune,c.runes,c.desChance,c.bloodChance||null,c.picks]);
 function showStale(){ const line=$("#stale"); if(!line) return; const shown=out.style.display!=="none"&&!activeSimulation&&lastPlanned&&SOLVED&&out.querySelector(".planview"); line.hidden=!(shown&&mode!=="ref"&&planAsked(captureCraft())!==planAsked(lastPlanned.ctx.craft)); }
 if(typeof document!=="undefined"){ for(const event of ["input","change","click"]) document.addEventListener(event,()=>setTimeout(showStale,0)); if(typeof MutationObserver==="function") new MutationObserver(showStale).observe(out,{attributes:true,attributeFilter:["style"],childList:true}); }
 
