@@ -2804,8 +2804,10 @@ function* solverMixWork(R,from,high,limit,solve){
 // starting over is no step, and an item that the plan goes on with is an end that costs what the plan says. Infinity: nothing is sure to get the item there. NaN: the plan does not start over on it.
 // For the cheapest plan it is never below 0 (what comes out below is rounding). A simple one (solverSimpleWork, R.simple) can give an item up although fixing it would cost less: where that is more trouble. null: not known (the plan has only its own
 // steps, solverSlim; no room, no time).
+// SOLVER_FIX: how much work that may take: this part of what the search took, and least in any case (two seconds or so in the core). On a craft on which junk leads to junk in large circles it can take as long as the search itself.
 // (One more step on the item and then the same choice again would not do: an orb for 1 ex that changes nothing for the better fixes nothing. And a place in between, G.through, is worth what it leads to: what the plan says of it counts on starting over
 // where a bad item comes of it. So the ones that can come up are places here too.)
+const SOLVER_FIX={part:0.25,least:1e9};
 function* solverGoOnWork(R,opts){
   const {flat,taken,menu,room,through}=R, N=flat.places, over=menu.map(solverGivesUp); if(R.slim || !over.includes(true)) return null; const mark=room.used, up=new Uint8Array(N); let any=false; for(let i=0;i<N;i++) if(taken[i]!==SOLVER_NONE && over[flat.entry(taken[i])]){ up[i]=1; any=true; } if(!any) return null;
   try{
@@ -3947,8 +3949,9 @@ function* solverPlanWork(asked,opts){
   // number goes by the planner's averages alone, so a better limit that comes later can still prove it (it has no mark in it, and no levels).
   const gaveUp=!simple?null:{expected:more*R.expected,more:costsMore,bases:more*simple.bases,steps:more*simple.steps,cheapest:{expected:cheapest.more*cheapest.R.expected,bases:cheapest.more*cheapest.bases,steps:cheapest.more*cheapest.steps,provenCheapest:proven,
     ...(marksLimited?{cheapestWithinMarks:within && !untried.length}:{}),...(untried.length?{cheapestButForMarks:within}:{}),...(fluxOpen.length?{otherwiseCheapest:other && !marksLimited && !untried.length}:{}),plain:cheapest.more===1 && !cheapest.R.base && !solverEntries(cheapest.R).some(a=>a.kind==="mark")}};
-  // (What fixing an item would cost where the plan starts over: for the steps, and for any item that somebody asks about. It is no part of the search, and has what is left of the work and the time. Ended here, the plan is the finished one, and this is not known.)
-  if(!stopped && work.done<work.most){ const {short}=room; try{ R.goOn=yield* solverTold(solverGoOnWork(R,{work:{done:0,most:work.most-work.done},now:clock,...left()}),{what:"over"}); }catch(e){ if(e!==SOLVER_STOP) throw e; } room.short=short; }
+  // (What fixing an item would cost where the plan starts over: for the steps, and for any item that somebody asks about. It is no part of the search, and has a share of
+  // work of its own, SOLVER_FIX. Where that is not enough it is not known, and neither is it where somebody ends it here. The plan is the finished one either way.)
+  if(!stopped && work.done<work.most){ const {short}=room; try{ R.goOn=yield* solverTold(solverGoOnWork(R,{work:{done:0,most:Math.min(work.most-work.done,Math.max(SOLVER_FIX.least,SOLVER_FIX.part*work.done))},now:clock,...left()}),{what:"over"}); }catch(e){ if(e!==SOLVER_STOP) throw e; } room.short=short; }
   const steps=solverBranches(R,opts,passing), counts=passing.counts; solverUnlike(R,steps); if(more>1){ for(const x of steps){ x.toGo*=more; if(x.over && x.over.more) x.over.more*=more; } for(const n in counts) counts[n]*=more; }
   // What a better limit is worked out from when the plan is there (solverProveWork). It is no part of the plan's data.
   const keep=plan=>{ if(opts.proof && !opts.boneDropped && every && !every.G.slim && !stopped && !proven && !marksLimited && (!untried.length || solverMarksBounded(C,opts)) && !openFlux.includes("level") && (!openFlux.length || every.G.M.flux)) Object.defineProperty(plan,"proof",{value:{G:every.G,R:every.plain,own:every.own,marks:untried.length>0,flux:openFlux.length>0},configurable:true}); return plan; };

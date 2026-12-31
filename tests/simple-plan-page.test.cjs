@@ -138,6 +138,14 @@ test('the sentence for items made up by hand: no mods, all of yours, extras, a w
   const junk = inside(E, 'pvJunk')(pos([], W, 1, 0, {others: {prefix: side(1, {crafted: 1, fractured: 1}), suffix: side(0, {desecrated: 1, unknown: 2})}, blockers: [{count: 2, blocks: ['a']}, {count: 1, blocks: ['b'], named: 'x'}], toRemove: ['x', 'y'], resistances: ['r'], unrevealed: true, abyssalMark: 'prefix'})); assert.equal(junk, 3 + 3 + 2 + 2 + 1 + 1 + 1);
 });
 
+test('no work left for what fixing would cost: the cards say what is wrong all the same, and only what is sure of the plan', () => {
+  for (const [simple, sure] of [[false, 'cost more, on average'], [true, 'cost more or be more work, on average']]) {
+    const {E, C} = bench('general-1042'), V = E.context.V; Object.assign(inside(E, 'SOLVER_FIX'), {part: 0, least: 10}); const plan = E.solvePlan(C, {simple}), full = (() => { const {E, C} = bench('general-1042'); return E.solvePlan(C, {simple}); })(); assert.equal(!!plan.simple, simple); assert.equal(plan.expected, full.expected); assert.deepEqual([plan.stopped, plan.spent, plan.converged], [undefined, undefined, true]);
+    const cards = V.planCards(plan).filter(c => ['restart', 'rebuy'].includes(c.kind) && !c.position.dead); assert.ok(cards.length >= 2); for (const c of cards) { const why = V.pvWhy(c); assert.match(why, STARTS); assert.ok(why.endsWith(`Going on with it would ${sure}, than starting over.`), why); }
+    assert.ok(full.steps.some(s => s.over && s.over.more > 0)); assert.ok(plan.steps.every(s => !s.over || !('more' in s.over)));
+  }
+});
+
 test('a pasted item and practice say the same of it: what is wrong with this very item', async () => {
   const {E, C, V, plan} = solved('general-1012'), X = E.context, PL = E.practicePlan(plan), kept = PL.kept, ring = PL.C; let looked = 0, P = E.practiceStart(ring, {seed: 11 + SHIFT});
   for (let n = 0; n < 4000 && looked < 12; n++) {
