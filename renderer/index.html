@@ -1437,7 +1437,7 @@ if(typeof document!=="undefined") ["input","change"].forEach(event=>document.add
 
 // A plan that is on the page after its picks were changed is said to be for the old ones.
 const planAsked=c=>JSON.stringify([c.base,c.kind||"",c.mode,c.ilvl,c.rarity,c.leftovers,c.atLeast,c.essencesBelowLevel,c.anyRune,c.runes,c.desChance,c.bloodChance||null,c.picks]);
-function showStale(){ const shown=out.style.display!=="none"&&!activeSimulation&&lastPlanned&&SOLVED&&out.querySelector(".planview"); $("#stale").hidden=!(shown&&mode!=="ref"&&planAsked(captureCraft())!==planAsked(lastPlanned.ctx.craft)); }
+function showStale(){ const line=$("#stale"); if(!line) return; const shown=out.style.display!=="none"&&!activeSimulation&&lastPlanned&&SOLVED&&out.querySelector(".planview"); line.hidden=!(shown&&mode!=="ref"&&planAsked(captureCraft())!==planAsked(lastPlanned.ctx.craft)); }
 if(typeof document!=="undefined"){ for(const event of ["input","change","click"]) document.addEventListener(event,()=>setTimeout(showStale,0)); if(typeof MutationObserver==="function") new MutationObserver(showStale).observe(out,{attributes:true,attributeFilter:["style"],childList:true}); }
 
 /* ===================== LIVE PRICES (poe.ninja via main process) + the user's own ===================== */
