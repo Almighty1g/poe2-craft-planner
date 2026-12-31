@@ -20,7 +20,7 @@ for _, file in ipairs({"amulet","axe","belt","body","boots","bow","buckler","cla
 	local bases = {} dofile(root .. "/src/Data/Bases/" .. file .. ".lua")(bases)
 	local ids = {} for id in pairs(bases) do ids[#ids + 1] = id end table.sort(ids)
 	for _, id in ipairs(ids) do local x = bases[id]
-		local kind = not x.hidden and not x.tags.runeforged and not x.tags.not_for_sale and not x.tags.demigods and kindOf(x)
+		local kind = not x.hidden and not x.tags.runeforged and not x.name:find("^Rune%a+ed ") and not x.tags.not_for_sale and not x.tags.demigods and kindOf(x)
 		if kind and not seen[kind .. x.name] then seen[kind .. x.name] = true
 			if not kinds[kind] then kinds[kind] = {} names[#names + 1] = kind end
 			table.insert(kinds[kind], {x.name, x.req and x.req.level or 1, x.implicit})
