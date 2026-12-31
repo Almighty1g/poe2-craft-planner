@@ -124,7 +124,7 @@ test('conditional ordinary preparation is visibly distinguished from unknown ful
 // The page with a search in a worker that the test answers for: searches holds each one, with what the page told it.
 function searching(more = {}, ctx = {}) {
   const h = fixture(), searches = [], solved = (plan = {}) => ({plan: {ok: true, expected: 100, calculated: 100, ...plan}, open: true, checked: new Promise(() => {}), close() { this.open = false; }});
-  Object.assign(h.context, {Worker: class {}, planForPageWork: () => {}, planWord: w => `${w.what} ${w.done}`, askAbout: () => null, ...more});
+  Object.assign(h.context, {Worker: class {}, planForPageWork: () => {}, planWord: w => `${w.what} ${w.done}`, planCheckedWord: () => 'Cost checked.', askAbout: () => null, ...more});
   h.context.solveCraft = (c, signal, told) => { const s = {signal, told, stops: 0}; searches.push(s); return {answer: new Promise((resolve, reject) => Object.assign(s, {resolve, reject})), stop: () => { s.stops++; }}; };
   return {h, searches, solved, pending: h.UI.planWithSim({name: 'craft', runes: null, recipe: {}, ...ctx}), later: () => new Promise(done => setTimeout(done, 5))};
 }

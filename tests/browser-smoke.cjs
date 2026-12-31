@@ -282,7 +282,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.waitForFunction(() => activeSimulation === null, null, {timeout: 15000}); assert.match(await said(), /Best plan found for this craft .*You stopped the search before it was done\.|Stopped before there was a plan/); await screenshot('stopped.png', '#out');
       // Left alone it comes to its end. Until then there is no plan on the page.
       await expensiveCraft(); await working(); await page.waitForFunction(() => /^\d+:0[1-9]$/.test(document.querySelector('#simtime')?.textContent || ''), null, {timeout: 5000}); assert.equal(await page.locator('.planview').count(), 0, 'no plan is shown before the search is done'); await screenshot('searching.png', '#out');
-      await page.waitForFunction(() => activeSimulation === null, null, {timeout: 120000}); assert.match(await said(), /(Cheapest plan|Best plan found) .* average cost/); assert.doesNotMatch(await said(), /You stopped the search/); await screenshot('finished.png', '#out');
+      await page.waitForFunction(() => activeSimulation === null, null, {timeout: 120000}); assert.match(await said(), /(Cheapest plan|Best plan found|Simplest good plan) .* average cost/); assert.doesNotMatch(await said(), /You stopped the search/); await screenshot('finished.png', '#out');
     });
 
     await check('editing an input cancels stale work without blocking the page', async () => {

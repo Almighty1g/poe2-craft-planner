@@ -164,7 +164,7 @@ function askWhy(read,about,card){
     lines.push(`The omen makes the orb take the mod with the lowest level. On your item that is ${a.goes.map(named).join(" or ")} (${n>2?"all ":n>1?"both ":""}level ${a.levels[a.goes[0]]}).${risk.length?` You want ${pvJoin(risk.map(named))}, so this can go wrong.`:own.length?` Your own mods that could go are all level ${Math.min(...own)} or higher.`:""} With the omen on, hold the orb over the item and the game marks the mod that will go. If it marks one of yours, stop.`);
   } else {
     if(a.on!=null) lines.push(`Put it on ${named(a.on)}.`);
-    lines.push(PV_AGAIN[card.kind]?"Going on with this item would cost more, on average, than starting over.":pvWhy(card));
+    lines.push(pvWhy(card));
   }
   const get=p.missing.concat(p.blocked), go=p.toRemove, lock=p.toFracture||[]; if(!PV_AGAIN[card.kind]) lines.push(get.length?`Still to get: ${pvJoin(get)}.`:"",lock.length?`Still to be fractured: ${pvJoin(lock)}.`:"",go.length?`Still to go: ${pvJoin(go)}.`:"");
   return lines.filter(Boolean).join(" ");

@@ -249,7 +249,7 @@ test('a plan from an item with a mod that can go, pasted along with a player who
     const {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason);
     const cards = V.planViewHTML({plan, sim: null, check: null}, {startPrice: 30, finish: true}).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
     assert.match(cards, /1 suffix that the planner doesn't know/); assert.match(cards, /Unknown mod: your item has a mod that the planner does not know: “a line of 5 things”/); assert.doesNotMatch(cards, /undefined|NaN|\[object/);
-    const seen = await pasteAlong(E, C, plan, {seed: SHIFT + 7, moves: 300, wrong: 0.15, what: `extras ${leftovers ? 'may' : 'may not'} stay`}); assert.ok(seen.items > 30 && seen.completed > 0, JSON.stringify(seen));
+    const seen = await pasteAlong(E, C, plan, {seed: SHIFT + 7, moves: 900, wrong: 0.15, what: `extras ${leftovers ? 'may' : 'may not'} stay`}); assert.ok(seen.items > 30 && seen.completed > 0, JSON.stringify(seen));
     const p = asker(E, C, plan), first = await p.paste(itemText(ring, E.craftStart(C), 80, prng(4))); assert.equal(first.answer.id, plan.steps[0].id); assert.doesNotMatch(first.answer.step, /Whittling/);
     assert.match(words(V, first, p.about), /Also on it: .*a line of 5 things \(suffix, not known to the planner\)/);
   }

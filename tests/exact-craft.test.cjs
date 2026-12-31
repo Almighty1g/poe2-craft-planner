@@ -26,7 +26,7 @@ function notProven(E, plan) {
 
 test('a Forgemark can also go on a wanted modifier, which the search does not try: such a plan is not the cheapest, and no lower limit is stated', () => {
   const mods = [...few('prefix', [[14, 100]]), ...few('suffix', [[24, 250]]), ['W0', 'suffix', [[33, 100], [23, 40], [16, 40]]]], opts = {leftovers: false, basePrice: 3}, marks = {'Vermilion Gold': 3, 'Auric Gold': 1};
-  const {E, C} = ring(mods, [['W0', 0]], 60, marks, opts), plan = E.solvePlan(C), all = least(E, C, true); near(plan.expected, 6.526884529362268); near(all, 4.682258568548478); near(least(E, C, false), plan.expected);
+  const {E, C} = ring(mods, [['W0', 0]], 60, marks, opts), plan = E.solvePlan(C, {simple: false}), all = least(E, C, true); near(plan.expected, 6.526884529362268); near(all, 4.682258568548478); near(least(E, C, false), plan.expected);
   notProven(E, plan); assert.equal(plan.cheapestButForMarks, true);
   // With the omen priced as well, on request with fewer marks, and stopped halfway.
   const omen = ring(mods, [['W0', 0]], 60, {...marks, 'Omen of Whittling': 1}, opts), wide = omen.E.solvePlan(omen.C); notProven(omen.E, wide); assert.ok(least(omen.E, omen.C, true) < wide.expected);

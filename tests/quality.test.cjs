@@ -290,7 +290,7 @@ test('random rings and amulets with a value asked for: the plan played out agree
       const value = E.withQuality(E.tierFloor(m, ti), 20), others = base.mods.filter(x => !x.des && !x.essOnly && !x.blood && !x.tree && x.type !== m.type && !x.groups.some(g => m.groups.includes(g))), second = pick(R2, others);
       return {E, C: craft(E, base, {want: [E.wantValue(m, value), E.flatten(second, second.tiers.length - 1 - Math.floor(R2() * 2))], leftovers: R2() < 0.7, basePrice: pick(R2, [1, 5])}), m, value, ti}; };
     const a = make(true), b = make(false), q = a.E.craftQuality(a.C); if (!q.tag) continue;                   // (rounding: the worse tier does not reach the value)
-    const plan = a.E.solvePlan(a.C, {maxMs: 0}), bare = b.E.solvePlan(b.C, {maxMs: 0}); if (!plan.ok || !bare.ok || plan.expected > 4000) continue; plans++;
+    const plan = a.E.solvePlan(a.C, {maxMs: 0, simple: false}), bare = b.E.solvePlan(b.C, {maxMs: 0, simple: false}); if (!plan.ok || !bare.ok || plan.expected > 4000) continue; plans++;
     const what = `${name}: ${a.m.name} ${a.value} or more`;
     assert.ok(plan.expected <= bare.expected * (1 + 1e-9), `${what}: ${plan.expected} with the catalysts, ${bare.expected} without`); if (plan.expected < bare.expected * (1 - 1e-9)) cheaper++;
     if (plan.quality.used) used++; assert.equal(plan.quality.used, plan.tools.includes(q.tool), what);

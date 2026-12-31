@@ -359,10 +359,10 @@ test('no limit of marks per item: the rules take any number and so does the sear
   const P = createEngine(); setPrices(P, {'Orb of Transmutation': 0.3, 'Orb of Augmentation': 0.3, 'Regal Orb': 1, 'Exalted Orb': 1, 'Chaos Orb': 5, 'Orb of Annulment': 100, 'Orb of Alchemy': 1, 'Greater Exalted Orb': 5, 'Auric Gold': 3, 'Eternal Gold': 4}, {});
   const band = Object.values(P.BASES).find(b => b.name === 'Ring'), at = name => P.flatten(band.mods.find(m => m.name === name && !m.des), 2);
   const K = Object.assign(P.planContext(band, [], [], [at(LIFE), at(FIRE), at(COLD)], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'});
-  const two = P.solvePlan(K, {maxMarks: 2}), all = P.solvePlan(K);
+  const two = P.solvePlan(K, {maxMarks: 2, simple: false}), all = P.solvePlan(K, {simple: false});
   assert.equal(two.ok && all.ok, true); assert.deepEqual([all.marksPerItem, two.marksPerItem], [6, 2]); assert.ok(all.expected < 0.8 * two.expected, `${all.expected} ex with every mark allowed, ${two.expected} ex with two`);
   // (Measured: 364 ex, and 512 ex with two. Asking for more marks than the item holds modifiers changes nothing.)
-  assert.ok(Math.abs(all.expected - 364) < 1 && Math.abs(two.expected - 512) < 1, `${all.expected}, ${two.expected}`); assert.ok(Math.abs(P.solvePlan(K, {maxMarks: 9}).expected - all.expected) < 1e-9);
+  assert.ok(Math.abs(all.expected - 364) < 1 && Math.abs(two.expected - 512) < 1, `${all.expected}, ${two.expected}`); assert.ok(Math.abs(P.solvePlan(K, {maxMarks: 9, simple: false}).expected - all.expected) < 1e-9);
   // The plan under a limit says how many marks it allowed, and is not called the cheapest: not even among such plans, which nobody worked out.
   assert.deepEqual([two.converged, two.provenCheapest, two.marksLimited, two.cheapestWithinMarks, two.marksAsked, two.least], [true, false, 2, false, true, null]);
   assert.ok(two.caveats.some(c => /The game sets no limit on Forgemarks\. This search placed two Forgemarks per item at most\. A plan with more of them on one item can be cheaper, so this one is not called the cheapest\./.test(c)));

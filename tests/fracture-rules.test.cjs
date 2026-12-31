@@ -50,7 +50,7 @@ function drawn(seed) {
 test('small rings and jewels drawn at random: the plan is the cheapest way by the rules alone, costs what it says, and no item is read otherwise', t => {
   const tally = {plans: 0, marks: 0, orb: 0, essence: 0, items: 0, kept: 0, two: 0, proven: 0, limits: 0, refused: 0, unsure: 0}; let far = 0, most = 0;
   for (let n = 1; n <= 150 && tally.plans < 100; n++) {
-    const spec = drawn(n); if (!spec) continue; const E = priced(spec.prices), r = bothAnswers(E, spec), what = `craft ${n}: ${JSON.stringify(spec)}`; if (r.tooLarge) continue; const p = r.plan;
+    const spec = drawn(n); if (!spec) continue; const E = priced(spec.prices), r = bothAnswers(E, spec, {solver: {simple: false}}), what = `craft ${n}: ${JSON.stringify(spec)}`; if (r.tooLarge) continue; const p = r.plan;
     assert.deepEqual(r.unlike, [], what);
     if (!p.ok) {
       // No plan: then no way is sure to end by the rules either, with the marks where the search puts them. What is refused for good is not something that the rules can do, wherever a mark goes.

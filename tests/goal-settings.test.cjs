@@ -12,7 +12,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createEngine, planItem} = require('../engine.cjs');
 const {prng, pick, randomCraft, contextOf} = require('./support/random-crafts.cjs');
-const {market, MARKETS} = require('./support/markets.cjs');
+const {market, MARKETS} = require('./support/markets.cjs'), {leastFound} = require('./support/solver-kit.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
@@ -219,7 +219,7 @@ test('on random crafts with awkward starting items (100 or more, until 60 of the
     // Never dearer than the plan that removes everything (when that one exists within the same limit).
     const strictContext = context(false); strictContext.basePrice = C.basePrice;
     const strict = E.solvePlan(strictContext, {maxStates: 2500});
-    if (strict.ok) { compared++; assert.ok(plan.expected <= strict.expected * (1 + 1e-9) + 1e-9, `${what}: ${plan.expected} with others allowed to stay, ${strict.expected} without`); if (plan.expected < strict.expected * 0.99) cheaper++; }
+    if (strict.ok) { compared++; assert.ok(leastFound(plan) <= leastFound(strict) * (1 + 1e-9) + 1e-9, `${what}: ${leastFound(plan)} with others allowed to stay, ${leastFound(strict)} without`); if (plan.expected < strict.expected * 0.99) cheaper++; }
     // Played out.
     const policy = E.solverPolicy(C, plan.solution), rng = E.mulberry(seed), M = plan.solution.M, removeIds = new Set(craft.junk.map(j => j.id));
     for (let i = 0; i < 6; i++) {

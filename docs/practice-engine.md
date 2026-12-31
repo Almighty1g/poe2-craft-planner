@@ -133,7 +133,8 @@ Nobody knows what the game offers. This is what practice takes, and `did.unsure`
 - `{done: true, text}`: the item is finished.
 - `{outside, text}`: the plan has no step for this item. `text` says so in a sentence.
 - `{step, text, price, toGo, why, then, chances, unsure, have, need, goes}`: `step` is an `ask` for `practiceDo`; `text` the step
-  ("Use Chaos Orb with Omen of Whittling"); `toGo` what is still to pay from here, on average; `why` what the step is for; `then` what
+  ("Use Chaos Orb with Omen of Whittling"); `toGo` what is still to pay from here, on average; `why` what the step is for (where the plan
+  starts over: what is wrong with this very item, and what fixing it would cost against a new one); `then` what
   can come of it, with the chances of this very item, as lines to show (`chances` has the same as numbers); `unsure` what it rests
   on; `have` and `need` the wanted mods that are on the item and those still to get; `goes`, with Omen of Whittling, the places of
   the mods that the orb can take.
@@ -143,7 +144,9 @@ Nobody knows what the game offers. This is what practice takes, and `did.unsure`
 It is the same answer as "the next step for a pasted item" (`planStepFor`); a test holds the two against each other.
 
 **`practiceCompare`** answers `{known: true, cost, after, plan, basis}` or `{known: false, why}`.
-- `cost` is what is still to pay after this choice, on average, less after the plan's own step. It is 0 for the plan's own step.
+- `cost` is what is still to pay after this choice, on average, less after the plan's own step. It is 0 for the plan's own step. It can be
+  below 0: a simple plan (`plan.simple`, README "The simplest good plan") costs a little more than the cheapest one and is less work, so
+  another step can cost less than the plan's. Then `did.weighed.choice` is below 0 as well, and the sentences say "less".
 - `basis: "item"`: every result of the choice was looked up in the plan, with the chances of this very item. `basis: "plan"`: a step
   that adds several mods at once (Orb of Alchemy, Omen of Greater Exaltation, a Reforge of several marks) or a reveal is taken with the
   plan's own averages. Say "about" for those.
@@ -157,6 +160,8 @@ them, in the order a craft meets them, and the last one says when to stop.
   graph walked at random and against the plan played out on full items. A line says "First get X" only where X is the first wanted mod
   to come in at least three of five finished crafts (four of five when it names two).
 - `first` and `last`: which wanted mods come first and last in the try that finishes, each way with its share.
+- Of starting over a line says that it costs less than going on, by the plan's count. With a simple plan it says that going on costs more or is
+  more work, for that is all that is sure then.
 
 **`practiceResult`** answers `{finished, spent, unpriced, steps, undone, average, against, parts, place, text}`.
 - `average` is what a craft that follows the plan costs from the item this run began with; `against` is `spent - average`.

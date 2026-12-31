@@ -2068,3 +2068,82 @@ A comparison that looked like a breach of it (the Solar Amulet dearer at 50% tha
 - **Hinekora's Lock.** "Allows an item to foresee the result of the next Currency item used on it. Modifying the item in any way removes the ability to foresee." A plan with it would choose by results that the search's "one step, its average" cannot express. Not a step, and on a list with that reason (`tests/currency-list.test.cjs`).
 - **Omen of Catalysing Exaltation**: 23.6. It matters where the dear modifier is of a catalyst's kind, as "+3 to Level of all Spell Skills" on an amulet; the plan says that it is not counted.
 
+---
+
+## 27. The simplest of the plans that cost about the same
+
+A player had a plan for a ring with six wanted modifiers of the highest tier, and it told them to throw away one base after another. Nobody crafts like that: where the price is close, the plan should take the simple way. Such a plan costs some 300,000 to 400,000 ex, and on an early item every choice is within 20 ex or so of every other. The cheapest plan takes the best of them all the same: 116 bases thrown away for one ring, and 690 where the Forgemark currencies have a price.
+
+### 27.1 What is done
+
+When the cheapest plan R is there, the craft is solved once more on the same graph with a price on trouble (`solverSimpleWork`, `SOLVER_SIMPLE`). The trouble T of a plan is, for one finished craft on average, its steps and 60 for every base that is bought again (a fresh one, or another item like the first): `solverTrouble`. A step takes a second or so, and buying another base about a minute. The new plan S is the best there is for cost + h T.
+
+- **It finishes for certain.** It is a plan of the same solver on the same graph: only steps that stay among the items with a certain finish.
+- **It is never more trouble.** S is the best for cost + h T, so cost(S) + h T(S) <= cost(R) + h T(R); and cost(S) >= cost(R), for R is the cheapest. So T(S) <= T(R).
+- **What it costs more is bounded by what it saves.** From the same line: cost(S) - cost(R) <= h (T(R) - T(S)). h is a tenth of what R costs for each unit of its trouble. So 1% more is paid only where that saves 10% of the trouble or more.
+- **It costs 5% more at most.** The bound above would let it cost up to 10% more. Where the first S is over the limit, a smaller h is tried: the one at which the best plan within the limit and the best one beyond it are equally good. The next solving gives a better plan between those two or says that there is none (each of them is a corner of the lower hull of all plans by trouble and cost). Four solvings at most.
+- **Where the limit lies between two corners, a plan is put together from the two** (`solverMixWork`). At that h both are the best, so on every item that they come to the step of either is a best one, and every plan with some steps from the one and some from the other is as good as they are: it lies on the line between them. The items get the simpler plan's step, the most visited ones first, as long as the limit allows it. Eight more solvings at most, each from a plan that is nearly done. Without this a small change of the prices could turn "3.4% more, and 250 bases in place of 690" into "nothing to be had".
+- **It never throws more bases away**, and it saves 5% of the bases or of the steps at least, and one of them; else R stays. (T alone does not promise the first: fewer steps could make up for a base.)
+- **Its costs are true.** The trouble is only in the prices that the solving compares by (`opts.trouble`, `solverStepCosts`). Both cores have always kept two lists of prices, for a step that costs nothing counts for a billionth of an Exalted Orb while solving. So what comes out, from every item, is worked out at the real prices alone. Every list, count and check after it goes by S: steps, `toGo`, `expectedCounts`, the playing on full items, a pasted item, practice.
+
+There is no change in the Rust sources. The JavaScript and the core come to the same plan to the last bit.
+
+**With Omen of Whittling** it is the graph with the levels. The plan has to lead on whatever lies behind a note (`solverEnds`): steps that would not are left out and it is solved again, as for R, a few times at most. Its number is held against the rules on full items like that of R (`solverWeighWork`), and it has to keep to the limit by that number too.
+
+**When it is not done:** the search was cut short, or its work or time is used up (what it has is not the cheapest plan then); the plan's other steps were let go to save memory (`solverSlim`); there is no room for one more solving. Then the cheapest plan is the answer, word for word as before (but for `steps[].over`, 27.2). `simple: false` gives that too. The work it takes comes out of what is left of the search's own amount (25.8), so the answer is the same on every computer.
+
+### 27.2 What is said of it
+
+`plan.simple` has both plans' costs, bases and steps. `provenCheapest` is false for a plan that costs more than one that was found. `least` stays: no plan costs less, so this one doesn't either. What stands between a plan and "cheapest" is still said of the cheapest one, `simple.cheapest`. A simple plan that costs the same is the cheapest as well and is called that. With Omen of Whittling both numbers are corrected where the check on full items says so, and now and then the simple plan is the cheaper one by them (bow-omen-8 of the bench: 6,511 ex in place of 6,755). Then it is the best plan found, like any other.
+
+The page: "Simplest good plan for this craft", what the cheapest one costs less, how many bases and steps each takes, and the price of a base from which on this plan is the cheaper one. That price is exact for these two plans: each one's cost goes up with the price of a base by as many bases as it buys. (At that price another plan may be better than both.)
+
+**Why the plan starts over** (`steps[].over`, `solverGoOnWork`). On every item that the plan gives up: the least that it would cost not to give it up but to work on it until it is an item that the plan goes on with, less what the plan says of the item. The equations are those of a plan, with other ends: the items that the plan goes on with cost what the plan says, the items that it gives up are the unknowns, starting over is no step. A place in between (an orb that still owes a modifier, a draw whose kind is open) is an unknown too. Taken at the plan's own number it would count on starting over where the draw is bad: on crafts with levels that made fixing look almost free. For the cheapest plan the difference is never below 0. For a simple one it can be: then going on costs less and is more work, and the card says so. The work for it is bounded (`SOLVER_FIX`): on crafts where junk leads to junk in large circles it can take as long as the search. Then the card says only that going on would cost more. On a card for an item with none of the wanted modifiers it says what fixing costs beside the price of a new one; for an item that has some, what going on costs more (to "fix" such an item would be read as to finish it).
+
+### 27.3 Measured
+
+217 crafts of the bench with the prices they were recorded with (`tests/bench`), the core, an M4 with 16 GB. On 66 of them the plan becomes another. On average it costs 1.4% more (on half of them 1.1% or less, on none more than 4.9%), throws 32% fewer bases away and takes 11% fewer steps (more steps on seven). One of the 66, bow-omen-8, came out 3.6% cheaper on full items. Half of the crafts that throw ten bases or more away are among them. On all others the plan is the cheapest one, word for word, and with `simple: false` it is that on all 217.
+
+| Craft | Cost | Bases thrown away | Steps |
+|---|---|---|---|
+| The ring above, no price for the Forgemark currencies | about 380,000 ex, +3.7% | 116 -> 35 | 2,634 -> 2,751 |
+| The same with prices for them | about 350,000 ex, +3.7% | 688 -> 207 | 7,635 -> 3,548 |
+| general-1031, a helmet, with Omen of Whittling | 3,252 -> 3,360 ex, +3.3% | 74 -> 3.1 | 406 -> 120 |
+| general-1042, a body armour | 726 -> 737 ex, +1.5% | 220 -> 54 | 647 -> 565 |
+| general-1090, a helmet | 1,330 -> 1,381 ex, +3.9% | 118 -> 40 | 518 -> 285 |
+| bow-omen-7, with the omen | 4,375 -> 4,423 ex, +1.1% | 193 -> 129 | 846 -> 591 |
+| general-1171, gloves, with the omen | 32,777 -> 33,219 ex, +1.3% | 41 -> 15 | 1,256 -> 1,162 |
+| general-1098, a Grasping Mail | 982 -> 1,030 ex, +4.9% | 35 -> 4.5 | 597 -> 736 |
+| general-1175, an axe | 2,597 -> 2,624 ex, +1.0% | 18 -> 15 | 987 -> 705 |
+| general-1184, a shield | 828 -> 867 ex, +4.8% | 69 -> 31 | 274 -> 145 |
+| general-1030, a jewel | 243 -> 248 ex, +2.0% | 8.0 -> 2.4 | 109 -> 160 |
+
+It takes longer. The 193 smaller crafts together take 114 s in place of 92. The large ones, nearly all of them with Omen of Whittling, take 40 to 85% more: 5 s become 9, 20 become 30, 29 become 41, and 56 become 92. The ring takes 45 s in place of 33 without prices for the Forgemarks, and 77 in place of 54 with them (in plain JavaScript about 150 in place of 100). One more solving is only a part of that, 7 and 12 s on the two rings. On crafts with Omen of Whittling the new plan is checked on full items as the first one was, which takes as long again; and what fixing an item costs takes 1 to 4 s on a large craft. The room goes up by 2% on the ring and by 20% at the most.
+
+### 27.4 Why these sizes
+
+The ring at other sizes. The rate says how much of the trouble 1% more has to save; a base counts for 60 steps unless it says so.
+
+| Rate, limit | Without prices for the Forgemarks | With them |
+|---|---|---|
+| cheapest plan | 116 bases, 2,634 steps | 688 bases, 7,635 steps |
+| 50% (2% in all, the size first thought of) | +0.03%: 112 bases, 2,610 steps | +0.02%: 680, 7,264 |
+| 20% | +0.2%: 106, 2,603 | |
+| 10%, a base counts for 30 | +0.4%: 100, 2,581 | +3.7%: 207, 3,500 |
+| **10%, limit 5% (what is used)** | **+3.7%: 35, 2,751** | **+3.7%: 207, 3,548** |
+| 10%, limit 3% (a mix) | +2.9%: 44, 3,074 | +3.0%: 294, 4,220 |
+| 10%, limit 2% (a mix) | +2.0%: 63, 2,973 | |
+| 5%, a base counts for 30 | +4.8%: 25, 2,492 | +5.0%: 138, 2,905 |
+
+With 2% in all next to nothing changes: the early choices are close one by one, but there are thousands of them, and to go round them costs 3 to 4% in the end. That is still "about the same" for a price that nobody knows to 5%. So the limit is 5%, and what keeps a plan from paying that for nothing is the rate. (The mixes are given all the work that they want here. A search of the size of the second ring has less left, and comes only a part of the way.) On the crafts of the bench a base for 30, 60 or 100 steps makes next to no difference.
+
+### 27.5 Where to push
+
+- The weights (a step 1, a base 30, a tenth, 5%) are a judgement of what people find a nuisance, not a fact of the game. They are in one place, `SOLVER_SIMPLE`.
+- Whether there is a simple plan near the cheapest one hangs on the prices. On the ring above it is there at both sets of prices. Without prices for the Forgemark currencies 113 of the 116 bases that the cheapest plan throws away could still be finished, and the simple plan saves 81 of them. With prices for them it is another craft: nearly all of the 688 are items that have the wrong modifier fractured, and nothing can mend those. There the simple plan comes to such items less often (207 times). With those two currencies at two thirds of the prices that saves little (0.2% more, 686 bases in place of 707, and the next plan costs 10% more), and at a third of them less still: there throwing bases away is really the cheaper way.
+- Where a large search has let its steps go to save memory the cheapest plan stays, though a simple one would serve the player there most. To keep them would take the room that they were let go for.
+- On the largest crafts one solving is half of the work that is left. Where the first plan is over the limit there, the work ends before a mix is found, and what was found by then is the answer.
+- A simple plan is not monotone: that of an easier craft can cost more than that of a harder one, by up to the limit. The cheapest plans still hold to 26.3, and that is what `tests/monotone.test.cjs` compares. `sensitivity` and `compare` are about cheapest plans for the same reason.
+- A price of a base that goes up as the cheap ones run out is not modelled. The line with the price from which on the plan is the cheaper one is all there is of it.
+
+Tests: `tests/simple-plan.test.cjs` (700 random small graphs of which every plan is listed, in both cores; crafts in three markets, at limits that bind and that don't; the cheapest plan word for word where nothing changes; stopped, short of memory, of work and of time) and `tests/simple-plan-page.test.cjs` (every number and every sentence; what fixing costs is held against the equations on every item of a hundred plans).

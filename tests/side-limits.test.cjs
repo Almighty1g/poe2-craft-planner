@@ -2,7 +2,7 @@
 // Some rings and amulets do not hold three prefixes and three suffixes: a Penumbra Ring holds five and one, others of its kind four and two, or the other way round. The search takes the limits of each
 // side from the craft and knows no fixed three: its items, its keys, the notes of the levels, its count of what is to come and its arrays. Here made-up rings get such limits.
 const test = require('node:test'), assert = require('node:assert/strict');
-const {createEngine, prng, pick, SHIFT, madeUpBase, onFullItems, foreseen, stepAgainstRules} = require('./support/solver-kit.cjs'), {setPrices} = require('./support/fixed-prices.cjs');
+const {leastFound, createEngine, prng, pick, SHIFT, madeUpBase, onFullItems, foreseen, stepAgainstRules} = require('./support/solver-kit.cjs'), {setPrices} = require('./support/fixed-prices.cjs');
 const OMEN = 'Omen of Whittling', LIMITS = [[5, 1], [4, 2], [2, 4], [1, 5]];
 // A ring with these limits, seven modifiers that nobody asked for on the longer side and three on the other one, one wanted modifier on each side, and as many to remove as there is room for.
 function ring([prefix, suffix], {leftovers = false, seed = 1, omen, most = 9} = {}) {
@@ -21,7 +21,7 @@ test('a ring of five and one, four and two, or the other way round: the plan fil
     // Random rings under these limits, every step of the search there against the rules.
     const R = prng(77 + SHIFT), kinds = {}; for (let n = 0; n < 60; n++) { const mods = []; for (let k = 0; k < 9; k++) { const m = pick(R, base.mods), on = mods.filter(x => x.type === m.type).length; if (on < room[m.type] && !mods.some(x => x.id === m.id)) mods.push(E.sMod(m, Math.floor(R() * m.tiers.length))); } const st = {rarity: 'rare', mods, corrupted: false, sanctified: false, mirrored: false}; assert.equal(E.simStateError(st, C.cap), null); for (const a of G.menu) if (!['restart', 'rebuy', 'roll', 'alch'].includes(a.kind) && !a.two && stepAgainstRules(assert, E, C, G, st, a)) kinds[a.kind] = (kinds[a.kind] || 0) + 1; }
     assert.ok(kinds.exalt > 20 && kinds.chaos > 40 && kinds.annul > 40, JSON.stringify(kinds));
-    const plan = E.solvePlan(C); assert.equal(plan.ok, true, what); assert.ok(plan.converged && plan.provenCheapest, what); const real = onFullItems(E, C, plan, 40000); assert.deepEqual(real.endless, [], what); assert.ok(Math.abs(real.cost / plan.expected - 1) < 0.02, `${what}: ${plan.expected} by the number, ${real.cost} on full items`);
+    const plan = E.solvePlan(C, {simple: false}); assert.equal(plan.ok, true, what); assert.ok(plan.converged && plan.provenCheapest, what); const real = onFullItems(E, C, plan, 40000); assert.deepEqual(real.endless, [], what); assert.ok(Math.abs(real.cost / plan.expected - 1) < 0.02, `${what}: ${plan.expected} by the number, ${real.cost} on full items`);
   }
 });
 
@@ -32,7 +32,7 @@ test('the count of what is to come goes by these limits too', () => {
 test('the omen on such rings: notes for five others of one side, and a plan that ends and costs what it says', () => {
   let used = 0; for (const limits of LIMITS) for (const seed of [1, 2]) {
     const {E, C, long, room} = ring(limits, {omen: 0.5, seed}), what = `${limits.join(' and ')}, ${seed}`, G = E.solverGraph(C), H = E.context.solverLevelGraph(G); assert.equal(H.limited, false); assert.ok([...H.note.keys()].some(i => H.base[i] >= 0 && H.note[i] > 0 && E.context.solverCount(G.M, G.stateAt(H.base[i]), long) === room[long]), 'a full side has a note');
-    const plan = E.solvePlan(C); assert.equal(plan.ok, true, what); assert.ok(plan.expected <= E.solvePlan(C, {levels: false}).expected * (1 + 1e-9), what); if (!plan.tools.includes(OMEN)) continue; used++; assert.deepEqual([...E.context.solverEnds(plan.solution)], [], what); foreseen(assert, E, C, plan, {steps: 150, seed: 5 + seed + SHIFT, what});
+    const plan = E.solvePlan(C); assert.equal(plan.ok, true, what); assert.ok(leastFound(plan) <= leastFound(E.solvePlan(C, {levels: false})) * (1 + 1e-9), what); if (!plan.tools.includes(OMEN)) continue; used++; assert.deepEqual([...E.context.solverEnds(plan.solution)], [], what); foreseen(assert, E, C, plan, {steps: 150, seed: 5 + seed + SHIFT, what});
     const sim = E.solverSimulate(C, plan.solution, 1500, 11 + seed, {maxMs: 60000}); assert.equal(sim.completed, sim.trials, what); assert.ok(Math.abs(sim.mean - plan.expected) <= 4 * sim.standardError + 0.03 * plan.expected, `${what}: ${plan.expected} by the number, ${sim.mean} played out`);
   }
   assert.ok(used >= 4, `${used} plans with the omen`);

@@ -630,8 +630,8 @@ function practiceExplain(C,P,ask){
 // its worker, while the plan still has its solution. more: what the plan gives out over its own calculation (planKeep).
 function practicePlan(plan,kept){
   const R=solverSlim(plan.solution);
-  // (conditional: the plan stops before the bone, because no chance was typed for the reveal.)
-  return {R,C:R.C,M:R.M,kept:kept||planKeep(Object.assign({},plan,{solution:R})),more:plan.expected/plan.calculated,expected:plan.expected,goal:plan.goal||null,conditional:!!plan.conditional,made:{}};
+  // (conditional: the plan stops before the bone, because no chance was typed for the reveal. simple: it is not the cheapest one, but one that costs a little more and is less work, craft-solver.js solverSimpleWork.)
+  return {R,C:R.C,M:R.M,kept:kept||planKeep(Object.assign({},plan,{solution:R})),more:plan.expected/plan.calculated,expected:plan.expected,goal:plan.goal||null,conditional:!!plan.conditional,simple:solverDearer(plan),made:{}};
 }
 // What the plan makes of an item, as planStepFor does it (plan-view.js, planStepOf; a test holds the two against each other), without
 // the words: {s: the item as the plan sees it, i: its place in the plan, step: the plan's step there, toGo: what is still to pay on
@@ -776,7 +776,7 @@ function practiceGuide(C,plan,P){
   else if(a.goes){
     const mine=k=>plan.M.T.some(t=>simSatisfies(st.mods[k],t.flat)), risk=a.goes.filter(mine), own=a.levels.filter((l,k)=>l!=null && !st.mods[k].fractured && mine(k));
     lines.push(`The omen makes the orb take the mod with the lowest level. On your item that is ${a.goes.map(named).join(" or ")} (level ${a.levels[a.goes[0]]}).${risk.length?` You want ${pvJoin(risk.map(named))}, so this can go wrong.`:own.length?` Your own mods that could go are all level ${Math.min(...own)} or higher.`:""}`);
-  } else { if(a.on!=null) lines.push(`Put it on ${named(a.on)}.`); lines.push(PV_AGAIN[card.kind]?"Going on with this item would cost more, on average, than starting over.":pvWhy(card)); }
+  } else { if(a.on!=null) lines.push(`Put it on ${named(a.on)}.`); lines.push(pvWhy(card)); }
   const get=p.dead?[]:p.missing.concat(p.blocked), go=p.dead?[]:p.toRemove; if(!PV_AGAIN[card.kind]) lines.push(get.length?`Still to get: ${pvJoin(get)}.`:"",go.length?`Still to go: ${pvJoin(go)}.`:"");
   const then=a.marks?[`One Reforge turns all ${a.marks} marks on your item. The planner can't work out what comes of them all together on this very item, so it gives no chances here.`]
     :PV_AGAIN[card.kind]||card.results.length===1&&pvReason(card)?[]:pvResults(card).map(t=>t.replace(/back to this card$/,"an item like this one again"));
@@ -1011,7 +1011,7 @@ function* practiceOutlineWork(plan){
     for(const [k,spend] of list){ if(out.length>=3 || out.length && got>=0.85*sum) break; out.push(tool(k)); got+=spend; } return out; };
   // Starting over, as a part does it: said with its reason only where nine in ten of those starts are from an item with none of the wanted mods on it.
   const over=p=>{ if(!(p.bases>=0.5)) return ""; const again=p.tools.find(([k])=>k===SAME_ITEM), fresh=p.tools.find(([k])=>k===NEW_BASE), base=fresh&&(!again||fresh[2]>=again[2]);
-    return ` ${p.bare>=0.9*p.bases?"Start over when none of your mods is on the item":"At times the plan starts over here"}: ${base?`a fresh base costs ${costDisp(C.basePrice)}`:`another item like yours costs ${costDisp(C.startPrice)}`}, and by the plan's count that is less than going on. That happens about ${practiceAbout(p.bases)} times for each finished item.`; };
+    return ` ${p.bare>=0.9*p.bases?"Start over when none of your mods is on the item":"At times the plan starts over here"}: ${base?`a fresh base costs ${costDisp(C.basePrice)}`:`another item like yours costs ${costDisp(C.startPrice)}`}, and by the plan's count ${plan.simple?"going on costs more or is more work":"that is less than going on"}. That happens about ${practiceAbout(p.bases)} times for each finished item.`; };
   const add=(part,text,claim)=>{ const p=parts[part]; lines.push({part,text,share:share(p),uses:p.uses,at:p.at,claim:Object.assign({share:share(p)},claim)}); };
   // Which mods come first, in the try that finishes: one mod where the first to come is that one alone in three of five finished crafts, else
   // the two that come first most often where the first ones are among them in four of five. (share: the chance that the first to come are all among those named.)

@@ -3,7 +3,7 @@
 // 9. Omen of Greater Exaltation.  10. Starting from a bought item.  11. Desecration.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {onlySteps, foreseen, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
+const {leastFound, onlySteps, foreseen, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const near = (a, b, why, within = 1e-9) => assert.ok(Math.abs(a - b) < within * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`);
 
@@ -148,7 +148,7 @@ test('on 40 random crafts or more a price for Omen of Greater Exaltation never m
     const craft = randomCraft(E, R), options = {basePrice: R() < 0.6 ? pick(R, [1, 5, 40]) : null, leftovers: R() < 0.6}, league = pick(R, ['challenge', 'standard']);
     const context = () => Object.assign(E.planContext(craft.base, [], [], craft.targets, craft.ilvl, 'normal', 'custom', options), {league});
     const what = `${craft.base.name}, item level ${craft.ilvl}, ${craft.targets.map(x => x.tierLabel + ' ' + x.name).join(' + ')}, ${JSON.stringify(options)}`;
-    const C = context(), withOmen = E.solvePlan(C, {maxStates: 6000});
+    const C = context(), withOmen = E.solvePlan(C, {maxStates: 6000, simple: false});
     if (!withOmen.ok) { assert.equal(withOmen.reason, 'search-limited', `${what}: ${withOmen.reason}`); continue; }
     const usesIt = withOmen.tools.includes(GREATER), sim = usesIt ? E.solverSimulate(C, withOmen.solution, withOmen.expected > 3000 ? 250 : 700, 300 + n, {maxActions: 400000, ...GUARD}) : null;
     if (usesIt) {
@@ -156,7 +156,7 @@ test('on 40 random crafts or more a price for Omen of Greater Exaltation never m
       assert.ok(agreesWithPlan(E, withOmen, sim).ok, `${what}: solver ${withOmen.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     }
     unpriced();
-    const without = E.solvePlan(context(), {maxStates: 6000});
+    const without = E.solvePlan(context(), {maxStates: 6000, simple: false});
     assert.equal(without.ok, true, what); both++;
     assert.ok(!without.tools.includes(GREATER) && without.leftOut.includes(GREATER), what);
     assert.ok(withOmen.expected <= without.expected * (1 + 1e-9), `${what}: ${withOmen.expected} with the omen, ${without.expected} without`);
@@ -311,7 +311,7 @@ test('on random crafts that start from a bought item (until 40 have a plan and 1
     // Never dearer than the same craft without the price.
     const without = contextOf(E, craft); without.basePrice = C.basePrice; without.leftovers = C.leftovers;
     const alone = E.solvePlan(without, {maxStates: 2500});
-    if (alone.ok) assert.ok(plan.expected <= alone.expected * (1 + 1e-9) + 1e-9, `${what}: ${plan.expected} with the price, ${alone.expected} without`);
+    if (alone.ok) assert.ok(leastFound(plan) <= leastFound(alone) * (1 + 1e-9) + 1e-9, `${what}: ${leastFound(plan)} with the price, ${leastFound(alone)} without`);
     const sim = E.solverSimulate(C, plan.solution, 8, seed, {maxActions: 3000, ...GUARD});
     assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
     // One craft step by step: the results the plan lists are those the rules give; buying again gives the starting item.
@@ -545,7 +545,7 @@ function desCraft(name, prices, wanted, opts) {
   const E = createEngine(), base = desBase(name), flat = id => E.flatten(base.mods.find(m => m.id === id), 0); setPrices(E, {'Exalted Orb': 1, 'Fracturing Orb': 60, ...prices}, {}); const C = Object.assign(E.planContext(base, ['p0', 'p1'].map(flat), ['s0', 's1'].map(flat), wanted.map(flat), 82, 'rare', 'finish', opts), {league: 'challenge'}), G = E.solverGraph(C), D = G.M.des.i;
   // What the craft costs when some steps are not to be used: allowed(item, step).
   const without = allowed => E.solverSolve(onlySteps(E, G, (s, a) => s === 'dead' || allowed(s, a)), null, {}).expected;
-  return {E, C, G, base, plan: E.solvePlan(C), atOnce: () => without((s, a) => !s.u || a.kind === 'reveal'), sparing: () => without((s, a) => (!s.u || a.kind === 'reveal') && !(s.t[D] && a.kind === 'annul' && a.side === 'des'))};
+  return {E, C, G, base, plan: E.solvePlan(C, {simple: false}), atOnce: () => without((s, a) => !s.u || a.kind === 'reveal'), sparing: () => without((s, a) => (!s.u || a.kind === 'reveal') && !(s.t[D] && a.kind === 'annul' && a.side === 'des'))};
 }
 
 test('before the reveal every step is the rules\' own; the reveal waits where that is cheaper, worked out by hand, and the plan says so', () => {
@@ -634,7 +634,7 @@ test('on random crafts that are after a desecrated modifier, with a chance for t
       st = E.craftResultState(st, E.craftDraw(X, st, a, R));
     }
     // A better chance never makes the craft dearer.
-    if (chance < 1) { const sure = E.solvePlan(make(1), {maxStates: 2500}); if (sure.ok) assert.ok(sure.expected <= plan.expected * (1 + 1e-9) + 1e-9, `${what}: ${sure.expected} with a certain reveal, ${plan.expected} at ${chance}`); }
+    if (chance < 1) { const sure = E.solvePlan(make(1), {maxStates: 2500}); if (sure.ok) assert.ok(leastFound(sure) <= leastFound(plan) * (1 + 1e-9) + 1e-9, `${what}: ${leastFound(sure)} with a certain reveal, ${leastFound(plan)} at ${chance}`); }
   }
   t.diagnostic(`${drawn} crafts drawn, ${plans} plans, ${withBone} with a bone; ${desSteps} desecration steps and ${exact} exact steps in the step-by-step crafts; ${JSON.stringify(tally)}`);
   assert.ok(plans >= 30 && withBone >= 15 && desSteps >= 20, `${drawn} crafts drawn, ${plans} plans, ${withBone} with a bone, ${desSteps} desecration steps; ${JSON.stringify(tally)}`);

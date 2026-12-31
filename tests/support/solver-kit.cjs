@@ -223,4 +223,7 @@ function onlySteps(E, G, allowed) {
   flat.place(G.keys.length); flat.close(); return Object.assign(Object.create(Object.getPrototypeOf(G)), G, {flat, made: {read: new Map()}}, X.solverRun(X.solverSafeWork(flat, G.done, null, null, false)));
 }
 
-module.exports = {flatOf, stepsAt, leadsTo, onlySteps, foreseen, madeUpBase, onFullItems, playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
+// What the cheapest plan costs that the search has found: this one, or the one that it gave up for a simple plan (plan.simple). What is said of "never dearer" is said of that one.
+const leastFound = plan => plan.simple ? plan.simple.cheapest.expected : plan.expected;
+
+module.exports = {leastFound, flatOf, stepsAt, leadsTo, onlySteps, foreseen, madeUpBase, onFullItems, playedThrough, checkListedSteps, stepAgainstRules, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, maceCraft, stepsOf, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing};
