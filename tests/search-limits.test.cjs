@@ -63,15 +63,17 @@ test('what goes first when the search grows too large: a rune that is not needed
 });
 
 // The searches that a plan is made from, on a clock that moves on by one every time that somebody looks at it (the listing does after every 128 items).
+// (The searches alone. simple: false, for the solving for a simpler plan comes after them, tests/simple-plan.test.cjs; and so does the one for what fixing an item would cost, solverGoOnWork.)
 function watched({E, C}, options, size) {
-  const X = E.context, list = X.solverGraphWork, solve = X.solverSolveWork, log = []; let t = 0; if (size) X.solverSize = size;
+  const X = E.context, list = X.solverGraphWork, solve = X.solverSolveWork, fix = X.solverGoOnWork, log = []; let t = 0, fixing = false; if (size) X.solverSize = size;
+  X.solverGoOnWork = function* (...a) { fixing = true; try { return yield* fix(...a); } finally { fixing = false; } };
   X.solverGraphWork = function* (c, opts) { if (opts.count) return yield* list(c, opts); const from = t, G = yield* list(c, opts); log.push({what: 'list', from, to: t, limited: G.limited, runes: (c.runeSteps || []).length, marks: G.marksPerItem, abyss: G.abyss, items: G.positions}); return G; };
-  X.solverSolveWork = function* (G, p, opts) { const from = t, S = yield* solve(G, p, opts); log.push({what: 'solve', from, to: t, items: G.positions, expected: S.expected, begun: !!opts.from}); return S; };
-  const plan = E.solvePlan(C, {now: () => t++, ...options}); return {plan, log, lists: log.filter(x => x.what === 'list'), end: t};
+  X.solverSolveWork = function* (G, p, opts) { const from = t, S = yield* solve(G, p, opts); if (!fixing) log.push({what: 'solve', from, to: t, items: G.positions, expected: S.expected, begun: !!opts.from}); return S; };
+  const plan = E.solvePlan(C, {now: () => t++, simple: false, ...options}); return {plan, log, lists: log.filter(x => x.what === 'list'), end: t};
 }
 
 test('the smallest search comes first, and no plan costs more than its plan: whatever the time, and also where a larger search does not get done', () => {
-  const off = {prices: {[OMEN]: undefined}}, make = () => armour({runes: true, ...off}), {E, C} = make(), best = E.solvePlan(C), least = watched(make(), {}).log.find(x => x.what === 'solve').expected; assert.ok(least > 2 * best.expected);
+  const off = {prices: {[OMEN]: undefined}}, make = () => armour({runes: true, ...off}), {E, C} = make(), best = E.solvePlan(C, {simple: false}), least = watched(make(), {}).log.find(x => x.what === 'solve').expected; assert.ok(least > 2 * best.expected);
   // No limit: the smallest, then everything at once. The second search begins with the plan of the first.
   { const {lists, log, plan} = watched(make(), {}); assert.deepEqual(lists.map(x => [x.limited, x.runes, x.marks]), [[false, 0, 0], [false, 2, 7]]); assert.deepEqual(log.filter(x => x.what === 'solve').map(x => x.begun), [false, true]); near(plan.expected, best.expected); }
   // A limit of time: whatever is begun after the smallest one is a search that its count and pace say there is time for, so nearly all of them get done. The more time, the more is in it.

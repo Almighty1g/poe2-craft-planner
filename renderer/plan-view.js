@@ -53,7 +53,7 @@ function planWord(word){
   const of=word.of>word.done?` of about ${pvCount(word.of)}`:"", first=word.first?"First a small search, without the extras. ":"";
   if(word.what==="list") return `${first}Listing every item this craft can come to: ${pvCount(word.done)}${of} so far.`;
   if(word.what==="levels") return `Following the mod levels, for ${OMENS.whittle.n}: ${pvCount(word.done)}${of} items so far.`;
-  if(word.what==="simple") return "Looking for a simpler plan that costs about the same.";
+  if(word.what==="simple") return "Looking for a simpler plan that costs about the same."; if(word.what==="over") return "Working out when it's better to start over.";
   return word.what==="check"?"Playing the plan to check what it costs.":`${first}Finding the cheapest step for every one of those items${word.round>1?`, round ${word.round}`:""}.`;      // (rounds: 5 to 12 on most crafts)
 }
 // What it takes to say what a solved plan does with single items (planStepFor): the plan without the steps that it does not take (solverSlim). steps.get: by the solver's
@@ -64,7 +64,7 @@ function planKeep(plan){
   const work=key=>{
     const id=R.index.get(key), a=id==null || R.done[id] || R.through[id]?null:R.choice[id]; if(!a) return undefined;      // (through: an item in between, while an orb still owes a modifier)
     const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?"":what; by.set(w,(by.get(w)||0)+chance); }
-    const over=PV_AGAIN[menu[a.m].kind]?solverOver(R,id):null; if(over && over.more!=null) over.more*=more; return {id,m:a.m,toGo:more*R.V[id],...(over?{over}:{}),comes:[...by]};
+    const over=PV_AGAIN[menu[a.m].kind]?solverOver(R,id):null; if(over && over.more) over.more*=more; return {id,m:a.m,toGo:more*R.V[id],...(over?{over}:{}),comes:[...by]};
   };
   // (bones: what the plan's own bones leave on an item, [side ("mark": in the Mark's place, on either), the lord of its omen, the least modifier level of the bone]: planStepFor.)
   // (boneNames: for each of them the bones that leave it so, with the omen that names a lord, in the player's words.)
@@ -386,15 +386,17 @@ const pvCounts=list=>{ const a=Math.min(...list), b=Math.max(...list); return a=
 const pvCosts=list=>{ const a=costDisp(Math.min(...list)), b=costDisp(Math.max(...list)), unit=x=>x.replace(/^\S+/,""); return a===b?a:`${unit(a)===unit(b)?a.slice(0,a.length-unit(a).length):a} to ${b}`; };
 // Why the plan gives an item up: what is wrong with it, and what it would cost to go on with it against what a new one costs. Both numbers are the plan's own (over, on its steps: craft-solver.js, solverGoOnWork). over.more is what it costs more, on
 // average, to work on this item until the plan goes on with it than to start over. So over.more and the price of the new one together are what the item is behind a new one: what fixing it costs.
-// It is called close where fixing it costs no more than a quarter of that price on top (PV_CLOSE). A plan that goes for less trouble (plan.simple) can give an item up although fixing it would cost a little less. Then that is more work, by the plan's count.
+// It is called close where fixing it costs no more than a quarter of that price on top (PV_CLOSE). A plan that goes for less trouble (plan.simple) can give an item up although fixing it would cost less. Then that is more work, by the plan's count: it has
+// the least of cost and work together. (On a card for several items the numbers can differ from item to item. Below: an item that is worth more than a new one even so has no price for fixing it.)
 const PV_CLOSE=0.25;
 function pvOver(c){
-  const p=c.position; if(!PV_AGAIN[c.kind] || p.dead) return ""; const over=c.items.map(s=>s.over).filter(Boolean), extras=over.some(o=>o.extras), junk=c.items.map(s=>pvJunk(s.position)), most=Math.max(...junk), on=p.on.length, want=on+p.missing.length+p.blocked.length;
+  const p=c.position; if(!PV_AGAIN[c.kind] || p.dead) return ""; const over=c.items.map(s=>s.over||{}), extras=over.some(o=>o.extras), junk=c.items.map(s=>pvJunk(s.position)), most=Math.max(...junk), on=p.on.length, want=on+p.missing.length+p.blocked.length;
   const bad=`${pvCounts(junk)} ${extras?"extra ":""}mod${most===1?"":"s"}${extras?"":" you don't want"}`, mine=on===want?`all ${want} mods you want`:`${on} of the ${want} mods you want`, has=`Your item has ${!on?most?`${bad} and none that you ${extras?"want":"do"}`:"no mods on it":most?`${mine}, and ${bad}`:`only ${mine}`}.`;
-  if(over.length<c.items.length) return `${has} Going on with it would cost more, on average, than starting over.`; if(over.some(o=>o.more==null)) return `${has} Nothing is sure to fix it.`;
-  const more=over.map(o=>o.more), fresh=c.kind==="rebuy"?"another one like your first":"a fresh base", price=costDisp(c.price), cost=pvCosts(more.map(x=>Math.max(0,x+c.price))), near=more.filter(x=>x<=PV_CLOSE*c.price).length;
-  if(more.some(x=>x<0)) return `${has} Fixing it would cost about as much as ${fresh} (${price}), but it is more work.`;
-  return cost===price?`${has} It's close: fixing it would cost about as much as ${fresh} (${price}), or a little more.`:`${has} Fixing it would cost about ${cost} on average, and ${fresh} costs ${price}${!near?"":near===more.length?", so it's close":", so at times it's close"}.`;
+  const more=over.map(o=>o.more).filter(x=>x!=null), below=more.filter(x=>x<0).length, loose=more.some(x=>x<0 && x+c.price<=0), rather=`${below===more.length && below?"less, on average, than starting over, but it's more work":`more${over.some(o=>o.simple)?" or be more work":""}, on average, than starting over`}.`;
+  if(over.some(o=>o.more===undefined) || loose) return `${has} Going on with it would cost ${rather}`; if(!more.length) return `${has} Nothing is sure to fix it.`;
+  const fresh=c.kind==="rebuy"?"another one like your first":"a fresh base", price=costDisp(c.price), cost=pvCosts(more.map(x=>x+c.price)), near=more.filter(x=>x<=PV_CLOSE*c.price).length, start=more.length<over.length?`${has} At times nothing is sure to fix it. Where it can be fixed, that`:`${has} Fixing it`;
+  if(cost===price) return `${start} would cost about as much as ${fresh} (${price}), ${below?"but it's more work":"or a little more, so it's close"}.`;
+  return `${start} would cost about ${cost} on average, and ${fresh} costs ${price}${below===more.length?", but fixing it is more work":below?". Where fixing it is cheaper, it's more work":!near?"":near===more.length?", so it's close":", so at times it's close"}.`;
 }
 const pvUses=(c,key)=>key in c.ledger, pvWords=c=>c.items.flatMap(s=>s.results||[]).map(r=>r.what);
 // The sides on which the Mark of the Abyssal Lord can land.

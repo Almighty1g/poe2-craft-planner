@@ -25,7 +25,8 @@ test('one ring, three markets: three different plans, each confirmed by playing 
     // Erasure omens for part of the way; before, it used no Chaos Orb of any grade. The three plans still differ in their tools.)
     ['CHEAP_OMENS', 1100, 1500, ['Orb of Annulment', 'Omen of Dextral Annulment', 'Omen of Sinistral Erasure'], []],
   ]) {
-    const E = engineFor(name), C = ringCraft(E), plan = E.solvePlan(C);
+    // (simple: false: the cheapest plan. The simplest one that costs about the same has fewer steps and does without some of these tools: tests/simple-plan.test.cjs.)
+    const E = engineFor(name), C = ringCraft(E), plan = E.solvePlan(C, {simple: false});
     assert.equal(plan.ok, true, name); assert.equal(plan.reliable, true, `${name}: every price is given`);
     assert.ok(plan.expected > low && plan.expected < high, `${name}: expected ${plan.expected.toFixed(1)} ex`);
     for (const tool of mustUse) assert.ok(plan.tools.includes(tool), `${name} uses ${tool}`);
@@ -494,7 +495,7 @@ test('the same craft under three price tables: each table\'s plan is the cheapes
   assert.deepEqual([...rows].map(r => r.market), ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS']);
   // The same numbers as when each market is loaded into an engine of its own.
   for (const r of rows) {
-    const alone = engineFor(r.market), plan = alone.solvePlan(ringCraft(alone));
+    const alone = engineFor(r.market), plan = alone.solvePlan(ringCraft(alone), {simple: false});
     assert.ok(Math.abs(plan.expected - r.expected) < 1e-6 * plan.expected, `${r.market}: ${r.expected} against ${plan.expected}`);
     assert.deepEqual([...r.tools].sort(), [...plan.tools].sort());
   }

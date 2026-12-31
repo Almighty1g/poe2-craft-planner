@@ -508,7 +508,7 @@ test('planItem: Bloodforged targets are one target, the chance and the vial\'s p
   assert.ok(two.solver.caveats.some(n => /2 in 5 that it is one of the 2 you asked for/.test(n)));
   // (No limit of marks per item is in force, with a Forgemark currency priced or without.)
   assert.deepEqual([two.solver.provenCheapest, two.solver.cheapestButForMarks, two.solver.marksLimited, two.solver.marksPerItem], [false, true, undefined, null]);
-  const marked = ask({targets: [{id: storms.id}, {id: life.id, tier: 2}], prices: {...PRICES, 'Auric Gold': 0.1, 'Greater Exalted Orb': 5}, solver: {trials: 0, maxMs: 0}});
+  const marked = ask({targets: [{id: storms.id}, {id: life.id, tier: 2}], prices: {...PRICES, 'Auric Gold': 0.1, 'Greater Exalted Orb': 5}, solver: {trials: 0, maxMs: 0, simple: false}});
   assert.deepEqual([marked.solver.cheapestButForMarks, marked.solver.marksLimited, marked.solver.cheapestWithinMarks, marked.solver.marksPerItem], [true, undefined, undefined, 6]);
   // The caller's own chance, for the two together.
   const typed = ask({bloodChance: 0.5}); assert.ok(Math.abs(typed.solver.expectedExalted - (51 / 0.5 + 5)) < 1e-6); assert.ok(typed.solver.caveats.some(n => /The plan uses the chance you typed: 50% that it is one of the 2 you asked for/.test(n)));

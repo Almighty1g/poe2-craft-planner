@@ -52,7 +52,7 @@ test('stopped at any time it gives the best plan that it had in hand, and says s
 });
 
 test('stopped while the finished plan is played out: the plan is the finished one, checked by the tries that there were', () => {
-  const whole = armour(), full = whole.E.context.V.planForPage(whole.C, {trials: 40}), words = []; { const {E, C} = armour(); for (const w of E.context.V.planForPageWork(C, {trials: 40})) words.push(w.what); } let last = words.length; while (words[last - 1] === 'check') last--; assert.ok(words.length - last > 40);
+  const whole = armour(), full = whole.E.context.V.planForPage(whole.C, {trials: 40}), words = []; { const {E, C} = armour(); for (const w of E.context.V.planForPageWork(C, {trials: 40})) words.push(w.what); } let last = words.length; while (words[last - 1] === 'check') last--; assert.ok(words.length - last >= 40 && words.slice(0, last).includes('simple'));
   for (const n of [last + 1, last + 20, words.length - 5, words.length - 1]) {
     const {E, C} = armour(), work = E.context.V.planForPageWork(C, {trials: 40}), stop = vm.runInContext('SOLVER_STOP', E.context); let step = work.next(); for (let k = 1; k < n; k++) step = work.next(); while (!step.done) step = work.throw(stop); const {plan, sim} = step.value;
     assert.equal(plan.ok, true, plan.detail); near(plan.solution.expected, full.plan.solution.expected); assert.ok(!sim || sim.trials < 40 && sim.asked === sim.trials && sim.completed === sim.trials, `${n}`); assert.match(text(E.context.V.planViewHTML(step.value, {startPrice: 500, finish: true})), /average cost/);

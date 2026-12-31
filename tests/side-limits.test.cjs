@@ -21,7 +21,7 @@ test('a ring of five and one, four and two, or the other way round: the plan fil
     // Random rings under these limits, every step of the search there against the rules.
     const R = prng(77 + SHIFT), kinds = {}; for (let n = 0; n < 60; n++) { const mods = []; for (let k = 0; k < 9; k++) { const m = pick(R, base.mods), on = mods.filter(x => x.type === m.type).length; if (on < room[m.type] && !mods.some(x => x.id === m.id)) mods.push(E.sMod(m, Math.floor(R() * m.tiers.length))); } const st = {rarity: 'rare', mods, corrupted: false, sanctified: false, mirrored: false}; assert.equal(E.simStateError(st, C.cap), null); for (const a of G.menu) if (!['restart', 'rebuy', 'roll', 'alch'].includes(a.kind) && !a.two && stepAgainstRules(assert, E, C, G, st, a)) kinds[a.kind] = (kinds[a.kind] || 0) + 1; }
     assert.ok(kinds.exalt > 20 && kinds.chaos > 40 && kinds.annul > 40, JSON.stringify(kinds));
-    const plan = E.solvePlan(C); assert.equal(plan.ok, true, what); assert.ok(plan.converged && plan.provenCheapest, what); const real = onFullItems(E, C, plan, 40000); assert.deepEqual(real.endless, [], what); assert.ok(Math.abs(real.cost / plan.expected - 1) < 0.02, `${what}: ${plan.expected} by the number, ${real.cost} on full items`);
+    const plan = E.solvePlan(C, {simple: false}); assert.equal(plan.ok, true, what); assert.ok(plan.converged && plan.provenCheapest, what); const real = onFullItems(E, C, plan, 40000); assert.deepEqual(real.endless, [], what); assert.ok(Math.abs(real.cost / plan.expected - 1) < 0.02, `${what}: ${plan.expected} by the number, ${real.cost} on full items`);
   }
 });
 
