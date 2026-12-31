@@ -13,7 +13,7 @@ const {createEngine, planItem} = require('../engine.cjs');
 const {prng, pick, randomStart} = require('./support/random-crafts.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const {MARKETS} = require('./support/markets.cjs');
-const {flatOf, stepsAt, leadsTo, checkListedSteps, agreesWithPlan, foreseen, madeUpBase, onFullItems} = require('./support/solver-kit.cjs');
+const {leastFound, flatOf, stepsAt, leadsTo, checkListedSteps, agreesWithPlan, foreseen, madeUpBase, onFullItems} = require('./support/solver-kit.cjs');
 
 // POE2_CHECK_SEED=n runs the random parts on other crafts (used for the verification rounds).
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
@@ -675,7 +675,7 @@ test('on random crafts with the omen priced, the solver\'s number agrees with th
     const opts = {leftovers: R() < 0.5, startPrice: pick(R, [50, 500, 5000]), basePrice: pick(R, [null, null, 5])}, C = Object.assign(E.planContext(base, keep, junk, targets, 82, 'rare', 'finish', opts), {league: 'challenge'}); if (E.craftGoalError(C)) continue;
     const plan = E.solvePlan(C, {maxStates: 9000}), what = `${base.name}, kept ${keep.map(x => x.name).join(' + ')}, to remove ${junk.map(x => x.name).join(' + ')}, to add ${targets.map(x => x.name).join(' + ') || 'nothing'}, ${JSON.stringify(opts)}`;
     if (!plan.ok) { tally.reasons[plan.reason] = (tally.reasons[plan.reason] || 0) + 1; continue; }
-    const plain = E.solvePlan(C, {maxStates: 9000, levels: false}); assert.ok(plan.expected <= plain.expected * (1 + 1e-9), what); assert.ok(!plan.whittling || plan.whittling.atBest == null || plan.whittling.atBest <= plan.expected * (1 + 1e-6), `${what}: at best ${plan.whittling && plan.whittling.atBest}, plan ${plan.expected}`);
+    const plain = E.solvePlan(C, {maxStates: 9000, levels: false}); assert.ok(leastFound(plan) <= leastFound(plain) * (1 + 1e-9), what); assert.ok(!plan.whittling || plan.whittling.atBest == null || plan.whittling.atBest <= plan.expected * (1 + 1e-6), `${what}: at best ${plan.whittling && plan.whittling.atBest}, plan ${plan.expected}`);
     const sim = E.solverSimulate(C, plan.solution, plan.expected > 3000 ? 250 : 600, 400 + tally.drawn, {maxActions: 400000, ...GUARD});
     assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`); const told = agreesWithPlan(E, plan, sim); assert.ok(told.ok, `${what}: solver ${plan.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}, chance ${told.chance}`);
     if (told.chance <= 0.25) tally.telling++; checkListedSteps(assert, plan, what); assert.equal(plan.caveats.some(c => /^Omen of Whittling: the Chaos Orb takes/.test(c)), uses(plan), what);

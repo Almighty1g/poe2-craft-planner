@@ -4,7 +4,7 @@
 // 4. The solver's plan never costs more than the staged plan it replaces.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {prng, pick, awkwardCraft, contextOf, SHIFT, engineFor, GUARD, onlyCounted, agreesWithPlan, randomCraft, playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
+const {leastFound, prng, pick, awkwardCraft, contextOf, SHIFT, engineFor, GUARD, onlyCounted, agreesWithPlan, randomCraft, playedThrough, checkListedSteps} = require('./support/solver-kit.cjs');
 
 // ---------- 3. and 4. random crafts ----------
 
@@ -36,8 +36,8 @@ test('the solver\'s plan never costs more than the staged plan for the same craf
     if (!best || best.rate < 1) continue;                    // no staged plan that always finishes: nothing to compare with
     compared++;
     // The staged mean is itself an average of 120 trials; its spread is allowed for with a margin of a tenth.
-    assert.ok(plan.expected <= best.mean * 1.1, `${what}: solver ${plan.expected.toFixed(1)} ex, staged ${best.mean.toFixed(1)} ex (${best.S.label})`);
-    if (plan.expected < best.mean * 0.8) cheaper++;
+    assert.ok(leastFound(plan) <= best.mean * 1.1, `${what}: solver ${leastFound(plan).toFixed(1)} ex, staged ${best.mean.toFixed(1)} ex (${best.S.label})`);
+    if (leastFound(plan) < best.mean * 0.8) cheaper++;
   }
   assert.ok(compared >= 18, `${compared} crafts compared`);
   assert.ok(cheaper >= compared / 2, `${cheaper} of ${compared} are at least a fifth cheaper`);

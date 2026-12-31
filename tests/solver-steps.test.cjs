@@ -634,7 +634,7 @@ test('on random crafts that are after a desecrated modifier, with a chance for t
       st = E.craftResultState(st, E.craftDraw(X, st, a, R));
     }
     // A better chance never makes the craft dearer.
-    if (chance < 1) { const sure = E.solvePlan(make(1), {maxStates: 2500}); if (sure.ok) assert.ok(sure.expected <= plan.expected * (1 + 1e-9) + 1e-9, `${what}: ${sure.expected} with a certain reveal, ${plan.expected} at ${chance}`); }
+    if (chance < 1) { const sure = E.solvePlan(make(1), {maxStates: 2500}); if (sure.ok) assert.ok(leastFound(sure) <= leastFound(plan) * (1 + 1e-9) + 1e-9, `${what}: ${leastFound(sure)} with a certain reveal, ${leastFound(plan)} at ${chance}`); }
   }
   t.diagnostic(`${drawn} crafts drawn, ${plans} plans, ${withBone} with a bone; ${desSteps} desecration steps and ${exact} exact steps in the step-by-step crafts; ${JSON.stringify(tally)}`);
   assert.ok(plans >= 30 && withBone >= 15 && desSteps >= 20, `${drawn} crafts drawn, ${plans} plans, ${withBone} with a bone, ${desSteps} desecration steps; ${JSON.stringify(tally)}`);
