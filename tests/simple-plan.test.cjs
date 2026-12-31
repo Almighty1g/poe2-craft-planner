@@ -27,7 +27,7 @@ test('two ways cost exactly the same and one throws a base away: that one is not
   for (const core of [false, true]) {
     const E = createEngine({core}), places = [[['gamble', [[1, 0.5], [2, 0.5]]]], [], [['over', [[0, 1]]], ['fix', [[0, 1]]]]], {cheapest, simple} = both(E, graph(E, places, {gamble: 10, over: 5, fix: 5}));
     near(cheapest.cost, 25); assert.equal(cheapest.way[2], 'over'); near(cheapest.bases, 1); near(cheapest.steps, 3); near(simple.cost, 25); assert.equal(simple.way[2], 'fix'); assert.equal(simple.bases, 0);
-    near(cheapest.all, 33, 'two gambles, one base and thirty more for it'); near(simple.all, 3);
+    near(cheapest.all, 63, 'two gambles, one base and sixty more for it'); near(simple.all, 3);
     // Through another item, so that the two are not one step in two dresses.
     const other = both(E, graph(E, [places[0], [], [['over', [[0, 1]]], ['fix', [[3, 1]]]], [['gamble', [[1, 0.5], [2, 0.5]]]]], {gamble: 10, over: 5, fix: 5})); assert.deepEqual([other.cheapest.way[2], other.simple.way[2]], ['over', 'fix']); near(other.simple.cost, 25);
   }
@@ -35,13 +35,13 @@ test('two ways cost exactly the same and one throws a base away: that one is not
 
 test('the simple way costs a little more: it is taken as far as the limit allows, and not beyond it', () => {
   const E = createEngine(), {share, rate, base} = inside(E, 'SOLVER_SIMPLE'), places = [[['gamble', [[1, 0.5], [2, 0.5]]]], [], [['over', [[0, 1]]], ['fix', [[0, 1]]]]], at = fix => both(E, graph(E, places, {gamble: 10, over: 5, fix}));
-  assert.deepEqual([share, rate, base], [0.05, 0.1, 30]);      // (the numbers below go by these)
-  // V = 20 + fix. The cheapest costs 25 and is 33 of trouble, so a unit of it counts for 2.5 / 33 = 0.0758 ex, and a base for 31 of them, 2.35 ex.
+  assert.deepEqual([share, rate, base], [0.05, 0.1, 60]);      // (the numbers below go by these)
+  // V = 20 + fix. The cheapest costs 25 and is 63 of trouble, so a unit of it counts for 2.5 / 63 = 0.0397 ex, and a base for 61 of them, 2.42 ex.
   for (const [fix, taken] of [[5.01, true], [5.5, true], [6.2, true], [6.3, false], [7.2, false], [7.4, false], [50, false]]) {
     const {cheapest, simple} = at(fix), dearer = (20 + fix) / 25 - 1; near(cheapest.cost, 25, `${fix}`); assert.equal(!!simple, taken, `${fix}: ${(100 * dearer).toFixed(1)}% dearer`); if (!simple) continue;
     near(simple.cost, 20 + fix); assert.ok(dearer <= share); assert.deepEqual([simple.way[2], simple.bases], ['fix', 0]); near(simple.S.V[2], 20 + fix + fix, 'what is to go on junk, at the real prices');
   }
-  // (Up to 7.27 ex the trouble alone would have it, 9% dearer: there the limit speaks.)
+  // (Up to 7.38 ex the trouble alone would have it, nearly 10% dearer: there the limit speaks.)
   { const saved = inside(E, 'SOLVER_SIMPLE'); saved.share = 0.2; assert.ok(at(7.2).simple); assert.ok(!at(7.4).simple); saved.share = share; }
 });
 
@@ -81,7 +81,7 @@ test('on random small graphs of which every plan is listed it is the best one: o
       if (k < live.length) { places[live[k]].forEach(s => choose(k + 1, {...taken, [live[k]]: s})); return; }
       const at = [0]; for (const i of at) if (taken[i]) for (const [j] of taken[i][1]) if (!at.includes(j)) at.push(j);      // (the places that the plan comes to: of another one nothing may be known)
       const solve = price => { const V = new Float64Array(n); for (let pass = 0; pass < 20000; pass++) { let far = 0; for (const i of at) if (taken[i]) { const v = price(taken[i][0]) + taken[i][1].reduce((a, [j, p]) => a + p * V[j], 0); far = Math.max(far, Math.abs(v - V[i])); V[i] = v; } if (far < 1e-13) return V[0]; if (V[0] > 1e7) return Infinity; } return Infinity; };
-      const cost = solve(name => prices[name]); if (cost < Infinity) plans.push({cost, all: solve(name => name === 'over' ? 31 : 1)}); }; choose(0, {});
+      const cost = solve(name => prices[name]); if (cost < Infinity) plans.push({cost, all: solve(name => name === 'over' ? 61 : 1)}); }; choose(0, {});
     const least = Math.min(...plans.map(p => p.cost)), what = JSON.stringify([places, prices]); near(got.cheapest.cost, least, what, 1e-7);
     const from = got.cheapest.all, h = 0.1 * least / from, best = h => Math.min(...plans.map(p => p.cost + h * p.all)), limit = least * (1 + share), top = plans.filter(p => p.cost + h * p.all <= best(h) + 1e-9), beyond = top.every(p => p.cost > limit);
     // The corners: the plans that are the best for a whole stretch of prices of trouble up to h. (Where two plans meet, others can be as good as both at that one price. Those are not looked for.)
@@ -162,7 +162,7 @@ test('crafts that are measured, plans with levels among them: the same, and the 
 
 test('with a limit that lies between two plans, on crafts that are measured, with levels and without: the mix of the two is a plan like any other, and the same in JavaScript and the core', t => {
   // (Each limit is a little below what the simple plan of that craft costs more at 5%.)
-  const tally = {asked: 0, mixes: 0}, seen = {plans: 0, levels: 0, used: 0}; for (const [name, share] of [['general-1015', 0.0066], ['general-1026', 0.029], ['general-1107', 0.004], ['general-1138', 0.0139], ['general-1138', 0.0077], ['general-1164', 0.0051]]) {
+  const tally = {asked: 0, mixes: 0}, seen = {plans: 0, levels: 0, used: 0}; for (const [name, share] of [['general-1015', 0.0067], ['general-1026', 0.0293], ['general-1107', 0.0041], ['general-1138', 0.0111], ['general-1138', 0.0047], ['general-1164', 0.0124]]) {
     const plans = [false, true].map(core => { const was = process.env.POE2_SOLVER_CORE; process.env.POE2_SOLVER_CORE = core ? '1' : '0'; try { const {E, C} = bench(name); inside(E, 'SOLVER_SIMPLE').share = share; if (core) mixes(E, tally); const on = E.solvePlan(C), off = E.solvePlan(C, {simple: false}); return {E, C, on, off}; } finally { if (was == null) delete process.env.POE2_SOLVER_CORE; else process.env.POE2_SOLVER_CORE = was; } });
     const [a, b] = plans; if (checkSimple(b.E, b.C, b.on, b.off, name)) { seen.plans++; if (b.on.solution.base) seen.levels++; const x = b.on.simple; if (x.more > 0.5 * share) seen.used++; foreseen(assert, b.E, b.C, b.on, {steps: 40, seed: 5, what: name}); } assert.deepEqual(shown(a.on), shown(b.on), name); assert.deepEqual([...a.on.solution.taken], [...b.on.solution.taken], name); assert.deepEqual([...a.on.solution.V], [...b.on.solution.V], name);
   }

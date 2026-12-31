@@ -180,7 +180,7 @@ will be is counted beforehand (`solverSize`), so one that cannot fit is not begu
 
 **The simplest good plan.** On a dear craft most choices on an early item come to nearly the same in the end, and the cheapest plan throws hundreds of bases
 away to save next to nothing. So the craft is solved once more on the same graph with a price on trouble: every step counts as one, and a base that is
-thrown away as 30 more (`solverSimpleWork`, `SOLVER_SIMPLE`). The plan that comes of it costs at most 5% more than the cheapest one that was found, pays 1% more only
+thrown away as 60 more (`solverSimpleWork`, `SOLVER_SIMPLE`). The plan that comes of it costs at most 5% more than the cheapest one that was found, pays 1% more only
 where that saves 10% of the trouble or more, never throws more bases away, and is taken only where it saves at least 5% of the bases or of the steps. Its costs are worked out at the real
 prices, with nothing of the trouble in them. It is not the cheapest plan and says so: `provenCheapest` is false, `simple` has what it costs more and what that
 saves, and `least` is still the limit for every plan. Where nothing is gained, where the search was cut short, and where a large search had to let its other steps go to save memory, the plan is

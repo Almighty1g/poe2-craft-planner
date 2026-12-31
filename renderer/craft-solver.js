@@ -2739,7 +2739,7 @@ function* solverLevelPlanWork(H,P,priceOf,atBest,{more,left,clock,maxMs,trace,wo
 // ---------- the simplest of the plans that cost about the same ----------
 // On a dear craft most of the early choices come to nearly the same in the end. The cheapest plan takes the best of them all the same, however little it saves. On a ring of 350,000 ex it throws 690 bases away and takes 7,700 steps, where
 // a plan that costs 4 in 100 more throws away 210 and takes 3,500. Nobody crafts like the first, and 690 bases do not cost what the first one does. So when the cheapest plan R is there, the craft is solved once more on the same graph, with
-// the trouble of a step as a price on top of its own: h for every step, and base times h more for every base that is bought again (a fresh one, or another item like the first).
+// the trouble of a step as a price on top of its own: h for every step, and base times h more for every base that is bought again (a fresh one, or another item like the first). (base: a step takes a second or so, and buying another base about a minute.)
 // The trouble T of a plan is its steps and base times the bases it throws away, for one finished craft on average (solverTrouble). The new plan S is the best there is for cost + h T, by the same solver. So it is sure to finish like any other, and
 //   cost(S) + h T(S) <= cost(R) + h T(R), while cost(S) >= cost(R), for R is the cheapest.
 // So S is never more trouble than R, and what it costs more is no more than h (T(R) - T(S)). h is rate times what the cheapest plan costs for each unit of its trouble: then a plan that costs one part in a hundred more saves ten parts in a hundred
@@ -2748,7 +2748,7 @@ function* solverLevelPlanWork(H,P,priceOf,atBest,{more,left,clock,maxMs,trace,wo
 // Is there none, then a plan is put together from the two (solverMixWork). Without that a craft on which the simple plan costs 5.2% more would get nothing of it.
 // fewer: a plan with less than so much less trouble is not worth another word: then the cheapest stays. tries: how often it is solved at most. mixes: how many plans are put together at most.
 // SOLVER_HEAVY: a plan that comes to more items than this is not kept in the program's memory while another is worked out.
-const SOLVER_SIMPLE={share:0.05,rate:0.1,base:30,fewer:0.05,tries:4,mixes:8}, SOLVER_HEAVY=100000, solverGivesUp=a=>a.kind==="restart"||a.kind==="rebuy";
+const SOLVER_SIMPLE={share:0.05,rate:0.1,base:60,fewer:0.05,tries:4,mixes:8}, SOLVER_HEAVY=100000, solverGivesUp=a=>a.kind==="restart"||a.kind==="rebuy";
 // Is a plan with the trouble b clearly simpler than one with a? It never throws more bases away, and it throws so many fewer away, or takes so many fewer steps (SOLVER_SIMPLE.fewer), and one at least.
 const solverSimpler=(a,b)=>{ const fewer=k=>a[k]-b[k]>=Math.max(1,SOLVER_SIMPLE.fewer*a[k]); return b.bases<=a.bases*(1+1e-9)+1e-9 && (fewer("bases") || fewer("steps")); };
 // What a plan asks of the player, by how a craft passes through its items (solverPassing): bases, how many it throws away; steps, how many it takes (buying a base is one, and a Reforge is one, however many marks it turns: the search takes them one
