@@ -54,5 +54,5 @@ test('the page takes nothing from outside, and its text can be read: no small ty
   for (const [front, back] of [['txt', 'go-deep'], ['muted', 'go-deep'], ['go', 'go-deep'], ['txt', 'care-deep'], ['care', 'care-deep']]) { const [a, b] = [color(front), color(back)].sort((x, y) => y - x); assert.ok((a + 0.05) / (b + 0.05) >= 4.5, `${front} on ${back}`); }
   assert.match(css, /:focus-visible\{outline:3px/); assert.match(css, /prefers-reduced-motion:no-preference/);
   // Every tab is a button, and every field has a name.
-  assert.equal((html.match(/<button type="button" class="tab/g) || []).length, 5); for (const id of ['modsearch', 'pricesearch', 'craftname', 'importbox', 'savedlist']) assert.match(html, new RegExp(`id="${id}"[^>]*aria-label=`));
+  assert.equal((html.match(/<button type="button" class="tab/g) || []).length, 6); for (const id of ['modsearch', 'pricesearch', 'craftname', 'importbox', 'savedlist']) assert.match(html, new RegExp(`id="${id}"[^>]*aria-label=`));
 });
