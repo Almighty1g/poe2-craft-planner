@@ -113,7 +113,8 @@ modifier). The page shows it beside the field and says when the typed number is 
 ### The order of steps, worked out per craft
 `planItem` also answers under `solver`. Where the tested strategies above follow a fixed order of stages, the
 solver finds, for every item that can come up during the craft, the step that makes the expected total cost
-lowest; the order of steps is its result. Both answers are returned, and the page shows both.
+lowest; the order of steps is its result. Of the plans that cost about the same it then takes the simplest one
+(below). Both answers are returned, and the page shows both.
 ```js
 const r = planItem(E, {baseId, targets, itemLevel: 82, prices, basePrice: 5, solver: {trials: 400}});
 r.solver.ok                      // false with a reason: 'impossible-goal', 'invalid-item', 'search-limited', 'no-certain-plan'
@@ -123,7 +124,9 @@ r.solver.calculatedExalted       // the plan's own calculation; expectedExalted 
 r.solver.simulated               // the same plan played out on full items: meanExalted, standardErrorExalted, agrees
 r.solver.steps                   // the items the craft most often passes through: item, position, step, tools, price,
                                  // toGo, chance, and for every result its chance and which item it leads to;
-                                 // unconfirmed: short codes, on a step that rests on something not confirmed in game
+                                 // unconfirmed: short codes, on a step that rests on something not confirmed in game;
+                                 // over, on a step that starts over: {more, extras, simple}. more: what it would cost more to fix the item, on
+                                 // average, than to start over (null: nothing is sure to fix it; absent: not known)
 r.solver.expectedCounts          // how many of each tool a finished craft uses on average, restarts included
 r.solver.tools, r.solver.priceSources
 r.solver.leftOut                 // tools that were not considered because they have no price at all
@@ -140,6 +143,8 @@ r.solver.marksLimited            // 2 or 1 when the search had Forgemarks as ste
 r.solver.marksUntried            // the marks ("Forgemark", "Bloodmark") that can be used in this craft. The rules also allow them on a wanted
                                  // modifier, and the search does not try that yet: such a plan is never provenCheapest, and least is null.
                                  // cheapestButForMarks: it is the cheapest of all that the search knows. Absent when no mark has a price.
+r.solver.simple                  // the plan is not the cheapest that was found: it costs a little more and is less work. {expected, more, bases,
+                                 // steps, cheapest: {expected, bases, steps, provenCheapest, ...}}, see "The simplest good plan". Absent when it is the cheapest.
 r.solver.least                   // no plan costs less than this, by the planner's averages; null where nobody knows
 r.solver.memory                  // {most, used, short}: what the search could keep and did, in bytes; short: that was too little for something
 ```
@@ -153,7 +158,7 @@ limit). The tools the plan spends most on come first, and `sensitivityLeftOut` n
 `solver: {compare: {name: {tool: price}}}` solves the same craft under several price tables and
 says what each table's plan would cost at the others' prices. Omen of Whittling is in all of these plans wherever it pays
 at the prices in question, also when the plan itself does without it. The costs in both are the plans' own calculations, like
-`calculatedExalted`. `solver: false` skips the solver.
+`calculatedExalted`. Both are about the cheapest plans, also when the answer is a simple one. `solver: false` skips the solver.
 By default the search stops after 20 seconds and the playing-out after 3 (`maxMs`, `simMs`); a plan from a search
 that was cut short is valid and marked `searchFinished: false`. Pass `maxMs: 0, simMs: 0` for an answer that
 repeats exactly for a fixed `seed` however long it takes.
@@ -171,6 +176,14 @@ will be is counted beforehand (`solverSize`), so one that cannot fit is not begu
   `maxStates` limits the number of items instead.
 - The search can be driven step by step: `solvePlanWork` (and `planForPageWork` on the page) are generators that say how far they are. Throw `SOLVER_STOP`
   into one, at every step until it is done, and the best plan it had in hand is the answer (`plan.stopped`).
+
+**The simplest good plan.** On a dear craft most choices on an early item come to nearly the same in the end, and the cheapest plan throws hundreds of bases
+away to save next to nothing. So the craft is solved once more on the same graph with a price on trouble: every step counts as one, and a base that is
+thrown away as 30 more (`solverSimpleWork`, `SOLVER_SIMPLE`). The plan that comes of it costs at most 5% more than the cheapest one that was found, pays 1% more only
+where that saves 10% of the trouble or more, never throws more bases away, and is taken only where it saves at least 5% of the bases or of the steps. Its costs are worked out at the real
+prices, with nothing of the trouble in them. It is not the cheapest plan and says so: `provenCheapest` is false, `simple` has what it costs more and what that
+saves, and `least` is still the limit for every plan. Where nothing is gained, where the search was cut short, and where a large search had to let its other steps go to save memory, the plan is
+the cheapest one, word for word. `solver: {simple: false}` (`solvePlan(C, {simple: false})`) always gives the cheapest one. On 217 measured crafts and why it is sound: `docs/review/remaining-mechanics.md`, section 27.
 
 Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
 aim for every wanted modifier and remove everything else), and the answer says so in `goalNote`.
@@ -610,9 +623,14 @@ and says from what to what (`planCheckWork`, `showChecked`). That never changes 
 **Memory.** The page asks the app how much memory the computer has (`poeapi.memory`), and a search may keep half of what is free, at most half of all there is (`searchRoom`). `main.js`
 gives the heap its full 4 GB with `--max-old-space-size`; that reaches the worker, in the packaged app too. The large tables are not in that heap.
 
-The heading says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed (nor where a mark can be used, `marksUntried`; nor, with `marksLimited`, where the search had no room for every Forgemark and placed two or one per item: the game sets no limit); else it is "Best plan found", and the answer says
-why it is not proven and how much could still be saved at most (`planOpen`, from `least`). The tools that were skipped for want of a price stand right under the
+The heading says "Simplest good plan" where the plan costs a little more than the cheapest one that was found and is less work (`plan.simple`). The line under it says so with both numbers: what the
+cheapest one costs less, how many bases and steps each of them takes, and from which price of a base on this plan is the cheaper one (`pvSimple`). It says "Cheapest plan" only with `provenCheapest`, and not where the odds or a price are only guessed (nor where a mark can be used, `marksUntried`; nor, with `marksLimited`, where the search had no room for every Forgemark and placed two or one per item: the game sets no limit); else it is "Best plan found", and the answer says
+why it is not proven and how much could still be saved at most (`planOpen`, from `least`; for a simple plan as long as the cheapest one is not proven). The tools that were skipped for want of a price stand right under the
 heading. All of it holds by the planner's averages, and the page says that too.
+
+A card that starts over says why: what is wrong with this item, and what fixing it would cost against a new one (`pvOver`, from `steps[].over`): "Your item has 3 mods you don't want and none that you do. Fixing
+it would cost about 120 ex on average, and a fresh base costs 94 ex." Of an item that has some of the wanted mods it says how much more going on with it would cost. The answer for a pasted item and practice say
+the same of the item in hand.
 
 **After the plan** two things go on in the background, one after the other (`planAfterWork`). First the plan is played on, to check its cost (`planCheckWork`). Then a better lower limit is worked
 out (`solverProveWork`): the search with levels once more, where the player may choose whatever the planner does not note of the levels. No craft costs less than the best way through that, by the
@@ -631,8 +649,8 @@ a plan (`search-limited`); `planNoneHTML` says so and what the player can do.
 - `node tests/tools/engine-diff.cjs --old <older craft-engine.js>` compares two engine builds on seeded random
   crafts; add `--scripted` to compare them on random items and random action lists, which reaches the
   failure paths no real plan takes.
-- A search that is changed has to be held against `tests/bench/results.json`: 217 crafts with their price, time, memory and proof. `node tests/bench/run.cjs . out.jsonl page 0 4096 . 2`
-  measures them (two at a time, some 20 minutes), and `node tests/bench/table.cjs out.jsonl` says how often a craft is dearer than the best price that is known.
+- A search that is changed has to be held against `tests/bench/results.json`: 217 crafts with their price, time, memory and proof. `node tests/bench/run.cjs . out.jsonl 'page:{"simple":false}' 0 4096 . 2`
+  measures them (two at a time, some 20 minutes; `simple: false`, for the prices in that file are those of the cheapest plans), and `node tests/bench/table.cjs out.jsonl` says how often a craft is dearer than the best price that is known.
 
 ### Changing a crafting rule
 `tests/checker/rules.cjs` states the rules a second time, from the game's own texts, without loading the engine.

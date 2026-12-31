@@ -384,19 +384,24 @@ const pvJunk=p=>["prefix","suffix"].reduce((n,x)=>{ const o=p.others[x]; return 
 // One number for several items, or the range that theirs are in: "3", "2 or 3", "2 to 6"; "about 97 to 130 ex".
 const pvCounts=list=>{ const a=Math.min(...list), b=Math.max(...list); return a===b?String(a):`${a} ${b===a+1?"or":"to"} ${b}`; };
 const pvCosts=list=>{ const a=costDisp(Math.min(...list)), b=costDisp(Math.max(...list)), unit=x=>x.replace(/^\S+/,""); return a===b?a:`${unit(a)===unit(b)?a.slice(0,a.length-unit(a).length):a} to ${b}`; };
-// Why the plan gives an item up: what is wrong with it, and what it would cost to go on with it against what a new one costs. Both numbers are the plan's own (over, on its steps: craft-solver.js, solverGoOnWork). over.more is what it costs more, on
-// average, to work on this item until the plan goes on with it than to start over. So over.more and the price of the new one together are what the item is behind a new one: what fixing it costs.
-// It is called close where fixing it costs no more than a quarter of that price on top (PV_CLOSE). A plan that goes for less trouble (plan.simple) can give an item up although fixing it would cost less. Then that is more work, by the plan's count: it has
-// the least of cost and work together. (On a card for several items the numbers can differ from item to item. Below: an item that is worth more than a new one even so has no price for fixing it.)
+// Why the plan gives an item up: what is wrong with it, and what it would cost to go on with it against what a new one costs. The numbers are the plan's own (over, on its steps: craft-solver.js, solverGoOnWork). over.more is what it costs more, on
+// average, to work on this item until the plan goes on with it than to start over. So over.more and the price of the new one together are what the item is behind a new one. On an item with none of the wanted mods that is what fixing it costs. Of one that
+// has some of them on it, "fixing" would be taken for finishing it: there only the difference is said.
+// It is called close where that is no more than a quarter of the price of the new one (PV_CLOSE). A plan that goes for less trouble (plan.simple) can give an item up although going on would cost less. Then that is more work, by the plan's count: what it
+// takes has the least of cost and work together. (A card can be for several items, and the numbers differ from item to item.)
 const PV_CLOSE=0.25;
 function pvOver(c){
   const p=c.position; if(!PV_AGAIN[c.kind] || p.dead) return ""; const over=c.items.map(s=>s.over||{}), extras=over.some(o=>o.extras), junk=c.items.map(s=>pvJunk(s.position)), most=Math.max(...junk), on=p.on.length, want=on+p.missing.length+p.blocked.length;
   const bad=`${pvCounts(junk)} ${extras?"extra ":""}mod${most===1?"":"s"}${extras?"":" you don't want"}`, mine=on===want?`all ${want} mods you want`:`${on} of the ${want} mods you want`, has=`Your item has ${!on?most?`${bad} and none that you ${extras?"want":"do"}`:"no mods on it":most?`${mine}, and ${bad}`:`only ${mine}`}.`;
-  const more=over.map(o=>o.more).filter(x=>x!=null), below=more.filter(x=>x<0).length, loose=more.some(x=>x<0 && x+c.price<=0), rather=`${below===more.length && below?"less, on average, than starting over, but it's more work":`more${over.some(o=>o.simple)?" or be more work":""}, on average, than starting over`}.`;
-  if(over.some(o=>o.more===undefined) || loose) return `${has} Going on with it would cost ${rather}`; if(!more.length) return `${has} Nothing is sure to fix it.`;
-  const fresh=c.kind==="rebuy"?"another one like your first":"a fresh base", price=costDisp(c.price), cost=pvCosts(more.map(x=>x+c.price)), near=more.filter(x=>x<=PV_CLOSE*c.price).length, start=more.length<over.length?`${has} At times nothing is sure to fix it. Where it can be fixed, that`:`${has} Fixing it`;
-  if(cost===price) return `${start} would cost about as much as ${fresh} (${price}), ${below?"but it's more work":"or a little more, so it's close"}.`;
-  return `${start} would cost about ${cost} on average, and ${fresh} costs ${price}${below===more.length?", but fixing it is more work":below?". Where fixing it is cheaper, it's more work":!near?"":near===more.length?", so it's close":", so at times it's close"}.`;
+  const more=over.map(o=>o.more).filter(x=>x!=null), n=more.length, below=more.filter(x=>x<0).length, near=more.filter(x=>x<=PV_CLOSE*c.price).length, some=n<over.length, again=c.kind==="rebuy", fresh=again?"another one like your first":"a fresh base", price=costDisp(c.price);
+  if(over.some(o=>o.more===undefined)) return `${has} Going on with it would cost more${over.some(o=>o.simple)?" or be more work":""}, on average, than starting over.`; if(!n) return `${has} Nothing is sure to fix it.`;
+  const close=near===n?", so it's close":near?", so at times it's close":"", even=below?"but it's more work":"or a little more, so it's close", but=some?`${has} At times nothing is sure to fix it. Where it can be fixed, `:`${has} `;
+  if(on || more.some(x=>x<0 && x+c.price<=0)){
+    const far=more.map(Math.abs), lo=costDisp(Math.min(...far)), hi=costDisp(Math.max(...far)), none=costDisp(0), go=`${but}${some?"going":"Going"} on with it would cost`, start=`starting over ${again?"with":"on"} ${fresh} (${price})`;
+    return below && below<n?`${go} more or be more work, on average, than ${start}.`:hi===none?`${go} about as much as ${start}, ${even}.`:`${go} ${lo===none?`up to about ${hi}`:`about ${pvCosts(far)}`} ${below?"less":"more"}, on average, than ${start}${below?", but it's more work":close}.`;
+  }
+  const cost=pvCosts(more.map(x=>x+c.price)), fix=`${but}${some?"that":"Fixing it"} would cost about`;
+  return cost===price?`${fix} as much as ${fresh} (${price}), ${even}.`:`${fix} ${cost} on average, and ${fresh} costs ${price}${below===n?", but fixing it is more work":below?". Where fixing it is cheaper, it's more work":close}.`;
 }
 const pvUses=(c,key)=>key in c.ledger, pvWords=c=>c.items.flatMap(s=>s.results||[]).map(r=>r.what);
 // The sides on which the Mark of the Abyssal Lord can land.
