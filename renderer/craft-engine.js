@@ -868,6 +868,9 @@ function craftQuality(C){
 // (the three Irons), "on an Armour or Belt" (the Hides), "on an Amulet or Ring" (the Golds), "on a Jewel" (Raw
 // Bloodstone). The plain ones show "Maximum Item Level: 64"; Raw Bloodstone shows no such line.
 //
+// The minimum modifier level of a Greater or Perfect mark is the same one as an orb's: the currency shows the glossary's own entry, "Added random Modifiers are at least this level or higher,
+// except if a specific Modifier type would be excluded entirely from being able to roll" (seen on Eternal Gold in the game). So eligibleTiers holds for both.
+//
 // What a mark looks like: a modifier of its own, a prefix or a suffix without a name. The client's table of modifiers has both, and a real
 // item of patch 1.0 (a mace, in tests/support/item-text.cjs) shows "Fractured Suffix Modifier" with the line "Greater Forgemark", in the
 // third suffix slot, next to a crafted and a desecrated modifier. The modifier it took the place of is not shown.
@@ -1291,8 +1294,8 @@ function craftSpec(C,st,a,keep){
       // Patch 1.0: a Rare item with at least four fracturable modifiers and no fractured one. A desecrated modifier
       // is never fractured and does not count (glossary, Fractured Modifiers). A crafted modifier counts and can be
       // the one locked: the glossary says crafted modifiers "otherwise behave identically to other Modifiers", and
-      // Essence of the Breach adds a "Fractured Crafted modifier". Not tested in game for this orb, so every plan
-      // that uses the orb says so (oddsCaveats).
+      // Essence of the Breach adds a "Fractured Crafted modifier". A player has locked a modifier of an essence with
+      // this orb in the game (patch 1.0.1).
       const pool=st.mods.filter(m=>!m.fractured&&!m.des);
       if(st.rarity!=="rare" || pool.length<4 || st.mods.some(m=>m.fractured)) return {refusal:"ineligible_fracture"};
       return {rarity:st.rarity,fracture:{pool}};
@@ -1689,7 +1692,7 @@ function craftGoalNote(C,plan){
     +(g.fractured?` Fractured on it: ${g.fractured.join(", ")}.`:"");
 }
 // Said by every plan that uses a Fracturing Orb.
-const FRACTURE_CRAFTED_NOTE="A crafted modifier is taken to count as fracturable and to be lockable like any other: the game's glossary says crafted modifiers otherwise behave identically to other modifiers. Not tested in game for the Fracturing Orb.";
+const FRACTURE_CRAFTED_NOTE="A crafted modifier counts as fracturable and can be the one that is locked, like any other (a player has seen it in the game).";
 function oddsCaveats(C,policy){
   const out=[];
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);

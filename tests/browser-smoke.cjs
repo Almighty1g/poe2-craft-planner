@@ -355,7 +355,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
 
     await check('the Practice tab: free practice on a new base and on a pasted item, a planned craft followed to its end with its costs, one step back, and the plan is still there afterwards', async () => {
       const idle = () => page.waitForFunction(() => !document.querySelector('#pgarea').hasAttribute('aria-busy')), side = async () => (await page.locator('#practice .planside').innerText()).replace(/\s+/g, ' ');
-      await page.locator('#tab-practice').click(); assert.equal(await page.locator('#setup').isVisible(), false); assert.match(await page.locator('#pgsaid').innerText(), /^Pick a base and press Start|^You are practicing/);
+      await page.locator('#tab-practice').click(); assert.equal(await page.locator('#setup').isVisible(), false); assert.match(await page.locator('#pgsaid').innerText(), /^Pick a base and the mods you want|^You are practicing/);
       await page.locator('#pgbase').selectOption('1'); await page.locator('#pgstart').click(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle();
       assert.equal(await page.locator('#practice .ip-mod').count(), 4); assert.match(await side(), /Rare · Item level 82 .* Orb of Alchemy: .* The item is Rare now\./);
       // (An Orb of Alchemy can fill all three suffixes: then the omen has nothing to work on, and another try is made.)
@@ -365,6 +365,14 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       // A pasted item: a copy of it, wherever the keyboard is on this tab.
       await page.evaluate(text => { const data = new DataTransfer(); data.setData('text/plain', text); document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, copied(82, [ringMod('+# to maximum Life'), 2], [ringMod('+#% to Fire Resistance'), 6]));
       await idle(); await page.waitForFunction(() => document.querySelectorAll('#practice .ip-mod').length === 2); assert.match(await page.locator('#pgsaid').innerText(), /^You are practicing on a copy of the item you pasted\. Your real item stays as it is\./);
+      assert.match(await page.locator('#pgpaste').inputValue(), /^Item Class: Rings\nRarity: Rare/, 'the box shows the item');
+      // Picked on this tab: the page's own list, then straight into practice. The tab stays the lit one, and the way back leaves the run as it was.
+      await page.locator('#pgbase').selectOption('1'); await page.locator('#pglevel').fill('80'); await page.locator('#pgpick').click(); assert.ok(await page.locator('#modsearch').isVisible()); assert.equal(await page.locator('#practice').isVisible(), false);
+      assert.equal(await page.locator('.tab.active').innerText(), 'Practice'); assert.equal(await page.locator('#go').innerText(), 'Plan and practice'); assert.equal(await page.locator('#ilvl').inputValue(), '80');
+      await page.locator('#pgnopick').click(); assert.equal(await page.locator('#practice .ip-mod').count(), 2); assert.equal(await page.locator('#go').textContent(), 'Generate plan'); await page.locator('#pgpick').click();
+      const cold = ringMod('+#% to Cold Resistance'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check(); await page.locator(`#cb_${cold.id}`).check(); await page.locator(tier(cold.id)).selectOption('6'); await screenshot('practice-pick.png', '#pgpicking');
+      await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.ok(await page.locator('#practice').isVisible()); assert.match(await page.locator('#pgoutline').innerText(), /to Cold Resistance/); assert.equal(await page.locator('.tab.active').innerText(), 'Practice');
+      await screenshot('practice-start.png', '#practice');
       // A planned craft, from its plan.
       await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
       const life = ringMod('+# to maximum Life'); await page.locator(`#cb_${life.id}`).check(); await page.locator(tier(life.id)).selectOption('6'); await generated();

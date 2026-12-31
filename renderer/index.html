@@ -23,6 +23,7 @@
   </header>
 
   <div class="panel setup" id="setup">
+    <div id="pgpicking" class="pgbox" hidden><p><b>Pick the mods you want to practice.</b> Then press “Plan and practice” at the bottom. <button type="button" class="linkish" id="pgnopick">Back to practice</button></p></div>
     <div class="startrow notref">
       <div class="basepick"><label class="lbl" for="base">What are you making?</label>
       <select id="base"></select></div>
@@ -114,9 +115,12 @@
       <button type="button" class="btn sm" id="pgplan" hidden>Practice the craft I planned</button>
       <label>New base <select id="pgbase"></select></label>
       <label>Item level <input id="pglevel" type="number" min="1" max="100" value="82"></label>
-      <button type="button" class="btn sm ghost" id="pgstart">Start</button>
+      <button type="button" class="btn sm ghost" id="pgstart" title="Free practice on this base, with no goal">Start with a white one</button>
+      <button type="button" class="btn sm" id="pgpick" title="Pick the mods you want on this base. You then get a step by step guide.">Pick mods</button>
       <button type="button" class="btn sm ghost" id="pgback" hidden>Back to the plan</button>
     </div>
+    <label class="lbl" for="pgpaste">Or practice on a copy of your own item: point at it in the game, press Ctrl+C and paste it here.</label>
+    <textarea id="pgpaste" class="search" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste your item (Ctrl+V)"></textarea>
     <p id="pgsaid" class="legend" role="status"></p>
     <div id="pgarea"></div>
   </div>
@@ -1331,6 +1335,7 @@ async function planWithSim(ctx){
     const choice=result&&(result.best||result.bestConditional);
     if(choice){STRAT=choice.S; SIMRES=choice; renderPlan(buildPolicyPlan(ctx,choice));}
     else {resetLedger(); if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) renderPlan(""); else { out.innerHTML=planAnswerHTML("","",""); seeAnswer(); }}
+    if(typeof practicePlanned==="function") practicePlanned();      // (a craft that was picked on the Practice tab goes on there)
     showDesYard();
     if(SOLVED&&SOLVED.checked){ const solved=SOLVED; showChecked(solved).then(()=>{ if(solved===SOLVED) showProved(solved); }); }
   }catch(e){

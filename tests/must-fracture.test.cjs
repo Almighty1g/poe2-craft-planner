@@ -70,7 +70,7 @@ test('what cannot be fractured is refused in one plain sentence, and what only l
   const ess = mod('p2', {essOnly: true, tiers: [{t: 'T1', ilvl: 1, weight: 0, val: 'p2 T1'}], ess: [{n: 'Essence of the Body', kind: 'r', ti: 0, lvl: 1}]});
   { const p = says(ring(FOUR.concat([ess]), [['p2', LOCK], ['s1', LOCK]], {...ALCH, 'Essence of the Body': 1, 'Auric Gold': 1}, {basePrice: 7}), 'several_fractured_and_no_forgemark_for_one', /A Fracturing Orb locks one mod per item.*no Forgemark can give “p2 T1”/); assert.deepEqual([...p.fracture.names], ['p2 T1']); }
   // Alone it is locked by the orb as the crafted mod it is.
-  { const r = ring(FOUR.concat([ess]), [['p2', LOCK]], {...ALCH, 'Essence of the Body': 1, 'Orb of Annulment': 1}, {basePrice: 7, leftovers: true}), p = r.E.solvePlan(r.C); assert.equal(p.ok, true); assert.ok(p.caveats.some(c => /crafted modifier is taken to count as fracturable/.test(c))); near(p.expected, exact(r)); }
+  { const r = ring(FOUR.concat([ess]), [['p2', LOCK]], {...ALCH, 'Essence of the Body': 1, 'Orb of Annulment': 1}, {basePrice: 7, leftovers: true}), p = r.E.solvePlan(r.C); assert.equal(p.ok, true); assert.ok(p.caveats.some(c => /crafted modifier counts as fracturable/.test(c))); near(p.expected, exact(r)); }
   const des = mod('s9', {des: true});
   says(ring(FOUR.concat([des]), [['s9', LOCK], 'p0'], ALCH, {basePrice: 7, desChance: 0.5}), 'fracture_of_a_desecrated_modifier', /the game never fractures a desecrated mod/);
   says(ring(FOUR.concat([des]), [['s0', {...LOCK, bone: true}], 'p0'], ALCH, {basePrice: 7, desChance: 0.5}), 'fracture_of_a_modifier_from_a_bone', /The bone is kept for “s0 T1”/);
@@ -150,35 +150,14 @@ test('an item pasted in the middle of a Reforge (no player holds one): the paste
   assert.ok(told >= 1);
 });
 
-test('a crafted mod that has to be fractured: the Fracturing Orb\'s card says that nobody has seen the orb lock a crafted mod', () => {
+test('two rules that players have settled in the game carry no warning: the orb locks a crafted mod, and a mark gives a mod below its level at its best tier', () => {
   const ess = mod('p2', {essOnly: true, tiers: [{t: 'T1', ilvl: 1, weight: 0, val: 'p2 T1'}], ess: [{n: 'Essence of the Body', kind: 'r', ti: 0, lvl: 1}]});
   const r = ring(FOUR.concat([ess]), [['p2', LOCK]], {...ALCH, 'Essence of the Body': 1, 'Orb of Annulment': 1}, {basePrice: 7, leftovers: true}), plan = r.E.solvePlan(r.C), orbs = plan.steps.filter(s => s.kind === 'fracture');
-  assert.ok(orbs.length && orbs.every(s => [...(s.unconfirmed || [])].includes('fracture_crafted')), JSON.stringify(orbs.map(s => s.unconfirmed)));
-  const html = text(r.V.planViewHTML({plan}, {})); assert.match(html, /Not confirmed in game: that a Fracturing Orb can lock a crafted mod \(one from an essence\)\. The plan needs the orb to lock yours\. If the orb can't do that, this plan won't work\./);
-  // One that rolls: the plan counts on nothing of the kind.
-  const plain = ring(FOUR, [['p0', LOCK]], {...ALCH, 'Orb of Annulment': 2}, {basePrice: 7}), p = plain.E.solvePlan(plain.C); assert.ok(p.steps.some(s => s.kind === 'fracture')); assert.ok(!p.steps.some(s => (s.unconfirmed || []).includes('fracture_crafted'))); assert.doesNotMatch(text(plain.V.planViewHTML({plan: p}, {})), /can lock a crafted mod/);
-  // A crafted mod of the starting item that is kept and has to be fractured: the same.
-  const kept = ring(FOUR.concat([ess]), [], {'Fracturing Orb': 10}, {keep: [['p2', {crafted: true, ...LOCK}], 'p1', 's0', 's1'], startPrice: 20}), k = kept.E.solvePlan(kept.C); near(k.expected, 100); assert.ok(k.steps.filter(s => s.kind === 'fracture').every(s => (s.unconfirmed || []).includes('fracture_crafted')));
-});
-
-test('a mod that has to be fractured and whose tiers are all below a Greater or Perfect Forgemark\'s level: the mark and its Reforge say what they rest on', () => {
-  // p0: level 45 at best. s0: 60. A Perfect mark (level 50 and up) gives p0 only if a mod that would be left out comes at its best tier, as the game says of the orbs; a Greater one (35) gives both anyway.
-  const mods = [['p0', 'prefix', [[45, 30], [1, 100]]], mod('p1'), mod('p2'), ['s0', 'suffix', [[60, 50], [1, 100]]], mod('s1'), mod('s2')], prices = {'Orb of Alchemy': 1, 'Orb of Annulment': 2, 'Exalted Orb': 1, 'Fracturing Orb': 10};
-  const codes = gold => { const r = ring(mods, [['p0', LOCK], ['s0', LOCK]], {...prices, ...gold}, {basePrice: 7, leftovers: true}), plan = r.E.solvePlan(r.C); assert.equal(plan.ok, true, plan.detail); near(plan.expected, exact(r));
-    return {plan, V: r.V, on: kind => [...plan.steps].filter(s => s.kind === kind && !s.position.dead).map(s => [...(s.unconfirmed || [])].includes('mark_level'))}; };
-  const perfect = codes({'Eternal Gold': 3}), greater = codes({'Auric Gold': 3});
-  assert.ok(perfect.on('reforge').some(Boolean) && perfect.on('mark').some(Boolean)); assert.ok(!greater.on('reforge').some(Boolean) && !greater.on('mark').some(Boolean) && greater.on('reforge').length > 0);
-  // (Only the marks on p0's side: a Perfect mark gives s0 by the plain text.)
-  const sides = [...perfect.plan.steps].filter(s => s.kind === 'mark').map(s => [/prefix|p0 T1/.test(s.step), [...(s.unconfirmed || [])].includes('mark_level')]); assert.ok(sides.some(x => x[0]) && sides.some(x => !x[0]) && sides.every(([prefix, said]) => prefix === said), JSON.stringify(sides));
-  assert.match(text(perfect.V.planViewHTML({plan: perfect.plan}, {})), /Not confirmed in game: that a Greater or Perfect Forgemark can turn into a mod whose tiers are all below the mark's level \(35 or 50\)\. The plan takes such a mod to come at its best tier, as the game says of Exalted Orbs\. If the game leaves it out, this mark can't give you the mod you want fractured\. To plan without that mark, type a very high price for its item under My prices\./);
-  assert.doesNotMatch(text(greater.V.planViewHTML({plan: greater.plan}, {})), /whose tiers are all below the mark's level/);
-  // On a real ring of level 82: the best tier of the Rarity prefix has level 47. Beside a Bloodforged mod only a Forgemark fractures it, and a Perfect one by that reading alone.
-  const real = gold => { const E = priced({...MARKETS.CHEAP_OMENS, 'Bloodvial of Rithva': 50, ...gold}), base = baseNamed(E, 'Ring'), rarity = base.mods.find(m => m.name === '#% increased Rarity of Items found' && m.type === 'prefix'), storms = E.flatten(base.mods.find(m => m.blood && /Storms/.test(m.tiers[0].val)), 0);
-    assert.deepEqual([...rarity.tiers].map(x => x.ilvl), [47, 29, 10]); const plan = E.solvePlan(Object.assign(E.planContext(base, [], [], [Object.assign(E.flatten(rarity, 0), LOCK), storms], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'}), {maxStates: 4000});
-    assert.equal(plan.ok, true, plan.detail); return [...plan.steps].filter(s => s.kind === 'reforge').some(s => (s.unconfirmed || []).includes('mark_level')); };
-  assert.equal(real({'Eternal Gold': 8}), true); assert.equal(real({'Auric Gold': 8}), false);
-  // (What the note tells the player to do works: with a very high price for the Perfect mark's currency the plan takes the Greater one, and rests on that reading no more.)
-  assert.equal(real({'Eternal Gold': 1e6, 'Auric Gold': 8}), false);
+  assert.ok(orbs.length && orbs.every(s => !(s.unconfirmed || []).length), JSON.stringify(orbs.map(s => s.unconfirmed))); assert.doesNotMatch(text(r.V.planViewHTML({plan}, {})), /Not confirmed in game: that a Fracturing Orb/);
+  const kept = ring(FOUR.concat([ess]), [], {'Fracturing Orb': 10}, {keep: [['p2', {crafted: true, ...LOCK}], 'p1', 's0', 's1'], startPrice: 20}); near(kept.E.solvePlan(kept.C).expected, 100);
+  // p0: level 45 at best, s0: 60. A Perfect mark (level 50 and up) gives p0 at its best tier.
+  const mods = [['p0', 'prefix', [[45, 30], [1, 100]]], mod('p1'), mod('p2'), ['s0', 'suffix', [[60, 50], [1, 100]]], mod('s1'), mod('s2')], g = ring(mods, [['p0', LOCK], ['s0', LOCK]], {'Orb of Alchemy': 1, 'Orb of Annulment': 2, 'Exalted Orb': 1, 'Fracturing Orb': 10, 'Eternal Gold': 3}, {basePrice: 7, leftovers: true}), q = g.E.solvePlan(g.C);
+  assert.equal(q.ok, true, q.detail); near(q.expected, exact(g)); assert.ok(q.steps.some(s => s.kind === 'mark')); assert.doesNotMatch(text(g.V.planViewHTML({plan: q}, {})), /below the mark's level/);
 });
 
 test('the sentence that says when to stop reads as one', () => {
