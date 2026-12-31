@@ -1316,7 +1316,7 @@ function planAnswerHTML(recipe,desecration,shopping,preview=""){
   // (A recipe that stops before the bone says so next to its cost, as the plan does: pvPlus.)
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)}${AUTOSIM.best?"":escapeHTML(pvPlus(SOLVED.plan)||" + the bone")})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{oneBase:!!(lastPlanned&&lastPlanned.ctx.oneBase),basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,boneWas:SOLVED.boneWas,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
+  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{oneBase:SOLVED.oneBase===true,basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,boneWas:SOLVED.boneWas,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`)+
     `</div><aside class="planside" aria-label="The finished item and what to buy">${preview}${planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)}</aside></div>`;
 }
@@ -1398,7 +1398,7 @@ async function planWithSim(ctx){
       await new Promise(resolve=>setTimeout(resolve,0)); if(gone()) return;
       const answer=ahead||start(); if(stopped && !ahead) search.stop(); const solved=await answer;
       if(gone()){ if(solved&&solved.close) solved.close(); return; }
-      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",
+      SOLVED=solved&&Object.assign(solved,{startPrice:ctx.startPrice,finish:ctx.mode==="finish",oneBase:ctx.oneBase===true,
         about:solved.plan.ok&&solved.ask&&ctx.recipe?askAbout(ctx,solved.plan):null,
         runes:ctx.runes===true?[...Object.values(AUGMENT_RUNES),ORBS.artificer.n]:[]});
       lastPlanned={ctx,tested:result};
