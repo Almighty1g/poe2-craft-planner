@@ -587,6 +587,9 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   // it every modifier of the vial that can come is taken as equally likely.
   const asked=(targets||[]).filter(t=>t.blood && !t.isKeeper), plain=(targets||[]).filter(t=>!(t.blood && !t.isKeeper)), one=asked.length?bloodTarget(base,asked,plain.concat((des||[]).map(d=>d.state||d))):null;
   targets=one?plain.concat([one]):plain;
+  // A wanted modifier that has to be fractured on the finished item (mustFracture: the player's choice). It is a must then. (fractured says another thing: that a modifier of the
+  // starting item is fractured already, and has to stay. Where a caller says both, the choice counts: the item itself says what is fractured on it, start.mods.)
+  if(targets.some(t=>t.mustFracture)) targets=targets.map(t=>!t.mustFracture?t:Object.assign({},t,{must:true},t.fractured?{fractured:false}:{}));
   const typedBlood=opts&&opts.bloodChance, bloodChance=typeof typedBlood==="number"&&typedBlood>0&&typedBlood<=1?typedBlood:null;
   const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice,startPrice,leftovers,atLeast,desChance,desFor:desChance!=null && opts && opts.desFor==="ancient"?"ancient":null,bloodChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
   return C;
@@ -1025,11 +1028,11 @@ function boneYardstick(C,t,minLvl){
   const chance=Math.min(1,among)*good/w; return {chance,echoes:1-(1-chance)*(1-chance)};
 }
 // Could a reveal offer this ordinary wanted modifier at its tier? Seen on real items: the first tier of a modifier that the base rolls. So: one that rolls here (not one
-// that only an essence, a vial or the Genesis Tree gives), that need not be crafted or fractured, at a tier of the item's level or below. Not one asked for by value:
+// that only an essence, a vial or the Genesis Tree gives), that need not be crafted or fractured (no orb locks a desecrated modifier), at a tier of the item's level or below. Not one asked for by value:
 // which tier a reveal gives is not known, and the planner takes the wanted one.
 function boneCould(C,t,byValue){
   const raw=C.base.mods.find(x=>x.id===t.id && !x.des && x.type===t.type), tier=raw&&raw.tiers[simTier(t)];
-  return !!tier && !t.des && !t.blood && !raw.blood && !raw.essOnly && !t.crafted && !t.fractured && !t.source && !treeOnly(C.base,t) && (byValue || typeof t.minValue!=="number") && tier.weight>0 && tier.ilvl<=C.itemLvl && C.base.mods.some(m=>m.des);
+  return !!tier && !t.des && !t.blood && !raw.blood && !raw.essOnly && !t.crafted && !t.fractured && !t.mustFracture && !t.source && !treeOnly(C.base,t) && (byValue || typeof t.minValue!=="number") && tier.weight>0 && tier.ilvl<=C.itemLvl && C.base.mods.some(m=>m.des);
 }
 // The wanted modifiers that a bone might give as well, and that this craft does not take from one: [{name, why}]. why: "value", it is asked for by value; "kept", the player kept the bone
 // for another one. A plan says so, and is not called the cheapest: a craft that takes one of them from a bone could cost less.
@@ -1629,7 +1632,9 @@ function craftGoal(C){
   const added=C.desChance!=null?craftDesToAdd(C):null;
   const must=ordinary.filter(t=>t.must!=null?!!t.must:!!t.isKeeper).map(t=>t.name).concat(kept.map(m=>m.name),added&&added.must!==false?[added.name]:[]);
   const wanted=ordinary.length+kept.length+(added?1:0), atLeast=C.atLeast==null?wanted:Math.max(must.length,Math.min(wanted,C.atLeast));
-  return {wanted,atLeast,must,leftovers:!!C.leftovers};
+  // (fractured: the ones that have to be fractured on the finished item, by name. Present only where there is one.)
+  const locked=ordinary.filter(t=>t.mustFracture).map(t=>t.name);
+  return {wanted,atLeast,must,leftovers:!!C.leftovers,...(locked.length?{fractured:locked}:{})};
 }
 // Can the goal be an item at all? For the order worked out per craft. When every wanted modifier is asked for they
 // have to make one legal item (the check the tested strategies use). With "at least N of the wanted modifiers" the
@@ -1673,13 +1678,15 @@ function craftGoalNote(C,plan){
   // (A list that does not fit on one item is something only the order worked out per craft can aim for.)
   if(plan==="staged" && !all && compileCraftPolicy(C,{}).goalError==="illegal_affix_state" && !craftGoalError(C))
     return "The tested strategies aim for every wanted modifier at once; this list does not fit on one item, so they have no plan for it.";
+  if(plan==="staged" && g.fractured) return "The tested strategies can't aim for a fractured modifier, so they have no plan for this craft.";
   // (With a chance for the reveal the desecrated modifier is part of the goal; the tested strategies stop before the bone.)
   const bone=C.desChance!=null&&craftDesToAdd(C)?" It does not plan the desecration: it prices one attempt and stops before the bone.":"";
   if(plan==="staged") return (all && !g.leftovers?(bone?"The tested strategy aims for the same ordinary modifiers.":"The tested strategy has the same goal.")
     :`The tested strategy does not follow ${all||!g.leftovers?"this setting":"these settings"}: it aims for ${mods(g.wanted)} and removes every other modifier.`)+bone;
   const some=g.must.length?` (always among them: ${g.must.join(", ")})`:"";
   return `The finished item has ${all?mods(g.wanted):`at least ${g.atLeast} of the ${g.wanted} wanted modifiers${some}`}`
-    +(g.leftovers?"; other modifiers may stay on it, except any that was marked for removal.":" and nothing else.");
+    +(g.leftovers?"; other modifiers may stay on it, except any that was marked for removal.":" and nothing else.")
+    +(g.fractured?` Fractured on it: ${g.fractured.join(", ")}.`:"");
 }
 // Said by every plan that uses a Fracturing Orb.
 const FRACTURE_CRAFTED_NOTE="A crafted modifier is taken to count as fracturable and to be lockable like any other: the game's glossary says crafted modifiers otherwise behave identically to other modifiers. Not tested in game for the Fracturing Orb.";
@@ -1841,6 +1848,8 @@ function policyAction(C,policy,st,rt){
         const needs=missing().length || st.mods.some(m=>!simKeeper(policy,m)) || policy.desTargets.some(t=>!st.mods.some(m=>simSatisfies(m,t)));
         if(needs && (st.corrupted||st.sanctified||st.mirrored)) return action("terminal",{status:"failed",reason:"item_cannot_be_modified"});
         if(policy.targets.some(t=>t.fractured && !st.mods.some(m=>simSatisfies(m,t)))) return action("terminal",{status:"failed",reason:"missing_required_fracture"});
+        // (One that is still to be fractured: these recipes have no step that aims for it, so they do not begin.)
+        if(policy.targets.some(t=>t.mustFracture && !st.mods.some(m=>simSatisfies(m,t) && m.fractured))) return action("terminal",{status:"failed",reason:"missing_required_fracture"});
         break;
       }
       case "transmute":
@@ -2058,6 +2067,9 @@ function* searchCraftStrategies(C,opts){
   // does not have the value. They have no plan for it; the order worked out per craft stands alone (engine.cjs: value-needs-quality).
   if((C.targets||[]).some(t=>t.valueNeedsQuality)) return {best:null,bestConditional:null,finals:[],screened:[],tried:0,candidates:0,screenN,finalN,minTrials:minN,cancelled:false,
     reason:"The fixed recipes know no catalysts, so they have none for a value that only quality makes."};
+  // (Nor do they aim for a fractured modifier: theirs is locked wherever the orb happens to lock it.)
+  if((C.targets||[]).some(t=>t.mustFracture)) return {best:null,bestConditional:null,finals:[],screened:[],tried:0,candidates:0,screenN,finalN,minTrials:minN,cancelled:false,
+    reason:"The fixed recipes can't aim for a fractured mod, so they have none for this craft."};
   const cands=candidateStrategies(C,opts),screened=[],finals=[]; const t0=now(),per=screenMs/Math.max(1,cands.length);
   for(let i=0;i<cands.length;i++){
     if(opts.signal&&opts.signal.aborted) break;

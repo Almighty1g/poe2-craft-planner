@@ -135,13 +135,16 @@ input.minval{width:5.5em} .valhint{color:var(--muted)}
 /* A row says one thing until its mod is picked: tier, value and the rest come with the pick. */
 .mod:has(>input:not(:checked)) select.tiersel,.finishrow:has(select.rolesel option[value=none]:checked)>:not(select.rolesel),
 .mod:has(>input:checked) .best,.mod:has(select.rolesel):not(:has(select.rolesel option[value=none]:checked)) .best{display:none}
-.finishrow .uplab,.vallab,.mustlab,.bonelab,.finishrow .vallab,.finishrow .mustlab,.finishrow .bonelab{display:none}
+.finishrow .uplab,.vallab,.mustlab,.bonelab,.fraclab,.finishrow .vallab,.finishrow .mustlab,.finishrow .bonelab,.finishrow .fraclab{display:none}
 .finishrow:has(option[value=up]:checked) .uplab,.mod:has(>input:checked) .vallab,.finishrow:has(select.rolesel option[value=add]:checked) .vallab,.finishrow:has(select.rolesel option[value=up]:checked) .vallab,
-.partial .mod:has(>input:checked) .mustlab,.partial .finishrow:not(:has(select.rolesel option[value=none]:checked)) .mustlab,.mod:has(>input:checked) .bonelab,
+.partial .mod:has(>input:checked) .mustlab,.partial .finishrow:not(:has(select.rolesel option[value=none]:checked)) .mustlab,.mod:has(>input:checked) .bonelab,.mod:has(>input:checked) .fraclab,
+.finishrow:has(select.rolesel option[value=add]:checked) .fraclab,.finishrow:has(select.rolesel option[value=up]:checked) .fraclab,.finishrow:has(select.rolesel option[value=keep]:checked):not(:has(.fracfact input:checked)) .fraclab,
 .finishrow:has(select.rolesel option[value=add]:checked) .bonelab,.finishrow:has(select.rolesel option[value=up]:checked) .bonelab{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 7px}
 /* "Desecrated" is a fact about a mod that is on the item: a mod to add has the choice in its place. */
 .finishrow:has(select.rolesel option[value=add]:checked) .factlab{display:none}
 #modcols.boneonly .mod .bonelab{display:none}
+/* So is "Fractured". (One that is ticked stays in sight: it has to be unticked.) */
+.finishrow:has(select.rolesel option[value=add]:checked) .fracfact:not(:has(input:checked)){display:none}
 .finishrow select.tiersel:has(option[value="-1"]:checked){border:2px solid var(--care)}
 .mod.byvalue:not(:has(.finishrow)) select.tiersel,.mod.byvalue .finishrow:has(select.rolesel option[value=add]:checked) select.tiersel,.mod.byvalue select.uptier{opacity:.6}
 .mod.conflict{background:none} .mod.conflict .mt,.mod.conflict .best{color:#978d82} .mod.conflict .mt::after{content:" (can't be with a mod you picked)";color:var(--care);font-size:14px}

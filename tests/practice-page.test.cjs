@@ -49,6 +49,19 @@ test('at a reveal the three offers are the only thing to click, and the one that
   assert.doesNotMatch(PG.practicePageHTML({planned: false, turn: {view, actions: {tools: [], omens: []}}}), /pgtools/);
 });
 
+test('a mod that has to be fractured: practice says so in its approach, and no run is finished before that mod is fractured', () => {
+  const want = (name, lock) => Object.assign(E.flatten(modNamed(ring, name), 4), lock ? {mustFracture: true} : {}), C0 = Object.assign(E.planContext(ring, [], [], [want('+# to maximum Life', true), want('+#% to Fire Resistance')], 82, 'normal', 'custom', {basePrice: 5, leftovers: true}), {league: 'challenge'});
+  const plan = E.practicePlan(X.V.planForPage(C0, {trials: 0}).plan), ask = (fn, ...args) => E.practiceCall(plan.C, plan, {fn, args}), said = ask('outline').lines.map(l => l.text).join(' ');
+  assert.match(said, /Lock “[^”]*to maximum Life” with a Fracturing Orb/); assert.match(said, /to maximum Life is fractured/);
+  const costs = [];
+  for (let seed = 1; seed <= 80; seed++) {
+    let P = ask('start', {seed}), turn = ask('turn', P);
+    for (let n = 0; n < 5000 && turn.view.finished !== true; n++) { turn = ask('turn', P, turn.guide.step); assert.ok(!turn.refused); P = turn.P; }
+    assert.equal(turn.view.finished, true); assert.ok(turn.view.mods.some(m => /to maximum Life$/.test(m.text) && m.fractured)); assert.match(PG.pgItemHTML(turn.view), /fractured<\/span>/); costs.push(turn.view.spent.cost);
+  }
+  const mean = costs.reduce((a, b) => a + b) / costs.length, se = Math.sqrt(costs.reduce((a, b) => a + (b - mean) ** 2, 0) / costs.length / (costs.length - 1)); assert.ok(Math.abs(mean - ask('outline').cost) < 4 * se, `${mean} +- ${se}`);
+});
+
 test('names and texts are text, never markup', () => {
   const bad = '<img src=x onerror=alert(1)>"\'', view = {base: bad, rarity: 'rare', itemLevel: 1, mods: [{side: 'prefix', text: bad, tier: bad}], runes: [bad], spent: {cost: 1, unpriced: [bad], counts: [{name: bad, count: 1, price: 1, cost: 1}]}, steps: 1, log: [{name: bad, text: bad, omens: [bad]}]};
   const turn = {view, did: {name: bad, omens: [bad], text: bad, weighed: {text: bad}, assumed: {text: bad}}, guide: {step: {}, text: bad, why: bad, then: [bad], unsure: [bad], price: 1, toGo: 1}, actions: {tools: [{id: bad, name: bad, group: bad, can: true, omens: [bad], unpriced: [], price: 1}, {id: 'x', name: bad, group: bad, can: false, why: bad}], omens: [{key: bad, name: bad, on: true, price: 1}]}};

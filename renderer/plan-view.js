@@ -89,6 +89,9 @@ function planDraw(M,s,step,st,seen,goes,id){
     // add up: that is exact, and it keeps the number of items small. (After the last mark of one side, what came on that side is to
     // the other side's draws only what the two sides share: on most bases nothing, on a belt Thorns.)
     const rest=st.mods.filter(m=>!m.mark), bare=m=>m.fractured?Object.assign({},m,{fractured:false}):m, to=(...ms)=>look(Object.assign({},st,{mods:rest.concat(ms.map(bare))})), from=to(), kinds=new Map(), kind=m=>{ const at=m.id+"."+m.ti; if(!kinds.has(at)) kinds.set(at,key(to(m))); return kinds.get(at); };
+    // (An item that could not be finished without its marks: one in the middle of a Reforge, with a mod that the first marks have fractured already. No player holds such an item, and what
+    // comes of the rest cannot be said in the plan's words. Before, the page stopped with an error here.)
+    if(from===SOLVER_DEAD) return PV_TOO_MANY;
     // What the mark can become: an Upgrading one its own modifier (nothing is drawn), the Bloodmark one of its vial's, any other one that rolls on its side.
     const pool=m=>m.keeps?[]:m.mark===BLOOD?bloodPool(M.C.base,m.vial):M.C.table(m.type,MARK_GRADES[m.mark].minLvl).items.map(c=>c.mod);
     // left: the marks still on the item, or null for an orb's second modifier (which may be any). -> what a new modifier keeps out of the draws to come.
@@ -108,7 +111,8 @@ function planDraw(M,s,step,st,seen,goes,id){
     const ends=run(st,step.two?2:marks,k=>step.two&&k?{kind:"roll",ledger:{}}:step);
     if(!ends) return PV_TOO_MANY;
     // (An item that cannot be finished is told as that and nothing else: which of its new modifiers were wanted is no use to anyone.)
-    for(const [p,added] of ends){ const lost=look(Object.assign({},st,{mods:rest.concat(added)}))===SOLVER_DEAD, what=lost?"a fractured mod that has to go":solverAddedText(M,from,to(...added)); by.set(what,(by.get(what)||0)+p); }
+    // (Where a wanted modifier has to be fractured: none of the new ones is that one, or one of them has to go. Either way it is lost.)
+    for(const [p,added] of ends){ const lost=look(Object.assign({},st,{mods:rest.concat(added)}))===SOLVER_DEAD, what=lost?M.locks?"the wrong mods are fractured, so this item can't be finished":"a fractured mod that has to go":solverAddedText(M,from,to(...added)); by.set(what,(by.get(what)||0)+p); }
     return [...by].map(([what,chance])=>({chance,what,to:-1}));
   }
   const tell=(u,what)=>{ const k=key(u), had=said.get(k); said.set(k,!had?what:had.split(" / ").includes(what)?had:`${had} / ${what}`); };
@@ -207,6 +211,8 @@ const pvJoin=list=>list.length<2?list.join(""):list.slice(0,-1).join(", ")+" and
 function planStop(plan){
   const g=plan.goal||{}, some=g.wanted>g.atLeast;
   const have=some?`at least ${g.atLeast} of your ${g.wanted} mods are on${g.must&&g.must.length?`, including ${pvJoin(g.must)}`:""}`:"every mod you want is on";
+  // (The ones that have to be fractured: the player's own choice.)
+  if((g.fractured||[]).length) return `Stop when ${have}${g.leftovers?some&&g.must&&g.must.length?", and":" and":","} ${pvJoin(g.fractured)} ${g.fractured.length>1?"are":"is"} fractured${g.leftovers?". Extra mods can stay.":", and nothing else is on it."}`;
   return `Stop when ${have}${g.leftovers?". Extra mods can stay.":" and nothing else is."}`;
 }
 // What else is on the item, as a player would say it. named: which of your mods a mod is in the way of. short: those of
@@ -327,7 +333,8 @@ function pvTellApart(cards,short){
 const pvAlsoText=c=>c.any?"anything else":c.extras.join(", or ");
 // How an item gets to where nothing can finish it any more, from the results that lead there. (The engine keeps no more of
 // such an item than that.)
-const pvLost=what=>/^loses /.test(what)?`${what.slice(6)} is gone and can't be put back`:/modifier that has to go$/.test(what)?"a mod you can't keep is fractured, so it stays for good"
+const pvLost=what=>what.endsWith(SOLVER_WRONG_LOCK)?"the wrong mod is fractured, and that is for good"
+  :/^loses /.test(what)?`${what.slice(6)} is gone and can't be put back`:/modifier that has to go$/.test(what)?"a mod you can't keep is fractured, so it stays for good"
   :/^a Bloodforged modifier that was not asked for/.test(what)?"the Bloodmark turns into a Bloodforged mod you didn't ask for, which stays for good":what;
 // Positions that show the same wanted modifiers and call for the same step are one card: the player reads
 // "none of your mods > start over" once, not once for every kind of miss. (With Omen of Whittling only where the same mod
@@ -358,7 +365,7 @@ function pvItem(c){
   if(p.rarity==="normal") return "A fresh Normal base"+runes;
   if(p.pending>0) return `${rarity} item, partway through an Orb of Alchemy`+runes;
   // (needsQuality: at a tier that has the value asked for only with the quality that the plan's catalysts add at the end.)
-  const mark=n=>escapeHTML(n)+(p.tiers&&p.tiers[n]?` (${p.tiers[n]})`:"")+(p.fractured.includes(n)?" (fractured)":(p.desecrated||[]).includes(n)?" (desecrated)":p.crafted.includes(n)?" (crafted)":"")+((p.needsQuality||[]).includes(n)?p.quality?" (with the quality)":" (only with the quality still to add)":"");
+  const mark=n=>escapeHTML(n)+(p.tiers&&p.tiers[n]?` (${p.tiers[n]})`:"")+(p.fractured.includes(n)?" (fractured)":(p.desecrated||[]).includes(n)?" (desecrated)":p.crafted.includes(n)?" (crafted)":"")+((p.toFracture||[]).includes(n)?" (still to be fractured)":"")+((p.needsQuality||[]).includes(n)?p.quality?" (with the quality)":" (only with the quality still to add)":"");
   return `${rarity} item with ${p.on.length?pvJoin(p.on.map(mark)):"none of your mods"}${runes}`;
 }
 // The two ways to give an item up: a step of the player's, not a currency.
@@ -393,6 +400,8 @@ function pvReason(c){
     ?`The Mark is on the wrong side for your mod. The bone turns it into a desecrated ${p.abyssalMark} you didn't ask for.`
     :`The bone takes the Mark away and puts an unrevealed desecrated ${p.abyssalMark} in its place. It needs no free slot and no Necromancy omen.`;
   // The Fracturing Orb: the one step of an ordinary craft that can leave an item that nothing finishes. Said on the card itself, not only on the card of the lost item.
+  // (With a mod that has to be fractured, any other lock ends the item: a wanted one, too.)
+  if(c.kind==="fracture" && (p.toFracture||[]).length) return `The orb locks one mod at random, for good. You need it to lock ${pvJoin(p.toFracture)}. If it locks another mod, this item can't be finished any more, and the plan starts over.`;
   if(c.kind==="fracture") return "The orb locks one mod at random, for good. "+(pvFatal(c)?"If it locks a mod you don't want, this item can't be finished any more, and the plan starts over.":"Every mod it can lock here is one you want.");
   if(c.kind==="socket"){
     const serles=pvRune(c)===AUGMENT_RUNES.serles;
@@ -446,6 +455,10 @@ const PV_UNSURE={
   whittle_level:()=>"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one. So check the mod the game marks before you click.",
   patch_weight:()=>"how often a mod you want comes now: patch 1.0.1 changed that, its notes give only a percentage, and the planner changed the weight by that much.",
   catalyst_quality:c=>`how many catalysts the ${(/(\d+)% quality/.exec(c.step)||[])[1]||"full"}% take. The plan counts one for each 1%; guides say a catalyst adds 1 to 2%, so you may need fewer.`,
+  // (A mod that has to be fractured and whose tiers are all below the level of the mark that is to give it.)
+  mark_level:()=>"that a Greater or Perfect Forgemark can turn into a mod whose tiers are all below the mark's level (35 or 50). The plan takes such a mod to come at its best tier, as the game says of Exalted Orbs. If the game leaves it out, this mark can't give you the mod you want fractured. To plan without that mark, type a very high price for its item under My prices.",
+  // (The mod that has to be fractured is a crafted one: the whole plan hangs on the orb locking it.)
+  fracture_crafted:()=>"that a Fracturing Orb can lock a crafted mod (one from an essence). The plan needs the orb to lock yours. If the orb can't do that, this plan won't work.",
 };
 const pvUnsure=c=>c.unsure.map(code=>PV_UNSURE[code]?PV_UNSURE[code](c):`part of this step (${code}). The notes under the plan say more.`);
 // The same over a whole plan: every reason once, in the order of the cards. texts: the reasons; at: for every card the numbers of its reasons (from 1); cards: for every reason
@@ -755,11 +768,24 @@ function planNoneHTML(view,recipe){
   // is kept leaves it without a plan. As picks for a new item the same mods are a craft it can plan.)
   if(plan.detail==="bloodvial_not_on_a_fractured_item"){ const tried=plan.reason==="no-certain-plan";
     return box("This item can't take a Bloodvial","It has a fractured mod, and an item with a fractured mod takes no mark (the game's glossary says so of Forgemarks, and that Bloodmarks behave the same). "
-      +(tried?"A fresh base doesn't help either: the planner can't make the fractured mod you keep a second time. To plan a new item with both, pick the mods under Custom Craft, where none of them has to be fractured."
+      +(tried?"A fresh base doesn't help either: the planner can't make the fractured mod you keep a second time. To plan a new item with both, pick the mods under Custom Craft. There a mod only has to be fractured if you tick “Must be fractured” on it."
         :"Type what a fresh base costs, under “A new base costs” in Prices, and the planner starts on a new one."))
       +(tried?"":'<p><button class="btn sm ghost typebase" type="button">Type that price</button></p>')+"</div>"; }
   if(plan.detail==="one_bloodforged_modifier_per_item") return box("One Bloodforged mod per item","Your item has a Bloodforged mod already. An item takes one Bloodmark, and none once it has a fractured mod, so it can't get a second one. Drop the one you picked.")+"</div>";
   if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring, 60% and 65% on those rings with that mod as well).")+"</div>";
+  // A mod that has to be fractured (craft-solver.js, solverFractureRefusal), in one sentence each.
+  if(plan.fracture){
+    const {names,tried,blood}=plan.fracture, of=escapeHTML(pvJoin(names.map(n=>`“${n}”`))), many=names.length>1, end="</div>";
+    if(plan.detail==="fracture_of_a_desecrated_modifier") return box("A desecrated mod can't be fractured",`${of} only ${many?"come":"comes"} from a bone, and the game never fractures a desecrated mod. Untick “Must be fractured” on ${many?"them":"it"}.`)+end;
+    if(plan.detail==="fracture_of_a_modifier_from_a_bone") return box("A mod from a bone can't be fractured",`The bone is kept for ${of}, and the game never fractures a desecrated mod. Untick “Must be fractured” or “🦴 keep the bone for this one” on ${many?"them":"it"}.`)+end;
+    if(plan.detail==="fracture_on_a_fractured_item") return box("This item can't get another fractured mod",`Your item has a fractured mod already, so no Fracturing Orb and no Forgemark works on it, and ${of} can't be fractured there. `
+      +(tried?"A new base doesn't help either: the planner can't make the fractured mod you keep a second time. Plan a new item under Custom Craft instead.":"Type what a new base costs, under “A new base costs” in Prices, and the planner starts on a new one."))
+      +(tried?"":'<p><button class="btn sm ghost typebase" type="button">Type that price</button></p>')+end;
+    if(plan.detail==="needs_a_forgemark_without_a_price") return box("One price is missing",`The plan needs one of these to fracture ${of}, and there's no price for ${escapeHTML(pvJoin(left).replace(/ and (?=[^,]*$)/," or "))}. Type what ${left.length>1?"one of them":"it"} costs under My prices and the plan will include it.`)
+      +'<p><button class="btn sm ghost typeprices" type="button">Type prices</button></p></div>';
+    if(plan.detail==="several_fractured_and_no_forgemark_for_one") return box("Not all of these can be fractured",`A Fracturing Orb locks one mod per item. ${blood?"A Bloodforged mod is always fractured, so any other fractured mod":"More than one"} has to come from Forgemarks, and no Forgemark can give ${of} on this item. Untick “Must be fractured” on ${many?"them":"it"}.`)+end;
+    if(plan.detail==="no_way_to_fracture") return box("Nothing can fracture that mod here",`A Fracturing Orb needs four mods that it can lock, and this item can't hold that many. No Forgemark can give ${of} either. Untick “Must be fractured” on ${many?"them":"it"}.`)+end;
+  }
   if(plan.reason==="stopped") return box("Stopped before there was a plan","The search hadn't found one yet. Press Generate to start it again.")+below+"</div>";
   // The search found no plan that is sure to finish, because a step can take a mod that can't be put back, and nothing says what starting again costs. (It does not know every step: with the omen on a wanted
   // mod, to roll it again, there is one at times. So it says what it found, not that there is none.)
@@ -767,6 +793,8 @@ function planNoneHTML(view,recipe){
     return box(item?"One price is missing: another item like yours":"One price is missing: a new base",`Every way the planner tried can go wrong for good, and then you ${item?"need another item":"start again on a new base"}. The planner needs to know what that costs. `
       +`Type what ${item?"another item like yours costs, under “Another one like it costs” above your mods":"a plain one costs, under “A new base costs” in Prices"}, and generate again.${left.length?" Or a tool that was left out for want of a price would do it without: see below.":""}`)
       +`<p><button class="btn sm ghost ${item?"typestart":"typebase"}" type="button">Type that price</button></p>${pvSkipped(left)}</div>`; }
+  // (A mod that has to be fractured, and a search that came to no plan although nothing speaks against one: a mark goes only on mods that nobody asked for, so this says what was found.)
+  if(plan.reason==="no-certain-plan" && plan.goal && plan.goal.fractured && !plan.detail) return box("No plan found",`The planner found no way that is sure to end with ${escapeHTML(pvJoin(plan.goal.fractured.map(n=>`“${n}”`)))} fractured. Untick “Must be fractured” on ${plan.goal.fractured.length>1?"one of them":"it"}, or pick other mods or tiers.`)+`</div>${left.length?`<div class="simbox planview">${pvSkipped(left)}</div>`:""}`;
   if(plan.reason==="search-limited"){
     const ways=[...(plan.detail==="memory"?["Close other programs and try again."]:[]),"Pick fewer mods, or lower tiers. Get the rest later: put the half-finished item under Finish My Item.","Tick “Extra mods may stay on the item”, or set “I need” to fewer than all of your picks."];
     // (detail "time": the search's set amount of work was used up before there was any plan, craft-solver.js SOLVER_BUDGET. The page gives no limit of time.)

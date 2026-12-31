@@ -374,6 +374,15 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#tab-practice').click(); await page.locator('#tab-custom').click(); assert.ok(await page.locator('#practicethis').isVisible()); assert.equal(await page.locator(`#cb_${life.id}`).isChecked(), true);
       await page.locator('#tab-practice').click(); await page.locator('#tab-perfect').click(); assert.equal(await page.evaluate(() => mode), 'perfect'); assert.equal(await page.locator('#practice').isVisible(), false);
     });
+    await check('"Must be fractured" shows on a picked mod and on one that stays and is not fractured, works with the keyboard, fits a narrow window, and the plan says it', async () => {
+      await finish('1'); const life = ringMod('+# to maximum Life').id, seen = async name => page.locator(flag(life, name)).isVisible(), by = {};
+      for (const r of ['none', 'keep', 'junk', 'up', 'add']) { await page.locator(role(life)).selectOption(r); by[r] = [await seen('fractured'), await seen('mustFracture')]; } assert.deepEqual(by, {none: [false, false], keep: [true, true], junk: [true, false], up: [true, true], add: [false, true]});
+      await page.locator(role(life)).selectOption('keep'); await page.locator(flag(life, 'fractured')).check(); assert.equal(await seen('mustFracture'), false); await page.locator(role(life)).selectOption('add'); assert.equal(await seen('fractured'), true, 'a tick that has to go stays in sight'); await page.locator(flag(life, 'fractured')).uncheck(); assert.equal(await seen('fractured'), false);
+      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); assert.equal(await seen('mustFracture'), false); await page.locator(`#cb_${life}`).check(); assert.equal(await seen('mustFracture'), true);
+      await page.locator(flag(life, 'mustFracture')).focus(); await page.keyboard.press('Space'); assert.deepEqual(await page.evaluate(() => selected().map(m => !!m.mustFracture)), [true]); assert.match(await page.locator('#picks').innerText(), /🔒 fractured/);
+      await page.setViewportSize({width: 390, height: 900}); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.locator(flag(life, 'mustFracture')).scrollIntoViewIfNeeded(); await page.screenshot({path: path.join(output, 'must-fracture-390.png')}); await page.setViewportSize({width: 1440, height: 1100});
+      await page.locator(`${tier(life)}`).selectOption('7'); await page.locator('#go').click(); await page.locator('.planview, .planoutcome').first().waitFor({timeout: 60000}); assert.match(await page.locator('#out').innerText(), /(to be )?fractured/); await page.screenshot({path: path.join(output, 'must-fracture-plan.png')});
+    });
     console.log(`Browser smoke complete: ${completed.length} scenarios passed.`);
   } catch (error) {
     console.error(`Browser smoke failed after ${completed.length} completed scenarios:`, error);

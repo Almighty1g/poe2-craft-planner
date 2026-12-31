@@ -183,6 +183,31 @@ aim for every wanted modifier and remove everything else), and the answer says s
   some n of them that include every must have to fit together, and no two wanted modifiers may share a group. The
   tested strategies have no plan for a list that does not fit; the solver has.
 
+A wanted modifier that has to be **fractured on the finished item**: `mustFracture: true` on a target, or on one in `start.keep` that is not
+fractured yet ("🔒 Must be fractured" on the page). It is not the same as `fractured: true`, which says of a modifier in `start` that it is
+fractured already.
+- The modifier is then a must, whatever `atLeast` says; `must: false` with it is an error. On the item and not fractured yet it is a step on the way
+  (`position.toFracture`), and the item is not finished.
+- The solver uses the ways it knows: a Fracturing Orb (a Rare item with at least four modifiers that can be fractured, one at random; extra ones can
+  be taken off afterwards), a Forgemark whose Reforge happens to give the modifier, an Upgrading Forgemark (item level 35 at most), and an essence that gives its
+  modifier fractured. An item with a fractured modifier takes neither orb nor mark. So one that has the wrong modifier fractured cannot be finished,
+  and the plan starts over. That needs a price for a fresh base (`detail: 'needs_a_base_price'`) or for another item like the starting one.
+- More than one fractured modifier comes from one Reforge of several marks alone, a Bloodforged modifier beside a fractured one too (a Bloodforged modifier always
+  comes fractured, so it takes no `mustFracture`). The search puts marks only on modifiers that nobody asked for, so it can miss a plan there.
+- A bone never gives such a modifier: a desecrated one is never fractured.
+- Where the modifier is a crafted one (an essence made it), the plan rests on the Fracturing Orb locking a crafted modifier. Nobody has
+  shown that in the game, so the orb's step carries the code `fracture_crafted` and the page says it at the top of the plan.
+- A Greater or Perfect Forgemark turns into a modifier of modifier level 35 (50) or more. A modifier whose every tier is below that comes at its best tier, as the game says of the
+  orbs with such a level; no text says it of a mark. Where the modifier that has to be fractured is such a one, the mark and its Reforge carry the code `mark_level`. The page says
+  how to plan without that mark: a very high price for its currency, since a typed price is used in place of the live one.
+- A result that leaves a modifier without a way to be fractured names it (`…, and <name> can't be fractured any more`). In the middle of a
+  Reforge that is so as soon as no mark is left that could give it: such an item is lost at once, and is no item of the plan's list.
+- Refused before the search, with `solver.fracture.names`: `fracture_of_a_desecrated_modifier`, `fracture_of_a_modifier_from_a_bone` (`bone: true` on it),
+  `fracture_on_a_fractured_item` (no price for a fresh base, or a fractured modifier to keep that nothing makes again),
+  `several_fractured_and_no_forgemark_for_one` (one of them never rolls here), `no_way_to_fracture`, and `needs_a_forgemark_without_a_price`
+  (`leftOut` names what needs a price).
+- The tested strategies cannot aim for it: `planItem` answers `reason: 'needs-a-fractured-modifier'` and the plan is in `solver`.
+
 What `steps` lists. `chance` is the chance that a craft passes through the item before it is finished, counting
 every time it starts over: on a craft that uses up fifty bases, the item with the hard modifier on it is rare per
 base and yet on the way of every finished craft. Items that show the same wanted modifiers and take the same step
@@ -192,10 +217,10 @@ what three guarantees need: every tool of which a finished craft uses half a pie
 finished item is listed with the whole line of items that leads to it from the start; and from every listed item
 a way leads to a finished item through listed items.
 
-`goal` gives the settings as used (`wanted`, `atLeast`, `must`, `leftovers`), `solver.goalNote` the goal of the
+`goal` gives the settings as used (`wanted`, `atLeast`, `must`, `leftovers`, and `fractured` where one has to be), `solver.goalNote` the goal of the
 solver's plan in a sentence. `solver.startOver` says on how many of the items the plan can reach it gives the item up
 for a fresh base; such an item is counted as worth nothing. On the page both settings are options of `simCtx`
-(`leftovers`, `atLeast`), and a wanted modifier carries `must`.
+(`leftovers`, `atLeast`), and a wanted modifier carries `must` and `mustFracture`.
 
 `solver.simulated` has the played-out average with its margin (`marginExalted`, two standard errors), `agrees`, and
 when it does not agree, why: `verdict` is `cut-short` when only the limits of time or of steps cut tries off (that
@@ -618,6 +643,9 @@ a plan (`search-limited`); `planNoneHTML` says so and what the player can do.
 and into the checker, each written from the source, not copied from the other. A known defect is a test marked
 `todo` that states what the rules say; fixing the defect makes it pass, and the mark is then removed.
 `POE2_CHECK_SEED=7 npm test` runs the random parts on other items.
+`tests/support/own-rules.cjs` goes one step further for small crafts with a modifier that has to be fractured: it lists every item and every
+step from the rules alone, with none of the planner's functions, and works out the least cost. `tests/fracture-rules.test.cjs` holds the
+search against it: the cost, what the plan's steps cost by those rules, and how each item is read (finished, lost).
 
 ## Develop it (in VS Code)
 1. **Open the folder:** VS Code → File → Open Folder → `poe2-craft-planner-app`.

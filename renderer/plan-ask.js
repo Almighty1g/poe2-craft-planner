@@ -77,7 +77,7 @@ function askAbout(ctx,plan){
   const quality=plan.quality?craftQuality(ctx):null, tier=t=>{ const x=quality&&!t.des?quality.tiers.get(t.id+"|"+t.type):null; return Math.max(simTier(t),x?x.loose:-1); };
   // (kind: the craft's base where it holds another number of prefixes and suffixes than its class, by name. An item is held against it.)
   // (takes: the craft's base where it takes more quality than its class, by name; quality: the plan counts on catalysts.)
-  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,takes:kindQuality(ctx.base,ctx.kind)?ctx.kind.name:null,quality:!!(quality&&quality.tag),itemLvl:ctx.itemLvl,needs:(neededItemLevel(ctx,true)||{level:0}).level,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name}))};
+  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,takes:kindQuality(ctx.base,ctx.kind)?ctx.kind.name:null,quality:!!(quality&&quality.tag),itemLvl:ctx.itemLvl,needs:(neededItemLevel(ctx,true)||{level:0}).level,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name,...(t.mustFracture?{lock:true}:{})}))};
 }
 // Every item that the open readings can make. pick: the place of the reading taken in each part. own: the answer that a reading brings.
 function askItems(read){
@@ -136,7 +136,7 @@ function askTold(base,{entry,options},about){
   const [o]=options, open=options.length>1; if(o.unrevealed) return `an unrevealed desecrated ${entry.side||"mod"}${open||o.outside||about.conditional?"":", from this plan's bone"+(o.from?` (${o.from.names.join(" or ")})`:"")}`;
   if(o.unknown) return `${askPlain(entry)} (${[o.side,o.fractured?"fractured":"",o.crafted?"crafted":"",o.desecrated?"desecrated":"","not known to the planner"].filter(Boolean).join(", ")})`;
   if(!o.id) return `${entry.text}${open?"":o.name?` on ${o.name}`:o.other?" on another mod":""}`;
-  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des||o.des?"desecrated":"",open||base.jewel?"":`level ${tierLevel(m,o.ti,o.crafted)}`,
+  const m=askMod(base,o), t=m.tiers[o.ti], more=[open?"tier not clear":m.tiers.length>1?t.t:"",o.fractured?"fractured":"",o.crafted?"crafted":"",m.des||o.des?"desecrated":"",!o.fractured&&options.every(x=>about.targets.some(t=>t.lock && t.id===x.id && t.type===x.side && x.ti<=t.ti))?"still to be fractured":"",open||base.jewel?"":`level ${tierLevel(m,o.ti,o.crafted)}`,
     o.old&&!open?`the numbers from before patch 1.0.1; a Divine Orb brings ${(ranges=>ranges.length===1?ranges[0]:t.val)(t.val.match(/[\d.]+(?:–[\d.]+)?/g)||[])}`:"",o.other?"the game shows other numbers than the planner has":""].filter(Boolean).join(", ");
   return askPlain(entry)+(more&&` (${more})`);
 }
@@ -151,7 +151,7 @@ const askOn=read=>read.parts.map((p,k)=>[p,p.options[read.pick[k]]]).filter(([,o
 // Why this step: what the omen takes or the mark goes on, by the item's own modifiers; else what the cards say; and what is still to do.
 function askWhy(read,about,card){
   const {answer:a}=read, base=BASES[about.base], p=a.position, on=askOn(read), named=askNamed(read), lines=[];
-  if(p.dead) return "The plan gives this item up: a mod you need is gone for good, or a fractured one is in the way.";
+  if(p.dead) return about.targets.some(t=>t.lock)?"The plan gives this item up: a mod you need is gone for good, or the wrong mod is fractured.":"The plan gives this item up: a mod you need is gone for good, or a fractured one is in the way.";
   if(a.goes){
     const mine=k=>about.targets.some(t=>t.id===on[k][1].id && t.type===on[k][1].side && on[k][1].ti<=t.ti), own=a.levels.filter((l,k)=>l!=null && !on[k][1].fractured && mine(k)), risk=a.goes.filter(mine), {length:n}=a.goes;
     lines.push(`The omen makes the orb take the mod with the lowest level. On your item that is ${a.goes.map(named).join(" or ")} (${n>2?"all ":n>1?"both ":""}level ${a.levels[a.goes[0]]}).${risk.length?` You want ${pvJoin(risk.map(named))}, so this can go wrong.`:own.length?` Your own mods that could go are all level ${Math.min(...own)} or higher.`:""} With the omen on, hold the orb over the item and the game marks the mod that will go. If it marks one of yours, stop.`);
@@ -159,7 +159,7 @@ function askWhy(read,about,card){
     if(a.on!=null) lines.push(`Put it on ${named(a.on)}.`);
     lines.push(PV_AGAIN[card.kind]?"Going on with this item would cost more, on average, than starting over.":pvWhy(card));
   }
-  const get=p.missing.concat(p.blocked), go=p.toRemove; if(!PV_AGAIN[card.kind]) lines.push(get.length?`Still to get: ${pvJoin(get)}.`:"",go.length?`Still to go: ${pvJoin(go)}.`:"");
+  const get=p.missing.concat(p.blocked), go=p.toRemove, lock=p.toFracture||[]; if(!PV_AGAIN[card.kind]) lines.push(get.length?`Still to get: ${pvJoin(get)}.`:"",lock.length?`Still to be fractured: ${pvJoin(lock)}.`:"",go.length?`Still to go: ${pvJoin(go)}.`:"");
   return lines.filter(Boolean).join(" ");
 }
 
