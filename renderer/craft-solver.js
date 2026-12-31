@@ -2777,19 +2777,22 @@ function* solverSimpleWork(R,trouble,opts){
     h=(high.cost-low.cost)/(low.all-high.all); if(!(h>0 && h<Infinity)) break;
   }
   // (The same trouble as before: then it is no other plan, or one that is no better.)
-  if(best && best.trouble.all>=trouble.all*(1-1e-9)) best=null; if(!best) room.back(mark); return best;
+  if(best && best.trouble.all>=trouble.all*(1-1e-9)) best=null; if(!best) room.back(mark); else best.S.skip=skip; return best;
 }
 // Why a plan starts over: what it would cost to fix the item instead. For every item that R gives up (for a fresh base, or for another item like the first): the least that is to pay, on average, when it is not given up but worked on until it is an item that
 // the plan goes on with, and the plan is followed from there; less what the plan says of the item. So that and the price of the new base together are what the item is behind a fresh one. The same equations as those of a plan: the items that are given up are the places,
 // starting over is no step, and an item that the plan goes on with is an end that costs what the plan says. Infinity: nothing is sure to get the item there. NaN: the plan does not start over on it.
 // For the cheapest plan it is never below 0 (what comes out below is rounding). A simple one (solverSimpleWork, R.simple) can give an item up although fixing it would cost less: where that is more trouble. null: not known (the plan has only its own
 // steps, solverSlim; no room, no time).
-// (One more step on the item and then the same choice again would not do: an orb for 1 ex that changes nothing for the better fixes nothing.)
+// (One more step on the item and then the same choice again would not do: an orb for 1 ex that changes nothing for the better fixes nothing. And a place in between, G.through, is worth what it leads to: what the plan says of it counts on starting over
+// where a bad item comes of it. So the ones that can come up are places here too.)
 function* solverGoOnWork(R,opts){
-  const {flat,taken,menu,room}=R, N=flat.places, over=menu.map(solverGivesUp); if(R.slim || !over.includes(true)) return null; const mark=room.used, up=new Uint8Array(N); let any=false; for(let i=0;i<N;i++) if(taken[i]!==SOLVER_NONE && over[flat.entry(taken[i])]){ up[i]=1; any=true; } if(!any) return null;
+  const {flat,taken,menu,room,through}=R, N=flat.places, over=menu.map(solverGivesUp); if(R.slim || !over.includes(true)) return null; const mark=room.used, up=new Uint8Array(N); let any=false; for(let i=0;i<N;i++) if(taken[i]!==SOLVER_NONE && over[flat.entry(taken[i])]){ up[i]=1; any=true; } if(!any) return null;
   try{
-    room.take(9*N); const done=Uint8Array.from(R.safe,(x,i)=>x && !up[i]?1:0), gone=Uint8Array.from(menu,(a,m)=>over[m] || R.gone && R.gone[m]?1:0), {safe,first}=yield* solverSafeWork(flat,done,Uint8Array.from(R.safe),gone,false);
-    const S=yield* solverSolveWork(Object.assign(Object.create(Object.getPrototypeOf(R)),R,{done,gone,safe,first}),opts.priceOf||R.C.p,Object.assign({},opts,{upper:Float64Array.from(R.V,(v,i)=>up[i]?Infinity:v)})); if(!S.converged) return null;
+    room.take(10*N); const gone=Uint8Array.from(menu,(a,m)=>over[m] || R.gone && R.gone[m]?1:0), open=up.slice(), ahead=[], look=i=>{ for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) if(!gone[flat.entry(u)]) flat.each(u,j=>{ if(through[j] && R.safe[j] && !open[j]){ open[j]=1; ahead.push(j); } }); };
+    for(let i=0;i<N;i++){ if((i&65535)===65535) yield {what:"solve"}; if(!up[i]) continue; look(i); while(ahead.length) look(ahead.pop()); }
+    const done=Uint8Array.from(R.safe,(x,i)=>x && !open[i]?1:0), {safe,first}=yield* solverSafeWork(flat,done,Uint8Array.from(R.safe),gone,false);
+    const S=yield* solverSolveWork(Object.assign(Object.create(Object.getPrototypeOf(R)),R,{done,gone,safe,first}),opts.priceOf||R.C.p,Object.assign({},opts,{upper:Float64Array.from(R.V,(v,i)=>open[i]?Infinity:v),skip:R.skip})); if(!S.converged) return null;
     return Float32Array.from(up,(x,i)=>{ if(!x) return NaN; const more=S.V[i]-R.V[i]; return more<0 && (!R.simple || more>-1e-9*R.V[i])?0:more; });
   }catch(e){ if(e!==SOLVER_FULL && e!==SOLVER_SPENT) throw e; return null; } finally{ room.back(mark); }
 }
