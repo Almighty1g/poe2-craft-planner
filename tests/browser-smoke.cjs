@@ -259,6 +259,23 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.match(await claim(), /^(The check in the background has finished: no plan is cheaper, with a Forgemark on a mod you want or without\.|⚠ Not proven to be the cheapest\. .*(At most \d+% could be saved|It can't save much|No plan costs less than).* The check in the background has finished\.( Why it isn't proven)?$)/); await screenshot('limit.png', '.planview');
     });
 
+    await check('practice runs where the plan is: the page starts a session on the plan\'s craft, takes the plan\'s step, gets the outline and goes a step back', async () => {
+      // (The plan of the scenario before: a ring that wants Life and Cold Resistance. The page has no Practice tab yet, so its engine is asked as a tab will ask it:
+      // through the plan's worker where the browser runs one for this page, else on the page itself. tests/practice-plan.test.cjs runs the worker's own script.)
+      const got = await page.evaluate(async () => {
+        const ask = (fn, ...args) => SOLVED.practice({fn, args}), P = await ask('start', {seed: 7}), first = await ask('turn', P), next = await ask('turn', P, first.guide.step), outline = await ask('outline');
+        const cost = await ask('compare', P, {tool: 'orb:alch'}), back = await ask('undo', next.P), free = practiceCraft({base: '1', itemLevel: 82}), Q = practiceStart(free.C, {seed: 1});
+        return {copied: first.view.log !== P.log, rarity: first.view.rarity, step: first.guide.text, toGo: first.guide.toGo, cost: outline.cost, expected: SOLVED.plan.expected, news: document.querySelector('#plannews')?.textContent || '', tools: first.actions.tools.length, steps: next.P.steps, did: next.did.text, lines: outline.lines.map(l => l.text),
+          known: cost.known, undone: back.P.steps, free: practiceActions(free.C, Q).tools.filter(t => t.can).length, done: practiceDo(free.C, Q, {tool: 'orb:transmute'}).did.text};
+      });
+      console.log(got.copied ? '     (asked through the plan\'s worker)' : '     (asked on the page itself: no worker for this page)');
+      assert.equal(got.rarity, 'normal'); assert.match(got.step, /^Use /); assert.ok(got.tools > 50);
+      // What is still to pay on the starting item is the plan's cost: the outline's, and the page's own (but where the check in the background has corrected that one on the page).
+      assert.ok(Math.abs(got.toGo - got.cost) < 1e-9 * got.cost); assert.ok(/^Changed after the check/.test(got.news) || Math.abs(got.toGo - got.expected) < 1e-9 * got.expected, `${got.toGo} to go, the page says ${got.expected}`);
+      assert.equal(got.steps, 1); assert.ok(got.did.length > 10); assert.ok(got.lines.length >= 2 && /^Stop when /.test(got.lines[got.lines.length - 1])); assert.equal(typeof got.known, 'boolean'); assert.equal(got.undone, 0);
+      assert.ok(got.free >= 4); assert.match(got.done, /was added\. The item is Magic now\.$/);
+    });
+
     await check('while a big craft is searched the page says how far it is, and Stop shows the best plan so far, marked as that', async () => {
       const working = () => page.waitForFunction(() => /^(First a small search|Listing every item|Finding the cheapest step|Following the mod levels)/.test(document.querySelector('#simprogress')?.textContent || ''), null, {timeout: 20000}), said = async () => (await page.locator('#out').innerText()).replace(/\s+/g, ' ');
       await expensiveCraft(); await working(); await page.locator('#stopsim').click({timeout: 2000});
