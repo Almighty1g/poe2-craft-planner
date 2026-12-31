@@ -45,7 +45,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     console.log(`PASS ${name}`);
   }
   async function finish(base = '2') {
-    await page.locator('#tab-finish').click();
+    await page.locator('#tab-finish').click(); await page.locator('#freshtab').click();
     await page.locator('#base').selectOption(base);
     await page.locator('#modsearch').fill('');
     await page.locator('#ilvl').fill('82');
@@ -229,7 +229,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
 
     await check('an item copied in the game and pasted under the plan: its next step, one that is finished, and a new plan from one that does not fit', async () => {
       const [life, cold, fire] = ['+# to maximum Life', '+#% to Cold Resistance', '+#% to Fire Resistance'].map(ringMod), pasted = async (...what) => { const said = await pasteUnderPlan(...what); await boxReady(); return said; };
-      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
       for (const [m, ti] of [[life, 4], [cold, 3]]) { await page.locator(`#cb_${m.id}`).check(); await page.locator(tier(m.id)).selectOption(String(ti)); }
       await generated();
       // A fresh base: the same step as on the first card.
@@ -250,7 +250,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
 
     await check('after the plan the lower limit is worked out in the background: until it is there the heading claims nothing, then it says that the check has finished, and the page answers meanwhile', async () => {
       const [life, cold] = ['+# to maximum Life', '+#% to Cold Resistance'].map(ringMod), claim = async () => (await page.locator('#planclaim').innerText()).replace(/\s+/g, ' ');
-      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
       for (const [m, ti] of [[life, 4], [cold, 3]]) { await page.locator(`#cb_${m.id}`).check(); await page.locator(tier(m.id)).selectOption(String(ti)); }
       await generated(); await page.evaluate(() => { window.__claims = []; const show = showProved; window.showProved = async solved => { window.__claims.push([document.querySelector('#plantitle')?.textContent, document.querySelector('#planclaim')?.textContent]); return show(solved); }; });
       await page.locator('#out .typeprices').first().click(); const gold = page.locator('#pricerows .pricerow[data-name="Auric Gold"]'); await gold.locator('input').fill('300'); await gold.locator('input').press('Tab'); await page.locator('#closeprices').click();
@@ -298,16 +298,16 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     await check('Ctrl+V anywhere: without a plan the item is filled in, with one the plan answers, never in a field; what was there can be brought back', async () => {
       const [life, cold, fire] = ['+# to maximum Life', '+#% to Cold Resistance', '+#% to Fire Resistance'].map(ringMod);
       const press = (text, target) => page.evaluate(([text, target]) => { const data = new DataTransfer(); data.setData('text/plain', text); document.querySelector(target).dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, [text, target]);
-      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
       await page.locator(`#cb_${cold.id}`).check(); await page.locator(tier(cold.id)).selectOption('3'); assert.match(await page.locator('#picks').innerText(), /0 of 3 prefixes, 1 of 3 suffixes[^]*to Cold Resistance \(T4\)/);
       await press(copied(80, [life, 2], [fire, 6]), '#modsearch'); assert.equal(await page.evaluate(() => mode), 'custom', 'a field keeps its paste');
-      await press(copied(80, [life, 2], [fire, 6]), 'body'); assert.deepEqual(await page.evaluate(() => [mode, document.querySelector('#ilvl').value]), ['finish', '80']); assert.match(await page.locator('#pastemsg').innerText(), /^Read 2 mods, set to “keep”\./);
+      await press(copied(80, [life, 2], [fire, 6]), 'body'); assert.deepEqual(await page.evaluate(() => [mode, document.querySelector('#ilvl').value]), ['custom', '80'], 'what is pasted here is what is wanted'); assert.match(await page.locator('#pastemsg').innerText(), /^Read 2 mods\. Look over the picks\./); assert.equal(await page.locator('.tab.active').innerText(), 'Custom Craft');
       await page.locator('#note .linkish').first().click(); assert.deepEqual(await page.evaluate(id => [mode, document.querySelector('#ilvl').value, document.querySelector('#cb_' + id).checked], cold.id), ['custom', '82', true]);
       // With a plan on the page it is the plan that answers, and the plan stays.
       await page.locator(`#cb_${life.id}`).check(); await page.locator(tier(life.id)).selectOption('4'); await generated();
       assert.match(await pasteUnderPlan(copied(82, [life, 2], [fire, 6]), 'body'), /^(Use|Start over) /); assert.match(await page.locator('#note').innerText(), /^Your item went to the plan/); assert.equal(await page.evaluate(() => mode), 'custom');
       // An item that does not fit it: a new plan from there, and the way back to the old one as it was.
-      await pasteUnderPlan(copied(70, [life, 2], [fire, 6]), 'body'); const cost = await page.locator('#plancost').innerText(); await page.locator('.askfinish').click(); await page.locator('#backplan').waitFor({timeout: 30000}); assert.equal(await page.evaluate(() => mode), 'finish'); assert.match(await page.locator('#plancost').innerText(), / ex$/);
+      await pasteUnderPlan(copied(70, [life, 2], [fire, 6]), 'body'); const cost = await page.locator('#plancost').innerText(); await page.locator('.askfinish').click(); await page.locator('#backplan').waitFor({timeout: 30000}); assert.equal(await page.evaluate(() => mode), 'finish'); assert.equal(await page.locator('.tab.active').innerText(), 'Custom Craft', 'a new plan, the same tab'); assert.match(await page.locator('#plancost').innerText(), / ex$/);
       await page.locator('#backplan').click(); await page.waitForFunction(() => activeSimulation === null && document.querySelector('#plancost'), null, {timeout: 30000}); assert.equal(await page.locator('#backplan').count(), 0); assert.equal(await page.evaluate(() => mode), 'custom'); assert.equal(await page.locator('#plancost').innerText(), cost); assert.equal(await page.locator('#out').isVisible(), true);
     });
 
@@ -339,11 +339,12 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       for (const r of ['keep', 'junk', 'up', 'add']) { await page.locator(role(life)).selectOption(r); by[r] = [await page.locator(flag(life, 'desecrated')).isVisible(), await page.locator(flag(life, 'bone')).isVisible()]; }
       assert.deepEqual(by, {keep: [true, false], junk: [true, false], up: [true, true], add: [false, true]});
       await page.locator('#tab-ref').click(); assert.equal(await page.locator('#desrow').isVisible(), false); await page.locator('#tab-custom').click(); assert.ok(await page.locator('#desrow').isVisible());
-      // A ring whose Life is its desecrated mod, pasted on the Custom tab: it is an item to finish, and the row says "Desecrated".
+      // A ring whose Life is its desecrated mod, pasted on the Finish tab: the row says "Desecrated".
+      await finish('1');
       await paste(itemText(ring, {rarity: 'rare', mods: [{id: life, type: 'prefix', ti: 0, des: true}]}, 82));
       assert.equal(await page.evaluate(() => mode), 'finish'); assert.equal(await page.locator(role(life)).inputValue(), 'keep'); assert.equal(await page.locator(flag(life, 'desecrated')).isChecked(), true); assert.equal(await page.locator(flag(life, 'bone')).isChecked(), false);
       // Its mods as a wish list for a new item: Life is picked, an ordinary wish; the bone is kept for nothing unless the player ticks the box.
-      await page.locator('#importaswish').click(); assert.equal(await page.evaluate(() => mode), 'custom');
+      await page.locator('#tab-custom').click(); await paste(itemText(ring, {rarity: 'rare', mods: [{id: life, type: 'prefix', ti: 0, des: true}]}, 82)); assert.equal(await page.evaluate(() => mode), 'custom');
       assert.equal(await page.locator(`#cb_${life}`).isChecked(), true); assert.ok(await page.locator(flag(life, 'bone')).isVisible()); assert.equal(await page.locator(flag(life, 'bone')).isChecked(), false); assert.equal(await page.locator(flag(life, 'desecrated')).count(), 0);
       assert.deepEqual(await page.evaluate(() => selected().map(m => [!!m.des, !!m.bone])), [[false, false]]); assert.match(await page.locator('#importreview').innerText(), /Desecrated/);
       await page.locator(flag(life, 'bone')).check(); assert.deepEqual(await page.evaluate(() => selected().map(m => [!!m.des, !!m.bone])), [[false, true]]);
@@ -359,7 +360,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#pgbase').selectOption('1'); await page.locator('#pgstart').click(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle();
       assert.equal(await page.locator('#practice .ip-mod').count(), 4); assert.match(await side(), /Rare · Item level 82 .* Orb of Alchemy: .* The item is Rare now\./);
       // (An Orb of Alchemy can fill all three suffixes: then the omen has nothing to work on, and another try is made.)
-      for (let k = 0; k < 30 && (await page.locator('#practice .ip-mod').count() !== 4 || !await page.evaluate(() => { const o = document.querySelector('.pgomenbox[data-key="omen:dex_exalt"]'); return !!o && !o.closest('.pgidle'); })); k++) { await page.locator('#pgnew').click(); await idle(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle(); }
+      for (let k = 0; k < 30 && (await page.locator('#practice .ip-mod').count() !== 4 || !await page.evaluate(() => { const o = document.querySelector('.pgomenbox[data-key="omen:dex_exalt"]'); return !!o && !o.closest('.pgidle') && !/Suffixes 3 of 3/.test(document.querySelector('#practice').innerText); })); k++) { await page.locator('#pgnew').click(); await idle(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle(); }
       await page.locator('.pgtab[data-group="Omens"]').click(); await page.locator('.pgomenbox[data-key="omen:dex_exalt"]').check(); await idle(); assert.match(await page.locator('.pgon').innerText(), /^Switched on: Omen of Dextral Exaltation\./);
       await page.locator('.pgtab[data-group="Orbs"]').click(); assert.match(await page.locator('.pgtool[data-id="orb:exalt"]').innerText(), /with Omen of Dextral Exaltation/);
       await page.locator('.pgoff').first().click(); assert.match(await page.locator('#pgwhy').innerText(), /\.$/);
@@ -375,7 +376,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.match(await side(), /^Your practice item Ring Normal · Item level 82 Holds 3 prefixes and 3 suffixes as a Rare No mods yet/); await screenshot('practice-goal.png', '#practice');
       for (let k = 0; k < 6 && await page.locator('#pgfollow').count(); k++) { await page.locator('#pgfollow').click(); await idle(); } await screenshot('practice-bench.png', '#pgarea');
       // A base that only comes as Rare: the message has a box of its own, and what was picked stays the goal.
-      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#basekind').selectOption('Penumbra Ring'); assert.deepEqual(await page.locator('.modcol h3 span').allInnerTexts(), ['(up to 5)', '(up to 1)']); for (const box of await page.locator('#modcols input[type=checkbox]:checked:not(.modflag)').all()) await box.uncheck();
+      await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#basekind').selectOption('Penumbra Ring'); assert.deepEqual(await page.locator('.modcol h3 span').allInnerTexts(), ['(up to 5)', '(up to 1)']); await page.evaluate(() => [...document.querySelectorAll('#modcols input[type=checkbox]:checked:not(.modflag)')].forEach(b => b.click()));
       const mana = ringMod('+# to maximum Mana'); await page.locator(`#cb_${mana.id}`).check(); await page.locator(tier(mana.id)).selectOption('0'); assert.match(await page.locator('#picklevel').innerText(), new RegExp(`^Get a base of item level ${mana.tiers[0].ilvl} or higher\\.`)); assert.equal(await page.locator('#rarebox').isVisible(), false);
       await page.locator('#go').click(); assert.match(await page.locator('#warn').innerText(), /^Penumbra Rings only come as Rare.* paste it into the box below\.$/); assert.ok(await page.locator('#rareitem').isVisible()); await screenshot('rare-box.png', '#rarebox');
       const penumbra = REAL.penumbra, own = await page.evaluate(text => { const base = BASES['1'], item = readItem(text); return item.mods.flatMap(e => readMatches(base, e, item.told).map(f => f.m.id)); }, penumbra);
@@ -386,7 +387,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.ok(await page.locator('#pgkind').isVisible()); assert.ok((await page.locator('#pgkind option').allInnerTexts()).includes('Tenebrous Ring: 1 prefix, 5 suffixes')); await page.locator('#pgkind').selectOption('Tenebrous Ring'); assert.equal(await page.locator('#pgstart').innerText(), 'Start with a Rare one');
       await page.locator('#pgstart').click(); await idle(); assert.match(await side(), /^Your practice item Tenebrous Ring Rare · Item level 82 Prefixes [01] of 1 .*Suffixes [345] of 5 /); assert.match(await page.locator('#pgsaid').innerText(), /^Tenebrous Rings only come as Rare/); assert.equal(await page.locator('#note').isVisible(), false); await screenshot('practice-kind.png', '#practice');
       await page.locator('#pgpick').click(); assert.equal(await page.locator('#basekind').inputValue(), 'Tenebrous Ring'); assert.deepEqual(await page.locator('.modcol h3 span').allInnerTexts(), ['(up to 1)', '(up to 5)']);
-      for (const box of await page.locator('#modcols input[type=checkbox]:checked:not(.modflag)').all()) await box.uncheck(); const fire = ringMod('+#% to Fire Resistance'); await page.locator(`#cb_${fire.id}`).check(); await page.locator(tier(fire.id)).selectOption('5'); await page.locator('#leftovers').check();
+      await page.evaluate(() => [...document.querySelectorAll('#modcols input[type=checkbox]:checked:not(.modflag)')].forEach(b => b.click())); const fire = ringMod('+#% to Fire Resistance'); await page.locator(`#cb_${fire.id}`).check(); await page.locator(tier(fire.id)).selectOption('5'); await page.locator('#leftovers').check();
       await page.locator('#go').click(); await page.locator('#raremade').click(); assert.equal(await page.evaluate(() => mode), 'finish'); assert.equal(await page.locator(role(fire.id)).inputValue(), 'add'); assert.equal(await page.locator('.tab.active').innerText(), 'Practice'); assert.equal(await page.locator('#basekind').inputValue(), 'Tenebrous Ring');
       await page.locator('#startprice').fill('5'); await page.locator('#leftovers').check(); await page.locator('#go').click(); await page.waitForFunction(() => !document.querySelector('#practice').hidden && document.querySelector('#pgfollow'), null, {timeout: 60000}); assert.match(await side(), /^Your practice item Tenebrous Ring Rare /); await screenshot('practice-made-up.png', '#practice');
       // What a thing does: a line on hover, all of it with Alt held, for what can be used, for what can't, for an omen and for a mod.
@@ -406,8 +407,8 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.ok(await page.locator('#practice').isVisible()); assert.match(await page.locator('#pgoutline').innerText(), /to Cold Resistance/); assert.equal(await page.locator('.tab.active').innerText(), 'Practice');
       await screenshot('practice-start.png', '#practice');
       // A planned craft, from its plan.
-      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
-      for (const box of await page.locator('#modcols input[type=checkbox]:checked:not(.modflag)').all()) await box.uncheck();
+      await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      await page.evaluate(() => [...document.querySelectorAll('#modcols input[type=checkbox]:checked:not(.modflag)')].forEach(b => b.click()));
       const life = ringMod('+# to maximum Life'); await page.locator(`#cb_${life.id}`).check(); await page.locator(tier(life.id)).selectOption('6'); await generated();
       await page.locator('#practicethis').click(); await page.waitForSelector('#pgfollow'); assert.match(await page.locator('#pgoutline').innerText(), /^The approach/);
       for (let k = 0; k < 60 && await page.locator('#pgfollow').count(); k++) { await page.locator(await page.locator('#pgkeep').count() ? '#pgkeep' : '#pgfollow').click(); await idle(); }
@@ -417,11 +418,35 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#tab-practice').click(); await page.locator('#tab-custom').click(); assert.ok(await page.locator('#practicethis').isVisible()); assert.equal(await page.locator(`#cb_${life.id}`).isChecked(), true);
       await page.locator('#tab-practice').click(); await page.locator('#tab-perfect').click(); assert.equal(await page.evaluate(() => mode), 'perfect'); assert.equal(await page.locator('#practice').isVisible(), false);
     });
+    await check('every tab is its own thing: nothing but a click on a tab changes it, and each is found again as it was left', async () => {
+      const lit = () => page.locator('.tab.active').allInnerTexts(), press = text => page.evaluate(text => { const data = new DataTransfer(); data.setData('text/plain', text); document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, text);
+      const life = ringMod('+# to maximum Life'), fire = ringMod('+#% to Fire Resistance'), cold = ringMod('+#% to Cold Resistance'), open = async id => { await page.locator('#tab-' + id).click(); }, clear = async id => { await open(id); await page.locator('#freshtab').click(); };
+      const picks = () => page.evaluate(() => captureCraft().picks.map(p => (p.role ? p.role + ' ' : '') + p.id + ':' + p.ti).sort()), now = async () => ({picks: await picks(), level: await page.locator('#ilvl').inputValue(), base: await page.locator('#base').inputValue(), kind: await page.locator('#basekind').inputValue(), text: await page.locator('#pasteitem').inputValue(), may: await page.locator('#leftovers').isChecked(), note: await page.locator('#importreview').innerText()});
+      const left = {}; for (const id of ['custom', 'perfect', 'finish']) await clear(id);
+      // The same item on three tabs: wanted, wanted at its best, and in hand.
+      await open('custom'); await press(copied(80, [life, 2], [fire, 6])); assert.deepEqual(await lit(), ['Custom Craft']); await page.locator('#leftovers').check(); left.custom = await now(); assert.equal(left.custom.picks.length, 2); assert.match(left.custom.note, /These are the mods you want/);
+      await open('perfect'); assert.deepEqual(await picks(), []); assert.equal(await page.locator('#pasteitem').inputValue(), ''); await press(copied(81, [life, 2], [cold, 3])); assert.deepEqual(await lit(), ['Perfect Craft']); left.perfect = await now(); assert.ok(left.perfect.picks.every(p => /:0$/.test(p))); assert.equal(left.perfect.may, false);
+      await open('finish'); await press(REAL.penumbra); assert.deepEqual(await lit(), ['Finish My Item']); await page.locator('#startprice').fill('7'); left.finish = await now(); assert.equal(left.finish.kind, 'Penumbra Ring'); assert.ok(left.finish.picks.every(p => /^keep /.test(p)));
+      // A jewel belongs on the Jewels tab: that is said, with a button, and nothing moves. On the reference tab nothing is filled in.
+      const jewelId = Object.keys(createEngine().BASES).find(id => createEngine().BASES[id].jewel), jewel = createEngine().BASES[jewelId], gem = itemText(jewel, {rarity: 'rare', mods: [{id: jewel.mods.find(m => !m.des).id, type: jewel.mods.find(m => !m.des).type, ti: 0}]}, 80);
+      await open('custom'); await press(gem); assert.deepEqual(await lit(), ['Custom Craft']); assert.match(await page.locator('#pastemsg').innerText(), /^This is a jewel/); assert.deepEqual(await picks(), left.custom.picks);
+      await page.locator('#pasteelsewhere').click(); assert.deepEqual(await lit(), ['Jewels']); assert.equal((await picks()).length, 1); left.jewel = await now();
+      await open('ref'); await press(copied(80, [life, 2])); assert.deepEqual(await lit(), ['Currency & Omens']); assert.match(await page.locator('#note').innerText(), /^Click a tab first/);
+      // Practice has its own picks, and what is made there leaves the others alone.
+      await open('practice'); await press(copied(75, [cold, 4])); await page.locator('#pgmake').click(); assert.deepEqual(await lit(), ['Practice']); assert.equal((await picks()).length, 1); await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.deepEqual(await lit(), ['Practice']);
+      await page.locator('#pgback').click(); assert.deepEqual(await lit(), ['Practice']); assert.ok(await page.locator('.planview').isVisible()); await open('practice'); assert.ok(await page.locator('#pgfollow').isVisible());
+      for (const round of [1, 2]) for (const id of ['finish', 'custom', 'jewel', 'perfect']) { await open(id); const is = await now(); if (id === 'custom') is.text = left.custom.text; assert.deepEqual(is, left[id], `${id}, visit ${round}`); if (id === 'finish') assert.equal(await page.locator('#startprice').inputValue(), '7'); }
+      // The plan is there again too. "I already have it" is a button.
+      await open('custom'); await page.locator('#baseprice').fill('5'); await generated(); const cost = await page.locator('#plancost').innerText(); await open('perfect'); assert.equal(await page.locator('#out').isVisible(), false); await open('custom'); assert.equal(await page.locator('#plancost').innerText(), cost);
+      await open('finish'); assert.equal(await page.locator('#out').isVisible(), false); await open('custom'); await page.evaluate(text => { document.querySelector('#pasteitem').value = text; }, left.custom.text); await page.locator('#importhave').click(); assert.deepEqual(await lit(), ['Finish My Item']); assert.equal(await page.locator(role(life.id)).inputValue(), 'keep');
+      // Cleared: this tab only.
+      await page.locator('#freshtab').click(); assert.deepEqual(await picks(), []); assert.equal(await page.locator('#importreview').isVisible(), false); await open('custom'); assert.deepEqual(await picks(), left.custom.picks);
+    });
     await check('"Must be fractured" shows on a picked mod and on one that stays and is not fractured, works with the keyboard, fits a narrow window, and the plan says it', async () => {
       await finish('1'); const life = ringMod('+# to maximum Life').id, seen = async name => page.locator(flag(life, name)).isVisible(), by = {};
       for (const r of ['none', 'keep', 'junk', 'up', 'add']) { await page.locator(role(life)).selectOption(r); by[r] = [await seen('fractured'), await seen('mustFracture')]; } assert.deepEqual(by, {none: [false, false], keep: [true, true], junk: [true, false], up: [true, true], add: [false, true]});
       await page.locator(role(life)).selectOption('keep'); await page.locator(flag(life, 'fractured')).check(); assert.equal(await seen('mustFracture'), false); await page.locator(role(life)).selectOption('add'); assert.equal(await seen('fractured'), true, 'a tick that has to go stays in sight'); await page.locator(flag(life, 'fractured')).uncheck(); assert.equal(await seen('fractured'), false);
-      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); assert.equal(await seen('mustFracture'), false); await page.locator(`#cb_${life}`).check(); assert.equal(await seen('mustFracture'), true);
+      await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); assert.equal(await seen('mustFracture'), false); await page.locator(`#cb_${life}`).check(); assert.equal(await seen('mustFracture'), true);
       await page.locator(flag(life, 'mustFracture')).focus(); await page.keyboard.press('Space'); assert.deepEqual(await page.evaluate(() => selected().map(m => !!m.mustFracture)), [true]); assert.match(await page.locator('#picks').innerText(), /🔒 fractured/);
       await page.setViewportSize({width: 390, height: 900}); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.locator(flag(life, 'mustFracture')).scrollIntoViewIfNeeded(); await page.screenshot({path: path.join(output, 'must-fracture-390.png')}); await page.setViewportSize({width: 1440, height: 1100});
       await page.locator(`${tier(life)}`).selectOption('7'); await page.locator('#go').click(); await page.locator('.planview, .planoutcome').first().waitFor({timeout: 60000}); assert.match(await page.locator('#out').innerText(), /(to be )?fractured/); await page.screenshot({path: path.join(output, 'must-fracture-plan.png')});

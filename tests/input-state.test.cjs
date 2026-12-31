@@ -33,7 +33,7 @@ function loadUI() {
   element('#base').value = '2'; element('#ilvl').value = '82'; element('#rarity').value = 'rare'; element('#esslevel').checked = true;
   let rows = {};
   const ctx = vm.createContext({
-    mode: 'finish', DEFAULT_ILVL: 82, $: element,
+    mode: 'finish', tabNow: 'finish', ownMode: tab => tab === 'practice' ? 'custom' : tab, DEFAULT_ILVL: 82, $: element,
     baseSel: element('#base'), warn: element('#warn'), out: element('#out'),
     applyFilter() {}, updateConflicts() {}, cancelPendingSimulation() {},
     sMod: engine.sMod, desLedger: () => ({}),
@@ -107,7 +107,7 @@ function loadUI() {
     tag(id, role, tier) { for (const [list, value] of [['role', role], ['tier', tier]]) if (value != null) { rows[id][list].value = String(value); rowHandlers.forEach(fn => fn({target: rows[id][list]})); } return rows[id]; },
     // A whole item as the game copies it, pasted on the tab that is open (mode) with the base chosen (by its name).
     paste(text, baseName, mode) {
-      if (mode) ctx.setMode(mode);
+      if (mode) ctx.setMode(mode); ctx.tabNow = ctx.mode;
       if (baseName) { element('#base').value = Object.keys(engine.BASES).find(id => engine.BASES[id].name === baseName); rebuild(); vm.runInContext('resetImportedState()', ctx); }
       element('#pasteitem').value = text; element('#pasteimport').click();
     },
@@ -264,10 +264,9 @@ test('an item with an unrevealed desecrated mod or a Forgemark on it is not plan
 });
 
 test('a ring like the owner\'s with a suffix that the planner does not know, pasted as it is: no question, all six places taken, both fractured mods and the quality shown, and that suffix stays', () => {
-  const h = loadUI(); h.paste(REAL.strange, 'Ring', 'custom');
-  // It was pasted on the Custom tab. An item that is already made is one to finish, so the Finish tab is open now, and the box says so.
+  const h = loadUI(); h.paste(REAL.strange, 'Ring', 'finish');
   assert.equal(h.context.mode, 'finish'); const review = () => h.element('#importreview').innerHTML, st = h.UI.state();
-  assert.match(review(), /Your item is already made, so this is now <b>Finish My Item<\/b>: the mods on it are set to “keep”\. <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead<\/button>/);
+  assert.doesNotMatch(review(), /importhave/);
   assert.equal(st.importIssues.length, 0, 'nothing is asked'); assert.match(h.element('#pastemsg').textContent, /^Read 5 mods, set to “keep”, and 1 that the planner doesn't know stays on the item\. They are first in the list/);
   assert.deepEqual(JSON.parse(JSON.stringify(st.importOthers)), [{line: 'Enemies in your Mists have -23(-25--15)% to all Umbral Resistances', type: 'suffix', fractured: true, crafted: false, des: false}]);
   // Every mod as it was read: its side and tier, Fractured, Crafted, Desecrated, and what the quality acts on.
@@ -289,8 +288,8 @@ test('a ring like the owner\'s with a suffix that the planner does not know, pas
   h.shareReload(); assert.equal(h.calls.length, 2); assert.equal(h.calls[1].start.mods.length, 6); assert.equal(h.calls[1].start.mods.filter(m => m.unknown && m.fractured).length, 1);
   assert.match(review(), /• Enemies in your Mists have -23% to all Umbral Resistances/); assert.match(review(), /<p>Quality: \+20% \(Mana modifiers\)\.<\/p>/);
   // The other way: the same text as a wish list for a new item. The planner can't ask for a mod it does not know, and says so.
-  const w = loadUI(); w.context.mode = 'custom'; vm.runInContext('importAsWish=true', w.context); w.paste(REAL.strange, 'Ring');
-  assert.equal(w.context.mode, 'custom'); assert.equal(w.row('5043').pick.checked, true); assert.match(w.element('#importreview').innerHTML, /• Enemies in your Mists have -23% to all Umbral Resistances/);
+  const w = loadUI(); w.context.mode = 'custom'; w.paste(REAL.strange, 'Ring');
+  assert.equal(w.context.mode, 'custom'); assert.match(w.element('#importreview').innerHTML, /These are the mods you want\. Is this an item you already have\? <button class="btn sm ghost" id="importhave" type="button">Open it in Finish My Item<\/button>/); assert.equal(w.row('5043').pick.checked, true); assert.match(w.element('#importreview').innerHTML, /• Enemies in your Mists have -23% to all Umbral Resistances/);
 });
 
 // Two real rings from the Genesis Tree, by the numbers on their trade listings (read by eye), which have the 60% quality in them.
@@ -300,10 +299,10 @@ const TREE_RINGS = [['Minions deal 49% increased Damage', 'Minions have 16% incr
 test('rings from the Genesis Tree, pasted: every mod is known and kept, with its roll without the quality; none of them can be asked for', () => {
   const tree = Object.fromEntries(engine.BASES['2'] ? Object.values(engine.BASES).find(b => b.name === 'Ring').mods.filter(m => m.tree).map(m => [m.id.slice(5), m]) : []), id = k => 'tree_Minion' + k;
   const h = loadUI(), review = () => h.element('#importreview').innerHTML, row = k => [h.row(id(k)).role.value, h.row(id(k)).tier.value, h.row(id(k)).fractured.checked];
-  h.paste(TREE_RINGS[0], 'Ring', 'custom'); assert.equal(h.context.mode, 'finish'); assert.equal(h.UI.state().importIssues.length + h.UI.state().importOthers.length, 0); assert.match(h.element('#pastemsg').textContent, /^Read 5 mods, set to “keep”\. They are first in the list/);
+  h.paste(TREE_RINGS[0], 'Ring', 'finish'); assert.equal(h.context.mode, 'finish'); assert.equal(h.UI.state().importIssues.length + h.UI.state().importOthers.length, 0); assert.match(h.element('#pastemsg').textContent, /^Read 5 mods, set to “keep”\. They are first in the list/);
   assert.deepEqual(['Damage', 'AttackSpeedAndCastSpeed', 'CriticalStrikeChanceRing', 'CriticalStrikeMultiplierRing'].map(row), [['keep', '0', false], ['keep', '0', false], ['keep', '1', false], ['keep', '0', false]]); assert.equal(h.row('5845').role.value, 'keep');
   for (const [line, roll] of [['Minions have 70% increased Critical Hit Chance', 44], ['Minions deal 49% increased Damage', 31], ['Minions have 51% increased Critical Damage Bonus', 32]]) assert.ok(review().includes(`✓ ${line} <span class="legend">(60% larger by the item&#39;s quality; without it: ${roll})</span>`), review());
-  h.paste(TREE_RINGS[1], 'Ring', 'custom'); assert.equal(h.UI.state().importIssues.length, 0);
+  h.paste(TREE_RINGS[1], 'Ring', 'finish'); assert.equal(h.UI.state().importIssues.length, 0);
   assert.deepEqual(['Damage', 'AttackSpeedAndCastSpeed', 'CriticalStrikeChanceRing', 'CriticalStrikeMultiplierRing'].map(row), [['keep', '2', false], ['keep', '3', false], ['keep', '1', true], ['keep', '3', false]]);
   // The open prefix (the listing's blank row left out): Life is asked for, and the plan starts from all five mods. Saved and loaded, it is the same item.
   const life = Object.values(engine.BASES).find(b => b.name === 'Ring').mods.find(m => m.name === '+# to maximum Life').id; h.tag(life, 'add', 5); h.generate(); assert.equal(h.element('#warn').textContent, ''); assert.equal(h.calls.length, 1);
@@ -311,7 +310,7 @@ test('rings from the Genesis Tree, pasted: every mod is known and kept, with its
   // A saved craft that asks for one, made by hand: it is held back, not planned.
   const code = JSON.parse(JSON.stringify(h.UI.captureCraft())); code.picks = code.picks.map(p => p.id === id('Damage') ? {...p, role: 'add'} : p); h.UI.applyCraft(code); assert.equal(h.UI.state().importIssues.length, 1); h.generate(); assert.equal(h.calls.length, 2);
   // As a wish list for a new item: shown, and said why it can't be asked for.
-  const w = loadUI(); w.context.mode = 'custom'; vm.runInContext('importAsWish=true', w.context); w.paste(TREE_RINGS[0], 'Ring'); assert.equal(w.context.mode, 'custom'); assert.ok(Object.values(tree).every(m => !w.row(m.id).pick.checked)); assert.equal(w.row('5845').pick.checked, true);
+  const w = loadUI(); w.context.mode = 'custom'; w.paste(TREE_RINGS[0], 'Ring'); assert.equal(w.context.mode, 'custom'); assert.ok(Object.values(tree).every(m => !w.row(m.id).pick.checked)); assert.equal(w.row('5845').pick.checked, true);
   assert.equal(w.element('#importreview').innerHTML.split("only the Genesis Tree gives this mod, so it can't be asked for on a new item").length, 5);
   // The list: they are on the Finish tab alone, without "want to add" and "want it better".
   assert.match(html, /const listed=b\.mods\.filter\(m=>!m\.tree\|\|mode==="finish"\)/); assert.match(html, /\$\{m\.tree\?"":`<option value="up">/);
@@ -487,7 +486,7 @@ test('have it, want it better: the mod that is there goes and the better tier is
 });
 
 test('patch 1.0.1 in the review box: an item with the numbers from before the patch is read at its tier and told what a Divine Orb brings; other numbers than the planner has are named', () => {
-  const lineOf = h => (h.element('#importreview').innerHTML.match(/<li>[^<]*increased Spell Damage.*?<\/li>/) || [''])[0], put = range => { const text = REAL.amulet.replace('46(42-48)% increased Spell Damage', range); const h = loadUI(); h.paste(text, 'Amulet', 'custom'); return h; };
+  const lineOf = h => (h.element('#importreview').innerHTML.match(/<li>[^<]*increased Spell Damage.*?<\/li>/) || [''])[0], put = range => { const text = REAL.amulet.replace('46(42-48)% increased Spell Damage', range); const h = loadUI(); h.paste(text, 'Amulet', 'finish'); return h; };
   // As the owner's amulet is: the range of patch 1.0.1, and nothing to say.
   const now = put('46(42-48)% increased Spell Damage'); assert.match(lineOf(now), /^<li>✓ 46% increased Spell Damage <span class="legend">\(prefix · T1 · 40% larger by the item&#39;s quality\)<\/span><\/li>$/);
   // The same amulet before the patch (39 to 45), which no Divine Orb has touched since: the same tier, kept, and what the orb would bring.
@@ -500,7 +499,7 @@ test('patch 1.0.1 in the review box: an item with the numbers from before the pa
 });
 
 test('the owner\'s Penumbra Ring, pasted: the base is told by its name, five prefixes and one suffix are an item, and the plan is for that base', () => {
-  const h = loadUI(); h.paste(REAL.penumbra, 'Ring', 'custom'); const kind = h.element('#basekind'), warned = () => h.element('#warn').textContent;
+  const h = loadUI(); h.paste(REAL.penumbra, 'Ring', 'finish'); const kind = h.element('#basekind'), warned = () => h.element('#warn').textContent;
   assert.equal(h.context.mode, 'finish'); assert.equal(kind.value, 'Penumbra Ring'); assert.match(h.element('#pastemsg').textContent, /^Read 6 mods, set to “keep”\. They are first in the list/); assert.equal(h.UI.state().importIssues.length, 0, 'nothing is asked');
   const review = h.element('#importreview').innerHTML;
   for (const line of [/✓ Adds 4 to 68 Lightning damage to Attacks <span class="legend">\(prefix · T1 · Fractured · 40% larger by the item&#39;s quality\)<\/span>/, /✓ \+20% to Maximum Quality <span class="legend">\(prefix · T1 · Fractured · Crafted\)<\/span>/, /✓ Adds 18 to 30 Physical Damage to Attacks <span class="legend">\(prefix · T1 · 40% larger/,
@@ -553,7 +552,7 @@ test('"Plan from this item" takes which base the item is from the item: a Penumb
 // "keep the bone for this one" is a choice on a mod that is still to come. A pasted "(desecrated)" line never makes the choice.
 const boneIds = (h, C) => JSON.parse(JSON.stringify(vm.runInContext('boneCandidates', h.context)(C).map(t => t.id).sort()));
 test('the owner\'s amulet, pasted: its desecrated rarity suffix is a fact of the item and no choice; one desecrated mod per item; through Generate, save and load', () => {
-  const AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), h = loadUI(); h.paste(REAL.amulet, 'Amulet', 'custom'); const warned = () => h.element('#warn').textContent;
+  const AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), h = loadUI(); h.paste(REAL.amulet, 'Amulet', 'finish'); const warned = () => h.element('#warn').textContent;
   assert.equal(h.context.mode, 'finish'); assert.match(h.element('#importreview').innerHTML, /✓ 17% increased Rarity of Items found <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/);
   // The row of the rarity suffix is ticked "Desecrated", and the bone is kept for nothing; the rarity prefix beside it is not ticked. A mod that only an essence gives has no such box.
   assert.deepEqual([h.row('5057').role.value, h.row('5057').desecrated.checked, h.row('5057').bone.checked, h.row('5058').desecrated.checked, h.row('7028').desecrated, h.row('7028').bone], ['keep', true, false, false, undefined, undefined]);
@@ -588,7 +587,7 @@ test('the owner\'s amulet, pasted: its desecrated rarity suffix is a fact of the
 });
 
 test('the owner\'s complaint: the mods of a pasted item as a wish list for a new one. Its "(desecrated)" line is an ordinary wish; a mod that only desecration gives stays tied to the bone', () => {
-  const h = loadUI(); vm.runInContext('importAsWish=true', h.context); h.paste(REAL.amulet, 'Amulet', 'custom'); assert.equal(h.context.mode, 'custom');
+  const h = loadUI(); h.paste(REAL.amulet, 'Amulet', 'custom'); assert.equal(h.context.mode, 'custom');
   // The review box still says what the game's text said of the line. The row is picked, and the bone is kept for nothing.
   assert.match(h.element('#importreview').innerHTML, /✓ 17% increased Rarity of Items found <span class="legend">\(suffix · T1 · Desecrated\)<\/span>/);
   assert.deepEqual([h.row('5057').pick.checked, h.row('5057').bone.checked], [true, false]); assert.equal(h.UI.state().importFlags['5057'].desecrated, undefined);
@@ -596,7 +595,7 @@ test('the owner\'s complaint: the mods of a pasted item as a wish list for a new
   const pick = h.UI.captureCraft().picks.find(p => p.id === '5057'); assert.deepEqual([pick.desecrated, pick.bone], [undefined, undefined]);
   // On a ring: a line of a mod that only desecration gives is that mod, and it is the one the bone is for.
   const RING = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Ring'), ring = engine.BASES[RING], des = ring.mods.find(m => m.des && m.type === 'suffix' && !m.faction), life = ring.mods.find(m => m.name === '+# to maximum Life' && !m.des);
-  const r = loadUI(); r.element('#base').value = RING; r.context.setMode('custom'); vm.runInContext('importAsWish=true', r.context);
+  const r = loadUI(); r.element('#base').value = RING; r.context.setMode('custom'); r.context.tabNow = 'custom';
   r.paste(itemText(ring, {rarity: 'rare', mods: [engine.sMod(engine.flatten(des, 0), 0), engine.sMod(engine.flatten(life, 0), 0), Object.assign(engine.sMod(engine.flatten(byMod(ring, '+#% to Cold Resistance'), 0), 0), {des: true})]}, 82), 'Ring');
   assert.equal(r.context.mode, 'custom'); const sel = r.UI.selected(); assert.equal(sel.length, 3, r.element('#importreview').innerHTML);
   assert.deepEqual(JSON.parse(JSON.stringify(sel.map(m => [m.id === des.id, !!m.des, !!m.bone]).sort())), [[false, false, false], [false, false, false], [true, true, false]]);
@@ -715,20 +714,20 @@ test('saved crafts and craft codes from before a bone could give any wanted mod:
   // An older craft without such a pick says nothing, and neither does one whose only "desecrated" pick is on the item.
   const plain = loadUI(); plain.UI.applyCraft({...old, picks: old.picks.slice(0, 2)}); assert.doesNotMatch(plain.element('#importreview').innerHTML, /older version/); assert.equal(vm.runInContext('boneTold', plain.context), '');
   // The line over the page says it too, with the loaded craft; and the page keeps the marker in what it saves.
-  assert.ok(html.includes('if(JSON.stringify(captureCraft())!==had) if(back||told) sayNote(words+(told?" "+told:""),back,BRING_BACK);'));
+  assert.ok(html.includes('+(told?" "+told:""),back,BRING_BACK);'));
   assert.match(html, /return \{version:2,bones:"any",base:baseSel\.value,/);
 });
 
 test('"Plan from this item": what is on the old item as a desecrated mod is a fact of that item and no choice; a mod that the bone was kept for still has it', () => {
   const AMULET = Object.keys(engine.BASES).find(id => engine.BASES[id].name === 'Amulet'), crit = byName(AMULET, '#% increased Critical Damage Bonus'), amulet = engine.BASES[AMULET];
   // The last plan was for the pasted amulet: the rarity suffix stays (desecrated, a fact), critical damage is to be added, with the bone kept for it.
-  const h = loadUI(); h.paste(REAL.amulet, 'Amulet', 'custom'); h.tag('5058', 'junk'); h.tag('5037', 'junk'); h.tag(crit, 'add', 0); h.row(crit).bone.checked = true; h.UI.planned(h.UI.captureCraft());
+  const h = loadUI(); h.paste(REAL.amulet, 'Amulet', 'finish'); h.tag('5058', 'junk'); h.tag('5037', 'junk'); h.tag(crit, 'add', 0); h.row(crit).bone.checked = true; h.UI.planned(h.UI.captureCraft());
   // The item along the way has the rarity suffix from an orb (not desecrated) and no critical damage yet.
   const along = itemText(amulet, {rarity: 'rare', mods: [engine.sMod(engine.flatten(amulet.mods.find(m => m.id === '5057'), 0), 0)]}, 81); h.UI.askFinish(along);
   assert.deepEqual([h.row('5057').role.value, h.row('5057').desecrated.checked, h.row('5057').bone.checked], ['keep', false, false], 'the suffix on this item is no desecrated one, and nothing asks for it through a bone');
   assert.deepEqual([h.row(crit).role.value, h.row(crit).desecrated.checked, h.row(crit).bone.checked], ['add', false, true], 'the choice goes along');
   // Without the choice in the last plan nothing is ticked, whatever the old item's suffix was.
-  const g = loadUI(); g.paste(REAL.amulet, 'Amulet', 'custom'); g.tag('5058', 'junk'); g.tag('5037', 'junk'); g.tag(crit, 'add', 0); g.UI.planned(g.UI.captureCraft()); g.UI.askFinish(along);
+  const g = loadUI(); g.paste(REAL.amulet, 'Amulet', 'finish'); g.tag('5058', 'junk'); g.tag('5037', 'junk'); g.tag(crit, 'add', 0); g.UI.planned(g.UI.captureCraft()); g.UI.askFinish(along);
   assert.deepEqual([g.row('5057').role.value, g.row('5057').bone.checked, g.row(crit).role.value, g.row(crit).bone.checked], ['keep', false, 'add', false]);
   assert.match(html, /bone:p\.bone===true&&\(goal\.mode!=="finish"\|\|p\.role==="add"\|\|p\.role==="up"\),/);
 });

@@ -32,9 +32,9 @@
       <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
     </div>
     <div id="pastebox" class="notref">
-      <label class="lbl" for="pasteitem">Have an item to start from or to copy? In the game, point at it and press Ctrl+C. Then paste it here.</label>
+      <label class="lbl" for="pasteitem" id="pastelabel">Want to make an item like one you've seen? In the game, point at it and press Ctrl+C. Then paste it here.</label>
       <textarea id="pasteitem" class="search" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste an item (Ctrl+V)"></textarea>
-      <button type="button" class="btn sm ghost" id="pasteimport">Read this item</button>
+      <button type="button" class="btn sm ghost" id="pasteimport">Read this item</button> <button type="button" class="linkish" id="freshtab" title="Clears this tab. The other tabs stay as they are.">Clear this tab</button>
     </div>
     <p id="pastemsg" class="notref" role="status"></p>
     <div id="importreview" class="legend" style="display:none" aria-live="polite"></div>
@@ -176,13 +176,13 @@ const DATA_PATCH=CLIENT_FACTS.patch.split(".").slice(0,3).join(".");
 for(const id of ["#datapatch","#datapatch2"]){ const el=$(id); if(el) el.textContent=DATA_PATCH; }
 let pricesReady=false;   // true once the price code below has run
 const baseSel=$("#base"), modcols=$("#modcols"), warn=$("#warn"), out=$("#out");
-let mode="custom";   // "custom" | "perfect" | "finish" | "jewel" | "ref"
+let mode="custom";   // "custom" | "perfect" | "finish" | "jewel" | "ref": how the picks are asked for and planned
+let tabNow="custom"; // the tab the player is on: one of those, or "practice". Only a click on a tab changes it (openTab). The mode can be another: a plan made on Custom Craft can go on from an item in hand.
 let importFlags={};  // per-mod provenance; edited through the Finish rows and saved with the item
 let importMeta={};   // recognized item properties, separate from target modifiers
 let importIssues=[]; // an imported line that can be more than one modifier is matched by the player before Generate
 let importOthers=[]; // the pasted item's modifiers that the planner does not know, [{line,type,fractured,crafted,des}]: they stay on the item (unknownMod)
 let importRead=[];   // every modifier of the pasted item as it was read, for the review box
-let importAsWish=false;   // the next import stays on the Custom tab: the player asked for the item's mods as a wish list
 const inputEscape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 function resetImportedState(){
@@ -654,8 +654,8 @@ function renderImportReview(){
   el.innerHTML=`<b>${importMeta.source||importRead.length||importOthers.length||importIssues.length||mode==="finish"?"Your item":"This craft"}</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${quality}${readRows?`<p>Read from your item:</p><ul>${readRows}</ul>`:""}${stays}${pending.length?`<p>${pending.length} line(s) can be more than one thing. Say which before Generate.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
   el.style.display="block";
   el.querySelectorAll("select.importresolve").forEach(sel=>sel.addEventListener("change",()=>resolveImportIssue(+sel.dataset.issue,sel.value)));
-  el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); $("#pasteitem").focus(); });
-  const wish=el.querySelector("#importaswish"); if(wish) wish.addEventListener("click",()=>{ importAsWish=true; setMode("custom"); $("#pasteimport").click(); });
+  el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; setMode(ownMode(tabNow)); $("#pasteitem").focus(); });
+  const have=el.querySelector("#importhave"); if(have) have.addEventListener("click",()=>pasteOn("finish",$("#pasteitem").value));
 }
 // The ways to read such lines that go together with what the player has said of the others.
 const issueWays=issue=>issue.options.map((_,i)=>i).filter(i=>!issue.ways || issue.ways.some(w=>w[issue.group]===i && importIssues.every(x=>x===issue || !x.options || !x.resolution || w[x.group]===+x.resolution.slice(5))));
@@ -776,18 +776,19 @@ $("#pasteimport").addEventListener("click",()=>{
   if(!txt.trim()){msg.textContent="Paste an item's text first.";return;}
   // (A text far too long to be an item is not read at all.)
   if(readTooLong(txt)){msg.textContent="That text is too long to be one item. Copy one item in the game (Ctrl+C) and paste it again.";return;}
-  // An item that is already made is an item to finish: its fractured, crafted and desecrated mods only show there. The player can have its
-  // mods as a wish list for a new item instead (importAsWish, one click in the review box).
+  // What the text is follows from the tab: on Finish My Item it is the item in hand, on every other one the item that is wanted. Nothing moves the
+  // player to another tab: where the item belongs on another one that is said, with a button for it.
   const made=readItem(txt), base=importBase(made);
   if(base.stop){ msg.textContent=base.stop; return; }
-  if(base.jewel!==(mode==="jewel")) setMode(base.jewel?"jewel":"custom");
+  if(tabNow==="practice"){ const own=base.jewel?"jewel":"custom"; if(mode!==own) setMode(own); }
+  else if(base.jewel!==(tabNow==="jewel")){ const to=base.jewel?"jewel":"custom"; msg.textContent=base.jewel?"This is a jewel, and jewels have a tab of their own. ":"This is not a jewel, so it isn't for this tab. "; const go=document.createElement("button"); go.type="button"; go.className="btn sm ghost"; go.id="pasteelsewhere"; go.textContent=`Open it in ${to==="jewel"?"Jewels":"Custom Craft"}`; go.addEventListener("click",()=>pasteOn(to,txt)); msg.append(go); return; }
+  else if(mode!==ownMode(tabNow)) setMode(ownMode(tabNow));
   if(baseSel.value!==base.id){ baseSel.value=base.id; baseSel.dispatchEvent(new Event("change")); }
   kindSel.value=base.kind||"";      // (the item's own base: a Penumbra Ring, or a plain one)
   $("#pasteitem").value=txt;
-  const switched=mode==="custom" && !importAsWish && ["magic","rare"].includes(made.rarity) && made.mods.length>0 && !BASES[baseSel.value].jewel; importAsWish=false;
-  if(switched){ setMode("finish"); $("#pasteitem").value=txt; }
+  const have=["magic","rare"].includes(made.rarity) && made.mods.length>0 && mode!=="finish" && !BASES[baseSel.value].jewel;
   const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length, unknown=importOthers.length;
-  if(switched){ importMeta.note=`Your item is already made, so this is now <b>Finish My Item</b>: the mods on it are set to “keep”.${rareOnlyBase(kindSel.value)?"":' <button class="btn sm ghost" id="importaswish" type="button">Plan a new item with these mods instead</button>'}`; renderImportReview(); }
+  if(have && tabNow!=="practice"){ importMeta.note='These are the mods you want. Is this an item you already have? <button class="btn sm ghost" id="importhave" type="button">Open it in Finish My Item</button>'; renderImportReview(); }
   msg.textContent=`Read ${n} mod${n===1?"":"s"}${mode==="finish"?", set to “keep”":""}${unknown?`, and ${unknown} that the planner doesn't know stay${unknown>1?"":"s"} on the item`:""}. ${unresolved?"Say which mod the lines below are, and choose the tiers, before Generate.":mode==="finish"?"They are first in the list. Set the ones you don't want to “remove”, and pick what to add.":"Look over the picks."}`
     // (A jewel that is already made: the planner makes jewels from a new base only, so its mods are a wish list. Said, or the plan looks like one for the pasted jewel.)
     +(BASES[baseSel.value].jewel && ["magic","rare"].includes(made.rarity) && made.mods.length?" A jewel is planned from a new base: the mods of yours are picked as a wish list, and the plan does not start from the jewel you pasted.":"")
@@ -799,11 +800,32 @@ $("#pasteimport").addEventListener("click",()=>{
 renderMods();
 
 // tab switching
+const TABS=["custom","perfect","finish","jewel","ref","practice"], ownMode=tab=>tab==="practice"?"custom":tab, kept={}, FIRST_BASE=baseSel.value;
+let planTab=null;      // the tab that the plan on the page was made on
+function markTab(){ for(const id of TABS){ const tab=$("#tab-"+id), on=id===tabNow; tab.classList.toggle("active",on); if(on) tab.setAttribute("aria-current","true"); else tab.removeAttribute("aria-current"); } $("#pastelabel").textContent=tabNow==="finish"?"Which item do you have? In the game, point at it and press Ctrl+C. Then paste it here.":"Want to make an item like one you've seen? In the game, point at it and press Ctrl+C. Then paste it here."; }
+// Each tab has its own item, picks and paste box, and is found again as it was left. The plan is there too, as long as no other one was made since.
+function keepTab(){
+  if(mode==="ref") return; const shown=out.style.display!=="none"&&planTab===tabNow&&typeof SOLVED!=="undefined"&&SOLVED&&out.querySelector(".planview");
+  kept[tabNow]={craft:captureCraft(),note:importMeta.note||"",text:$("#pasteitem").value,search:$("#modsearch").value,said:$("#pastemsg").textContent,start:[$("#startprice").value,$("#startunit").value],plan:shown?SOLVED:null,at:window.scrollY};
+}
+function freshTab(tab){
+  $("#pasteitem").value=""; const own=ownMode(tab); if(own==="ref") return setMode("ref");
+  applyCraft({version:2,bones:"any",base:own==="jewel"?Object.keys(BASES).find(id=>BASES[id].jewel):FIRST_BASE,mode:own,picks:[],rarity:"rare",ilvl:DEFAULT_ILVL}); $("#pastemsg").textContent="";
+}
+function openTab(tab){
+  if(tab===tabNow){ if(tab==="practice") practiceTab.home(); return; }
+  keepTab(); if(tabNow==="practice") practiceTab.close(); tabNow=tab; $("#note").hidden=true; $("#rarebox").hidden=true; const was=kept[tab];
+  if(!was) freshTab(tab);
+  else{ applyCraft(was.craft); if(was.note){ importMeta.note=was.note; renderImportReview(); } $("#pasteitem").value=was.text; $("#modsearch").value=was.search; applyFilter(); $("#pastemsg").textContent=was.said; [$("#startprice").value,$("#startunit").value]=was.start; if(typeof liftPicked==="function") liftPicked(); if(was.plan&&was.plan===SOLVED&&out.querySelector(".planview")) out.style.display="block"; }
+  warn.textContent=""; if(tab==="practice") practiceTab.open(); window.scrollTo({top:was&&tab!=="practice"?was.at:0});
+}
+// The player's own click: this item on that tab.
+function pasteOn(tab,text){ openTab(tab); $("#pasteitem").value=text; $("#pasteimport").click(); }
 function setMode(m){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   mode=m;
   document.body.dataset.mode=m; $("#setupgrid").classList.toggle("wide",m==="ref"); $("#pastemsg").textContent="";
-  for(const id of ["custom","perfect","finish","jewel","ref"]){ const tab=$("#tab-"+id); tab.classList.toggle("active",m===id); if(m===id) tab.setAttribute("aria-current","true"); else tab.removeAttribute("aria-current"); }
+  markTab();
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
   showDesRow(); showBloodRow();
   $("#startrow").style.display = m==="finish" ? "" : "none"; clearStartPrice();   // another tab or item, another price
@@ -811,11 +833,8 @@ function setMode(m){
   renderMods();
   if(pricesReady) applyBasePrice();   // a tab change can pick another base without a change event
 }
-$("#tab-custom").addEventListener("click",()=>setMode("custom"));
-$("#tab-perfect").addEventListener("click",()=>setMode("perfect"));
-$("#tab-finish").addEventListener("click",()=>setMode("finish"));
-$("#tab-jewel").addEventListener("click",()=>setMode("jewel"));
-$("#tab-ref").addEventListener("click",()=>setMode("ref"));
+for(const tab of TABS) $("#tab-"+tab).addEventListener("click",()=>openTab(tab));
+$("#freshtab").addEventListener("click",()=>{ freshTab(tabNow); $("#rarebox").hidden=true; warn.textContent=""; $("#note").hidden=true; $("#pasteitem").focus({preventScroll:true}); });
 
 function selected(){
   const b=BASES[baseSel.value];
@@ -867,7 +886,7 @@ function readStartPrice(){
 const boneTaken=(only,keptFor)=>`“${only.name}” only comes from a bone, and an item holds one desecrated mod. So the bone can't be kept for “${keptFor.name}”: untick “🦴 keep the bone for this one” on it.`;
 $("#ilvl").addEventListener("input",()=>{ if(typeof showPicks==="function") showPicks(); });
 $("#go").addEventListener("click",()=>{
-  $("#rarebox").hidden=true;
+  $("#rarebox").hidden=true; planTab=tabNow;
   const b=BASES[baseSel.value];
   lastBase=b; lastDesTargets=[]; lastItemMods=[];
   warn.textContent="";
@@ -1619,13 +1638,13 @@ function sayNote(text,back,label){
 // The picks as they are now, or null when there are none; and the plan on the page, which is shown again as it is when nothing has taken its place.
 function keepBack(){
   const craft=captureCraft(), text=$("#pasteitem").value, plan=out.style.display!=="none"&&out.querySelector(".planview")&&SOLVED&&lastPlanned?SOLVED:null, was=plan?lastPlanned.ctx.craft:null; if(!craft.picks.length&&!was) return null;
-  return ()=>{ $("#pasteitem").value=text; if(!applyCraft(was||craft)) return; if(!was) return; if(SOLVED===plan&&out.querySelector(".planview")){ out.style.display="block"; seeAnswer(); } else $("#go").click(); };
+  const tab=tabNow; return ()=>{ tabNow=tab; markTab(); $("#pasteitem").value=text; if(!applyCraft(was||craft)) return; if(!was) return; if(SOLVED===plan&&out.querySelector(".planview")){ out.style.display="block"; seeAnswer(); } else $("#go").click(); };
 }
 const BRING_BACK="Bring back what I had";
 $("#go").addEventListener("click",()=>{ $("#note").hidden=true; });      // (going on: the way back is no longer asked for)
 // (Before the page's own answer to the button, so that what is there now can be kept.)
 for(const [button,words] of [["#pasteimport","Your item is filled in."],["#loadcraft","The saved craft is loaded."],["#importbtn","The craft code is loaded."]]) $(button).addEventListener("click",()=>{
-  const back=keepBack(), had=JSON.stringify(captureCraft()); boneTold=""; setTimeout(()=>{ const told=boneTold.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&"); if(JSON.stringify(captureCraft())!==had) if(back||told) sayNote(words+(told?" "+told:""),back,BRING_BACK); },0); },true);
+  const back=keepBack(), had=JSON.stringify(captureCraft()); if(button!=="#pasteimport") keepTab(); boneTold=""; setTimeout(()=>{ const told=boneTold.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&"); const moved=button!=="#pasteimport"&&tabNow!=="practice"&&mode!==tabNow&&JSON.stringify(captureCraft())!==had; if(moved){ if(planTab===tabNow) planTab=mode; tabNow=mode; markTab(); } if(JSON.stringify(captureCraft())!==had) if(back||told||moved) sayNote(words+(moved?` It is on the ${$("#tab-"+tabNow).textContent} tab.`:"")+(told?" "+told:""),back,BRING_BACK); },0); },true);
 out.addEventListener("click",e=>{ if(!e.target.closest(".askfinish")) return; lastBack=keepBack(); },true);
 // The way back stands over the new plan as long as that is there.
 out.addEventListener("click",e=>{ if(e.target.closest("#backplan")&&lastBack){ const back=lastBack; lastBack=null; back(); } });
@@ -1637,7 +1656,7 @@ document.addEventListener("paste",e=>{
   if(field){ if(field.id==="pasteitem") setTimeout(()=>$("#pasteimport").click(),0); else if(field.id!=="askitem") return; return; }
   if(e.defaultPrevented){ sayNote("Your item went to the plan on this page. What to do with it now is under the paste box."); return; }
   if(activeSimulation){ sayNote("A search is running. Wait for it or press Stop, then paste your item again."); return; }
-  if(mode==="ref") setMode("custom");
+  if(tabNow==="ref"){ sayNote("Click a tab first. Custom Craft is for an item you want to make, Finish My Item for one you have."); return; }
   e.preventDefault(); $("#pasteitem").value=text; $("#pasteimport").click(); $("#setup").scrollIntoView({behavior:glide(),block:"start"});
 });
 pricesReady=true; applyPrices();

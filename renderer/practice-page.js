@@ -117,10 +117,8 @@ function practicePageHTML(S){
 function setUpPractice(){
   const box=$("#practice"), area=$("#pgarea"), tab=$("#tab-practice"); let S={}, turnRun=0, open=false, picking=false;
   const bases=$("#pgbase"), kinds=$("#pgkind"), level=$("#pglevel"), said=$("#pgsaid");
-  const current=()=>$("#tab-"+mode);
   function show(yes){
-    if(picking) pick(false); open=yes; document.body.dataset.practice=yes?"yes":"no"; box.hidden=!yes; tab.classList.toggle("active",yes); if(yes) tab.setAttribute("aria-current","true"); else tab.removeAttribute("aria-current");
-    const other=current(); if(other){ other.classList.toggle("active",!yes); if(yes) other.removeAttribute("aria-current"); else other.setAttribute("aria-current","true"); }
+    if(picking) pick(false); open=yes; if(yes) $("#note").hidden=true; document.body.dataset.practice=yes?"yes":"no"; box.hidden=!yes;
     if(yes&&!bases.options.length) for(const id of Object.keys(BASES)){ if(typeof rareOnlyBase==="function"&&rareOnlyBase(BASES[id].name)) continue; const o=document.createElement("option"); o.value=id; o.textContent=BASES[id].name; bases.append(o); }
     showOwnKinds(kinds.value); offer();
   }
@@ -140,10 +138,7 @@ function setUpPractice(){
   // Picking mods for practice: the page's own list and Generate, seen from this tab. When there is a plan, practice begins with it.
   function pick(yes){
     picking=yes; document.body.dataset.practice=yes?"pick":"yes"; box.hidden=yes; $("#pgpicking").hidden=!yes; $("#go").textContent=yes?"Plan and practice":"Generate plan"; $("#raremade").hidden=!yes;
-    if(yes) lit();
   }
-  // (setMode marks its own tab: this one stays the lit one.)
-  function lit(){ const other=current(); if(other){ other.classList.remove("active"); other.removeAttribute("aria-current"); } tab.classList.add("active"); tab.setAttribute("aria-current","true"); }
   function pickMods(){
     const base=bases.value, kind=BASES[base].jewel?"jewel":"custom", same=mode===kind&&$("#base").value===base;
     if(!same){ setMode(kind); $("#basekind").value=""; $("#base").value=base; $("#base").dispatchEvent(new Event("change",{bubbles:true})); }
@@ -211,14 +206,14 @@ function setUpPractice(){
   function makeIt(){
     const text=$("#pgpaste").value, base=importBase(readItem(text)); if(base.stop){ said.textContent=base.stop; return; }
     if([...bases.options].some(o=>o.value===base.id)) bases.value=base.id; showOwnKinds(base.kind||"");
-    const kind=base.jewel?"jewel":"custom"; if(mode!==kind) setMode(kind); $("#pasteitem").value=text; importAsWish=true; $("#pasteimport").click(); out.style.display="none";
+    const kind=base.jewel?"jewel":"custom"; if(mode!==kind) setMode(kind); $("#pasteitem").value=text; $("#pasteimport").click(); out.style.display="none";
     if(!$("#baseprice").value) $("#pgneeds").hidden=false; pick(true); $("#pgchoice").hidden=true; window.scrollTo({top:0});
   }
 
-  tab.addEventListener("click",()=>{ show(true); if(!S.turn){ if(planReady()) planned(); else said.textContent="Paste the item you want to make, or pick a base and its mods."; } });
-  // Back to the tab one came from: its picks and its plan are still there. (Another tab begins anew, as ever.)
-  document.querySelector(".tabs").addEventListener("click",e=>{ if(!open) return; const t=e.target.closest(".tab"); if(!t||t===tab) return; const same=t===current(); show(false); if(same){ e.stopImmediatePropagation(); e.preventDefault(); } },true);
-  $("#pgback").addEventListener("click",()=>{ show(false); if(typeof seeAnswer==="function") seeAnswer(); });
+  // (openTab, on the page, opens and closes this tab like every other one. home: its own tab clicked again, from the list of mods.)
+  window.practiceTab={open(){ show(true); if(!S.turn&&!said.textContent) said.textContent="Paste the item you want to make, or pick a base and its mods."; },close(){ show(false); tipHide(); },home(){ if(picking) pick(false); offer(); }};
+  // The plan is on the tab it was made on: for one that was made here, under the list of mods.
+  $("#pgback").addEventListener("click",()=>{ if(planTab==="practice"){ pick(true); out.style.display="block"; } else openTab(planTab); if(typeof seeAnswer==="function") seeAnswer(); });
   $("#pgplan").addEventListener("click",planned);
   $("#pgpick").addEventListener("click",()=>{ $("#pgneeds").hidden=true; pickMods(); });
   $("#pgmake").addEventListener("click",makeIt);
@@ -230,7 +225,7 @@ function setUpPractice(){
   $("#raremade").addEventListener("click",()=>{
     const goal=captureCraft(), kind=$("#basekind").value, item=madeUpRare(goal.base,kind,Number($("#ilvl").value)||82,goal.picks.map(p=>p.id)); if(!item) return;
     applyCraft(Object.assign({},goal,{mode:"finish",rarity:"rare",runes:[],startPrice:null,importState:null,picks:[...goal.picks.map(p=>Object.assign({},p,{role:"add",ti:mode==="perfect"?0:p.ti})),...item.mods.map(m=>({id:m.id,role:"junk",ti:m.ti}))]}));
-    $("#rarebox").hidden=true; warn.textContent=""; lit(); sayNote(`This is a made-up ${kind} with ${item.mods.length} random mods, set to “remove”. Type what a cheap one costs, so the plan can start over. Then press ${$("#go").textContent}.`);
+    $("#rarebox").hidden=true; warn.textContent=""; sayNote(`This is a made-up ${kind} with ${item.mods.length} random mods, set to “remove”. Type what a cheap one costs, so the plan can start over. Then press ${$("#go").textContent}.`);
     const price=$("#startprice"); price.scrollIntoView({block:"center"}); price.focus({preventScroll:true});
   });
   $("#pgstart").addEventListener("click",()=>{
@@ -239,7 +234,7 @@ function setUpPractice(){
     if(rare){ const item=madeUpRare(bases.value,kind,n); if(!item){ said.textContent="That didn't work. Try another item level."; return; } free(practiceCraft({base:bases.value,itemLevel:n,baseType:kind,item}),`${name}s only come as Rare, so you are practicing on one with random mods, item level ${n}.`); return; }
     free(practiceCraft(Object.assign({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice},kind?{baseType:kind}:{})),`You are practicing on a new ${name}, item level ${n}.`);
   });
-  out.addEventListener("click",e=>{ if(e.target.closest("#practicethis")&&planReady()){ show(true); planned(); window.scrollTo({top:0}); } });
+  out.addEventListener("click",e=>{ if(e.target.closest("#practicethis")&&planReady()){ if(tabNow!=="practice") openTab("practice"); else pick(false); offer(); planned(); window.scrollTo({top:0}); } });
   // Ctrl+V anywhere on this tab: practice on a copy of that item. (Before the other listeners of the page, which plan with it.)
   document.addEventListener("paste",e=>{ if(!open) return; const text=e.clipboardData?e.clipboardData.getData("text"):""; if(e.target.id==="rareitem"||picking&&e.target.id==="pasteitem"||!/^(Item Class|Rarity):/m.test(text)) return; e.preventDefault(); e.stopImmediatePropagation(); pasted(text); },true);
   area.addEventListener("click",e=>{
