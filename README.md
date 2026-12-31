@@ -196,7 +196,8 @@ fractured already.
 - Where the modifier is a crafted one (an essence made it), the plan rests on the Fracturing Orb locking a crafted modifier. Nobody has
   shown that in the game, so the orb's step carries the code `fracture_crafted` and the page says it at the top of the plan.
 - A Greater or Perfect Forgemark turns into a modifier of modifier level 35 (50) or more. A modifier whose every tier is below that comes at its best tier, as the game says of the
-  orbs with such a level; no text says it of a mark. Where the modifier that has to be fractured is such a one, the mark and its Reforge carry the code `mark_level`.
+  orbs with such a level; no text says it of a mark. Where the modifier that has to be fractured is such a one, the mark and its Reforge carry the code `mark_level`. The page says
+  how to plan without that mark: a very high price for its currency, since a typed price is used in place of the live one.
 - A result that leaves a modifier without a way to be fractured names it (`…, and <name> can't be fractured any more`). In the middle of a
   Reforge that is so as soon as no mark is left that could give it: such an item is lost at once, and is no item of the plan's list.
 - Refused before the search, with `solver.fracture.names`: `fracture_of_a_desecrated_modifier`, `fracture_of_a_modifier_from_a_bone` (`bone: true` on it),
