@@ -142,6 +142,9 @@ function planDraw(M,s,step,st,seen,goes,id){
 // each; on, the one that a Forgemark goes on.
 // (from: on an unrevealed modifier, the one of the plan's bones that the player named, {lord, minLvl, names}. bones, in the answer: the plan has a step for the item with each of these bones, and the
 // text can't tell them apart. The answer itself is that for the first; plan-ask.js asks where another one's is not the same.)
+// (item.had: in a plan that stops before the bone, the wanted desecrated modifier where the item has it already, [{id, side, ti}], beside mods. The plan was made for an item without one: what it
+// says of the item without that modifier is not what holds for the item. A step that removes or swaps a modifier can take it, and it holds a slot. So the answer is done, where the rest of the
+// item is finished and all of it is one item, or outside: "had". Never a step.)
 function planStepFor(kept,item){ const bones=[], said=planStepOf(kept,item,bones); return bones.length>1?Object.assign(said,{bones}):said; }
 function planStepOf(kept,item,bones){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
@@ -160,7 +163,8 @@ function planStepOf(kept,item,bones){
   // A plan with a bone counts a revealed modifier that it did not ask for as unknown, and takes it to be in no other one's way (odd).
   const odd=M.des?real.map((m,k)=>k).filter(k=>real[k].des && !real[k].unrevealed && !M.T.some(t=>t.des && t.id===real[k].id)):[], stand=real.map((m,k)=>odd.includes(k)?desOther(m.type):m);
   if(runes.length && !(C.runeSteps && runeSets(C).some(set=>set.length===runes.length && runes.every(r=>set.includes(r))))) return {outside:"runes"};
-  if(simStateError({rarity:item.rarity,mods:stand},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
+  const had=(item.had||[]).map(x=>sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,des:true}));
+  if(simStateError({rarity:item.rarity,mods:stand.concat(had)},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
   // The item as it is, which the plan knows when the craft began with such a modifier; else with the plan's unknown one in its place.
   const look=(mods,more)=>{ const st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
   let x=look(real); const exact=!odd.length||!!x.own||x.done; if(!exact) x=look(stand);
@@ -187,6 +191,7 @@ function planStepOf(kept,item,bones){
     if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
   }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
+  if(had.length) return {outside:"had",position};
   // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
   // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
   const step=own&&kept.menu[own.m], on=step&&step.kind==="mark"?solverMarkTarget(M,st,step.cls):null;
@@ -204,7 +209,8 @@ function planStepOf(kept,item,bones){
     // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
     ...(q?{quality:Object.assign(says(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
 }
-const pvChance=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(x*100)+"%";
+// (100% is said of what is certain only, and 0% of what can't be. What is nearly so is said as that.)
+const pvChance=x=>x>=1-1e-9?"100%":x>=0.995?"over 99%":x<=1e-12?"0%":x<0.005?"under 1%":Math.round(x*100)+"%";
 const pvBig=x=>x[0].toUpperCase()+x.slice(1);
 const pvJoin=list=>list.length<2?list.join(""):list.slice(0,-1).join(", ")+" and "+list[list.length-1];
 // When the item is finished, in the player's words.
@@ -541,6 +547,8 @@ function planShoppingHTML(plan,basePrice,startPrice){
   });
 }
 // The tools a plan had to do without, and the way to type a price for them.
+// A pick that the plan leaves out because it needs another kind of catalyst than the plan's own (plan.valueOut): said right under the cost.
+const pvValueOut=plan=>(plan.valueOut||[]).length?`<p class="legend planwarn" id="planleftout"><b>Left out:</b> ${escapeHTML(pvJoin(plan.valueOut.map(x=>`“${x.name}”`)))}. Only ${escapeHTML(pvJoin([...new Set(plan.valueOut.map(x=>x.tool+"s"))]))} make ${plan.valueOut.length>1?"them":"it"} that large, and an item takes one kind of catalyst${plan.quality?`. This plan uses ${escapeHTML(plan.quality.tool)}s`:""}. Your other picks are enough for what you asked.</p>`:"";
 const pvSkipped=names=>names.length?`<p class="legend planwarn"><b>Skipped because there's no price:</b> ${escapeHTML(pvJoin(names))}. <button class="btn sm ghost typeprices" type="button">Type prices</button></p>`:"";
 // Can a result of this card's step leave an item that cannot be finished? (The engine's word for the Fracturing Orb's bad result, craft-solver.js.)
 function pvFatal(c){ return JSON.stringify([c.results||null,(c.items||[]).map(i=>i.results||i.outcomes||null)]).includes("has to go"); }
@@ -548,7 +556,7 @@ function pvFatal(c){ return JSON.stringify([c.results||null,(c.items||[]).map(i=
 const PV_CHANCE_FIELD="🦴 Chance that one reveal offers a mod I want";
 // The yardstick (plan.boneYard; craft-engine.js, boneYard): what the chance of a reveal would be IF reveals drew their three offers by the roll weights. Nobody knows that they do.
 // It is a hint beside the field and in the notes of a plan, and never part of a cost. Percentages have two significant digits; a ratio is whole from 10 up, with one decimal below.
-function pvAbout(x){ const p=100*x; return p>=99.5?"100%":p<0.001?"less than 0.001%":Number(p.toPrecision(2))+"%"; }
+function pvAbout(x){ const p=100*x; return p>=100-1e-7?"100%":p>=99.5?"over 99%":p<0.001?"less than 0.001%":Number(p.toPrecision(2))+"%"; }
 function pvTimes(x){ return x>=9.95?String(Math.round(x)):String(Math.round(x*10)/10); }
 // One mod: a full sentence. Several: one frame, then the three likeliest, and how many more there are. The part for an Ancient bone is left out where there is none for the mod.
 function pvYardText(plan){
@@ -604,6 +612,8 @@ function planOpen(plan){
   // boneOut: pvBoneOut.)
   if(plan.boneOpen) why.push("The plan counts on one mod per reveal and never uses a bone without a Necromancy omen; a craft that gains from either could cost less.");
   if(pvBoneOut(plan)) why.push(pvBoneOut(plan));
+  // (valueOut: a pick that needs another kind of catalyst than the plan's was left out, craft-solver.js solverValues.)
+  if((plan.valueOut||[]).length) why.push(`This plan leaves ${escapeHTML(pvJoin(plan.valueOut.map(x=>`“${x.name}”`)))} out, because an item takes one kind of catalyst. A craft that goes for ${plan.valueOut.length>1?"one of them":"it"} instead could cost less.`);
   if(!why.length && !plan.stopped && !plan.otherwiseCheapest && !(marks && (plan.cheapestWithinMarks || plan.cheapestButForMarks || !(w.refused || w.searched)))) why.push(w.refused?`${omen} could help, but the search found no plan with it that is sure to finish.`:w.searched?"You can see more of the mod levels on your item than this plan goes by.":"Some tools were left out of the search.");
   if(plan.marksLimited){ const n=plan.marksLimited===1?"one Forgemark":`${["","one","two","three","four","five"][plan.marksLimited]||plan.marksLimited} Forgemarks`;
     why.push(`The game sets no limit on the Forgemarks an item can carry. ${plan.marksAsked?`This search was asked to put ${n} on an item at most`:`The search had no ${short} for more than ${n} on one item`}, and a craft with more of them on one item could cost less.`); }
@@ -684,7 +694,7 @@ function planViewHTML(view,options){
   const small=list=>list.map(w=>`<p class="legend planwarn">${w}</p>`).join("");
   return `<div class="simbox planview"><h4><span id="plantitle">${title}</span></h4>
     <div class="planhead"><div class="lead"><b id="plancost">${costDisp(plan.expected)}</b>${pvPlus(plan)&&`<b id="planplus">${escapeHTML(pvPlus(plan))}</b>`}<span class="leadname">average cost, ${o.finish?"from the item you have":"start to finish (first base not counted)"}</span>
-      ${pvSkipped(left)}${pvNoChance(plan)}${small(money).replace(/planwarn"/g,'planwarn money"')}${claim?`<div class="legend planwarn" id="planclaim">${claim}</div>`:""}<p class="legend"><span id="plancheck">${check}</span> Any one craft can cost much less or much more.</p><div class="legend" id="plannews" role="status">${view.checked?"Still checking this plan in the background.":""}</div></div>
+      ${pvSkipped(left)}${pvValueOut(plan)}${pvNoChance(plan)}${small(money).replace(/planwarn"/g,'planwarn money"')}${claim?`<div class="legend planwarn" id="planclaim">${claim}</div>`:""}<p class="legend"><span id="plancheck">${check}</span> Any one craft can cost much less or much more.</p><div class="legend" id="plannews" role="status">${view.checked?"Still checking this plan in the background.":""}</div></div>
     <div class="leads"><div class="lead now"><span class="leadname">Do this first</span>${first?`<p class="step-do">${escapeHTML(pvStep(first.card))} <span class="price">${costDisp(first.card.price)}</span></p>${pvWhy(first.card)?`<p class="why">${escapeHTML(pvWhy(first.card))}</p>`:""}<p>${pvItem(first.card)}.${first.card.unsure.length?` This step is not confirmed in game: <button type="button" class="tonote linkish" data-n="${notes.at[first.n-1][0]}">${pvNoteWords(notes.at[first.n-1])} below</button> ${notes.at[first.n-1].length>1?"say":"says"} why.`:""}</p>`:"<p>Find your item among the cards below.</p>"}</div>
     <div class="lead"><p><b>Goal:</b> ${escapeHTML(done.replace(/^Stop when /,"").replace(/^./,c=>c.toUpperCase()))} Then stop.</p>${o.finish?"":pvLevel(plan.neededLevel)}${perfectFluxNote(plan,o.skillLevel)&&`<p>${escapeHTML(perfectFluxNote(plan,o.skillLevel))}</p>`}${o.ask?"":`<p>${planAgainHTML(cards)}</p>`}${small(tips)}</div></div></div>
     ${o.ask?askBoxHTML():""}${!warn.length?"":o.ask?`<details class="careful"><summary>⚠ Good to know about this plan (${warn.length}${notes.texts.length?`, ${notes.texts.length} not confirmed in game`:""})</summary>${small(warn)}</details>`:`<div class="careful">${small(warn)}</div>`}${o.ask?`<details class="everycard"><summary>Show every situation (${cards.length} card${cards.length===1?"":"s"})</summary><p><b>You don't need these if you paste your item.</b> Your item decides the card: each one says what to do if your item looks like that. After every step, find the card that matches. ${planAgainHTML(cards)}</p>`:'<p style="margin:18px 0 0"><b>After every step, look at your item, find the card that matches, and do what it says.</b></p>'}${levels}
@@ -705,7 +715,8 @@ function valueLoose(C){
 // Is a craft refused before any search, as the search itself would refuse it (craft-solver.js, solverPlanWork)? null, or the code.
 // Runes and catalysts count as if they had a price: where one is missing, the answer to the craft names it.
 function valueRefusal(C){
-  const R=runeContext(C,()=>true), goal=craftGoalError(solverGoalContext(R,{guessed:true})); if(goal) return goal;
+  // (solverValues: a value that only another kind of catalyst makes is left out where the goal can do without it, as the search does.)
+  const R=runeContext(solverValues(C),()=>true), goal=craftGoalError(solverGoalContext(R,{guessed:true})); if(goal) return goal;
   const wish=craftQuality(R), short=wish?[...wish.tiers.values()].filter(q=>q.strict<0):[]; if(!short.length) return null;
   const step=craftMenu(R).find(a=>a.kind==="quality");
   return !step || short.some(q=>q.loose<0) || !Object.keys(step.ledger).every(k=>toolAvailable(k,R.league||"challenge"))?"value_out_of_reach":null;
@@ -765,23 +776,28 @@ function planNoneHTML(view,recipe){
   if(plan.detail==="bloodvial_not_on_a_fractured_item"){ const tried=plan.reason==="no-certain-plan";
     return box("This item can't take a Bloodvial","It has a fractured mod, and an item with a fractured mod takes no mark (the game's glossary says so of Forgemarks, and that Bloodmarks behave the same). "
       +(tried?"A fresh base doesn't help either: the planner can't make the fractured mod you keep a second time. To plan a new item with both, pick the mods under Custom Craft. There a mod only has to be fractured if you tick “Must be fractured” on it."
+        // (noFresh: a base that only comes as Rare, craft-engine.js rareOnlyBase: no fresh one to start on, whatever it costs.)
+        :plan.noFresh?"This kind of base only comes as Rare, so the planner can't start on a new one. Use one without a fractured mod."
         :"Type what a fresh base costs, under “A new base costs” in Prices, and the planner starts on a new one."))
-      +(tried?"":'<p><button class="btn sm ghost typebase" type="button">Type that price</button></p>')+"</div>"; }
+      +(tried||plan.noFresh?"":'<p><button class="btn sm ghost typebase" type="button">Type that price</button></p>')+"</div>"; }
   if(plan.detail==="one_bloodforged_modifier_per_item") return box("One Bloodforged mod per item","Your item has a Bloodforged mod already. An item takes one Bloodmark, and none once it has a fractured mod, so it can't get a second one. Drop the one you picked.")+"</div>";
   if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring, 60% and 65% on those rings with that mod as well).")+"</div>";
   // A mod that has to be fractured (craft-solver.js, solverFractureRefusal), in one sentence each.
   if(plan.fracture){
-    const {names,tried,blood}=plan.fracture, of=escapeHTML(pvJoin(names.map(n=>`“${n}”`))), many=names.length>1, end="</div>";
+    const {names,tried,blood,noFresh}=plan.fracture, of=escapeHTML(pvJoin(names.map(n=>`“${n}”`))), many=names.length>1, end="</div>";
     if(plan.detail==="fracture_of_a_desecrated_modifier") return box("A desecrated mod can't be fractured",`${of} only ${many?"come":"comes"} from a bone, and the game never fractures a desecrated mod. Untick “Must be fractured” on ${many?"them":"it"}.`)+end;
     if(plan.detail==="fracture_of_a_modifier_from_a_bone") return box("A mod from a bone can't be fractured",`The bone is kept for ${of}, and the game never fractures a desecrated mod. Untick “Must be fractured” or “🦴 keep the bone for this one” on ${many?"them":"it"}.`)+end;
     if(plan.detail==="fracture_on_a_fractured_item") return box("This item can't get another fractured mod",`Your item has a fractured mod already, so no Fracturing Orb and no Forgemark works on it, and ${of} can't be fractured there. `
-      +(tried?"A new base doesn't help either: the planner can't make the fractured mod you keep a second time. Plan a new item under Custom Craft instead.":"Type what a new base costs, under “A new base costs” in Prices, and the planner starts on a new one."))
-      +(tried?"":'<p><button class="btn sm ghost typebase" type="button">Type that price</button></p>')+end;
+      +(tried?"A new base doesn't help either: the planner can't make the fractured mod you keep a second time. Plan a new item under Custom Craft instead."
+        :noFresh?"This kind of base only comes as Rare, so the planner can't start on a new one. Use one without a fractured mod.":"Type what a new base costs, under “A new base costs” in Prices, and the planner starts on a new one."))
+      +(tried||noFresh?"":'<p><button class="btn sm ghost typebase" type="button">Type that price</button></p>')+end;
     if(plan.detail==="needs_a_forgemark_without_a_price") return box("One price is missing",`The plan needs one of these to fracture ${of}, and there's no price for ${escapeHTML(pvJoin(left).replace(/ and (?=[^,]*$)/," or "))}. Type what ${left.length>1?"one of them":"it"} costs under My prices and the plan will include it.`)
       +'<p><button class="btn sm ghost typeprices" type="button">Type prices</button></p></div>';
     if(plan.detail==="several_fractured_and_no_forgemark_for_one") return box("Not all of these can be fractured",`A Fracturing Orb locks one mod per item. ${blood?"A Bloodforged mod is always fractured, so any other fractured mod":"More than one"} has to come from Forgemarks, and no Forgemark can give ${of} on this item. Untick “Must be fractured” on ${many?"them":"it"}.`)+end;
     if(plan.detail==="no_way_to_fracture") return box("Nothing can fracture that mod here",`A Fracturing Orb needs four mods that it can lock, and this item can't hold that many. No Forgemark can give ${of} either. Untick “Must be fractured” on ${many?"them":"it"}.`)+end;
   }
+  // (A base that only comes as Rare, and a starting item that is not: nobody has such an item. craft-engine.js, rareOnlyBase.)
+  if(plan.detail==="base_only_comes_as_rare") return box("This base only comes as Rare","There is no white or Magic one to start from. Paste a Rare one under Finish My Item, and the plan starts from that.")+"</div>";
   if(plan.reason==="stopped") return box("Stopped before there was a plan","The search hadn't found one yet. Press Generate to start it again.")+below+"</div>";
   // The search found no plan that is sure to finish, because a step can take a mod that can't be put back, and nothing says what starting again costs. (It does not know every step: with the omen on a wanted
   // mod, to roll it again, there is one at times. So it says what it found, not that there is none.)

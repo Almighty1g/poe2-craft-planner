@@ -69,7 +69,7 @@ function playOut(name) {
     });
     faults.push(...got.faults); runs.push(stat); costs.push(E.practiceView(C, got.P, PL).spent.cost);
     const T = got.P.tally; if (!T || T.open || Math.abs(T.choice) > 1e-7 || Math.abs(costs[run] - (T.start + T.luck + T.choice + T.drift)) > 1e-6 * Math.max(1, costs[run])) faults.push(`the run's cost is not what its parts add up to: ${JSON.stringify(T)} against ${costs[run]}`);
-    if (E.practiceView(C, got.P, PL).finished !== true) faults.push('the run did not end on a finished item');
+    { const end = E.practiceView(C, got.P, PL); if (end.finished !== true && !(PL.conditional && end.stopped)) faults.push('the run did not end on a finished item'); }
   }
   const mean = costs.reduce((a, b) => a + b, 0) / n, se = Math.sqrt(costs.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) / n);
   const out = {n, costs, mean, se, faults, runs, steps}; played.set(name, out); return out;
@@ -136,7 +136,11 @@ test('a plan that stops before the bone says so: when its part is finished, and 
   const E = priced({...MARKETS.LIVE_LIKE, 'Preserved Collarbone': 30, 'Omen of Dextral Necromancy': 10}), ring = baseNamed(E, 'Ring'), des = ring.mods.find(m => m.des && m.type === 'suffix' && !m.faction);
   const C0 = craft(E, ring, {want: [E.flatten(modNamed(ring, '+# to maximum Life'), 4), E.flatten(des, 0)], basePrice: 5}), plan = E.context.V.planForPage(C0, {trials: 0}).plan; assert.equal(plan.ok && plan.conditional, true);
   const PL = E.practicePlan(plan), C = PL.C; let {P, faults} = follow({E, C, PL}, 12 + SHIFT); assert.deepEqual(faults, []);
-  assert.match(E.practiceGuide(C, PL, P).text, /^The part this plan covers is finished: every ordinary mod you want is on\. What is left is your desecrated mod\./); assert.equal(E.practiceView(C, P, PL).finished, true);
+  assert.match(E.practiceGuide(C, PL, P).text, /^The part this plan covers is finished: every ordinary mod you want is on\. What is left is your desecrated mod\./);
+  // That is not a finished item, and the cost of this part is not the whole craft's.
+  const at = X => { const v = E.practiceView(C, X, PL), r = E.practiceResult(C, PL, X, {place: false}); return [v.finished, v.stopped, r.finished, r.stopped, r.against != null]; };
+  assert.deepEqual(plain(at(P)), [false, true, false, true, true]); assert.match(E.practiceResult(C, PL, P, {place: false}).text.join(' '), /^This plan's part is done, in \d+ steps\. Your desecrated mod is still to come\. You spent .* This part costs .* on average\./);
+  assert.match(E.practiceOutline(PL).lines.at(-1).text, /it doesn't count the bone, because no reveal chance was typed\. On average this part costs /);
   // The player goes on with a bone all the same: practice lets them, the plan has no step for it, and says why. The reveal goes by the roll weights, and says so.
   const boned = E.practiceDo(C, P, {tool: 'bone:Preserved Collarbone', omens: ['dex_necro']}, PL); assert.equal(boned.refused, undefined, boned.refused && boned.refused.why);
   const g = E.practiceGuide(C, PL, boned.P); assert.equal(g.outside, 'bone'); assert.match(g.text, /^This plan stops before the bone, because no reveal chance was typed\./);
@@ -147,6 +151,10 @@ test('a plan that stops before the bone says so: when its part is finished, and 
     if (at >= 0 && !hit) hit = E.practiceDo(C, look.P, {pick: at}, PL).P; if (at < 0 && !miss) miss = E.practiceDo(C, look.P, {pick: 0}, PL).P; }
   assert.equal(E.practiceGuide(C, PL, miss).outside, 'bone'); assert.equal(E.practiceView(C, miss, PL).finished, false);
   assert.equal(E.practiceView(C, hit, PL).finished, true); assert.match(E.practiceGuide(C, PL, hit).text, /^Finished\. Your item has everything you asked for\./);
+  assert.deepEqual(plain(at(boned.P)), [false, false, false, false, false]); assert.deepEqual(plain(at(open.P)), [false, false, false, false, false]); assert.deepEqual(plain(at(miss)), [false, false, false, false, false]); assert.deepEqual(plain(at(hit)), [true, false, true, false, false]);
+  assert.match(E.practiceResult(C, PL, hit, {place: false}).text.join(' '), /^Finished in \d+ steps\. .*The plan stops before the bone, and its average of .* is for the part before it\./);
+  // With a chance typed the plan has the bone in it: the whole craft, as ever.
+  { const full = E.practicePlan(E.context.V.planForPage(craft(E, ring, {want: [E.flatten(modNamed(ring, '+# to maximum Life'), 4), E.flatten(des, 0)], basePrice: 5, desChance: 0.5}), {trials: 0}).plan); assert.equal(!!full.conditional, false); assert.match(E.practiceOutline(full).lines.at(-1).text, /On average the whole craft costs /); const end = follow({E, C: full.C, PL: full}, 3 + SHIFT).P; assert.deepEqual([E.practiceView(full.C, end, full).finished, E.practiceView(full.C, end, full).stopped], [true, false]); }
   const took = {P: miss};
   // A step that the plan can't weigh says so, and has no number.
   assert.deepEqual(plain(boned.did.weighed), {known: false, text: 'The plan can\'t weigh this step: the item is one it has no step for, or part of the step has no price.'});
@@ -169,6 +177,20 @@ function strayWalk({E, C, PL}, seed, steps, each, own = 0.55) {
   }
   return P;
 }
+// Issue 43, in practice. A plan that stops before the bone knows a desecrated mod only as one that nobody asked for. Where the craft began with such a mod to remove, the plan has steps for
+// items with one, and they take it off: with the WANTED desecrated mod on the item the guide said "Use Orb of Annulment", a third of the time on that very mod.
+test('a plan that stops before the bone never tells a step for an item that has the wanted desecrated mod on it', () => {
+  const E = priced({...MARKETS.LIVE_LIKE, 'Omen of Light': 20}), ring = baseNamed(E, 'Ring'), life = modNamed(ring, '+# to maximum Life'), mana = modNamed(ring, '+# to maximum Mana');
+  const plainDes = ring.mods.filter(m => m.des && m.type === 'suffix' && !m.faction), want = plainDes[0], junk = plainDes.find(m => m !== want && !m.groups.some(g => want.groups.includes(g)));
+  const C0 = craft(E, ring, {keep: [E.flatten(life, 3)], remove: [E.flatten(junk, 0), E.flatten(mana, 5)], want: [E.flatten(want, 0)], rarity: 'rare', startPrice: 30}), plan = E.context.V.planForPage(C0, {trials: 0}).plan; assert.equal(plan.ok && plan.conditional, true);
+  const PL = E.practicePlan(plan), C = PL.C, on = (...mods) => E.practiceStart(C, {seed: 1, item: {rarity: 'rare', mods: mods.map(([m, ti]) => ({id: m.id, side: m.type, ti}))}});
+  // The item the craft begins with has the other desecrated mod, which has to go: the plan has its step for that, and for an item with neither.
+  assert.ok(E.practiceGuide(C, PL, on([life, 3], [mana, 5], [junk, 0])).step, 'the starting item'); assert.ok(E.practiceGuide(C, PL, on([life, 3], [mana, 5])).step, 'without a desecrated mod');
+  // With the wanted one on it and Mana still to go: no step. With Mana gone: finished.
+  const early = E.practiceGuide(C, PL, on([life, 3], [mana, 5], [want, 0])); assert.equal(early.outside, 'bone'); assert.equal(early.step, undefined); assert.match(early.text, /^This plan stops before the bone/);
+  assert.equal(E.practiceGuide(C, PL, on([life, 3], [want, 0])).done, true);
+});
+
 test('what practice makes of an item is what the plan says to the same item when it is pasted: finished, no step, or what is still to pay', () => {
   const seen = {done: 0, outside: 0, step: 0, stand: 0, dead: 0};
   for (const name of ['two mods on a ring', 'Essence of the Abyss', 'a bone on the Mark on the wrong side', 'a step before the reveal', 'a Bloodvial beside a Forgemark', 'catalysts for a value', 'a Flux', 'a rune in a new socket', 'an Upgrading Forgemark', 'a mod to remove that is in the way']) {
@@ -399,4 +421,14 @@ test('the page asks the plan through one call, on the page itself and in the pla
   // Asked before there is a plan, the worker says so and does not break.
   const early = [], young = vm.createContext({setTimeout, clearTimeout, console, postMessage: m => early.push(m), atob}); young.importScripts = (...names) => vm.runInContext(names.map(read).join('\n'), young); vm.runInContext(read('solve-worker.js'), young);
   young.onmessage({data: {id: 3, practice: {fn: 'start', args: [{}]}}}); assert.match(early.pop().error, /no craft to practise on yet/);
+});
+
+test('100% is said only of what is certain, wherever a chance is shown', () => {
+  const {E, C: old} = CRAFTS['a step before the reveal'](), b = old.base, des = E.flatten(b.mods.find(m => m.id === '5732'), 0), chance = v => vm.runInContext(`pvChance(${v})`, E.context);
+  assert.deepEqual([0, 0.004, 0.005, 0.994, 0.995, 0.996, 0.9975, 0.9999999, 1 - 1e-12, 1].map(chance), ['0%', 'under 1%', '1%', '99%', 'over 99%', 'over 99%', 'over 99%', 'over 99%', '100%', '100%']);
+  for (const [typed, said] of [[0.996, 'over 99%'], [1, '100%']]) {
+    const PL = E.practicePlan(E.context.V.planForPage(craft(E, b, {level: 75, want: [des], leftovers: true, desChance: typed}), {trials: 0}).plan), C = PL.C; let P = E.practiceStart(C, {seed: 1}), seen = false;
+    for (let i = 0; i < 40 && !seen; i++) { const g = E.practiceGuide(C, PL, P); if (!g.step) break; if (g.step.tool === 'reveal') { seen = true; assert.ok(g.then[0].startsWith(said + ' '), g.then[0]); assert.equal(g.then.length, typed === 1 ? 1 : 2); } P = E.practiceDo(C, P, g.step, PL).P; }
+    assert.ok(seen); assert.ok(E.practiceOutline(PL).lines.find(l => l.part === 'bone').text.includes(`${said} of the time`));
+  }
 });

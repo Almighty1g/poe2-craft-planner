@@ -47,6 +47,9 @@ const ALLOWED = {
   'Dusk Amulet': [1, -1], 'Gloam Amulet': [-1, 1], 'Penumbra Amulet': [2, -2], 'Tenebrous Amulet': [-2, 2],
   'Twisted Amulet': [-1, 0], 'Distorted Amulet': [0, -1], 'Lament Amulet': [-1, 0], 'Portent Amulet': [0, -1], 'Absent Amulet': [-1, -1],
 };
+// [players] A Penumbra Ring is only found as a Rare item: the planner's owner, in the game, 29 December 2026. [assumed] So are the seven other bases that the game's files put in one
+// family with it: the Dusk, Gloam and Tenebrous rings, and the amulets of the four names. Nobody has a Normal one, so there is none to start over on. (This list is the checker's own.)
+const ONLY_RARE = new Set(['Dusk', 'Gloam', 'Penumbra', 'Tenebrous'].flatMap(n => [n + ' Ring', n + ' Amulet']));
 // item.type: the name of the item's base where that is one of these; item.plusSuffix: 1 with the rune Serle's Triumph.
 function limits(item, rarity = item.rarity) {
   if (rarity === 'normal') return {prefix: 0, suffix: 0};
@@ -553,6 +556,11 @@ function desecration(item, tools, wanted) {
   if (sideOmens.length > 1 || lichOmens.length > 1) return refuse('two-omens', 'Two omens of one kind on one step.');
   const mark = item.mods.find(m => isLordsMark(item, m));
   const lord = lichOmens.length ? OMENS[lichOmens[0]].lord : null, assumed = [];
+  // [item texts of the three lich omens] "…will guarantee a random [Amanamu, Ulaman, Kurgal] Modifier". [open] Where none of that lord's modifiers can come onto the item on the side the
+  // bone goes to, no text says what the bone or the omen does, and nobody has reported it. One can come that is of that side, at a level the bone and the item allow, and of no group that
+  // the item has. (The modifier the craft is after is no such case where only a modifier of its group is in its way: that can be gone by the time of the reveal, which is when the offers are made.)
+  const noneOfLord = side => !item.base.mods.some(x => x.des && x.faction === lord && x.type === side && x.tiers.some(t => t.ilvl >= bone.minLevel && t.ilvl <= item.itemLevel)
+    && (wanted && !wanted.ordinary && wanted.id === x.id || !(x.groups || []).some(g => groupsOn(Object.assign({}, item, {mods: item.mods.filter(m => m !== mark)})).includes(g))));
   if (lord) {
     // [item] "Weapon or Jewellery Desecration". [glossary] "Amulets and Rings are considered Jewellery".
     if (bone.kind === 'armour' || bone.kind === 'jewel') return refuse('omen-does-not-apply', `${lichOmens[0]} is for the desecration of weapons and jewellery.`);
@@ -569,6 +577,7 @@ function desecration(item, tools, wanted) {
     // [players] an omen for the other side is "not valid" there. One for the Mark's own side: nobody says.
     if (sideOmens.length) return OMENS[sideOmens[0]].side !== sideOf(item, mark) ? refuse('omen-points-away', 'The bone takes the place of the Mark, and the omen names the other side.')
       : unsettled('necromancy-on-lords-mark', 'What a Necromancy omen does on an item with the Mark is not settled.');
+    if (lord && noneOfLord(sideOf(item, mark))) return unsettled('no-modifier-of-the-lord', `None of ${lord}'s modifiers can come on that side of this item; what a lich omen does then is not settled.`);
     assumed.push('the desecrated modifier comes on the side of the Mark it replaces');
     if (lord) assumed.push('a lich omen works on the bone that replaces the Mark');
     return {assumed, results: [Object.assign(blank('rare'), {p: 1, removed: mark, added: {unrevealed: true, side: sideOf(item, mark), lord, minLevel: bone.minLevel}})]};
@@ -579,6 +588,7 @@ function desecration(item, tools, wanted) {
   if (!sideOmens.length) return unsettled('desecration-side', 'Without a Necromancy omen the side of the new modifier is not documented.');
   const side = OMENS[sideOmens[0]].side, lim = limits(item);
   if (onSide(item, side).length >= lim[side]) return unsettled('bone-on-full-side', 'What a bone removes when its side is full is not documented.');
+  if (lord && noneOfLord(side)) return unsettled('no-modifier-of-the-lord', `None of ${lord}'s modifiers can come on that side of this item; what a lich omen does then is not settled.`);
   return {assumed, results: [Object.assign(blank('rare'), {p: 1, added: {unrevealed: true, side, lord, minLevel: bone.minLevel}})]};
 }
 
@@ -595,7 +605,9 @@ function use(item, tools, {league = 'challenge', start = null, wanted = null, ch
   const next = tools.length === 1 && tools[0] === NEXT_OWED;
   if (next !== (item.pending > 0)) return next ? refuse('nothing-owed', 'No orb owes this item a modifier.') : refuse('modifiers-owed', 'The modifiers the last orb still owes come first.');
   // Starting over: any item can be put aside for a fresh Normal base of the same kind and level. Nothing carries over.
-  if (tools.length === 1 && tools[0] === NEW_BASE) return {assumed: [], results: [Object.assign(blank('normal'), {p: 1, reset: true})]};
+  // (Not of a kind that is only found as a Rare item: there is no Normal one of it. ONLY_RARE)
+  if (tools.length === 1 && tools[0] === NEW_BASE) return ONLY_RARE.has(item.type || '') ? refuse('no-normal-base', `A ${item.type} is only found as a Rare item, so there is no fresh Normal one to start over on.`)
+    : {assumed: [], results: [Object.assign(blank('normal'), {p: 1, reset: true})]};
   // Buying again: any item can be put aside for another one like the starting item, as that one was. Nothing carries over.
   if (tools.length === 1 && tools[0] === SAME_ITEM) {
     if (!start) return refuse('no-starting-item', 'Nothing says what the craft started from.');
@@ -795,4 +807,4 @@ function unfinished(item, goal) {
   return out;
 }
 
-module.exports = {unfinished, CATALYSTS, takesCatalysts, mostQuality, sureQuality, OWN_QUALITY, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, VIALS, bloodforged, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};
+module.exports = {ONLY_RARE, unfinished, CATALYSTS, takesCatalysts, mostQuality, sureQuality, OWN_QUALITY, RUNES, ARTIFICER, socketRoom, limits, problems, rollPool, use, after, actOf, essenceOutcomes, boneKind, unnamed, isLordsMark, ORBS, OMENS, BONES, MARKS, VIALS, bloodforged, NEXT_OWED, NEW_BASE, SAME_ITEM, REVEAL, REFORGE};

@@ -13,7 +13,7 @@ function pgItemHTML(view){
   // (Each side with its count: how many a base holds is what makes a Penumbra Ring another craft than a plain one.)
   const part=side=>{ const on=view.mods.filter(m=>m.side===side), most=view.holds&&view.rarity==="rare"; return `${most||on.length?`<div class="ip-side">${side==="prefix"?"Prefixes":"Suffixes"}${most?` ${on.length} of ${view.holds[side]}`:""}</div>`:""}${on.map(line).join("")}`; };
   const rows=view.mods.length?part("prefix")+part("suffix"):"", n=(k,one,many)=>`${k} ${k===1?one:many}`, holds=view.holds&&view.rarity!=="rare"?`<div class="ip-level">Holds ${n(view.holds.prefix,"prefix","prefixes")} and ${n(view.holds.suffix,"suffix","suffixes")} as a Rare</div>`:"", more=[...(view.runes||[]),...(view.quality?[`${view.quality.percent}% quality (${view.quality.kind} mods)`]:[])];
-  return `<div class="itempreview ip-${view.rarity}"><h4 class="ip-title">${view.finished?"Your finished item":"Your practice item"}</h4>
+  return `<div class="itempreview ip-${view.rarity}"><h4 class="ip-title">${view.finished?"Your finished item":view.stopped?"Ready for the bone":"Your practice item"}</h4>
     <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}${more.map(x=>`<div class="ip-none">${escapeHTML(typeof x==="string"?x:x.name||"")}</div>`).join("")}</div></div>`;
 }
@@ -31,9 +31,9 @@ function pgOutlineHTML(outline){
 }
 // What the plan does with this very item.
 // again: the plan does the same once more, so it can be done until something changes.
-function pgGuideHTML(guide,finished,again){
+function pgGuideHTML(guide,finished,again,stopped){
   if(!guide) return "";
-  if(guide.done||finished) return `<div class="asked step asked-done"><div><h4>Finished</h4><p>${escapeHTML((guide.text||"Your item has everything you asked for.").replace(/^Finished\.\s*/,""))}</p></div></div>`;
+  if(guide.done||finished) return `<div class="asked step asked-done"><div><h4>${stopped?"This plan's part is done":"Finished"}</h4><p>${escapeHTML((guide.text||"Your item has everything you asked for.").replace(/^Finished\.\s*/,""))}</p></div></div>`;
   if(guide.outside) return `<div class="asked step"><div><h4>The plan has no step for this item</h4><p>${escapeHTML(guide.text)}</p><p class="why">Go one step back, or try something yourself.</p></div></div>`;
   if(!guide.step) return guide.text?`<div class="asked step"><div><p>${escapeHTML(guide.text)}</p></div></div>`:"";
   return `<div class="asked step"><div><p class="why">Next step of the plan</p><h4>${escapeHTML(guide.text)}${guide.price!=null?` <span class="price">${costDisp(guide.price)}</span>`:""}</h4>${pgLines([].concat(guide.why||[]))}
@@ -80,7 +80,7 @@ function pgMarkHTML(actions,marking,mods){
 }
 const pgLogHTML=view=>view.log&&view.log.length?`<details class="pglog" open><summary>History (${view.steps})</summary><ol reversed>${[...view.log].reverse().map(l=>`<li>${escapeHTML(l.name)}${l.omens&&l.omens.length?` with ${escapeHTML([].concat(l.omens).join(" and "))}`:""}: ${escapeHTML(l.text)}</li>`).join("")}</ol></details>`:"";
 // What the pointer is on, in a small box: a line or two, and with more (Alt held) all there is to say of it on this very item.
-const pgPercent=p=>p>=0.995?"100%":p>=0.1?`${Math.round(100*p)}%`:p>=0.001?`${(100*p).toFixed(1)}%`:"under 0.1%";
+const pgPercent=p=>p>=1-1e-9?"100%":p>=0.995?"over 99%":p>=0.1?`${Math.round(100*p)}%`:p>=0.001?`${(100*p).toFixed(1)}%`:"under 0.1%";
 function pgTipHTML(x,about,more){
   const rows=(title,list,rest)=>list&&list.length?`<h5>${title}</h5><ul>${list.map(r=>`<li><span>${escapeHTML(r.text)}</span><b>${pgPercent(r.chance)}</b></li>`).join("")}</ul>${rest||""}`:"", para=(s,c)=>s?`<p${c?` class="${c}"`:""}>${escapeHTML(s)}</p>`:"";
   let html=`<h4>${escapeHTML(x.name)}</h4>${para(x.does)}${para(x.can===false?x.why:"","pgtipno")}`;
@@ -106,7 +106,7 @@ function practicePageHTML(S){
   const problem=S.problem?`<p class="warn" role="alert">${escapeHTML(S.problem)}</p>`:""; if(!S.turn) return problem;
   const {view,actions,guide,did}=S.turn;
   return `${problem}${view.reveal?"":pgTrayHTML(actions,S.group)}<div class="pgbench"><div class="planmain">${S.planned?pgOutlineHTML(S.outline):`<div class="pgbox"><h3>Free practice</h3><p>Try anything from the tray. For a step by step guide, paste the item you want above and press “Make this item”, or press “Pick mods”.</p></div>`}
-      ${view.reveal?pgRevealHTML(view.reveal,guide):`${pgMarkHTML(actions,S.marking,view.mods)}${pgGuideHTML(guide,view.finished===true,!!S.again)}${S.result?`<div class="pgbox"><h3>How it went</h3>${pgLines([].concat(S.result))}</div>`:""}`}</div>
+      ${view.reveal?pgRevealHTML(view.reveal,guide):`${pgMarkHTML(actions,S.marking,view.mods)}${pgGuideHTML(guide,view.finished===true,!!S.again,!!view.stopped)}${S.result?`<div class="pgbox"><h3>How it went</h3>${pgLines([].concat(S.result))}</div>`:""}`}</div>
     <div class="pgitemcol" aria-label="Your practice item">${pgItemHTML(view)}${pgDidHTML(did,S.times)}<div class="pgbackrow"><button type="button" class="btn sm ghost" id="pgundo"${view.canUndo?"":" disabled"}>One step back</button><button type="button" class="btn sm ghost" id="pgagain" title="The same item and the same luck: do something else this time and compare.">Start again, same luck</button><button type="button" class="btn sm ghost" id="pgnew">Start again, new luck</button></div></div>
     <aside class="pgsidecol" aria-label="Spending and history">${pgSpentHTML(view)}${pgLogHTML(view)}</aside></div>`;
 }
@@ -175,7 +175,7 @@ function setUpPractice(){
     if(turn.refused){ S.problem=turn.refused.why; return; }
     const last=S.turn&&S.turn.guide; S.P=turn.P||S.P; S.turn=turn; S.marking=null; S.result=null; S.times=turn.times||1;
     S.again=!!(turn.did&&last&&last.step&&turn.guide&&turn.guide.step&&!turn.view.reveal&&last.text===turn.guide.text);
-    if(turn.view.finished===true&&S.planned){ const P=S.P, mine=S; S.ask("result",P,{}).then(r=>{ if(mine===S&&S.P===P){ S.result=r.text; draw(); } }).catch(()=>{}); }
+    if((turn.view.finished===true||turn.view.stopped)&&S.planned){ const P=S.P, mine=S; S.ask("result",P,{}).then(r=>{ if(mine===S&&S.P===P){ S.result=r.text; draw(); } }).catch(()=>{}); }
   }
   const step=ask=>call(()=>S.ask("turn",S.P,ask),took);
   // The plan's step, over and over: until it has another one, a mod that is wanted comes or goes, or there is something to pick.

@@ -99,6 +99,34 @@ test('by hand: two wanted suffixes missing, one of them is enough. The plan coun
   assert.deepEqual(plain(p2.boneOut), ['W1', 'p0'].map(id => ({name: kept.C.targets.find(t => t.id === id).name, why: 'kept'})));      // (the kept prefix too: were it lost, a bone could have brought it back) assert.deepEqual([p2.provenCheapest, p2.least], [false, null]); assert.ok([...p2.caveats].some(c => /^Not taken from a bone in this plan: .*you kept the bone for another mod/.test(c)));
 });
 
+// Issue 45. A reveal has three offers. With four wanted suffixes that a bone may give, each at a typed chance of 100%, the plan took its reveal to be certain: bone and omen, 15 ex, and done.
+// No three offers hold four mods every time. The chances of those that can come are cut to what three offers hold (craft-engine.js, revealChances): three in four each.
+test('by hand: four wanted suffixes at a typed chance of 100% are three in four each, for a reveal has three offers; the search and the rules agree, with Omen of Abyssal Echoes too', () => {
+  const made = (wants, opts, prices = {}, have = []) => { const E = createEngine(); setPrices(E, {'Exalted Orb': 1000, 'Chaos Orb': 1000, 'Orb of Annulment': 2, 'Preserved Collarbone': 10, 'Omen of Dextral Necromancy': 5, 'Omen of Sinistral Necromancy': 5, 'Omen of Light': 3, ...prices}, {});
+    const base = madeUpBase('Ring', [['p0', 'prefix', [[10, 100]]], ['p1', 'prefix', [[10, 100]]], ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => ['s' + i, 'suffix', [[10, 1000]]]), ...[0, 1, 2, 3].map(i => ['W' + i, 'suffix', [[40, 1]]]), ['D', 'prefix', [[60, 1]], {des: true, faction: null}]]), flat = id => E.flatten(base.mods.find(m => m.id === id), 0);
+    return {E, base, C: Object.assign(E.planContext(base, [flat('p0'), ...have.map(flat)], [], wants.map(flat), 82, 'rare', 'finish', {leftovers: false, ...opts}), {league: 'challenge'})}; };
+  const cost = (E, C) => { const T = exactCraft(E, C, {most: 6000, alike: id => /^s\d/.test(id) ? 's' : id}); assert.ok(!T.tooLarge); return solveExact(E, T).cost; }, ALL = ['W0', 'W1', 'W2', 'W3'];
+  // The kept prefix and any one of the four: the bone and its omen, 15 ex, then the reveal for one of them. It comes three times in four; a miss costs 5 ex to clear. V = 15 + (5 + V) / 4: 65/3.
+  const {E, C} = made(ALL, {desChance: 1, atLeast: 2}), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason); near(plan.expected, 65 / 3); near(cost(E, C), 65 / 3, 'by the rules');
+  const reveal = [...plan.steps].find(s => s.kind === 'reveal'); assert.deepEqual(plain(reveal.results.map(r => [Math.round(r.chance * 1e9) / 1e9, /not asked for/.test(r.what)])).sort(), [[0.25, true], [0.75, false]]);
+  // The plan says what it counted on, and why.
+  assert.match(plan.desecration.note, / A reveal offers three mods, so it can't offer all 4 of your suffixes that often\. On an item that can still get every one of them, the plan counts on 75% for the most common one, and less for the others in step\./);
+  assert.deepEqual(plain(plan.desecration.crowded), [{side: 'suffix', names: ALL.map(id => C.targets.find(t => t.id === id).name), chance: 0.75}]);
+  // With the omen for a second look at 1 ex: 15 in 16. V = 16 + (5 + V) / 16.
+  const two = made(ALL, {desChance: 1, atLeast: 2}, {'Omen of Abyssal Echoes': 1}), p2 = two.E.solvePlan(two.C); near(p2.expected, (16 + 5 / 16) / (15 / 16)); near(cost(two.E, two.C), (16 + 5 / 16) / (15 / 16), 'by the rules, with the omen');
+  // Three of them, or the fourth on the ring already: three offers hold three mods, and each is certain. With three nothing is said of it. With the fourth on the ring it is, for
+  // that one could come from a bone too if it were lost: on such an item four can come.
+  for (const [wants, have, need] of [[['W0', 'W1', 'W2'], [], 2], [['W0', 'W1', 'W2'], ['W3'], 3]]) { const x = made(wants, {desChance: 1, atLeast: need}, {}, have), p = x.E.solvePlan(x.C); near(p.expected, 15, wants.join()); near(cost(x.E, x.C), 15);
+    assert.equal(/three mods/.test(p.desecration.note), have.length > 0); assert.equal(!!p.desecration.crowded, have.length > 0); }
+  // A typed 90% is more than three offers hold as well (3.6): three in four. A typed 50% is not (2), and is left as it is: V = 15 + (5 + V) / 2.
+  { const x = made(ALL, {desChance: 0.9, atLeast: 2}), p = x.E.solvePlan(x.C); near(p.expected, 65 / 3); near(cost(x.E, x.C), 65 / 3); }
+  { const x = made(ALL, {desChance: 0.5, atLeast: 2}), p = x.E.solvePlan(x.C); near(p.expected, 35); near(cost(x.E, x.C), 35); assert.equal(p.desecration.crowded, undefined); }
+  // No lower limit is above the plan: a limit keeps the typed chance for each of them, never two at once.
+  assert.ok(plan.least <= plan.expected * (1 + 1e-9), `${plan.least} against ${plan.expected}`);
+  // Played out by the rules, the plan costs what it says.
+  const sim = E.solverSimulate(C, plan.solution, 4000, 7, {maxMs: 60000}); assert.equal(sim.completed, sim.trials); assert.ok(Math.abs(sim.mean - plan.expected) < 4 * sim.standardError + 1e-9, `${plan.expected} against ${sim.mean} ± ${sim.standardError}`);
+});
+
 test('without a typed chance: no bone, a whole plan and a whole cost for every wanted modifier, and the plan names what a bone could give', () => {
   const {E, C} = ring(['W0'], {}, {'Chaos Orb': 1}), plan = E.solvePlan(C); assert.equal(plan.ok, true, plan.reason); assert.ok(!plan.conditional); assert.equal(plan.desecration, null); assert.ok(!plan.tools.includes('Preserved Collarbone'));
   assert.deepEqual(plain(plan.boneUntyped), [C.targets.find(t => t.id === 'W0').name]); const T = exactCraft(E, C, {most: 4000, alike: id => /^s\d/.test(id) ? 's' : id}); near(plan.expected, solveExact(E, T).cost);

@@ -57,11 +57,13 @@ const PRACTICE_WHY={
   roll_pending:"The last orb still owes the item a mod.",
   needs_two_open_slots:"With Omen of Greater Exaltation the orb needs two free slots.",
   no_base_price:"Type what a fresh base costs first. Then you can start over as part of the craft.",
+  base_only_comes_as_rare:"This kind of base only comes as Rare, so there is no white one to start over on.",
   wrong_bone_for_item:"This bone is for another kind of item.",
   item_level_above_bone:"A Gnawed bone works on items up to item level 64.",
   already_desecrated:"The item already has a desecrated mod. Take that one off before you use another bone.",
   bone_needs_open_slot:"There is no free slot on the side the omen names. Nobody knows what a bone takes off a full item, so practice leaves that out.",
   omen_not_for_this_bone:"The omen that is switched on works on weapons, rings, amulets and belts only, and not with a Gnawed bone.",
+  no_modifier_of_that_lord:"The omen that is switched on promises a mod of its lord, and none of that lord's mods can come on that side of this item. Nobody knows what the game does then, so practice leaves that out.",
   nothing_to_reveal:"There is no unrevealed desecrated mod on the item.",
   reveal_needs_a_chance:"Type a chance for the reveal first.",
   reveal_for_another_modifier:"This reveal is for another mod.",
@@ -91,6 +93,8 @@ function practiceWhy(code,C,st,a){
   if(code==="ineligible_currency" && a){ const least=kind==="mark"?(MARK_GRADES[a.grade]||{}).minLvl:kind==="desecrate"?(CLIENT_FACTS.bones[a.bone]||{}).minModLevel:a.minLvl; if(least>0) return `This needs item level ${least} or higher. Yours is ${level}.`; }
   if(code==="item_level_above_mark" && a && MARK_GRADES[a.grade]) return `This works on items up to item level ${MARK_GRADES[a.grade].maxItemLvl}. Yours is ${level}.`;
   if(code==="needs_two_open_slots" && a && a.side!=="any") return `With Omen of Greater Exaltation the orb needs two free ${a.side} slots.`;
+  if(code==="no_modifier_of_that_lord" && a && a.lord) return `The omen promises a mod of ${a.lord}, and no mod of ${a.lord} can come on that side of this item. Nobody knows what the game does then, so practice leaves that out. Switch the omen off, or use the other side.`;
+  if(code==="base_only_comes_as_rare" && C && C.baseType) return `${rareOnlyNote(C.baseType)}, so there is no white one to start over on.`;
   if(code==="essence_needs_room_on_its_side" && a && a.abyss) return "One side of the item is full. Switch on a Crystallisation omen to say which side the essence takes a mod from.";
   if(code==="essence_needs_room_on_its_side" && a && a.side!=="any") return "The side the essence's mod goes on is full, and the omen names the other side. Switch to the other Crystallisation omen.";
   return PRACTICE_WHY[code]||PRACTICE_WHY.no_way;
@@ -146,8 +150,20 @@ function practiceSlots(text){
   PRACTICE_SLOTS.set(text,had={cut,slots}); return had;
 }
 function practiceRoll(text,R){ return practiceSlots(text).slots.map(s=>{ const f=10**s.places, n=Math.round((s.hi-s.lo)*f)+1; return Math.round(s.lo*f+Math.min(n-1,Math.floor(R()*n)))/f; }); }
+// The numbers of a tier's text that are values of the modifier and do not roll: "+3 to Level of all Spell Skills". [[from, to], ...], their places in the text. template: the modifier's
+// own text, with # where a value stands ("+# to Level of all Spell Skills"). A number that the template has itself belongs to the words ("per 100 maximum Mana") and is none of them.
+const PRACTICE_FIXED=new Map(), PRACTICE_VALUE="(\\(-?\\d+(?:\\.\\d+)?[-–]-?\\d+(?:\\.\\d+)?\\)|\\d+(?:\\.\\d+)?–\\d+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)";
+function practiceFixed(text,template){
+  const key=template+"\n"+text; let had=PRACTICE_FIXED.get(key); if(had) return had; had=[];
+  const found=new RegExp("^"+String(template).replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace(/#/g,PRACTICE_VALUE)+"$","d").exec(String(text));
+  if(found) for(let k=1;k<found.length;k++) if(/^\d+(?:\.\d+)?$/.test(found[k])) had.push(found.indices[k]);
+  PRACTICE_FIXED.set(key,had); return had;
+}
 // The text with its numbers in. percent: the quality that acts on this modifier (each number 1% larger per 1%, rounded down, craft-engine.js withQuality).
-function practiceText(text,vals,percent){
+// template: the modifier's text with # for its values. With it a value that does not roll grows with the quality too, as in the game: "+3 to Level of all Spell Skills" shows +4 at 40%
+// (a real amulet, tests/support/item-text.cjs). Before, only rolled numbers grew: the craft was "finished" for "+4 or more" while the item still read +3.
+function practiceText(text,vals,percent,template){
+  if(percent>0 && template){ let out="", from=0; for(const [a,b] of practiceFixed(text,template)){ const v=+text.slice(a,b); out+=text.slice(from,a)+(Number.isInteger(v)?String(withQuality(v,percent)):text.slice(a,b)); from=b; } text=out+text.slice(from); }
   const {cut,slots}=practiceSlots(text); let k=0;
   return cut.replace(/\u0000/g,()=>{ const s=slots[k], v=vals&&vals[k]!=null?vals[k]:null; k++; if(v==null) return s.lo===s.hi?String(s.lo):`${s.lo}–${s.hi}`; return percent>0 && Number.isInteger(v)?String(withQuality(v,percent)):s.places?v.toFixed(s.places):String(v); });
 }
@@ -174,6 +190,8 @@ function practiceTools(C){
     if(!has(a,"mark",null)) menu.push({kind:"desecrate",bone:a.bone,grade:a.grade,side:"mark",lord:null,ledger:{["bone:"+a.bone]:1}});
     for(const lord of lords) for(const side of [a.side,"mark"]) if(!has(a,side,lord)) menu.push({kind:"desecrate",bone:a.bone,grade:a.grade,side,lord,ledger:Object.assign(side==="mark"?{["bone:"+a.bone]:1}:Object.assign({},a.ledger),{["omen:"+desOmenFor(C.base,{faction:lord}).omen]:1})});
   }
+  // (A base that only comes as Rare has no fresh one to start over on, craft-engine.js rareOnlyBase: the engine's list leaves that step out. Here it is listed, so that the player is told why not.)
+  if(C.basePrice!=null && rareOnlyBase(C.baseType)) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});
   const bones=menu.filter(a=>a.kind==="desecrate");
   if(bones.length) menu.push({kind:"reveal",echoes:false,ledger:{}},{kind:"reveal",echoes:true,ledger:{"omen:ab_echoes":1}});
   if(takesCatalysts(C.base)) for(const tag in CATALYSTS) menu.push({kind:"quality",tag,tool:CATALYSTS[tag],ledger:{["cat:"+CATALYSTS[tag]]:1}});
@@ -376,7 +394,8 @@ function practiceTold(C,before,after,parts){
   return (said.join(" ")||"Nothing changed.")+(last && last.state.rarity!==before.rarity && !parts.some(p=>p.reset||p.again)?` The item is ${practiceBig(last.state.rarity)} now.`:"");
 }
 // A modifier of a practice item as one line of text.
-function practiceModText(m,percent){ return m.mark?m.name:m.unrevealed?`Unrevealed desecrated ${m.type}`:m.unknown&&!m.vals?(m.id===DES_OTHER?"A desecrated mod":m.name):practiceText(m.name,m.vals,percent); }
+// (template: the modifier's own text with # for its values, for the quality: practiceText.)
+function practiceModText(m,percent,template){ return m.mark?m.name:m.unrevealed?`Unrevealed desecrated ${m.type}`:m.unknown&&!m.vals?(m.id===DES_OTHER?"A desecrated mod":m.name):practiceText(m.name,m.vals,percent,template); }
 
 // ---------- the reveal ----------
 // What the Well of Souls offers is not published. The planner's own rule says one thing of it: how often a wanted modifier is among the
@@ -388,7 +407,8 @@ function practiceModText(m,percent){ return m.mark?m.name:m.unrevealed?`Unreveal
 //      planner shows beside the field, the chance if a reveal drew its three offers like ordinary rolls (boneYardstick), and for a wanted
 //      modifier that only bones give, the chance that the draw below would give it.
 //      Several of them are drawn together so that each has its own chance exactly (one draw on a line that holds them end to end; where
-//      their chances add up to less than one, no two are offered at once).
+//      their chances add up to less than one, no two are offered at once). Three are offered, so the chances of those that can come add up to
+//      three at most: the planner cuts them where they would not (revealChances), and what practice says and draws is the planner's.
 //   2. The other places are filled by weight, without putting one back, from everything else the bone could give on that side: the
 //      modifiers that only desecration gives and the ordinary ones that roll here, each at a tier by its weights, from the level of an Ancient bone
 //      on. Where a lich omen named a lord, one place goes to a modifier of that lord first: the omen "guarantees" one. A modifier that only
@@ -416,10 +436,14 @@ function practiceOffers(C,st,R){
       // (At the wanted tier or a better one, by the weights, as the yardstick counts it. The chance for one that only bones give: that of three draws by weight from the pool.)
       const y=e.x.des?null:boneYardstick(C,t,least), p=y?y.chance:practiceAmong(pool.map(o=>o.w),pool.indexOf(e))*good.length/e.tiers.length; if(p>0) out.push({p:Math.min(1,p),x:e.x,good}); }
     return out; };
-  if(!R) return {hoped:hoped().map(h=>({p:h.p,mod:h.mod||as(h.x,h.good[h.good.length-1].i)})),basis:typed?"typed":"weights"};      // (only the chances are asked for)
-  const sure=hoped().map(h=>({p:h.p,mod:h.mod||as(h.x,practiceByWeight(h.good,g=>h.x.des?1:g.t.weight,R).i)}));
-  const total=sure.reduce((n,s)=>n+s.p,0), scale=total>3?3/total:1, offers=[];
-  if(sure.length){ for(let k=sure.length-1;k>0;k--){ const j=Math.floor(R()*(k+1)); [sure[k],sure[j]]=[sure[j],sure[k]]; } let from=0; const u=R(); for(const s of sure){ const to=from+s.p*scale; if(Math.floor(to-u)>Math.floor(from-u)) offers.push(s.mod); from=to; } }
+  // Three are offered, so these chances add up to three at most. The planner's own do (with a typed chance: craft-engine.js, revealChances). Practice's own, without one, are cut the
+  // same way where they do not. So what is said of a reveal before it (practiceOdds) is what the draw then goes by. (Before, the cut was made in the draw alone: four wanted mods
+  // at a typed 100% were each said to be certain, and each was offered in three reveals of four.)
+  const all=hoped(), total=all.reduce((n,h)=>n+h.p,0); if(total>REVEAL_OFFERS) for(const h of all) h.p=h.p*REVEAL_OFFERS/total;
+  if(!R) return {hoped:all.map(h=>({p:h.p,mod:h.mod||as(h.x,h.good[h.good.length-1].i)})),basis:typed?"typed":"weights"};      // (only the chances are asked for)
+  const sure=all.map(h=>({p:h.p,mod:h.mod||as(h.x,practiceByWeight(h.good,g=>h.x.des?1:g.t.weight,R).i)})), offers=[];
+  // (One draw on a line that holds them end to end: each is among the offers with its own chance exactly, three of them at most, and one with a chance of 1 every time.)
+  if(sure.length){ for(let k=sure.length-1;k>0;k--){ const j=Math.floor(R()*(k+1)); [sure[k],sure[j]]=[sure[j],sure[k]]; } let from=0; const u=R(); for(const s of sure){ const to=from+s.p; if(Math.floor(to-u)>Math.floor(from-u) && offers.length<REVEAL_OFFERS) offers.push(s.mod); from=to; } }
   // 2. The other places.
   const left=pool.filter(e=>!isWanted(e.x)).map(e=>Object.assign({},e,{tiers:e.tiers.filter(({i})=>fits(as(e.x,i)))})).filter(e=>e.tiers.length);
   const take=list=>{ const e=practiceByWeight(list,o=>o.w,R); left.splice(left.indexOf(e),1); offers.push(as(e.x,practiceByWeight(e.tiers,g=>e.x.des?1:g.t.weight,R).i)); };
@@ -483,7 +507,7 @@ function practiceOdds(C,P,ask){
 function practiceLine(C,m,quality){
   const raw=m.mark||m.unrevealed||m.unknown?null:C.base.mods.find(x=>x.id===m.id && x.type===m.type), tier=raw&&raw.tiers[m.ti], acts=quality&&raw&&(raw.tags||[]).includes(quality.tag)?quality.pct:0;
   const wanted=!m.mark && !m.unrevealed && (C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)).some(t=>simSatisfies(m,t));
-  return {side:m.type,text:practiceModText(m,acts),tier:tier&&raw.tiers.length>1?tier.t:"",range:tier?tier.val:"",tiers:raw?raw.tiers.length:0,level:raw?modLevel(C,m):null,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,mark:m.mark||null,unrevealed:!!m.unrevealed,wanted,...(acts?{quality:acts}:{})};
+  return {side:m.type,text:practiceModText(m,acts,raw&&raw.name),tier:tier&&raw.tiers.length>1?tier.t:"",range:tier?tier.val:"",tiers:raw?raw.tiers.length:0,level:raw?modLevel(C,m):null,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,mark:m.mark||null,unrevealed:!!m.unrevealed,wanted,...(acts?{quality:acts}:{})};
 }
 // What was spent: {cost, unpriced, counts: [{name, count, price, cost}]}, the dearest first. unpriced: what has no price and is not in the cost.
 function practiceSpent(C,P){
@@ -502,13 +526,18 @@ function practiceFinished(C,st,plan){
   const want=M.reserve?craftDesToAdd(C):null, on=want?st.mods.find(m=>simSatisfies(m,want)):null;
   return !!on && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
 }
+// The desecrated mod that the craft wants and has no chance for, where it is on the item: the plan stops before the bone, and was made for an item without it.
+function practiceBoned(C,st){ const want=C.desChance==null?craftDesToAdd(C):null; return want?st.mods.find(m=>!m.unrevealed && simSatisfies(m,want))||null:null; }
 // (holds: how many prefixes and suffixes the item can have as a Rare one.)
+// A plan that stops before the bone (no reveal chance was typed) has done its part, and the wanted desecrated mod is not on the item yet: no more steps, and not a finished item.
+// (Before, that was "finished", with the cost of the part called the whole craft's.)
+function practiceStopped(C,st,plan){ return !!(plan && plan.conditional) && !st.mods.some(m=>m.des && !m.unrevealed) && practiceFinished(C,st,plan)===true; }
 // The session for the page: the item with its lines, what is switched on, what was spent, and whether the item is finished.
 function practiceView(C,P,plan){
-  const st=P.item, quality=st.quality&&st.quality.pct>0?st.quality:null, finished=P.reveal?false:practiceFinished(C,st,plan);
+  const st=P.item, quality=st.quality&&st.quality.pct>0?st.quality:null, stopped=!P.reveal && practiceStopped(C,st,plan), finished=P.reveal||stopped?false:practiceFinished(C,st,plan);
   return {base:C.base.name,baseType:C.baseType||null,itemLevel:C.itemLvl,rarity:st.rarity,holds:(({prefix,suffix})=>({prefix,suffix}))(craftLimits(itemCap(C,st),"rare")),mods:st.mods.map(m=>practiceLine(C,m,quality)),runes:(st.runes||[]).map(r=>AUGMENT_RUNES[r]),
     quality:quality?{kind:quality.tag,percent:quality.pct}:null,omens:P.omens.map(o=>keyName(o).name),reveal:P.reveal?{offers:practiceOffered(C,st,P.reveal),again:P.reveal.again}:null,
-    spent:practiceSpent(C,P),steps:P.steps,undone:P.undone,canUndo:P.past.length>0,finished,seed:P.seed,log:P.log};
+    spent:practiceSpent(C,P),steps:P.steps,undone:P.undone,canUndo:P.past.length>0,finished,stopped,seed:P.seed,log:P.log};
 }
 // Everything that can be done to the item now. omens: [{key, name, on, price, off: the omens that go off when this one comes on}].
 // tools: [{id, name, group, kind, omens: the names of the switched-on omens it would use up, takes: the names of every omen that goes with it, price, unpriced, can, why (when it can't), unsure,
@@ -732,6 +761,9 @@ const PRACTICE_OUTSIDE={
 function practiceGuide(C,plan,P){
   const st=P.item, named=k=>`“${practiceModText(st.mods[k])}”`; if(P.reveal) return practiceRevealGuide(C,plan,P);
   const full="Finished. Your item has everything you asked for. Stop here."; if(plan.conditional && st.mods.some(m=>m.des && !m.unrevealed) && practiceFinished(C,st,plan)) return {done:true,toGo:0,text:full};
+  // (A plan that stops before the bone was made for an item without the wanted desecrated mod. With that mod on the item and something else still to do it has no step: to the plan the
+  // mod is one that nobody asked for, and where it knows such items, its step is to take it off.)
+  if(plan.conditional && practiceBoned(C,st)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone};
   const a=planStepFor(plan.kept,practiceAsked(st));
   if(a.done) return {done:true,toGo:0,text:plan.conditional && !st.mods.some(m=>m.des)?"The part this plan covers is finished: every ordinary mod you want is on. What is left is your desecrated mod. The plan stops before it, because no reveal chance was typed."
     :full};
@@ -810,15 +842,18 @@ function practiceSpread(C,plan,start,opts){
 // opts: place: false leaves the playing-out away (it can take a moment); trials, steps, seed for it.
 const PRACTICE_PLACE=200;      // (fewer tries than this say too little about where a cost lies)
 function practiceResult(C,plan,P,opts){
-  const spent=practiceSpent(C,P), finished=!P.reveal && practiceFinished(C,P.item,plan)===true, T=P.tally, average=T?T.start:practiceLook(plan,P.start).toGo, text=[];
+  const spent=practiceSpent(C,P), stopped=!P.reveal && practiceStopped(C,P.item,plan), full=!P.reveal && !stopped && practiceFinished(C,P.item,plan)===true;
+  // (With such a plan the average is that of its own part, so only a run that ended there is held against it: what the bone cost is in the one and not in the other.)
+  const apart=full && !!plan.conditional, finished=stopped || full, T=P.tally, average=T?T.start:practiceLook(plan,P.start).toGo, text=[];
   const parts=T && !T.open && average!=null?{choice:T.choice,luck:T.luck+T.drift,rounding:T.drift,own:T.own}:null, sum=x=>costDisp(Math.abs(x));
-  const spread=finished && average!=null && !(opts&&opts.place===false)?practiceSpread(C,plan,P.start,opts):null;
+  const spread=finished && !apart && average!=null && !(opts&&opts.place===false)?practiceSpread(C,plan,P.start,opts):null;
   const place=spread && spread.trials>=PRACTICE_PLACE?{cheaper:spread.costs.filter(c=>c>spent.cost).length/spread.trials,trials:spread.trials,low:spread.low,median:spread.median,high:spread.high}:null;
-  text.push(finished?`Finished in ${P.steps} step${P.steps===1?"":"s"}.`:"Not finished yet.",`You spent ${costDisp(spent.cost)}.`);
+  text.push(stopped?`This plan's part is done, in ${P.steps} step${P.steps===1?"":"s"}. Your desecrated mod is still to come.`:finished?`Finished in ${P.steps} step${P.steps===1?"":"s"}.`:"Not finished yet.",`You spent ${costDisp(spent.cost)}.`);
   if(spent.unpriced.length) text.push(`${spent.unpriced.join(", ")} ${spent.unpriced.length>1?"have":"has"} no price and ${spent.unpriced.length>1?"are":"is"} not in that.`);
   if(average==null) text.push("The plan has no step for the item this run began with, so there is no average to hold it against.");
+  else if(apart) text.push(`The plan stops before the bone, and its average of ${costDisp(average)} is for the part before it. So there is nothing to hold your whole craft against.`);
   else if(finished){
-    const d=spent.cost-average; text.push(`A craft that follows the plan costs ${costDisp(average)} on average. ${Math.abs(d)<0.005*Math.max(1,average)?"Yours cost about the same.":`Yours cost ${sum(d)} ${d<0?"less":"more"}.`}`);
+    const d=spent.cost-average; text.push(`${stopped?"This part":"A craft that follows the plan"} costs ${costDisp(average)} on average. ${Math.abs(d)<0.005*Math.max(1,average)?"Yours cost about the same.":`Yours cost ${sum(d)} ${d<0?"less":"more"}.`}`);
     if(parts){ const small=x=>Math.abs(x)<0.005*Math.max(1,average);
       text.push(!parts.own?"You followed the plan.":small(parts.choice)?"Your own choices cost about as much as the plan's steps would have.":`Your own choices cost ${sum(parts.choice)} ${parts.choice<0?"less":"more"} than the plan's steps would have, on average.`,
         small(parts.luck)?"Your luck was average.":`Your rolls came out ${sum(parts.luck)} ${parts.luck<0?"cheaper":"dearer"} than average: that part is luck.`); }
@@ -826,7 +861,7 @@ function practiceResult(C,plan,P,opts){
     if(place) text.push(`Of ${place.trials} crafts that followed the plan, ${Math.round(100*place.cheaper)} in 100 cost more than yours.`);
   } else text.push(`A craft that follows the plan costs ${costDisp(average)} on average.`);
   if(P.undone) text.push(`You took ${P.undone} step${P.undone===1?"":"s"} back.`);
-  return {finished,spent:spent.cost,unpriced:spent.unpriced,steps:P.steps,undone:P.undone,average,against:finished&&average!=null?spent.cost-average:null,parts,place,text};
+  return {finished:full,stopped,spent:spent.cost,unpriced:spent.unpriced,steps:P.steps,undone:P.undone,average,against:finished&&!apart&&average!=null?spent.cost-average:null,parts,place,text};
 }
 
 // ---------- the plan's general approach ----------
@@ -911,7 +946,7 @@ function practicePart(a,dead,fresh,forged){
   if(k==="mark" || k==="reforge" || over && forged) return "marks"; if(k==="fracture") return "lock"; if(k==="socket") return "rune"; if(k==="quality") return "quality";
   return over && dead?"lost":fresh?"fill":"start";
 }
-const practicePct=x=>x>=0.995?"100%":x<0.005?"under 1%":Math.round(100*x)+"%", practiceAbout=x=>x>=9.5?String(Math.round(x)):String(Math.round(x*10)/10), practiceSaid=name=>`“${name}”`;
+const practicePct=x=>pvChance(x), practiceAbout=x=>x>=9.5?String(Math.round(x)):String(Math.round(x*10)/10), practiceSaid=name=>`“${name}”`;
 // The numbers behind the outline: {K (the chain), total, parts, ends, first, last, lock, bone, lost}. parts: by name {spend, uses, at, tools: [[name, spend, uses]], bases}.
 // first, last: [{mods (the names of the wanted mods that come together), share, bone (they come by a reveal)}], with none: the share of crafts
 // whose last try brings no wanted mod at all. null where a group of items was too large to work out exactly.
@@ -1011,7 +1046,7 @@ function practiceOutline(plan){
   const late=l=>l.part==="lost"?2:l.part==="quality"?1:0; lines.sort((a,b)=>late(a)-late(b) || b.at-a.at);
   while(lines.length>6){ const least=lines.filter(l=>l.part!=="start").reduce((a,b)=>b.share<a.share?b:a); lines.splice(lines.indexOf(least),1); }
   lines.forEach((l,k)=>{ l.text=l.text.replace("\u0001",k?"Then get":"First get").replace("\u0002",k?"Then go":"Go"); });
-  lines.push({part:"end",text:`${planStop({goal:plan.goal||craftGoal(C)})} On average the whole craft costs ${costDisp(plan.expected)}.`,share:null,uses:null,at:0,claim:{cost:plan.expected}});
+  lines.push({part:"end",text:`${planStop({goal:plan.goal||craftGoal(C)})} ${plan.conditional?`That is where this plan stops: it doesn't count the bone, because no reveal chance was typed. On average this part costs ${costDisp(plan.expected)}.`:`On average the whole craft costs ${costDisp(plan.expected)}.`}`,share:null,uses:null,at:0,claim:{cost:plan.expected}});
   return plan.made.outline={cost:plan.expected,lines,first:first?first.map(s=>s):null,last:last?last.map(s=>s):null,none:first?first.none:null};
 }
 
@@ -1044,6 +1079,8 @@ function practiceCall(C,plan,ask){
 // number of modifiers, or takes more quality), item: as practiceRead gives one, basePrice, startPrice, desChance, bloodChance, league}.
 // Gives {C, vals}: the craft for the functions here, and the item's own numbers for practiceStart. Both runes can be socketed where the base takes one.
 // (A craft with a goal is the page's own: the one a plan was made for. With a plan, practice runs on the plan's craft, where the plan is.)
+// (A base that only comes as Rare, craft-engine.js rareOnlyBase: without an item this still gives a Normal one, which no player has. The page makes its random Rare one that way, with an
+// Orb of Alchemy on it (practice-page.js, madeUpRare), and then practises on that. Starting over on a fresh base is refused on such a base, and a copied item of one has to be Rare: practiceRead.)
 function practiceCraft(spec){
   const base=BASES[spec.base]; if(!base) throw new Error("practice: no such base");
   const item=spec.item||{rarity:"normal",mods:[],runes:[]}, vals={}, raw=x=>base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side));
@@ -1071,6 +1108,7 @@ function practiceRead(source,opts){
   const id=opts&&opts.base&&ids.includes(opts.base)?opts.base:ids.length===1?ids[0]:null; if(!id) return no("Which kind of item is this? The text doesn't say.",{bases:ids.map(k=>({id:k,name:BASES[k].name}))});
   const base=BASES[id], type=readBaseType(text), facts=type?CLIENT_FACTS.baseTypes[type]:null, mods=[], notes=[];
   if(text.allowed && !(facts&&(facts.prefix||facts.suffix))) return no("This base holds another number of prefixes or suffixes than usual, and the planner doesn't know it.");
+  if(rareOnlyBase(type) && text.rarity!=="rare") return no(`${rareOnlyNote(type)}. This text says ${practiceBig(text.rarity)}.`);
   if(!text.told && text.mods.some(m=>!m.unrevealed && !m.mark)) return no(`That text has no tiers in it. ${again}`);
   if(text.mods.some(m=>m.unrevealed)) return no("Reveal the desecrated mod in the game first, then copy the item again.");
   if(text.mods.some(m=>m.mark)) return no("Reforge the item in the game first, then copy it again.");

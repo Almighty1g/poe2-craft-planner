@@ -116,3 +116,8 @@ test('the worked example of docs/practice-engine.md runs as written', async () =
   // Every function that the document names is one that the engine has.
   for (const [, name] of doc.matchAll(/`(practice[A-Z][A-Za-z]*)\(/g)) assert.equal(typeof vm.runInContext(`typeof ${name}==="function"?${name}:undefined`, X.context), 'function', name);
 });
+
+test('a fixed number grows with quality as it does in the game: the owner\'s amulet, +3 Spell Skills at 40% reads +4, and the maximum quality mod does not grow', () => {
+  const {C, vals} = E.practiceCraft(E.practiceRead(REAL.amulet, {})), lines = P => E.practiceView(C, P).mods.map(m => m.text); let P = E.practiceStart(C, {seed: 1, vals}); const was = lines(P);
+  const {P: done} = E.practiceDo(C, P, {tool: 'cat:Sibilant Catalyst'}), now = lines(done); assert.ok(now.includes('+4 to Level of all Spell Skills') && now.includes('64% increased Spell Damage') && now.includes('+20% to Maximum Quality'), now.join(' | ')); assert.deepEqual(plain(lines(E.practiceUndo(done).P)), plain(was));
+});

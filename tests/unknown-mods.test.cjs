@@ -114,6 +114,39 @@ test('the search counts it by what the text says of it: fractured it stays for g
   assert.ok(!E.context.solverMarkClasses(M).some(c => c.cls.b === k));
 });
 
+// Issue 55. A fractured suffix that nobody could name stays for good where extra mods may stay. With the word "crafted" on it as well the search called the item lost, and there
+// was no plan: yet a plain Annulment could only take the Mana that was to go. Such a mod holds its slot and the place of a crafted mod, and nothing else.
+test('a fractured crafted modifier that nobody could name stays like any fractured one and keeps the place of a crafted modifier: the item is not lost, and no essence fits beside it', () => {
+  const E = engine({'Fracturing Orb': 20}), ring = named(E, 'Ring'), life = mod(ring, LIFE, 'prefix'), mana = mod(ring, MANA, 'prefix'), percent = mod(ring, MANA_PCT, 'prefix'), cold = mod(ring, COLD, 'suffix'), X = E.context;
+  const craft = (crafted, {want = [], leftovers = true, keep = [{...E.flatten(life, 0), fractured: true}], ...opts} = {}) => Object.assign(E.planContext(ring, keep, [E.flatten(mana, 0)], want, 82, 'rare', 'finish', {leftovers, others: [{type: 'suffix', crafted, fractured: true, name: 'An unlisted mod'}], ...opts}), {league: 'challenge'});
+  const plans = [false, true].map(crafted => { const C = craft(crafted), st = E.craftStart(C), annul = E.craftMenu(C).find(a => a.kind === 'annul' && a.side === 'any'), M = E.solverModel(C), s = E.solverPosition(M, st);
+    assert.equal(E.simStateError(st, C.cap), null); assert.deepEqual(plain(E.craftOutcomes(C, st, annul).map(o => [o.removed.id, o.p])), [[mana.id, 1]], 'one plain Annulment, and it can only take the Mana');
+    assert.notEqual(s, 'dead', crafted ? 'with the word "crafted" on it' : 'without'); assert.deepEqual(plain(X.solverPositionData(M, s).others.suffix), {plain: 0, crafted: 0, desecrated: 0, fractured: 1}); assert.equal(s.fc, crafted ? 1 : 0); assert.equal(require('node:vm').runInContext('solverCrafted', X)(M, s), crafted ? 1 : 0);
+    const plan = E.solvePlan(C, {maxMs: 0}); assert.equal(plan.ok, true, `crafted ${crafted}: ${plan.reason} ${plan.detail}`); assert.ok(plan.steps.length > 0 && !plan.steps[0].done); return plan; });
+  // Nothing of the craft hangs on that word: the same steps at the same cost.
+  assert.equal(plans[1].expected, plans[0].expected); assert.deepEqual(plain(plans[1].steps.map(x => [x.step, x.price, x.toGo])), plain(plans[0].steps.map(x => [x.step, x.price, x.toGo])));
+  assert.match([...plans[1].caveats].find(c => /^Unknown mod:/.test(c)), /being fractured never leaves\. It is crafted as well, so it holds the place of the item's crafted mod: no essence adds another\./); assert.doesNotMatch([...plans[0].caveats].find(c => /^Unknown mod:/.test(c)), /crafted as well/);
+  // Where nothing else may stay it ends the craft, as any fractured mod that was not asked for does.
+  for (const crafted of [false, true]) { const C = craft(crafted, {leftovers: false}); assert.equal(E.solverPosition(E.solverModel(C), E.craftStart(C)), 'dead'); assert.equal(E.solvePlan(C, {maxMs: 0}).ok, false); }
+  // The position keeps it through the search's own ways of writing an item down: its key, the key read back, and the packed numbers.
+  { const C = craft(true, {want: [E.flatten(cold, 5)], startPrice: 50}), G = E.solverGraph(C), s = G.stateAt(G.start), key = E.solverKey(s); assert.equal(s.fc, 1); assert.match(key, /x1$/); assert.equal(X.solverOfKey(G.M, key).fc, 1); assert.equal(G.index.of(X.solverOfKey(G.M, key)), G.start); assert.equal(G.index.get(key), G.start);
+    for (let i = 0; i < G.keys.length; i++) { const u = G.stateAt(i); if (u !== 'dead') assert.equal(G.index.of(X.solverOfKey(G.M, E.solverKey(u))), i); } }
+  // A goal that only an essence makes (Perfect Essence of the Mind: a swap on a Rare ring). An item holds one crafted mod, and that place is taken for good: the rules refuse the essence, and
+  // so does the search, on every item with that mod on it. Without the word "crafted" the essence is the plan.
+  const free = craft(false, {want: [E.flatten(percent, 0)], startPrice: 50}), taken = craft(true, {want: [E.flatten(percent, 0)], startPrice: 50}), essence = C => E.craftMenu(C).filter(a => a.kind === 'essence_replace' && a.targetId === percent.id && a.random);
+  assert.ok(essence(free).some(a => !E.craftRefusal(free, E.craftStart(free), a))); assert.ok(essence(taken).length > 0 && essence(taken).every(a => E.craftRefusal(taken, E.craftStart(taken), a) === 'crafted_slot_occupied'));
+  const open = E.solvePlan(free, {maxMs: 0}); assert.equal(open.ok, true, open.reason); assert.ok(open.tools.some(t => /Essence of the Mind/.test(t)));
+  const shut = E.solvePlan(taken, {maxMs: 0}); assert.equal(shut.ok, false, 'buying another one like it, with the same mod on it, does not help'); assert.equal(shut.reason, 'no-certain-plan');
+  // With a fresh base to start over on there is a way (where nothing fractured has to be kept: no fresh base has that), and the essence is used only on an item without that mod.
+  const fresh = craft(true, {want: [E.flatten(percent, 0)], keep: [], basePrice: 5}), plan = E.solvePlan(fresh, {maxMs: 0}); assert.equal(plan.ok, true, plan.reason); assert.equal(plan.steps[0].kind, 'restart');
+  { const R = plan.solution; let withIt = 0; for (let i = 0; i < R.keys.length; i++) { const u = R.states[i], a = R.choice[i]; if (u === 'dead' || !a) continue; if (u.fc) { withIt++; assert.ok(!/^essence/.test(R.menu[a.m].kind), `an essence on an item whose crafted place is taken: ${E.solverKey(u)}`); } } assert.ok(withIt > 0); }
+  // Every step of the search on such items against the rules: removals, the Fracturing Orb, the essence.
+  let compared = 0; for (const C of [craft(true, {want: [E.flatten(cold, 5)], startPrice: 50}), taken, fresh]) { const G = E.solverGraph(C), start = E.craftStart(C);
+    for (const st of [start, {...start, mods: start.mods.filter(m => m.id !== mana.id)}, {...start, mods: [...start.mods, E.sMod(cold, 6)]}, {...start, mods: [...start.mods, E.sMod(cold, 6), E.sMod(mod(ring, FIRE, 'suffix'), 3)]}].filter(x => !E.simStateError(x, C.cap)))
+      for (const a of G.menu) if (['annul', 'fracture', 'essence_replace'].includes(a.kind) && stepAgainstRules(assert, E, C, G, st, a)) compared++; }
+  assert.ok(compared > 20, `${compared} steps compared`);
+});
+
 test('every step of the search on such items is what the rule functions say: removals, the Fracturing Orb, essences, the omen', () => {
   const E = engine({'Fracturing Orb': 20}), ring = named(E, 'Ring'), fire = mod(ring, FIRE, 'suffix'), life = mod(ring, LIFE, 'prefix'), cold = mod(ring, COLD, 'suffix'), mana = mod(ring, MANA, 'prefix'), rarity = mod(ring, RARITY, 'prefix');
   const seen = {}, percent = mod(ring, MANA_PCT, 'prefix'); let compared = 0;

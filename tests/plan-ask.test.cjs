@@ -340,6 +340,39 @@ test('a plan that stops before the desecration says so, and knows the wanted mod
   assert.match(await show(on(life, other)), /^This plan stops before the desecration No reveal chance was typed for it, so it has no step for an item with a desecrated mod\./);
 });
 
+// Issue 43. A plan that stops before the bone was asked about the item without the wanted desecrated mod, and its step for that other item was shown: "Use Orb of Annulment, 100% removes
+// Mana", where the orb takes the desecrated suffix half of the time. Now the plan says "finished" of such an item or nothing, and offers a new plan from the item as it is.
+test('a plan that stops before the bone, and the wanted desecrated mod is on the item early: no step is told for an item without it, and nothing is called safe that is not', async () => {
+  const E = priced({...MARKETS.LIVE_LIKE}), ring = baseNamed(E, 'Ring'), life = modNamed(ring, LIFE), mana = modNamed(ring, MANA), des = ring.mods.find(m => m.des && m.type === 'suffix' && /Cooldown Recovery Rate/.test(m.name)), V = E.context.V;
+  const C = craft(E, ring, {keep: [{...E.flatten(life, 0), fractured: true}], remove: [E.flatten(mana, 0)], want: [E.flatten(des, 0)], rarity: 'rare'}), {plan} = answer(E, C, 0), p = asker(E, C, plan); assert.equal(plan.ok && plan.conditional, true);
+  const mods = {life: {id: life.id, type: 'prefix', ti: 0, fractured: true}, mana: {id: mana.id, type: 'prefix', ti: 0}, des: {id: des.id, type: 'suffix', ti: 0, des: true}}, item = (...names) => ({rarity: 'rare', mods: names.map(n => E.sMod(ring.mods.find(m => m.id === mods[n].id), 0, mods[n]))});
+  const on = (...names) => itemText(ring, {rarity: 'rare', mods: names.map(n => mods[n])}, 82, prng(4)), show = async s => text(V.askHTML(await p.paste(s), p.about, true)), annul = E.craftMenu(C).find(a => a.kind === 'annul' && a.side === 'any');
+  // The item the plan was made for: one plain Annulment, and it can only take Mana.
+  const start = await show(on('life', 'mana')); assert.match(start, /^Use Orb of Annulment /); assert.match(start, /Then: 100% removes \+# to maximum Mana/); assert.deepEqual(plain(E.craftOutcomes(C, item('life', 'mana'), annul).map(o => [o.removed.id, o.p])), [[mana.id, 1]]);
+  // The same item with the wanted suffix on it already. By the rules that Annulment takes the suffix half of the time: the plan has no step for it.
+  assert.deepEqual(plain(E.craftOutcomes(C, item('life', 'mana', 'des'), annul).map(o => [o.removed.id, o.p])).sort(), [[des.id, 0.5], [mana.id, 0.5]].sort());
+  const early = await p.paste(on('life', 'mana', 'des')), said = text(V.askHTML(early, p.about, true)); assert.equal(early.answer.outside, 'had'); assert.equal(early.had.length, 1);
+  assert.match(said, /^This plan has no step for your item Your item already has the desecrated mod you want, and something else is still to do\. This plan was made for an item without that mod, so its steps could take it off\./);
+  assert.doesNotMatch(said, /Orb of Annulment|100%|removes/); assert.match(said, /Plan from this item You get a new plan for this item, for the same mods\./);
+  // What was read is shown whole: the suffix is one of the player's own mods, and Mana is still on the item.
+  assert.match(said, /Read from your item: Rare item\. Yours: [^.]*maximum Life[^.]*; [^.]*Cooldown Recovery Rate[^.]*\. Also on it: [^.]*maximum Mana/);
+  // With Mana gone it is finished, and says so. The whole item is held against what an item can be: a fourth suffix is none.
+  assert.match(await show(on('life', 'des')), /^Finished Your item has everything you asked for\. Stop here\./);
+  const full = V.planStepFor(p.kept, {rarity: 'rare', mods: [{id: life.id, side: 'prefix', ti: 0, fractured: true}, ...ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.type === 'suffix' && !m.groups.some(g => des.groups.includes(g))).filter((m, k, all) => all.findIndex(x => x.groups.some(g => m.groups.includes(g))) === k).slice(0, 3).map(m => ({id: m.id, side: 'suffix', ti: m.tiers.length - 1}))], had: [{id: des.id, side: 'suffix', ti: 0}]});
+  assert.equal(full.outside, 'illegal');
+  // No step of any plan that stops before the bone is ever told for an item that has the wanted desecrated mod on it: on random crafts, whatever else is on the item.
+  const R = prng(43 + SHIFT); let asked = 0, done = 0;
+  for (let n = 0; n < 60; n++) {
+    const base = pick(R, Object.values(E.BASES).filter(b => !b.jewel && b.mods.some(m => m.des))), wanted = pick(R, base.mods.filter(m => m.des)), usable = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.tiers.some(t => t.ilvl <= 82) && !m.groups.some(g => wanted.groups.includes(g)));
+    const want = []; for (let k = 0; k < 20 && want.length < 2; k++) { const m = pick(R, usable); if (!want.some(x => x.id === m.id || x.groups.some(g => m.groups.includes(g)))) want.push(E.flatten(m, m.tiers.length - 1)); }
+    const X = craft(E, base, {want: [...want, E.flatten(wanted, 0)], leftovers: R() < 0.5, basePrice: 5}), got = E.solvePlan(X, {maxMs: 0, levels: false}); if (!got.ok || !got.conditional) continue;
+    const kept = V.planKeep(got), some = want.filter(() => R() < 0.6).map(t => ({id: t.id, side: t.type, ti: t.tierIdx})), had = [{id: wanted.id, side: wanted.type, ti: 0}];
+    const answer = V.planStepFor(kept, {rarity: 'rare', mods: some, had}); asked++; if (answer.done) done++;
+    assert.ok(answer.done || answer.outside, `${base.name}: a step was told for an item with the wanted desecrated mod on it: ${answer.step}`); assert.equal(!!answer.done, some.length === want.length || !!answer.done && E.solverDone(got.solution.M, E.solverPosition(got.solution.M, {rarity: 'rare', mods: some.map(x => E.sMod(base.mods.find(m => m.id === x.id), x.ti))})));
+  }
+  assert.ok(asked >= 30 && done >= 3, `${asked} items asked, ${done} finished`);
+});
+
 test('on the page: a paste into the box, or next to it, is answered; the item stays in the box, the next one takes its place, and no answer comes late', async () => {
   const x = CRAFTS['an Upgrading Forgemark'](), {plan} = answer(x.E, x.C, 0), {V, about, ask, tried} = asker(x.E, x.C, plan), ring = baseNamed(x.E, 'Ring'), mana = modNamed(ring, MANA), life = modNamed(ring, LIFE), heard = {}, focus = [];
   const item = (level, ...mods) => itemText(ring, {rarity: 'rare', mods}, level, prng(8)), start = item(30, {id: life.id, type: 'prefix', ti: 4}, {id: mana.id, type: 'prefix', ti: 8}), marked = item(30, {mark: 'upgrading', type: 'prefix'}, {id: mana.id, type: 'prefix', ti: 8});

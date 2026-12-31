@@ -110,30 +110,90 @@ test('on random walks over all thirteen bases the engine and the checker agree o
   assert.ok(legal > 300 && agree - legal > 1000, `${legal} legal, ${agree - legal} not`);
 });
 
-test('a plan on a Penumbra Ring, worked out by hand: the Transmutation draws from the prefixes alone', () => {
-  // Wanted: Life of the lowest tier or better, on a Normal ring of level 82; other modifiers may stay. Orb 1 ex, a fresh ring 0.5 ex, and
-  // an Augmentation so dear that a miss is started over (and so is every other tool). Each try costs the orb, and a miss a ring: V = orb + (1 - p)(ring + V).
+// (This test planned a Penumbra Ring, a Dusk Ring and a Tenebrous Ring from a white one, with a fresh base to start over on. Those bases only come as Rare, issue 46: no plan begins with a
+// white one any more, see the next test. The sums are the same on the amulets of the same kind that do have a white one.)
+test('a plan on a Distorted Amulet, worked out by hand: the Transmutation draws from the prefixes alone', () => {
+  // Wanted: Life of the lowest tier or better, on a Normal amulet of level 82; other modifiers may stay. Orb 1 ex, a fresh amulet 0.5 ex, and
+  // an Augmentation so dear that a miss is started over (and so is every other tool). Each try costs the orb, and a miss an amulet: V = orb + (1 - p)(amulet + V).
   const X = createEngine(); setPrices(X, {...Object.fromEntries(Object.keys(MARKETS.LIVE_LIKE).map(n => [n, 5000])), ...Object.fromEntries(['Lesser ', '', 'Greater ', 'Perfect '].map(g => [g + 'Essence of the Body', 5000])), 'Orb of Transmutation': 1}, {orb: 5000, omen: 5000, ess: 5000, bone: 5000, rune: 5000, mark: 5000});
-  const ring = named(X, 'Ring'), life = mod(ring, LIFE), want = [X.flatten(life, life.tiers.length - 1)], weight = m => m.tiers.filter(t => t.ilvl <= 82).reduce((n, t) => n + t.weight, 0), rolls = ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree);
-  const pool = side => rolls.filter(m => !side || m.type === side).reduce((n, m) => n + weight(m), 0), cost = p => (1 + (1 - p) * 0.5) / p;
-  for (const [type, p] of [['Penumbra Ring', weight(life) / pool('prefix')], [null, weight(life) / pool()], ['Dusk Ring', weight(life) / pool('prefix')]]) {
-    const C = craft(X, ring, type, {want, more: {basePrice: 0.5}}), plan = X.solvePlan(C, {maxMs: 0}); assert.equal(plan.ok, true, plan.reason);
+  const amulet = named(X, 'Amulet'), life = mod(amulet, LIFE), want = [X.flatten(life, life.tiers.length - 1)], weight = m => m.tiers.filter(t => t.ilvl <= 82).reduce((n, t) => n + t.weight, 0), rolls = amulet.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree);
+  const pool = side => rolls.filter(m => !side || m.type === side).reduce((n, m) => n + weight(m), 0), cost = p => (1 + (1 - p) * 0.5) / p; assert.equal(life.type, 'prefix');
+  for (const [type, p] of [['Distorted Amulet', weight(life) / pool('prefix')], [null, weight(life) / pool()], ['Portent Amulet', weight(life) / pool('prefix')]]) {
+    const C = craft(X, amulet, type, {want, more: {basePrice: 0.5}}), plan = X.solvePlan(C, {maxMs: 0}); assert.equal(plan.ok, true, plan.reason);
     assert.deepEqual([...plan.tools].sort(), ['Orb of Transmutation', 'a fresh base'], String(type)); assert.ok(Math.abs(plan.expected - cost(p)) < 1e-9, `${type}: ${plan.expected} against ${cost(p)} by hand (p = ${p})`);
     const sim = X.solverSimulate(C, plan.solution, 3000, 7, {maxMs: 60000}); assert.equal(sim.completed, sim.trials); assert.ok(Math.abs(sim.mean - plan.expected) < 4 * sim.standardError + 1e-9, `${type}: ${plan.expected} against ${sim.mean} ± ${sim.standardError}`);
   }
-  // (Life weighs the same on both; the Penumbra Ring's pool is the prefixes only, so it is the cheaper one by the weight of the suffixes.)
+  // (Life weighs the same on both; the Distorted Amulet's pool is the prefixes only, so it is the cheaper one by the weight of the suffixes.)
   assert.ok(pool('prefix') < pool() && pool('suffix') > 0);
-  // A Tenebrous Ring is the other way round: its Magic ring holds no prefix, so the Transmutation never gives Life, and the plan goes another way.
-  const T = craft(X, ring, 'Tenebrous Ring', {want, more: {basePrice: 0.5}}), tenebrous = X.solvePlan(T, {maxMs: 0}); assert.equal(tenebrous.ok, true, tenebrous.reason);
+  // A Twisted Amulet is the other way round: its Magic amulet holds no prefix, so the Transmutation never gives Life, and the plan goes another way.
+  const T = craft(X, amulet, 'Twisted Amulet', {want, more: {basePrice: 0.5}}), twisted = X.solvePlan(T, {maxMs: 0}); assert.equal(twisted.ok, true, twisted.reason);
   assert.ok(X.craftOutcomes(T, X.craftStart(T), X.craftMenu(T).find(a => a.kind === 'transmute' && !a.minLvl)).every(o => o.added.type === 'suffix'));
-  const sim = X.solverSimulate(T, tenebrous.solution, 2000, 9, {maxMs: 60000}); assert.equal(sim.completed, sim.trials); assert.ok(Math.abs(sim.mean - tenebrous.expected) < 4 * sim.standardError + 1e-9, `${tenebrous.expected} against ${sim.mean} ± ${sim.standardError}`);
+  const sim = X.solverSimulate(T, twisted.solution, 2000, 9, {maxMs: 60000}); assert.equal(sim.completed, sim.trials); assert.ok(Math.abs(sim.mean - twisted.expected) < 4 * sim.standardError + 1e-9, `${twisted.expected} against ${sim.mean} ± ${sim.standardError}`);
+});
+
+// Issue 46. Penumbra Rings only come as Rare (the owner, in the game), and the seven other bases of that family are taken to be the same. The page said so for a new craft, and still a
+// plan from a Rare one gave it up for a fresh Normal one, practice handed out a Normal one, and the search planned from one.
+const RARE_ONLY = ['Dusk', 'Gloam', 'Penumbra', 'Tenebrous'].flatMap(n => [[n + ' Ring', 'Ring'], [n + ' Amulet', 'Amulet']]);
+test('a base that only comes as Rare is never started over as a Normal one: not in a plan, not by the rules, not in practice; another Rare one like it can still be bought', () => {
+  const P = page(); setPrices(P, {...MARKETS.LIVE_LIKE}); const reach = plan => { const R = plan.solution, seen = new Set([R.start]), queue = [R.start], out = []; while (queue.length) { const i = queue.pop(), a = R.choice[i], s = R.states[i]; out.push([s === 'dead' ? 'dead' : s.r, a ? R.menu[a.m].kind : null]); if (a) for (const j of a.to) if (!seen.has(j)) { seen.add(j); queue.push(j); } } return out; };
+  assert.deepEqual(RARE_ONLY.map(([name]) => name).filter(n => !E.rareOnlyBase(n)), []); assert.equal(Object.keys(HOLDS).filter(n => E.rareOnlyBase(n)).length, 8); assert.deepEqual([...checker.ONLY_RARE].sort(), RARE_ONLY.map(([name]) => name).sort(), 'the checker has the same bases, in a list of its own');
+  for (const [type, of] of [...RARE_ONLY, [null, 'Ring'], ['Distorted Amulet', 'Amulet']]) {
+    const base = named(P, of), only = type != null && P.rareOnlyBase(type), side = type && HOLDS[type][1][0] ? 'prefix' : 'suffix', junk = base.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree && m.type === side && m.name !== LIFE).slice(0, 1).map(m => P.flatten(m, m.tiers.length - 1));
+    const want = [P.flatten(mod(base, type && !HOLDS[type][1][0] ? FIRE : LIFE), 7)];
+    for (const more of [{basePrice: 1}, {basePrice: 1, startPrice: 3}, {startPrice: 3}]) {
+      // A Rare one with a mod to remove, and a fresh base at 1 ex: on a plain ring the plan starts over on it. On these it never does, and no item of the plan is Normal or Magic.
+      const C = craft(P, base, type, {remove: junk, want, rarity: 'rare', more}), plan = P.solvePlan(C, {maxMs: 0}), what = `${type || 'a plain ring'}, ${JSON.stringify(more)}`; assert.equal(plan.ok, true, `${what}: ${plan.reason} ${plan.detail}`);
+      const items = reach(plan), fresh = items.some(([r, kind]) => kind === 'restart' || r === 'normal' || r === 'magic');
+      assert.equal(fresh, !only && more.basePrice != null, `${what}: ${JSON.stringify(items.slice(0, 6))}`); assert.equal(plan.tools.includes('a fresh base'), !only && more.basePrice != null, what); assert.equal(plan.startOver.positions > 0, !only && more.basePrice != null, what);
+      // The rule functions: no such step in the list, and the reason where it is asked for. The checker says the same. Buying another one like the starting item stays a step.
+      const st = P.craftStart(C), restart = {kind: 'restart', ledger: {'base:new': 1}}, rebuy = {kind: 'rebuy', ledger: {'base:start': 1}};
+      assert.equal(P.craftMenu(C).some(a => a.kind === 'restart'), !only && more.basePrice != null, what); assert.equal(P.craftRefusal(C, st, restart), more.basePrice == null ? 'no_base_price' : only ? 'base_only_comes_as_rare' : null, what);
+      if (more.basePrice != null) { const c = bridge.compareAction(P, C, st, restart); assert.ok(c.agree, JSON.stringify(c)); assert.equal(c.rule, only ? 'no-normal-base' : null, what); }
+      assert.equal(P.craftRefusal(C, st, rebuy), more.startPrice == null ? 'no_start_price' : null, what); if (more.startPrice != null) assert.ok(P.legalCraftActions(C, st).some(a => a.kind === 'rebuy'), what);
+      if (only) { assert.match(plan.caveats[1], new RegExp(`^${type}s ${type === 'Penumbra Ring' ? 'only come as Rare' : 'are taken to come only as Rare, like Penumbra Rings \\(not confirmed in game\\)'}, so this plan never starts over on a white one`)); assert.equal(plan.tools.includes('another item like the starting one'), items.some(([, kind]) => kind === 'rebuy')); }
+      // Played out by the rules: every try ends, without a fresh base.
+      if (only) { const sim = P.solverSimulate(C, plan.solution, 60, 5, {maxMs: 60000}); assert.equal(sim.completed, sim.trials, what); assert.ok(!('base:new' in sim.counts) && !('a fresh base' in sim.counts), what); }
+    }
+    // The search itself, asked directly for a plan from a white one or a Magic one: there is no such item. On a base that has a white one there is a plan.
+    for (const rarity of [undefined, 'magic']) { const got = P.solvePlan(craft(P, base, type, {want, rarity, more: {basePrice: 1}}), {maxMs: 0}); assert.deepEqual(only ? [got.ok, got.reason, got.detail] : [got.ok], only ? [false, 'invalid-item', 'base_only_comes_as_rare'] : [true], `${type}, from ${rarity || 'a white one'}`); }
+  }
+  // planItem, with no item to start from: refused, with the reason. With a Rare one it plans.
+  const id = Object.keys(E.BASES).find(k => E.BASES[k] === RING), none = planItem(createEngine(), {baseId: id, baseType: 'Penumbra Ring', itemLevel: 82, prices: {...MARKETS.LIVE_LIKE}, basePrice: 1, targets: [{id: mod(RING, LIFE).id, tier: 7}], leftovers: true, solver: {trials: 0, maxMs: 0}});
+  assert.deepEqual([none.ok, none.reason, none.detail], [false, 'invalid-item', 'base_only_comes_as_rare']); assert.match(none.message, /^Penumbra Rings only come as Rare\. /);
+  // The Finish tab's check: a Magic one is no item.
+  const kind = n => E.baseType(named(E, n.endsWith('Ring') ? 'Ring' : 'Amulet'), n); assert.equal(E.finishInputError([], [], [], 'magic', 82, {kind: kind('Penumbra Ring')}), 'Penumbra Rings only come as Rare. Set the rarity of your item to Rare.');
+  assert.equal(E.finishInputError([], [], [], 'magic', 82, {kind: kind('Gloam Amulet')}), 'Gloam Amulets are taken to come only as Rare, like Penumbra Rings (not confirmed in game). Set the rarity of your item to Rare.'); assert.equal(E.finishInputError([], [], [], 'rare', 82, {kind: kind('Penumbra Ring')}), null); assert.equal(E.finishInputError([], [], [], 'magic', 82, {kind: kind('Distorted Amulet')}), null);
+});
+
+test('practice on a base that only comes as Rare: starting over on a fresh base is refused with the reason and spends nothing, and the made-up Rare one still comes from an Orb of Alchemy', () => {
+  const P = page(); setPrices(P, {...MARKETS.LIVE_LIKE}); const id = Object.keys(P.BASES).find(k => P.BASES[k].name === 'Ring');
+  // A copy of the owner's ring, with a price typed for a fresh base, as the Practice tab has it.
+  const read = P.practiceRead(REAL.penumbra); assert.equal(read.ok, true, read.problem); const {C, vals} = P.practiceCraft(Object.assign({basePrice: 1}, read)), S = P.practiceStart(C, {seed: 3, vals});
+  const tool = P.practiceActions(C, S).tools.find(t => t.id === 'base:new'); assert.equal(tool.can, false); assert.equal(tool.why, 'Penumbra Rings only come as Rare, so there is no white one to start over on.');
+  const tried = P.practiceDo(C, S, {tool: 'base:new'}); assert.equal(tried.refused.code, 'base_only_comes_as_rare'); assert.equal(tried.refused.why, tool.why); assert.equal(tried.P, S, 'the session is as it was'); assert.deepEqual(plain(P.practiceView(C, tried.P).spent.counts), []); assert.equal(P.practiceView(C, tried.P).rarity, 'rare');
+  // A plain ring has that step, and gets a Normal one.
+  const usual = P.practiceCraft({base: id, itemLevel: 82, basePrice: 1, item: {rarity: 'rare', runes: [], mods: [{id: mod(RING, LIFE).id, side: 'prefix', ti: 3}]}}), U = P.practiceDo(usual.C, P.practiceStart(usual.C, {seed: 3}), {tool: 'base:new'}); assert.equal(U.refused, undefined); assert.equal(P.practiceView(usual.C, U.P).rarity, 'normal');
+  // What the page does for "Start with a Rare one" (practice-page.js, madeUpRare): an Orb of Alchemy on a made-up Normal one. That way stays, for every one of the eight.
+  for (const [type, of] of RARE_ONLY) {
+    const base = Object.keys(P.BASES).find(k => P.BASES[k].name === of), made = P.practiceCraft({base, itemLevel: 82, baseType: type}), got = P.practiceDo(made.C, P.practiceStart(made.C, {seed: 9, vals: made.vals}), {tool: 'orb:alch'});
+    assert.equal(got.refused, undefined, type); assert.equal(got.P.item.rarity, 'rare'); assert.equal(got.P.item.mods.length, 4, type);
+    // Practice on that item: no way to a fresh base, with a price for one or without.
+    const item = {rarity: 'rare', runes: [], mods: got.P.item.mods.map(m => ({id: m.id, side: m.type, ti: m.ti}))}, on = P.practiceCraft({base, itemLevel: 82, baseType: type, basePrice: 2, item}), Q = P.practiceStart(on.C, {seed: 1});
+    assert.ok(!P.practiceActions(on.C, Q).tools.some(t => t.kind === 'restart' && t.can), type); assert.ok(P.practiceDo(on.C, Q, {tool: 'base:new'}).refused, type);
+  }
+  // A copied text that says Normal or Magic of such a base is no item of the game's.
+  const white = P.practiceRead(REAL.penumbra.replace('Rarity: Rare', 'Rarity: Magic')); assert.equal(white.ok, false); assert.equal(white.problem, 'Penumbra Rings only come as Rare. This text says Magic.');
 });
 
 test('an item in hand: five prefixes and one suffix are a Penumbra Ring, and no plain ring; the messages name the numbers of that base', () => {
   const flat = (name, side) => E.flatten(mod(RING, name, side), 0), five = [LIFE, MANA, RARITY, '#% increased Fire Damage', '#% increased Cold Damage'].map(n => flat(n, 'prefix')), one = [flat(FIRE)], two = [flat(FIRE), flat(COLD)];
   const check = (keep, type, rarity = 'rare', want = []) => E.finishInputError(keep, [], want, rarity, 82, type ? {kind: E.baseType(RING, type)} : {});
   assert.equal(check([...five, ...one], 'Penumbra Ring'), null); assert.match(check([...five, ...one], null), /A Rare item can already have at most 3 prefixes/);
-  assert.match(check([...five, ...two], 'Penumbra Ring'), /A Rare item can already have at most 1 suffix\b/); assert.match(check(five.slice(0, 4), 'Penumbra Ring', 'magic'), /A Magic item can already have at most 3 prefixes/); assert.match(check(one, 'Penumbra Ring', 'magic'), /A Magic item can already have at most 0 suffixes/);
+  assert.match(check([...five, ...two], 'Penumbra Ring'), /A Rare item can already have at most 1 suffix\b/);
+  // (A Magic Penumbra Ring was held against "at most 3 prefixes" here. There is no Magic one, issue 46: that is said first. The numbers of a Magic item are held on an amulet that has one.)
+  assert.equal(check(five.slice(0, 4), 'Penumbra Ring', 'magic'), 'Penumbra Rings only come as Rare. Set the rarity of your item to Rare.');
+  { const lifeA = E.flatten(mod(AMULET, LIFE, 'prefix'), 0), manaA = E.flatten(mod(AMULET, MANA, 'prefix'), 0), fireA = E.flatten(mod(AMULET, FIRE), 0), onAmulet = (keep, type) => E.finishInputError(keep, [], [], 'magic', 82, {kind: E.baseType(AMULET, type)});
+    assert.equal(onAmulet([lifeA], 'Distorted Amulet'), null); assert.match(onAmulet([lifeA, manaA], 'Distorted Amulet'), /A Magic item can already have at most 1 prefix\b/); assert.match(onAmulet([fireA], 'Distorted Amulet'), /A Magic item can already have at most 0 suffixes/); }
   assert.match(check([...five.slice(0, 4), ...one], 'Penumbra Ring', 'rare', [flat(COLD)]), /Keepers \+ target suffixes exceed 1\. Remove or drop a target\.$/, 'and no rune is offered for a ring');
   // The craft itself: the ring as a starting item, and a plan that changes its suffix.
   const C = craft(E, RING, 'Penumbra Ring', {keep: five, remove: one, want: [flat(COLD)], rarity: 'rare', more: {startPrice: 4000}}); assert.equal(E.simStateError(E.craftStart(C), C.cap), null); assert.equal(E.craftGoalError(C), null);
@@ -171,8 +231,9 @@ test('the paste box: a plan is for one kind of base, and an item of another kind
   const P = page(); setPrices(P, {...MARKETS.LIVE_LIKE}); const V = P.context.V, ring = named(P, 'Ring'), life = mod(ring, LIFE), mana = mod(ring, MANA), fire = mod(ring, FIRE), want = [P.flatten(life, 5), P.flatten(mana, 5), P.flatten(fire, 5)];
   const words = (p, r) => V.askHTML(r, p.about, true).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim(), R = prng(5);
   const made = (kind, lines) => asKind(itemText(ring, {rarity: 'rare', mods: [P.sMod(life, 5), P.sMod(mana, 5), P.sMod(fire, 5)]}, 82, R), kind, lines);
-  const forKind = type => { const C = craft(P, ring, type, {want, more: {basePrice: 2}}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason); return asker(P, C, plan); };
-  const penumbra = forKind('Penumbra Ring'), ordinary = forKind(null); assert.equal(penumbra.about.kind, 'Penumbra Ring'); assert.equal(ordinary.about.kind, null);
+  const forKind = (type, from) => { const C = craft(P, ring, type, {want, more: {basePrice: 2}, ...from}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason); return asker(P, C, plan); };
+  // (A Penumbra Ring only comes as Rare, issue 46: its plan is made from a Rare one, with another one like it to buy. It was made from a white one here.)
+  const penumbra = forKind('Penumbra Ring', {rarity: 'rare', remove: [P.flatten(mod(ring, COLD), 7)], more: {startPrice: 2}}), ordinary = forKind(null); assert.equal(penumbra.about.kind, 'Penumbra Ring'); assert.equal(ordinary.about.kind, null);
   // (A base that only takes more quality holds what a plain ring holds: its plan takes a plain ring, and a ring of that base.)
   const breach = forKind('Breach Ring'); assert.equal(breach.about.kind, null); for (const name of ['Breach Ring', 'Sapphire Ring']) { const r = await breach.paste(made(name, [])); assert.ok(r.answer && r.answer.done, name); }
   // The right kind: the finished ring is finished.
@@ -207,12 +268,14 @@ test('the paste box and a plan with catalysts: it is for a ring that takes that 
 
 test('the page\'s answer for a Penumbra Ring: the plan says which base it is for and what that base holds, and its steps are steps that the rules allow', () => {
   const P = page(); setPrices(P, {...MARKETS.LIVE_LIKE}); const V = P.context.V, ring = named(P, 'Ring'), want = [LIFE, MANA, RARITY].map(n => P.flatten(mod(ring, n, 'prefix'), mod(ring, n, 'prefix').tiers.length - 1)).concat([P.flatten(mod(ring, FIRE), 5)]);
-  const C = craft(P, ring, 'Penumbra Ring', {want, more: {basePrice: 2}}), view = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 60}); assert.equal(view.plan.ok, true, view.plan.reason);
+  // (From a Rare one with a suffix to remove, and another one like it at 2 ex: a Penumbra Ring only comes as Rare, issue 46. This plan was made from a white one, with a fresh base at 2 ex.)
+  const C = craft(P, ring, 'Penumbra Ring', {want, rarity: 'rare', remove: [P.flatten(mod(ring, COLD), 7)], more: {startPrice: 2}}), view = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 60}); assert.equal(view.plan.ok, true, view.plan.reason);
+  assert.equal(view.plan.caveats[1], 'Penumbra Rings only come as Rare, so this plan never starts over on a white one. Where it gives an item up, it buys another Rare one.');
   assert.equal(view.plan.caveats[0], 'Penumbra Ring: this base holds 5 prefixes and 1 suffix when Rare, and 3 prefixes and no suffix when Magic. Its own “+2 Prefix Modifiers allowed” and “-2 Suffix Modifiers allowed” are applied to what an item of that rarity holds, as the game\'s glossary says.');
-  const html = V.planViewHTML(view, {basePrice: 2}); assert.doesNotMatch(html, /undefined|NaN|\[object/); assert.match(html.replace(/<[^>]*>/g, ' '), /Penumbra Ring: this base holds 5 prefixes and 1 suffix when Rare/);
+  const html = V.planViewHTML(view, {startPrice: 2, finish: true}); assert.doesNotMatch(html, /undefined|NaN|\[object/); assert.match(html.replace(/<[^>]*>/g, ' '), /Penumbra Ring: this base holds 5 prefixes and 1 suffix when Rare/);
   // Each step of the plan against the rules, on real items along the way: every result that the rules know is one the plan foresees. And the plan played out.
   const walk = foreseen(assert, P, C, view.plan, {steps: 200, seed: 7 + SHIFT, what: 'the Penumbra Ring'}); assert.ok(walk.items > 40 && walk.results > 1000, JSON.stringify(walk));
   const sim = P.solverSimulate(C, view.plan.solution, 1500, 3, {maxMs: 60000}); assert.equal(sim.completed, sim.trials); assert.ok(Math.abs(sim.mean - view.plan.expected) < 4 * sim.standardError + 1e-9, `${view.plan.expected} against ${sim.mean} ± ${sim.standardError}`);
   // A plain ring's plan says nothing of the kind, and the same four mods cost another sum on it.
-  const usual = V.planForPage(craft(P, ring, null, {want, more: {basePrice: 2}}), {maxMs: 0, simMs: 0, trials: 0}); assert.ok(!usual.plan.caveats.some(c => /this base holds/.test(c))); assert.notEqual(usual.plan.expected, view.plan.expected);
+  const usual = V.planForPage(craft(P, ring, null, {want, rarity: 'rare', remove: [P.flatten(mod(ring, COLD), 7)], more: {startPrice: 2}}), {maxMs: 0, simMs: 0, trials: 0}); assert.ok(!usual.plan.caveats.some(c => /this base holds/.test(c))); assert.notEqual(usual.plan.expected, view.plan.expected);
 });

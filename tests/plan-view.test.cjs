@@ -427,7 +427,7 @@ test('"Not confirmed in game" is said once at the top of the plan, each reason o
 const YARD1 = 'If reveals follow the roll weights, “W0 T1” would come up in about 0.043% of them with a Gnawed or Preserved bone, about 0.087% with Omen of Abyssal Echoes too, about 0.043% with an Ancient bone. Nobody has confirmed that.';
 test('the yardstick in words: one mod is a sentence, several are one frame and a list of at most three; two significant digits; no Ancient part where there is none', () => {
   const P = boneRing(['W0'], {desChance: 0.25}).E.context, y = (name, chance, ancient) => ({name, side: 'suffix', chance, echoes: 1 - (1 - chance) ** 2, ancient});
-  assert.deepEqual([0.03, 0.0333, 0.00333, 0.126, 0.5, 0.999, 1, 0.0000001].map(P.pvAbout), ['3%', '3.3%', '0.33%', '13%', '50%', '100%', '100%', 'less than 0.001%']);
+  assert.deepEqual([0.03, 0.0333, 0.00333, 0.126, 0.5, 0.999, 1, 0.0000001].map(P.pvAbout), ['3%', '3.3%', '0.33%', '13%', '50%', 'over 99%', '100%', 'less than 0.001%']);
   assert.deepEqual([3.04, 9.94, 9.96, 575.6].map(P.pvTimes), ['3', '9.9', '10', '576']);
   assert.equal(P.pvYardText({}), ''); assert.equal(P.pvYardText({boneYard: []}), ''); assert.equal(P.pvYardHint(null), ''); assert.equal(P.pvYardHint({ok: false, boneYard: [y('A', 0.03, null)]}), '');
   assert.equal(P.pvYardText({boneYard: [y('A', 0.03, 0.09)]}), 'If reveals follow the roll weights, “A” would come up in about 3% of them with a Gnawed or Preserved bone, about 5.9% with Omen of Abyssal Echoes too, about 9% with an Ancient bone. Nobody has confirmed that.');

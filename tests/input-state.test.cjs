@@ -175,6 +175,38 @@ test('a fractured modifier that was set to "remove" stays: it is kept, the revie
   const none = loadUI(); none.generate(); assert.match(none.element('#warn').textContent, /^Tag the mods already on your item/);
 });
 
+// Issue 44. "I need at least N of my picks", and a fractured mod on the item that is none of them. The first Generate set its row to "keep" and asked for one pick more; the second one
+// took that row for a pick of the player's, and the fractured mod alone met "at least 1". "Plan from this item" did the same at once.
+test('a fractured mod that only stays because it can\'t leave is never one of "at least N of my picks": on a second Generate, after save and load, and in "Plan from this item"', () => {
+  const DEX = '5034', FIRE = '5037', COLD = '5038', plainOf = x => JSON.parse(JSON.stringify(x));
+  // What the craft asks of the finished item, and whether the item as it stands is finished already, by the engine's own functions.
+  const asked = (h, C) => { const goal = vm.runInContext('craftGoal', h.context)(C), done = vm.runInContext('(C=>{ const M=solverModel(C); return solverDone(M,solverPosition(M,craftStart(C))); })', h.context)(C); return [goal.wanted, goal.atLeast, plainOf(goal.must).length, done]; };
+  const begin = () => { const h = loadUI(); h.import(['+32 to Dexterity (fractured)']); h.row(DEX).role.value = 'junk'; addTarget(h, FIRE); addTarget(h, COLD); h.element('#atleast').value = '1'; h.element('#leftovers').checked = true; return h; };
+  // Generate, and again without touching anything: both times one resistance is needed beside the Dexterity that stays, and the item is not finished.
+  const h = begin(); h.generate(); h.generate(); assert.equal(h.calls.length, 2); assert.equal(h.row(DEX).role.value, 'keep');
+  for (const C of h.calls) { assert.equal(C.atLeast, 2); assert.deepEqual(asked(h, C), [3, 2, 1, false]); }
+  assert.match(h.element('#importreview').innerHTML, /<b>This mod is fractured, so it stays:<\/b> \+31–33 to Dexterity\. It is set to “keep”, and it is not one of the picks that “I need” counts\./);
+  // Saved and loaded, as a craft and as a craft code: still no pick.
+  // (A craft code makes its plan at once when it is loaded.)
+  assert.equal(h.UI.captureCraft().picks.find(p => p.id === DEX).stays, true); h.shareReload(); assert.equal(h.row(DEX).role.value, 'keep'); assert.equal(h.calls.length, 3, h.element('#warn').textContent); h.generate(); assert.equal(h.calls.length, 4); for (const C of h.calls.slice(2)) assert.deepEqual(asked(h, C), [3, 2, 1, false]);
+  const saved = plainOf(h.UI.captureCraft()), g = loadUI(); g.UI.applyCraft(saved); g.generate(); assert.equal(g.calls.length, 1, g.element('#warn').textContent); assert.deepEqual(asked(g, g.calls[0]), [3, 2, 1, false]);
+  // A row that the player sets by hand is the player's own: "keep" then is a pick, and "remove" stays again.
+  h.tag(DEX, 'keep'); assert.equal(h.UI.captureCraft().picks.find(p => p.id === DEX).stays, undefined); h.generate(); assert.deepEqual(asked(h, h.calls[4]), [3, 1, 1, true], 'the player keeps it, and it is one of the picks');
+  h.tag(DEX, 'junk'); h.generate(); assert.equal(h.row(DEX).role.value, 'keep'); assert.deepEqual(asked(h, h.calls[5]), [3, 2, 1, false]);
+  // A fractured mod that the player keeps from the start, as a pasted item has it, is a pick: nothing has changed for it.
+  const own = loadUI(); own.import(['+32 to Dexterity (fractured)']); addTarget(own, FIRE); addTarget(own, COLD); own.element('#atleast').value = '1'; own.element('#leftovers').checked = true; own.generate();
+  assert.equal(own.row(DEX).role.value, 'keep'); assert.equal(own.calls[0].atLeast, 1); assert.deepEqual(asked(own, own.calls[0]), [3, 1, 1, true]); assert.doesNotMatch(own.element('#importreview').innerHTML, /so it stays/);
+  // With every pick needed the mod that stays changes nothing: it is on every finished item anyway.
+  const all = begin(); all.element('#atleast').value = ''; all.generate(); all.generate(); assert.deepEqual(all.calls.map(C => asked(all, C)), [[3, 3, 1, false], [3, 3, 1, false]]);
+  // "Plan from this item": the goal of a plan for a new ring, Fire or Cold Resistance, at least one of them; the pasted ring has nothing but a fractured Life.
+  const RING = '1', ring = engine.BASES[RING], id = name => ring.mods.find(m => m.name === name && !m.des).id, [life, fire, cold] = ['+# to maximum Life', '+#% to Fire Resistance', '+#% to Cold Resistance'].map(id), r = loadUI();
+  r.UI.applyCraft({version: 2, base: RING, mode: 'custom', ilvl: 82, leftovers: true, atLeast: 1, picks: [{id: fire, ti: 6}, {id: cold, ti: 6}]}); r.UI.planned(plainOf(r.UI.captureCraft()));
+  r.UI.askFinish(itemText(ring, {rarity: 'rare', runes: [], mods: [{id: life, type: 'prefix', ti: 2, fractured: true}]}, 70, prng(1)));
+  assert.deepEqual([life, fire, cold].map(x => r.row(x).role.value), ['keep', 'add', 'add']); assert.match(r.element('#importreview').innerHTML, /<b>This mod is fractured, so it stays:<\/b> [^<]*to maximum Life\. It is set to “keep”, and it is not one of the picks/);
+  r.generate(); assert.equal(r.calls.length, 1, r.element('#warn').textContent); assert.deepEqual(asked(r, r.calls[0]), [3, 2, 1, false], 'the Life that is on the ring is not the pick that was asked for');
+  r.generate(); assert.deepEqual(asked(r, r.calls[1]), [3, 2, 1, false]);
+});
+
 test('Generate checks crafted caps on the starting and finished item separately', () => {
   const h = loadUI();
   h.import(['+135 to maximum Life (crafted)', '+32 to Dexterity (crafted)']);

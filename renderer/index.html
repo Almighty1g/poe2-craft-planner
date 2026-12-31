@@ -184,10 +184,14 @@ let importMeta={};   // recognized item properties, separate from target modifie
 let importIssues=[]; // an imported line that can be more than one modifier is matched by the player before Generate
 let importOthers=[]; // the pasted item's modifiers that the planner does not know, [{line,type,fractured,crafted,des}]: they stay on the item (unknownMod)
 let importRead=[];   // every modifier of the pasted item as it was read, for the review box
+// A fractured mod never leaves the item. One that the player did not pick stays all the same: it was set to "remove", or it is no part of the goal that a pasted item was given.
+// Its row then says "keep", and stayIds has its id: such a mod is none of the picks that "I need N of my picks" counts, on every Generate, after a save and a load, and in
+// "Plan from this item". It goes with the item, and when the player sets the row by hand (then "keep" is the player's own pick).
+let stayIds=new Set();
 const inputEscape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 function resetImportedState(){
-  importFlags={}; importMeta={}; importIssues=[]; importOthers=[]; importRead=[]; clearStartPrice(); setOwnRunes([]);
+  importFlags={}; importMeta={}; importIssues=[]; importOthers=[]; importRead=[]; stayIds=new Set(); clearStartPrice(); setOwnRunes([]);
   const review=$("#importreview"); if(review){ review.innerHTML=""; review.style.display="none"; }
   const message=$("#pastemsg"); if(message) message.textContent="";
 }
@@ -392,22 +396,24 @@ function updateConflicts(){
 // The item level that the picks ask of a base, as soon as they are there (the plan says the same, neededItemLevel). Not on the Finish tab: there the item has its level.
 function picksLevel(){
   if(mode==="finish"||mode==="ref"||!BASES[baseSel.value]) return null;
-  const picks=selected().filter(m=>!m.unresolved&&Number.isFinite(m.ilvl)); return picks.length?neededItemLevel({targets:picks,base:BASES[baseSel.value],essencesBelowLevel:$("#esslevel").checked,itemLvl:+$("#ilvl").value}):null;
+  // (As the plan will say it: a mod that only desecration gives needs the level of its tier, and a value the tier that has it with the quality of the craft's catalysts, where they have a price.)
+  const picks=selected().filter(m=>!m.unresolved&&Number.isFinite(m.ilvl)), ordinary=picks.filter(m=>!m.des); if(!picks.length) return null;
+  return neededItemLevel(Object.assign({targets:ordinary,desTargets:picks.filter(m=>m.des),base:BASES[baseSel.value],kind:kindNow(),itemLvl:+$("#ilvl").value,league:craftLeagueKind(PRICES.league)},goalOptions(ordinary.length,wantsDesecrated(picks))));
 }
 const levelWords=need=>`Get a base of item level ${need.level} or higher`;
 function showPicks(){
   if(typeof sideHints==="function") sideHints();
   const b=BASES[baseSel.value], bar=$("#picks"); if(mode==="ref"||!b){ bar.innerHTML=""; return; }
-  const said=[], n={prefix:0,suffix:0}; let gone=0;
+  const said=[], n={prefix:0,suffix:0}; let gone=0, stay=0;
   modcols.querySelectorAll(".mod").forEach(row=>{
-    const rs=row.querySelector("select.rolesel"), m=b.mods.find(x=>x.id===row.dataset.id), junk=!!rs&&rs.value==="junk"; if(!m||!junk&&!isPicked(row)) return;
-    if(junk) gone++; else n[m.type]++;
+    const rs=row.querySelector("select.rolesel"), m=b.mods.find(x=>x.id===row.dataset.id), junk=!!rs&&rs.value==="junk", stuck=!!rs&&staysOn(m&&m.id); if(!m||!junk&&!isPicked(row)) return;
+    if(junk) gone++; else if(stuck) stay++; else n[m.type]++;      // (stuck: fractured, so it stays, and no pick of the player's)
     const ts=row.querySelector(rs&&rs.value==="up"?"select.uptier":"select.tiersel"), t=mode==="perfect"?m.tiers[0]:ts?m.tiers[+ts.value]:null, field=row.querySelector("input.minval"), typed=!junk&&!(rs&&rs.value==="keep")&&field?field.value.trim():"";
     const what=typed?`${m.name}, ${typed} or more`:t?`${t.val} (${t.t})`:`${m.name} (choose the tier)`, lock=!junk&&readLock(m.id).mustFracture?" 🔒 fractured":"";
-    said.push(`<button type="button" class="pick${junk?" junk":""}" data-id="${m.id}" title="Go to this mod in the list">${rs?`<b>${{keep:"keep",junk:"remove",up:"better",add:"add"}[rs.value]}</b> `:""}${escapeHTML(what+lock)}</button>`);
+    said.push(`<button type="button" class="pick${junk?" junk":""}" data-id="${m.id}" title="Go to this mod in the list">${rs?`<b>${stuck?"stays":{keep:"keep",junk:"remove",up:"better",add:"add"}[rs.value]}</b> `:""}${escapeHTML(what+lock)}</button>`);
   });
   const need=typeof picksLevel==="function"?picksLevel():null, held=craftLimits(limitsWith(b,false,false,kindNow()),"rare"), side=(k,w)=>`${n[k]} of ${held[k]} ${w}`;
-  bar.innerHTML=said.length?`<span>${mode==="finish"?`${n.prefix+n.suffix} wanted${gone?`, ${gone} to remove`:""}`:`${side("prefix","prefixes")}, ${side("suffix","suffixes")}`}</span>`+said.join("")+(need?`<span id="picklevel" title="${escapeHTML(need.names.map(n=>`“${n}”`).join(" and "))} need${need.names.length>1?"":"s"} it."><b>${levelWords(need)}.</b>${need.plannedFor<need.level?" Yours is set lower.":""}</span>`:""):`<span>${mode==="finish"?"Paste your item, or say in the list which mods it has.":"Nothing picked yet. Tick the mods you want."}</span>`;
+  bar.innerHTML=said.length?`<span>${mode==="finish"?`${n.prefix+n.suffix} wanted${stay?`, ${stay} fractured that stay${stay===1?"s":""}`:""}${gone?`, ${gone} to remove`:""}`:`${side("prefix","prefixes")}, ${side("suffix","suffixes")}`}</span>`+said.join("")+(need?`<span id="picklevel" title="${escapeHTML(need.names.map(n=>`“${n}”`).join(" and "))} need${need.names.length>1?"":"s"} it."><b>${levelWords(need)}.</b>${need.plannedFor<need.level?" Yours is set lower.":""}</span>`:""):`<span>${mode==="finish"?"Paste your item, or say in the list which mods it has.":"Nothing picked yet. Tick the mods you want."}</span>`;
 }
 $("#picks").addEventListener("click",e=>{
   const pick=e.target.closest(".pick"), row=pick&&modcols.querySelector(`.mod[data-id="${pick.dataset.id}"]`); if(!row) return;
@@ -585,6 +591,8 @@ function setModFlags(id,flags){
 // A mod that is still to come (a pick for a new item, one to add, the better tier of "want it better") can have the bone kept for it: the choice.
 const rowRole=id=>{ const rs=modcols.querySelector(`select.rolesel[data-id="${id}"]`); return rs?rs.value:"add"; };
 const rowOnItem=id=>["keep","junk","up"].includes(rowRole(id)), rowToCome=id=>["add","up"].includes(rowRole(id));
+// A fractured mod that is kept only because it can't leave (stayIds): no pick of the player's.
+const staysOn=id=>stayIds.has(id)&&rowRole(id)==="keep"&&readModFlags(id).fractured;
 // An item holds one desecrated mod. With one picked that only a bone gives, the bone is for that one: the box to keep it for another mod isn't shown, and a tick
 // that was there says nothing until that mod is off the list again.
 function boneIsTaken(){
@@ -635,7 +643,7 @@ function renderImportReview(){
     r.old?` — these are the numbers from before patch 1.0.1. A Divine Orb brings the new ones: ${inputEscape(r.now)}.`:
     r.other?` — <b>the game shows other numbers than the planner has</b>${r.now?` (${inputEscape(r.now)})`:""}. The planner's data may be older than the game.`:""}</li>`).join("");
   // A fractured mod never leaves the item. One that the planner doesn't know is no pick of the player's, so it is an extra mod: the plan allows for it.
-  const stays=importOthers.filter(o=>o.fractured).map(o=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(o.line.replace(/(\d)\([^)]*\)/g,"$1"))}. The plan goes around it.</p>`).join("")+(importMeta.stays||[]).map(n=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(n)}. It is set to “keep”.</p>`).join("");
+  const stays=importOthers.filter(o=>o.fractured).map(o=>`<p><b>This mod is fractured, so it stays:</b> ${inputEscape(o.line.replace(/(\d)\([^)]*\)/g,"$1"))}. The plan goes around it.</p>`).join("")+[...stayIds].filter(staysOn).map(id=>{ const m=b.mods.find(x=>x.id===id), ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`), t=m&&ts?m.tiers[+ts.value]:null; return `<p><b>This mod is fractured, so it stays:</b> ${inputEscape(t?t.val:m?m.name:id)}. It is set to “keep”${$("#atleast").value!==""?", and it is not one of the picks that “I need” counts":""}.</p>`; }).join("");
   const quality=importMeta.quality?`<p>Quality: +${importMeta.quality.pct}% (${inputEscape(importMeta.quality.name)} modifiers).</p>`:"";
   const status=[importMeta.corrupted?"Corrupted":null,importMeta.sanctified?"Sanctified":null,importMeta.mirrored?"Mirrored":null,importMeta.unmodifiable?"Unmodifiable":null,importMeta.unidentified?"Unidentified":null].filter(Boolean);
   const issueRows=importIssues.map(issue=>{
@@ -747,6 +755,7 @@ modcols.addEventListener("change",event=>{
   // set by hand asks for the tier; only a mod to add starts on T1.
   if(list?.contains("tiersel")) event.target.dataset.chosen="1";
   if(list?.contains("rolesel")){
+    stayIds.delete(id);      // (set by hand: what the row says now is the player's own choice)
     const tier=modcols.querySelector(`select.tiersel[data-id="${id}"]`), have=["keep","junk","up"].includes(event.target.value);
     if(tier&&!tier.dataset.chosen) tier.value=have?"-1":"0";
   }
@@ -918,9 +927,11 @@ $("#go").addEventListener("click",()=>{
     // A fractured mod can never leave the item. One that was set to “remove” stays: it is kept, and the review box says so.
     const stuck=junk.filter(m=>m.fractured&&!m.up);
     if(stuck.length){
-      for(const m of stuck){ const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`); if(rs) rs.value="keep"; m.role="keep"; }
-      keepers=keepers.concat(stuck); junk=junk.filter(m=>!stuck.includes(m)); importMeta.stays=[...new Set([...(importMeta.stays||[]),...stuck.map(m=>m.name)])]; importMeta.source=importMeta.source||"rows"; renderImportReview();
+      for(const m of stuck){ const rs=modcols.querySelector(`select.rolesel[data-id="${m.id}"]`); if(rs) rs.value="keep"; m.role="keep"; stayIds.add(m.id); }
+      keepers=keepers.concat(stuck); junk=junk.filter(m=>!stuck.includes(m)); importMeta.source=importMeta.source||"rows"; renderImportReview(); updateConflicts();      // (the bar of picks says what the rows say now)
     }
+    // (kept: every mod that stays only because it is fractured, also from an earlier Generate, from a saved craft and from "Plan from this item". None of them is a pick.)
+    const kept=keepers.filter(m=>staysOn(m.id));
     if(!junk.length && !targets.length && !keepers.some(m=>m.mustFracture)){warn.textContent=keepers.length||importOthers.length?"Nothing is left to do: every mod on your item is set to “keep” and no other is asked for. To go on, set a mod to “remove” or “have it, want it better”, or pick a mod to add.":"Tag the mods already on your item (keep / remove) and the ones you want to add.";return;}
     const same=junk.find(j=>j.up&&targets.some(t=>t.id===j.id&&t.minValue==null&&t.tierIdx>=j.tierIdx));
     if(same){warn.textContent=`“${same.name}” (${same.tierLabel}): pick a better tier than the one you have, or tag it “keep”.`;return;}
@@ -928,8 +939,8 @@ $("#go").addEventListener("click",()=>{
     const has=junk.find(j=>j.up&&targets.some(t=>t.id===j.id&&t.minValue!=null&&!t.valueNeedsQuality&&t.tierIdx>=j.tierIdx));
     if(has){warn.textContent=`“${has.name}” (${has.tierLabel}): the tier on your item already has the value you typed. Ask for more, or tag it “keep”.`;return;}
     const rarity=$("#rarity").value;
-    const goal=goalOptions(keepers.length-stuck.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
-    if(goal.atLeast!=null) goal.atLeast+=stuck.length;      // (a mod that stays whatever happens is none of the picks that "I need N of" counts)
+    const goal=goalOptions(keepers.length-kept.length+targets.filter(m=>!m.des).length,wantsDesecrated(targets)), suffixes=list=>list.filter(m=>m.type==="suffix").length;
+    if(goal.atLeast!=null) goal.atLeast+=kept.length;      // (a mod that stays whatever happens is none of the picks that "I need N of" counts)
     // A fractured mod that the planner doesn't know is an extra mod that stays for good: the plan allows extra mods for it, as the review box says.
     if(importOthers.some(o=>o.fractured)) goal.leftovers=true;
     // An item holds one desecrated mod. On the item it is the row that says "Desecrated" (a fact), a mod that only desecration gives, or one that the planner doesn't know.
@@ -995,7 +1006,7 @@ function captureCraft(){
       if(rs.value==="none")return;
       const id=rs.dataset.id, ts=modcols.querySelector(`select.tiersel[data-id="${id}"]`);
       const min=minPick(id), have=ts&&ts.value!==""?+ts.value:-1, up=rs.value==="up";
-      picks.push({id,role:rs.value,ti:min&&!up?min.ti:have,...(up?{want:min?min.ti:+modcols.querySelector(`select.uptier[data-id="${id}"]`).value}:{}),...(min?{min:min.min}:{}),...pickFlags(id),...readMust(id),...readLock(id)});
+      picks.push({id,role:rs.value,ti:min&&!up?min.ti:have,...(up?{want:min?min.ti:+modcols.querySelector(`select.uptier[data-id="${id}"]`).value}:{}),...(min?{min:min.min}:{}),...pickFlags(id),...readMust(id),...readLock(id),...(staysOn(id)?{stays:true}:{})});      // (stays: kept only because it is fractured, no pick)
     });
   } else {
     modcols.querySelectorAll("input[type=checkbox]:checked:not(.modflag)").forEach(cb=>{
@@ -1086,6 +1097,7 @@ function applyCraft(c){
     // (A mod to make better is both: the one on the item, and the better tier to come.)
     const onItem=nextMode==="finish"&&p.role!=="add", toCome=nextMode!=="finish"||p.role==="add"||p.role==="up", ordinary=!m.des&&!m.essOnly&&!m.blood, kept=toCome&&ordinary&&(older?p.desecrated===true:p.bone===true);
     setModFlags(p.id,{crafted:p.crafted===true,fractured:p.fractured===true,desecrated:p.desecrated===true&&onItem&&!m.des&&!m.essOnly,bone:kept}); if(kept&&older) viaBone.push(m.name);
+    if(nextMode==="finish"&&p.stays===true&&p.role==="keep"&&p.fractured===true) stayIds.add(p.id);      // (a fractured mod that is kept only because it can't leave: still no pick)
     // A value in place of the tier. What was saved goes into the field as it is: Generate says so if it is no number.
     if(p.min!=null&&p.min!==""){
       const field=modcols.querySelector(`input.minval[data-id="${p.id}"]`), text=String(p.min).slice(0,12);
@@ -1607,7 +1619,8 @@ function askFinish(source,from){
   { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
   importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true,lock:p.mustFracture===true,bone:p.bone===true&&(goal.mode!=="finish"||p.role==="add"||p.role==="up"),min:Number.isInteger(p.min)&&p.min>0?p.min:null}));
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
-  modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id) && !flag(rs.dataset.id,"fractured").checked) rs.value="junk"; });
+  // (A fractured one that is no part of the goal can't go. It stays, and is no pick: it does not count for "I need N of my picks".)
+  modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id)){ if(flag(rs.dataset.id,"fractured").checked) stayIds.add(rs.dataset.id); else rs.value="junk"; } });
   for(const w of wanted){
     const rs=role(w.id), ts=tier(w.id); if(!rs) continue;
     // (Asked for by value: the value goes with it. A mod on the item at a tier that has the value at its lowest roll stays as it is; at a

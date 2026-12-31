@@ -301,6 +301,40 @@ test('random rings and amulets with a value asked for: the plan played out agree
   assert.ok(plans >= 10 && used >= 5 && cheaper >= 5 && telling >= 8, `${plans} plans, ${used} use the catalysts, ${cheaper} are cheaper for them, ${telling} telling`);
 });
 
+// Issue 54. "Life of 125 or more" needs Flesh Catalysts and "Mana of 170 or more" Neural ones, and an item takes one kind. With "at least 1 of my picks" either one alone is a craft
+// the planner can do; asked for together they were refused, as if both had to be on one item ("Your values can't all be had on one item").
+test('"at least 1" of two values that need different catalysts: the plan goes for the one its catalysts make, says what it leaves out, and no item ever carries two kinds', () => {
+  const NEURAL = 'Neural Catalyst', E = priced({...MARKETS.LIVE_LIKE, [FLESH]: 1, [NEURAL]: 1}), X = E.context, ring = named(E, 'Ring'), life = mod(ring, LIFE), mana = mod(ring, MANA);
+  const L = more => E.wantValue(life, 125, more), N = more => E.wantValue(mana, 170, more), ask = (want, more) => craft(E, ring, {want, leftovers: true, basePrice: 5, ...more});
+  // Each alone: a plan, with its own kind of catalyst.
+  const alone = {life: E.solvePlan(ask([L()]), {maxMs: 0}), mana: E.solvePlan(ask([N()]), {maxMs: 0})}; assert.deepEqual([alone.life.ok, alone.mana.ok, alone.life.quality.tool, alone.mana.quality.tool], [true, true, FLESH, NEURAL]);
+  // One of the two is enough: a plan for one of them, with one kind of catalyst, at the cost of that one alone. The other is named as left out, and the plan is not called the cheapest.
+  const C = ask([L(), N()], {atLeast: 1}); assert.equal(X.valueProblem(C), null, 'the page lets it through');
+  const plan = E.solvePlan(C, {maxMs: 0}); assert.equal(plan.ok, true, `${plan.reason} ${plan.detail}`); assert.equal(plan.quality.tool, FLESH); assert.equal(plan.expected, alone.life.expected);
+  assert.deepEqual(plain(plan.valueOut), [{name: '+170 or more to maximum Mana', tool: NEURAL}]); assert.deepEqual([plan.provenCheapest, plan.least], [false, null]);
+  assert.ok([...plan.caveats].some(c => c === 'Left out: “+170 or more to maximum Mana”. It needs Neural Catalysts to be that large, and an item takes one kind of catalyst: this plan\'s is Flesh Catalyst. The plan goes for your other picks, which are enough for what you asked. A craft that goes for this one instead could cost less.'));
+  assert.ok(!(NEURAL in plan.expectedCounts) && plan.expectedCounts[FLESH] > 0, JSON.stringify(plan.expectedCounts)); assert.ok(!plan.tools.includes(NEURAL));
+  // On the page: under the cost, and among the reasons why it is not proven the cheapest.
+  const view = X.V.planForPage(C, {trials: 0}), html = X.V.planViewHTML(view, {basePrice: 5}).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  assert.match(html, /Left out: “\+170 or more to maximum Mana”\. Only Neural Catalysts make it that large, and an item takes one kind of catalyst\. This plan uses Flesh Catalysts\. Your other picks are enough for what you asked\./);
+  assert.match(html, /Best plan found for this craft/); assert.match(html, /This plan leaves “\+170 or more to maximum Mana” out, because an item takes one kind of catalyst\. A craft that goes for it instead could cost less\./);
+  // Played out by the rules, every try ends on an item with the Life, and none uses a Neural Catalyst.
+  const sim = E.solverSimulate(C, plan.solution, 300, 5, {maxMs: 60000}); assert.equal(sim.completed, sim.trials); assert.ok(!Object.keys(sim.counts).some(k => /Neural/.test(k)), JSON.stringify(sim.counts));
+  // One of them a must: that one decides the kind of catalyst, whichever it is.
+  for (const [want, tool, same, out] of [[[L({must: true}), N()], FLESH, alone.life, 'Mana'], [[L(), N({must: true})], NEURAL, alone.mana, 'Life']]) {
+    const p = E.solvePlan(ask(want, {atLeast: 1}), {maxMs: 0}); assert.equal(p.ok, true, `${tool}: ${p.reason} ${p.detail}`); assert.equal(p.quality.tool, tool); assert.equal(p.expected, same.expected); assert.match(p.valueOut[0].name, new RegExp(out)); assert.equal(p.valueOut.length, 1); }
+  // Both needed: no item has both, and it is said as before. With both a must as well.
+  for (const more of [{}, {atLeast: 2}]) { const both = ask([L(), N()], more), no = E.solvePlan(both, {maxMs: 0}); assert.deepEqual([no.ok, no.reason, no.detail], [false, 'impossible-goal', 'value_out_of_reach']);
+    assert.equal(X.valueProblem(both), "Your values can't all be had on one item: an item takes one kind of catalyst, and it makes only the mods of its own kind larger. Lower one of the values."); }
+  { const both = ask([L({must: true}), N({must: true})], {atLeast: 1}); assert.equal(E.solvePlan(both, {maxMs: 0}).detail, 'value_out_of_reach'); }
+  // A value that nothing makes is still refused, with the most that a plan can promise, though the craft could do without that pick.
+  const far = ask([L(), E.wantValue(mana, 500)], {atLeast: 1}); assert.equal(E.solvePlan(far, {maxMs: 0}).detail, 'value_out_of_reach'); assert.match(X.valueProblem(far), /^“\+500 or more to maximum Mana” is out of reach here\. No plan can promise more than “\+198 to maximum Mana”/);
+  // A third pick that needs no catalyst, two of three: the Mana is left out, the other two are the plan's, and both are needed.
+  const three = ask([L(), N(), E.flatten(mod(ring, COLD), 5)], {atLeast: 2}), p3 = E.solvePlan(three, {maxMs: 0}); assert.equal(p3.ok, true, p3.reason); assert.deepEqual(plain([p3.goal.wanted, p3.goal.atLeast, p3.valueOut.map(x => x.name)]), [2, 2, ['+170 or more to maximum Mana']]);
+  // Nothing is left out where one kind of catalyst does for both, or where a tier has the value by itself.
+  const easy = E.solvePlan(ask([L(), E.wantValue(mana, 165)], {atLeast: 1}), {maxMs: 0}); assert.equal(easy.ok, true); assert.equal(easy.valueOut, undefined);
+});
+
 test('planItem: a wanted modifier by value, the kind of catalyst, and what cannot be asked', () => {
   const E = createEngine(), ring = named(E, 'Ring'), life = mod(ring, LIFE), baseId = Object.keys(E.BASES).find(k => E.BASES[k] === ring);
   const prices = {...MARKETS.LIVE_LIKE, [FLESH]: 0.05, 'Neural Catalyst': 0.05}, ask = (targets, more = {}) => planItem(E, {baseId, targets, itemLevel: 82, prices, basePrice: 1, leftovers: true, solver: {trials: 200, maxMs: 0, simMs: 0}, search: {screenMs: 0, finalMs: 0}, ...more});
