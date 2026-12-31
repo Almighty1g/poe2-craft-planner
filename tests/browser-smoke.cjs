@@ -358,7 +358,9 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#tab-practice').click(); assert.equal(await page.locator('#setup').isVisible(), false); assert.match(await page.locator('#pgsaid').innerText(), /^Pick a base and press Start|^You are practicing/);
       await page.locator('#pgbase').selectOption('1'); await page.locator('#pgstart').click(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle();
       assert.equal(await page.locator('#practice .ip-mod').count(), 4); assert.match(await side(), /Rare · Item level 82 .* Orb of Alchemy: .* The item is Rare now\./);
-      await page.locator('.pgomenbox[data-key="dex_exalt"], .pgomenbox[data-key="omen:dex_exalt"]').first().check(); await idle(); assert.match(await page.locator('.pgtool[data-id="orb:exalt"]').innerText(), /with Omen of Dextral Exaltation/);
+      // (An Orb of Alchemy can fill all three suffixes: then the omen has nothing to work on, and another try is made.)
+      for (let k = 0; k < 30 && (await page.locator('#practice .ip-mod').count() !== 4 || !await page.locator('.pgomenbox[data-key="omen:dex_exalt"]').count()); k++) { await page.locator('#pgnew').click(); await idle(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle(); }
+      await page.locator('.pgomenbox[data-key="omen:dex_exalt"]').check(); await idle(); assert.match(await page.locator('.pgtool[data-id="orb:exalt"]').innerText(), /with Omen of Dextral Exaltation/);
       await page.locator('#pgundo').click(); await idle(); assert.equal(await page.locator('#practice .ip-mod').count(), 0);
       // A pasted item: a copy of it, wherever the keyboard is on this tab.
       await page.evaluate(text => { const data = new DataTransfer(); data.setData('text/plain', text); document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, copied(82, [ringMod('+# to maximum Life'), 2], [ringMod('+#% to Fire Resistance'), 6]));
