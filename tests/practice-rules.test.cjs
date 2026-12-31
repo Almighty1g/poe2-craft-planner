@@ -307,6 +307,39 @@ test('several wanted modifiers that a bone may give: each is offered as often as
   near(hits[a.id], n, planned(a.id), 'the first'); near(hits[b.id], n, planned(b.id), 'the second');
 });
 
+// Issue 45. A reveal has three offers. Four wanted prefixes at a typed chance of 100% were each "certain" to the plan and to the odds that practice shows before the reveal, and the
+// draw offered each of them in three reveals of four: the plan had no step for the reveal that came up without its mod. Now there is one set of chances (craft-engine.js, revealChances):
+// those of the mods that can come on the item add up to three at most, and the rules, the search, the odds and the draw all go by it.
+test('more wanted modifiers than a reveal has offers: the rules, the search, the odds that practice shows and what it draws go by the same chances, and they fit into three offers', () => {
+  const ring = baseNamed('Ring'), four = ['5058', '5727', '5042', '5043'].map(id => ring.mods.find(m => m.id === id)), n = 4000, X = E.context; assert.ok(four.every(m => m && m.type === 'prefix' && !m.des));
+  // [how many of them are wanted, the typed chance, which of them is on the item already]
+  for (const [count, typed, have] of [[4, 1, []], [4, 0.9, []], [4, 0.75, []], [4, 0.5, []], [3, 1, []], [4, 1, ['5043']], [4, 1, ['5043', '5727']]]) {
+    const wanted = four.slice(0, count).map(m => E.flatten(m, 0)), C = Object.assign(E.planContext(ring, [], [], wanted, 82, 'normal', 'custom', {desChance: typed, atLeast: 1, leftovers: true}), {league: 'challenge'}), what = `${count} wanted, typed ${typed}, ${have.length} of them on the item`;
+    const P = E.practiceStart(C, {seed: 3 + SHIFT, item: {rarity: 'rare', mods: [...have.map(id => ({id, side: 'prefix', ti: 0})), {unrevealed: true, side: 'prefix'}]}}), open = wanted.filter(t => !have.includes(t.id));
+    // What three offers can hold: each one's share of the typed chance, all cut by the same factor where they add up to more than three.
+    const raw = open.map(t => typed * X.boneShare(C, t).share), sum = raw.reduce((a, b) => a + b, 0), due = new Map(open.map((t, k) => [t.id, raw[k] * Math.min(1, 3 / sum)])); assert.ok([...due.values()].reduce((a, b) => a + b, 0) <= 3 + 1e-12, what);
+    if (typed === 1 && open.length === 4) assert.deepEqual([...due.values()], [0.75, 0.75, 0.75, 0.75]); if (open.length <= 3) assert.deepEqual([...due.values()], raw, `${what}: nothing is cut where three offers hold them all`);
+    const M = E.solverModel(C), s = E.solverPosition(M, P.item), odds = E.practiceOdds(C, P, {tool: 'reveal'}).adds, twice = E.practiceOdds(C, P, {tool: 'reveal', omens: ['ab_echoes']}).adds;
+    for (const t of open) {
+      const p = due.get(t.id), rules = echoes => E.craftOutcomes(C, P.item, {kind: 'reveal', echoes, ledger: echoes ? {'omen:ab_echoes': 1} : {}, want: t.id}), search = echoes => E.solverOutcomes(M, s, {kind: 'reveal', echoes, ledger: {}, want: t.id});
+      for (const echoes of [false, true]) {
+        const q = echoes ? 1 - (1 - p) * (1 - p) : p, hit = rules(echoes).find(o => !o.added.unknown), miss = rules(echoes).find(o => o.added.unknown), found = search(echoes), got = found.find(o => /^reveals (?!a desecrated modifier that was not asked for)/.test(o[2])), lost = found.find(o => /not asked for/.test(o[2]));
+        assert.ok(Math.abs(hit.p - q) < 1e-12, `${what}, ${t.name}: the rules have ${hit.p}, due ${q}`); assert.ok(Math.abs(got[0] - hit.p) < 1e-12, `${what}: the search has ${got[0]}, the rules ${hit.p}`);
+        // Where it can fail to come, both have the result that it did not, with the rest of the chance. Where it is certain, neither has.
+        assert.equal(!!miss, q < 1, what); assert.equal(!!lost, q < 1, what); if (miss) assert.ok(Math.abs(miss.p - (1 - q)) < 1e-12 && Math.abs(lost[0] - (1 - q)) < 1e-12, what);
+        const shown = (echoes ? twice : odds).find(x => x.name === t.name); assert.ok(shown && Math.abs(shown.chance - q) < 1e-12, `${what}: practice shows ${shown && shown.chance} for ${t.name}, due ${q}`);
+      }
+    }
+    assert.equal(odds.length, open.length, what);
+    // The draw: three different mods each time, each wanted one as often as was said, and one that is said to be certain every single time.
+    const seen = new Map(open.map(t => [t.id, 0])); let most = 0;
+    for (let k = 0; k < n; k++) { const {offers} = E.practiceDo(C, Object.assign({}, P, {at: (11 + SHIFT + 15485863 * k) >>> 0}), {tool: 'reveal'}).P.reveal, ids = offers.map(m => m.id); assert.equal(new Set(ids).size, 3, what);
+      let mine = 0; for (const id of ids) if (seen.has(id)) { seen.set(id, seen.get(id) + 1); mine++; } most = Math.max(most, mine); assert.ok(!ids.some(id => have.includes(id)), `${what}: one that is on the item was offered`); }
+    for (const t of open) { const p = due.get(t.id); if (p === 1) assert.equal(seen.get(t.id), n, `${what}: ${t.name} is said to be certain`); else near(seen.get(t.id), n, p, `${what}, ${t.name}`); }
+    assert.ok(most <= 3);
+  }
+});
+
 test('without a typed chance: a wanted ordinary modifier is offered as often as the planner\'s yardstick says, and the rest is drawn by weight', () => {
   const ring = baseNamed('Ring'), life = modNamed(ring, '+# to maximum Life'), n = 12000;
   const C = Object.assign(E.planContext(ring, [], [], [E.flatten(life, 2)], 82, 'normal', 'custom', {}), {league: 'challenge'}); let P = null;
@@ -336,6 +369,42 @@ test('a lich omen: one of the three is of its lord; an Ancient bone: nothing bel
   // While three are on offer nothing else can be done, and the list says why.
   const open = E.practiceDo(C, P, {tool: 'reveal'}).P, acts = E.practiceActions(C, open); assert.equal(acts.reveal.offers.length, 3); assert.ok(acts.tools.every(t => !t.can && t.why === E.PRACTICE_WHY.reveal_open));
   assert.equal(E.practiceDo(C, open, {tool: 'orb:exalt'}).refused.code, 'reveal_open'); assert.equal(E.practiceDo(C, open, {pick: 7}).refused.code, 'no_such_offer'); assert.equal(E.practiceOmen(C, open, 'sin_exalt').refused.code, 'reveal_open');
+});
+
+// Issue 47. A lich omen "guarantees" a mod of its lord. Practice took the omen where no mod of that lord can come at all (Kurgal has no prefix on a wand; a ring below level 65 takes none of
+// the three lords' mods; a wand's one prefix of Amanamu is kept off by the Spell Damage that is on nearly every wand), used it up, and showed three other mods. What the game does there
+// nobody knows: the bone is refused with the reason, and nothing is spent.
+test('a lich omen where none of its lord\'s mods can come on that side: the bone is refused with the reason, nothing is used up, and the rules and the checker agree', () => {
+  const made = (name, level, mods, opts) => { const base = baseNamed(name), id = Object.keys(E.BASES).find(k => E.BASES[k] === base), {C, vals} = E.practiceCraft(Object.assign({base: id, itemLevel: level, item: {rarity: 'rare', runes: [], mods}}, opts || {})); return {base, C, P: E.practiceStart(C, {seed: 1 + SHIFT, vals})}; };
+  const use = (x, omens, bone) => E.practiceDo(x.C, x.P, {tool: 'bone:' + bone, omens}), lordOf = {om_liege: 'Amanamu', om_sovereign: 'Ulaman', om_blackblood: 'Kurgal'};
+  const refused = (x, omens, bone, what) => { const got = use(x, omens, bone), lord = lordOf[omens.find(o => lordOf[o])]; assert.ok(got.refused, `${what}: it was taken`); assert.equal(got.refused.code, 'no_modifier_of_that_lord', what);
+    assert.equal(got.refused.why, `The omen promises a mod of ${lord}, and no mod of ${lord} can come on that side of this item. Nobody knows what the game does then, so practice leaves that out. Switch the omen off, or use the other side.`);
+    assert.equal(got.P, x.P, 'the session is as it was'); assert.deepEqual(plain(E.practiceView(x.C, got.P).spent.counts), []);
+    // The list says so before the click, with the omens switched on; and the omens stay on.
+    let P = x.P; for (const o of omens) P = E.practiceOmen(x.C, P, o, true).P; const tool = E.practiceActions(x.C, P).tools.find(t => t.id === 'bone:' + bone); assert.equal(tool.can, false, what); assert.equal(tool.why, got.refused.why);
+    const again = E.practiceDo(x.C, P, {tool: 'bone:' + bone}); assert.ok(again.refused); assert.deepEqual(plain(again.P.omens), plain(P.omens)); };
+  const taken = (x, omens, bone, lord, what) => { const got = use(x, omens, bone); assert.equal(got.refused, undefined, `${what}: ${got.refused && got.refused.why}`); assert.equal(got.P.item.mods.find(m => m.unrevealed).lord, lord);
+    // Then one of the three is of that lord, every time.
+    looks(x.C, got.P, 100, look => assert.ok(look.P.reveal.offers.some(m => m.faction === lord), `${what}: a reveal without a mod of ${lord}`)); };
+  // A wand: Kurgal has no prefix on it. Amanamu has one.
+  const wand = baseNamed('Wand'), suffix = wand.mods.find(m => !m.des && !m.essOnly && m.type === 'suffix' && m.tiers[0].ilvl <= 82), bare = made('Wand', 82, [{id: suffix.id, side: 'suffix', ti: 0}]);
+  assert.equal(wand.mods.filter(m => m.des && m.faction === 'Kurgal' && m.type === 'prefix').length, 0); refused(bare, ['sin_necro', 'om_blackblood'], 'Preserved Jawbone', 'a wand, Kurgal, prefix');
+  taken(bare, ['sin_necro', 'om_liege'], 'Preserved Jawbone', 'Amanamu', 'a wand, Amanamu, prefix'); taken(bare, ['dex_necro', 'om_blackblood'], 'Preserved Jawbone', 'Kurgal', 'a wand, Kurgal, suffix');
+  // A ring: every mod of the three lords is of level 65. An item of level 64 takes none of them, one of level 65 does.
+  const ring = baseNamed('Ring'), life = modNamed(ring, '+# to maximum Life'); assert.ok(ring.mods.filter(m => m.des && m.faction).every(m => m.tiers.every(t => t.ilvl === 65)));
+  for (const [omen, lord] of Object.entries(lordOf)) { refused(made('Ring', 64, [{id: life.id, side: 'prefix', ti: 5}]), ['sin_necro', omen], 'Preserved Collarbone', `a ring of level 64, ${lord}`); taken(made('Ring', 65, [{id: life.id, side: 'prefix', ti: 5}]), ['sin_necro', omen], 'Preserved Collarbone', lord, `a ring of level 65, ${lord}`); }
+  // A mod on the item that keeps the last one out: Amanamu's one prefix on a wand is of the kind of "more Spell Damage".
+  const own = wand.mods.filter(m => m.des && m.faction === 'Amanamu' && m.type === 'prefix'), block = wand.mods.find(m => !m.des && !m.essOnly && m.type === 'prefix' && m.groups.some(g => own[0].groups.includes(g)) && m.tiers.some(t => t.weight > 0)); assert.equal(own.length, 1); assert.ok(block, 'a prefix of its kind');
+  const blocked = made('Wand', 82, [{id: block.id, side: 'prefix', ti: block.tiers.length - 1}]); refused(blocked, ['sin_necro', 'om_liege'], 'Preserved Jawbone', 'a wand with a prefix of the kind of Amanamu\'s only one');
+  // The same omen on the bone that takes the place of the Mark of the Abyssal Lord, where the Mark is a prefix.
+  const markOf = side => wand.mods.find(m => m.type === side && !m.des && (m.ess || []).some(e => e.n === 'Essence of the Abyss')), marked = made('Wand', 82, [{id: markOf('prefix').id, side: 'prefix', ti: 0, crafted: true}]); refused(marked, ['om_blackblood'], 'Preserved Jawbone', 'the Mark as a prefix, Kurgal');
+  // A craft that is after that prefix of Amanamu, with the Spell Damage on the wand to remove: the bone is taken, for a plan may take the Spell Damage off before the reveal.
+  const C = Object.assign(E.planContext(wand, [], [E.flatten(block, block.tiers.length - 1)], [E.flatten(own[0], 0)], 82, 'rare', 'finish', {desChance: 0.3, startPrice: 5}), {league: 'challenge'}), st = E.craftStart(C);
+  const bone = E.craftMenu(C).find(a => a.kind === 'desecrate' && a.side === 'prefix' && a.lord === 'Amanamu' && a.grade === 'Preserved'); assert.equal(E.craftRefusal(C, st, bone), null);
+  // The rules and the independent statement of them say the same of each of these.
+  for (const [x, a] of [[bare, {side: 'prefix', lord: 'Kurgal'}], [bare, {side: 'prefix', lord: 'Amanamu'}], [blocked, {side: 'prefix', lord: 'Amanamu'}], [marked, {side: 'mark', lord: 'Kurgal'}], [{C, P: {item: st}}, {side: 'prefix', lord: 'Amanamu'}]]) {
+    const omen = Object.keys(lordOf).find(o => lordOf[o] === a.lord), action = {kind: 'desecrate', bone: 'Preserved Jawbone', grade: 'Preserved', side: a.side, lord: a.lord, ledger: Object.assign({'bone:Preserved Jawbone': 1, ['omen:' + omen]: 1}, a.side === 'mark' ? {} : {'omen:sin_necro': 1})};
+    const c = bridge.compareAction(E, x.C, x.P.item, action); assert.ok(c.agree, JSON.stringify(c)); }
 });
 
 test('what a Bloodmark turns into goes by the chance that was typed, or by equal chances, and the result says which', () => {

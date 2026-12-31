@@ -7,10 +7,7 @@ const askRunes=runes=>pvJoin(runes.map(r=>AUGMENT_RUNES[r])), askSaid=t=>`“${t
 
 // Two item levels are the same to a plan when no modifier of the base, no orb, mark or bone starts or stops at a level in between. (So a
 // plan for level 82 is good for all that are higher.)
-function askSameLevel(base,a,b){
-  const marks=Object.values(MARK_GRADES), bones=Object.values(CLIENT_FACTS.bones), first=[...base.mods.flatMap(m=>[...m.tiers.map(t=>t.ilvl),...(m.ess||[]).map(e=>e.lvl)]),...Object.values(ORB_MIN_LVL),...marks.map(g=>g.minLvl),...bones.map(b=>b.minModLevel)];
-  const last=[...marks.map(g=>g.maxItemLvl),...bones.map(b=>b.maxItemLevel)].filter(l=>l!=null); return !first.concat(last.map(l=>l+1)).some(l=>l>Math.min(a,b) && l<=Math.max(a,b));
-}
+function askSameLevel(base,a,b){ return !craftLevelSteps(base).some(l=>l>Math.min(a,b) && l<=Math.max(a,b)); }
 // ---------- what the text can mean for this plan ----------
 // about: what the plan is for, {base: its id, itemLvl, targets: [{id, type, ti, des, name}], conditional, bones: there is a bone in it,
 // bone: the player has said that unrevealed modifiers come from that one}.
@@ -18,7 +15,10 @@ function askSameLevel(base,a,b){
 // read, parts, had}.
 // parts: one per modifier, with every reading of it the way planStepFor takes a modifier (options); outside: the plan need not be asked
 // about that reading, this is the answer. had: a desecrated modifier that is
-// wanted and on the item already, in a plan that stops before the desecration.
+// wanted and on the item already, in a plan that stops before the desecration. The plan was made for an item without one, so it is asked
+// about the item without it, and told that it is there (askItems, planStepFor): it can say that such an item is finished, and nothing else.
+// (Before, the plan's step for the item without that modifier was shown as the step for the item: "Use Orb of Annulment, 100% removes Mana",
+// where the orb takes the wanted desecrated modifier half of the time.)
 function askRead(source,about){
   const text=readItem(source), stop=(title,problem,offer)=>({title,problem,offer:!!offer,text,source}), base=BASES[about.base], parts=[], other="This item doesn't fit the plan";
   if(text.tooLong) return {title:"That text is too long",problem:`It is too long to be one item. ${ASK_COPY}`,offer:false,text,source:""};
@@ -37,8 +37,11 @@ function askRead(source,about){
   // (A base that takes more quality by itself, a Breach Ring: it matters to a plan that counts on catalysts, about.quality, and to no other.)
   const takes=facts&&kindQuality(base,facts)?type:null, most=n=>QUALITY_MAX+(n?kindQuality(base,CLIENT_FACTS.baseTypes[n]):0), plain=`a ${askBase(about.base).toLowerCase()} of the usual kind`;
   if(about.quality && takes!==(about.takes||null)) return stop(other,`The plan counts on catalysts, and it is for ${about.takes?a(about.takes):plain}, which takes up to ${most(about.takes)}% quality. Your item is ${takes?a(takes):plain}, which takes up to ${most(takes)}%.`,true);
-  if(!askSameLevel(base,about.itemLvl,text.itemLevel)) return about.needs&&text.itemLevel<about.needs?stop("This item's level is too low",`At least one mod you want needs item level ${about.needs}. This item has ${text.itemLevel}, so it can't get there. Use one of item level ${about.needs} or higher.`)
-    :stop("Your item is fine, but it needs its own plan",`This plan was made for item level ${about.itemLvl}, and yours is ${text.itemLevel}. ${about.needs?`Your mods need ${about.needs} or higher, so that is high enough. `:""}Other mods can come at that level, so the odds are a bit different.`,true);
+  // (needs: from which item level on a search takes this craft; fits: the levels below that which it takes as well. Both are the search's own word, askAbout: an item is called too low
+  // exactly where a plan for it would be refused.)
+  const low=!!about.needs && text.itemLevel<about.needs && !(about.fits||[]).some(([from,to])=>text.itemLevel>=from && text.itemLevel<=to);
+  if(!askSameLevel(base,about.itemLvl,text.itemLevel)) return low?stop("This item's level is too low",`At least one mod you want needs item level ${about.needs}. This item has ${text.itemLevel}, so it can't get there. Use one of item level ${about.needs} or higher.`)
+    :stop("Your item is fine, but it needs its own plan",`This plan was made for item level ${about.itemLvl}, and yours is ${text.itemLevel}. ${about.needs&&text.itemLevel>=about.needs?`Your mods need ${about.needs} or higher, so that is high enough. `:""}Other mods can come at that level, so the odds are a bit different.`,true);
   // (The bare lines of an older copy, or of a site, do not tell a modifier with two lines from two modifiers.)
   if(!text.told && text.mods.some(m=>!m.unrevealed && !m.mark)) return stop("That text has no tiers in it",`The game's own text says of every mod which one it is. ${ASK_COPY}`);
   if(!sure) parts.push({ask:"base",name,options:[{},{outside:"unknown"}]});
@@ -66,23 +69,27 @@ function askRead(source,about){
     }
   }
   const had=[]; if(about.conditional) for(const p of parts.filter(p=>p.entry && (p.entry.unrevealed || p.options.some(o=>o.id && (o.des || askMod(base,o).des))))){
-    if(p.entry.unrevealed || !p.options.every(o=>about.targets.some(t=>t.des && t.id===o.id))) return stop("This plan stops before the desecration","No reveal chance was typed for it, so it has no step for an item with a desecrated mod.");
+    if(p.entry.unrevealed || !p.options.every(o=>about.targets.some(t=>t.des && t.id===o.id && o.ti<=t.ti))) return stop("This plan stops before the desecration","No reveal chance was typed for it, so it has no step for an item with a desecrated mod.");
     parts.splice(parts.indexOf(p),1); had.push(p); }
   return {text,source,parts,had};
 }
 // What a plan is for, as far as reading an item goes (ctx: the craft it was made for).
 function askAbout(ctx,plan){
-  const all=ctx.targets.concat((ctx.desTargets||[]).filter(t=>!ctx.targets.some(x=>x.id===t.id && x.type===t.type)));
+  // (A pick that the plan leaves out, because it needs another kind of catalyst than the plan's, is none of the mods it goes by: craft-solver.js, solverValues.)
+  const left=new Set(((craftQuality(ctx)||{}).spare||[]).map(x=>x.t)), all=ctx.targets.filter(t=>!left.has(t)).concat((ctx.desTargets||[]).filter(t=>!ctx.targets.some(x=>x.id===t.id && x.type===t.type)));
   // (A mod that is asked for by value is the player's own at the worst tier that has the value with the quality, where the plan counts on catalysts.)
   const quality=plan.quality?craftQuality(ctx):null, tier=t=>{ const x=quality&&!t.des?quality.tiers.get(t.id+"|"+t.type):null; return Math.max(simTier(t),x?x.loose:-1); };
   // (kind: the craft's base where it holds another number of prefixes and suffixes than its class, by name. An item is held against it.)
   // (takes: the craft's base where it takes more quality than its class, by name; quality: the plan counts on catalysts.)
-  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,takes:kindQuality(ctx.base,ctx.kind)?ctx.kind.name:null,quality:!!(quality&&quality.tag),itemLvl:ctx.itemLvl,needs:(neededItemLevel(ctx,true)||{level:0}).level,conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name,...(t.mustFracture?{lock:true}:{})}))};
+  // (needs, fits: the item levels at which this craft can be done at all, as the search itself says: craft-solver.js, solverLevelNeeds. 0: any.)
+  const level=solverLevelNeeds(ctx,{});
+  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,takes:kindQuality(ctx.base,ctx.kind)?ctx.kind.name:null,quality:!!(quality&&quality.tag),itemLvl:ctx.itemLvl,needs:level?level.level:0,fits:level?level.below:[],conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name,...(t.mustFracture?{lock:true}:{})}))};
 }
 // Every item that the open readings can make. pick: the place of the reading taken in each part. own: the answer that a reading brings.
 function askItems(read){
   const picks=read.parts.reduce((list,p)=>list.flatMap(l=>p.options.map((_,i)=>[...l,i])),[[]]);
-  return picks.map(pick=>{ const took=pick.map((i,k)=>read.parts[k].options[i]), own=took.find(o=>o.outside); return {pick,own:own&&{outside:own.outside},item:{rarity:read.text.rarity,runes:read.text.runes,mods:took.filter(o=>o.side),...(read.text.quality?{quality:read.text.quality}:{})}}; });
+  const had=(read.had||[]).map(p=>p.options[0]);      // (the wanted desecrated modifier that is on the item already: every reading of it is that one)
+  return picks.map(pick=>{ const took=pick.map((i,k)=>read.parts[k].options[i]), own=took.find(o=>o.outside); return {pick,own:own&&{outside:own.outside},item:{rarity:read.text.rarity,runes:read.text.runes,mods:took.filter(o=>o.side),...(had.length?{had}:{}),...(read.text.quality?{quality:read.text.quality}:{})}}; });
 }
 // Asks the plan. ask: a list of items -> a promise of its answers (planStepFor's). Adds answer and pick where the player would be told the
 // same whatever the open readings are, else question: the part to ask about, the one that settles the most. (A reading that no item can
@@ -178,7 +185,10 @@ function askSays(read,about,more=""){
   if(a.outside==="reveal") return askCard("Reveal the desecrated mod first",line("That costs nothing at the Well of Souls, and before it nobody can say what the mod is. Then copy the item again and paste it here.","")+more);
   if(a.outside) return askCard("This plan has no step for your item",line(esc(a.outside==="runes"?`It isn't made for an item with ${askRunes(read.text.runes)} in it, so it can't say what is best here.`
     :a.outside==="blocks"?`${askNamed(read)(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`
-    :a.outside==="stranger"?`It has a mod that the planner doesn't know, ${askNamed(read)(a.by)}, and this plan was not made for an item with it. A new plan from this item keeps that mod as it is.`:"It never comes to an item like this one, so it can't say what is best here."),"")+more);
+    :a.outside==="stranger"?`It has a mod that the planner doesn't know, ${askNamed(read)(a.by)}, and this plan was not made for an item with it. A new plan from this item keeps that mod as it is.`
+    // (had: a plan that stops before the bone, and the wanted desecrated mod is on the item already with something still to do. No step of this plan reckons with that mod.)
+    :a.outside==="had"?"Your item already has the desecrated mod you want, and something else is still to do. This plan was made for an item without that mod, so its steps could take it off. It can't say what is safe here."
+    :"It never comes to an item like this one, so it can't say what is best here."),"")+more);
   if(a.done){ const left=about.conditional&&!read.had.length; return askCard(left?"The part this plan covers is finished":"Finished",line(left?"Every ordinary mod you want is on it. What is left is your desecrated mod: this plan stops before it, because no reveal chance was typed.":"Your item has everything you asked for. Stop here.","")+more,"asked-done"); }
   // (a.marks: a Reforge of several marks where what comes of them all could not be worked out for this very item: said, with no number.)
   const card=planCards({steps:[Object.assign({chance:1,results:[]},a)]})[0], results=a.marks?esc(`One Reforge turns all ${a.marks} marks on your item. The planner can't work out what comes of them all together on this very item, so it gives no chances here. Reforge it, then copy the item and paste it again.`)

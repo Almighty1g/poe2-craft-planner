@@ -57,7 +57,9 @@ function solverModel(C,opts){
   // (Not one that rolls or comes from an essence as one entry, solverSmallest: such a search does not say how it came.)
   const cands=boneCandidates(C).map(c=>({i:T.findIndex(t=>!!t.des===!!c.des && t.id===c.id && t.side===c.type),side:c.type,level:desWantedLevel(C,c),chance:C.desChance*boneShare(C,c).share,lord:c.des&&c.faction&&desOmenFor(base,c).omen?c.faction:null}))
     .filter(c=>c.i>=0 && !T[c.i].either && T[c.i].strict===T[c.i].tier).slice(0,30);
-  const des=!cands.length?null:{chance:C.desChance,cands,at:T.map((t,i)=>cands.findIndex(c=>c.i===i)),only:cands.length===1 && T[cands[0].i].des?cands[0].i:-1,lord:cands[0].lord,...(cands.length===1?{i:cands[0].i,side:cands[0].side}:{})};      // (i, side: of the only one, where there is one)
+  // (crowded: on some side they add up to more than the three offers of a reveal can hold. Then the chance of each is cut on an item where that many can come: the reveal in solverOutcomesOf.)
+  const des=!cands.length?null:{chance:C.desChance,cands,at:T.map((t,i)=>cands.findIndex(c=>c.i===i)),only:cands.length===1 && T[cands[0].i].des?cands[0].i:-1,lord:cands[0].lord,...(cands.length===1?{i:cands[0].i,side:cands[0].side}:{}),      // (i, side: of the only one, where there is one)
+    crowded:sides.some(x=>cands.reduce((sum,c)=>sum+(c.side===x?c.chance:0),0)>REVEAL_OFFERS)};
   // "At least N of the wanted modifiers" (C.atLeast): the finished item needs every must and at least N wanted
   // modifiers in all. Without the setting it needs all of them.
   const need=craftGoal(C).atLeast;
@@ -215,6 +217,8 @@ function solverModel(C,opts){
   // Which kinds of blocker cannot be on the item together: those that share a group (a kind with itself, always).
   M.clash=btypes.map((b,k)=>btypes.map((x,q)=>q).filter(q=>q===k || btypes[q].groups.some(g=>b.groups.includes(g))));
   M.btypes.forEach((b,k)=>{ if(!kindMods[k]) kindMods[k]=[]; });
+  // The crafted modifiers of the starting item that are fractured and that nobody asked for (one that the planner does not know): they stay for good where others may stay, per side.
+  M.heldCrafted={prefix:0,suffix:0}; if(leftovers) for(const m of C.start.mods) if(m.fractured && m.crafted && !m.des && !T.some(t=>simSatisfies(m,t.flat)) && !solverMask(M,m) && !M.mustGo.has(m.id)) M.heldCrafted[m.type]++;
   M.freshKey=solverKey(solverFresh(M));
   // The item the craft starts from, for the step that buys another one like it.
   M.startPosition=solverPosition(M,craftStart(C)); M.startKey=solverKey(M.startPosition);
@@ -691,12 +695,13 @@ const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>
 //  nq: the wanted modifiers that are on the item at a tier which only has the value asked for with the quality of the
 //  craft's catalysts, one bit each (0: none), q: 1 once those catalysts have been used (the last step of a craft),
 //  w: where Fluxes are steps, the class of tiers of each wanted resistance (solverFluxFamilies; 0 for one that is fractured), lk: which
-//  families of unwanted resistances have a fractured modifier on the item that stays for good, one bit each (it counts in jf as well)}
+//  families of unwanted resistances have a fractured modifier on the item that stays for good, one bit each (it counts in jf as well),
+//  fc: how many of the fractured others that stay (jf) are crafted as well: each holds a crafted modifier's place for good, so an essence has that much less room (0 to 2)}
 const SOLVER_DEAD="dead";
 function solverFresh(M){ return {r:"normal",pend:0,os:"any",ol:0,u:0,hd:0,am:"",rn:0,t:M.T.map(()=>0),f:M.T.map(()=>0),c:M.T.map(()=>0),b:M.btypes.map(()=>0),
-  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0,bm:0,nq:0,q:0,w:0,lk:0,dz:0}; }
+  j:{prefix:0,suffix:0},jc:{prefix:0,suffix:0},jd:{prefix:0,suffix:0},jf:{prefix:0,suffix:0},mk:{prefix:[0,0,0],suffix:[0,0,0]},up:0,bm:0,nq:0,q:0,w:0,lk:0,dz:0,fc:0}; }
 function solverClone(s){ return {r:s.r,pend:s.pend,os:s.os,ol:s.ol,u:s.u,hd:s.hd,am:s.am,rn:s.rn,t:s.t.slice(),f:s.f.slice(),c:s.c.slice(),b:s.b.slice(),j:{...s.j},jc:{...s.jc},jd:{...s.jd},jf:{...s.jf},
-  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,bm:s.bm||0,nq:s.nq,q:s.q,w:s.w||0,lk:s.lk||0,dz:s.dz||0}; }
+  mk:{prefix:s.mk.prefix.slice(),suffix:s.mk.suffix.slice()},up:s.up,bm:s.bm||0,nq:s.nq,q:s.q,w:s.w||0,lk:s.lk||0,dz:s.dz||0,fc:s.fc||0}; }
 const SOLVER_GRADES=["plain","greater","perfect"];
 // How many Forgemarks a plan places on one item: as many as is cheapest. The game sets no limit on Forgemarks (glossary: "There is
 // no limit to the number of Forgemarks an item can have"), and neither do the rule functions, the checker or the search. An item
@@ -723,7 +728,7 @@ function solverKey(s){
   let k=s.r[0]+s.pend+(s.pend?s.os[0]+s.ol:"")+"|"; const n=s.t.length;
   for(let i=0;i<n;i++) k+=s.t[i]+2*s.f[i]+4*s.c[i];                // one digit per target: on, fractured, crafted
   k+="|"; for(let i=0;i<s.b.length;i++) k+=s.b[i];
-  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u"+(s.u>1?s.u:""):s.hd?"h":"")+(s.dz?"z"+s.dz:"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:"")+(s.bm?"B"+s.bm:""):"")+(s.nq?"n"+s.nq:"")+(s.w?"w"+s.w:"")+(s.lk?"l"+s.lk:"")+(s.q?"Q":"")+(s.note?"~"+s.note:"");
+  return s.k=k+"|"+s.j.prefix+s.j.suffix+s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix+s.jf.prefix+s.jf.suffix+(s.u?"u"+(s.u>1?s.u:""):s.hd?"h":"")+(s.dz?"z"+s.dz:"")+(s.am?"a"+s.am[0]:"")+(s.rn?"r"+s.rn:"")+(solverMarked(s)?"m"+s.mk.prefix.join("")+s.mk.suffix.join("")+(s.up?"^"+s.up:"")+(s.bm?"B"+s.bm:""):"")+(s.nq?"n"+s.nq:"")+(s.w?"w"+s.w:"")+(s.lk?"l"+s.lk:"")+(s.fc?"x"+s.fc:"")+(s.q?"Q":"")+(s.note?"~"+s.note:"");
 }
 // The position of a real item. A modifier that satisfies a target counts as that target; one of a target's group as
 // its blocker; anything else as "other". A fractured or crafted flag that the goal cannot live with makes it dead.
@@ -733,7 +738,7 @@ function solverKey(s){
 function solverPosition(M,st,odd){
   const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0; s.rn=solverRuneBits(st.runes); s.q=M.quality&&st.quality&&st.quality.tag===M.quality.tag&&st.quality.pct>=M.quality.percent?1:0;      // (the quality that the craft's catalysts bring, no other)
   if(s.pend && st.owed){ s.os=st.owed.side; s.ol=st.owed.minLvl; }
-  const found=M.lines?[]:null;                                       // (the plain unwanted modifiers, with their levels)
+  const found=M.lines?[]:null, held={prefix:0,suffix:0};             // (found: the plain unwanted modifiers, with their levels. held: the fractured crafted ones that stay, so far)
   for(const m of st.mods){
     // An Unrevealed Desecrated modifier that can still become the wanted one (its side, the lord a lich omen named,
     // the minimum level of an Ancient bone); any other is a desecrated modifier that was not asked for.
@@ -753,7 +758,10 @@ function solverPosition(M,st,odd){
     if(m.fractured){
       // An unwanted modifier that can never be removed ends the craft, unless other modifiers may stay and this is
       // one of them (not marked for removal, not in a wanted modifier's way): it then stays for good and keeps its slot.
-      if(M.leftovers && !mask && !m.crafted && !m.des && !M.mustGo.has(m.id)){ s.jf[m.type]++; continue; }
+      // (A crafted one as well, where the starting item has it so: it keeps the place of a crafted modifier too, fc. Before, such an item was called one that cannot be finished, though
+      // nothing of the goal was in its way: a ring with a fractured crafted suffix that the planner does not know got no plan. As many of them per side as the starting item has, M.heldCrafted:
+      // a crafted modifier that was not asked for and can go has to go, so one that the craft itself locks with a Fracturing Orb still ends it.)
+      if(M.leftovers && !mask && !m.des && !M.mustGo.has(m.id) && (!m.crafted || ++held[m.type]<=M.heldCrafted[m.type])){ s.jf[m.type]++; if(m.crafted) s.fc++; continue; }
       return SOLVER_DEAD;
     }
     // One that the planner does not know and that can go: its own kind (a craft that did not start with one has no step for such an item).
@@ -804,7 +812,7 @@ function solverCount(M,s,side){
   M.btypes.forEach((b,k)=>{ if(b.side===side) c+=s.b[k]; });
   return c;
 }
-const solverCrafted=(M,s)=>s.c.reduce((a,x)=>a+x,0)+s.jc.prefix+s.jc.suffix+(s.am?1:0)+M.btypes.reduce((a,b,k)=>a+(b.flag==="c"?s.b[k]:0),0);
+const solverCrafted=(M,s)=>s.c.reduce((a,x)=>a+x,0)+s.jc.prefix+s.jc.suffix+(s.fc||0)+(s.am?1:0)+M.btypes.reduce((a,b,k)=>a+(b.flag==="c"?s.b[k]:0),0);
 // A desecrated modifier on the item, revealed or not.
 // The sides on which an item has some of the others that a roll gives, which keep others of their group out: 1 prefix, 2 suffix. And the
 // sides on which all the crafted modifiers of the starting item that are only counted are still there (see M.crafts).
@@ -949,7 +957,10 @@ function solverOutcomesOf(M,s,a){
     const D=M.des, k=a.want==null?(D.cands.length===1?0:-1):D.cands.findIndex(c=>M.T[c.i].id===a.want), x=solverUSide(M,s); if(k<0) return null; const i=D.cands[k].i;
     // (Where it cannot come the reveal for it is no step. Where none of them can, the first one's is, and gives one that was not asked for.)
     const can=k=>!!(s.u>>k&1) && !s.t[D.cands[k].i] && !solverBlocked(M,s,D.cands[k].i); if(a.want!=null && !can(k) && (k>0 || D.cands.some((c,j)=>can(j)))) return null;
-    const q=D.cands[k].chance, hit=!can(k)?0:a.echoes?1-(1-q)*(1-q):q, out=[];
+    // (A reveal has three offers. Where the chances of those that can come here add up to more than three, each is cut by the same factor, as the rules do on the item itself:
+    // craft-engine.js, revealChances. Before, four wanted modifiers at a typed 100% were each certain, and the plan had no step for the reveal that offers three of them.)
+    let q=D.cands[k].chance; if(D.crowded){ let total=0; for(let j=0;j<D.cands.length;j++) if(can(j)) total+=D.cands[j].chance; if(total>REVEAL_OFFERS) q=q*REVEAL_OFFERS/total; }
+    const hit=!can(k)?0:a.echoes?1-(1-q)*(1-q):q, out=[];
     if(hit>0) out.push([hit,solverRevealed(M,s,i),"reveals "+M.T[i].name]);
     if(hit<1){ const w=solverClone(s); w.u=0; w.jd[x]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
     return out;
@@ -1030,7 +1041,7 @@ function solverOutcomesOf(M,s,a){
     return out;
   }
   if(s!==SOLVER_DEAD && (solverMarked(s) || s.q) && a.kind!=="restart" && a.kind!=="rebuy") return null;      // (with a mark only mark and Reforge; after the catalysts nothing)
-  if(a.kind==="restart") return C.basePrice==null||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base",M.track?{z:1}:null]];
+  if(a.kind==="restart") return !startsOver(C)||solverKey(s)===M.freshKey?null:[[1,solverFresh(M),"a fresh base",M.track?{z:1}:null]];      // (never on a base that only comes as Rare)
   // Another item like the starting one: from any item but that one itself (and pointless when it cannot be finished).
   if(a.kind==="rebuy") return C.startPrice==null||solverKey(s)===M.startKey||M.startPosition===SOLVER_DEAD?null:[[1,solverClone(M.startPosition),"the starting item again",M.track?{z:2}:null]];
   if(s===SOLVER_DEAD) return null;
@@ -1068,8 +1079,10 @@ function solverOutcomesOf(M,s,a){
       // On an item with the Mark of the Abyssal Lord the bone takes the Mark's place, on the Mark's side: that is of use
       // where a wanted modifier that the bone may give is of that side; else the new modifier is one that was not asked for, whatever it is.
       if((a.side==="mark")!==!!s.am) return null;
+      // (With a lich omen only where the wanted modifier of that lord can come on the Mark's side. On the other side the bone alone does the same for less, and where none of that lord's
+      // modifiers can come there the rules refuse the omen: craft-engine.js, no_modifier_of_that_lord.)
       if(s.am){ const u=solverClone(s), x=s.am, can=solverBoneCan(M,a,x); u.am=""; if(can){ u.u=can; return [[1,u,"an Unrevealed Desecrated modifier in place of the Mark"]]; }
-        u.jd[x]++; u.hd=1; return [[1,u,"an Unrevealed Desecrated "+x+" that was not asked for in place of the Mark"]]; }
+        if(a.lord) return null; u.jd[x]++; u.hd=1; return [[1,u,"an Unrevealed Desecrated "+x+" that was not asked for in place of the Mark"]]; }
       // Without the Mark: a slot open on that side.
       if(solverCount(M,s,a.side)>=craftLimits(solverCap(M,s),"rare")[a.side]) return null;
       const u=solverClone(s); u.u=solverBoneCan(M,a,a.side); return [[1,u,"an Unrevealed Desecrated modifier"]];
@@ -1217,7 +1230,14 @@ function* solverGraphWork(C,opts){ return yield* solverApartWork(solverListWork(
 // The craft as the search takes it: with the runes as steps where they are (runeContext). What the search needs of a
 // rune to use it: a price for it and for the Artificer's Orb (or opts.guessed), and a league that has them.
 function solverContext(C,opts){
-  return solverApart(()=>runeContext(C,rune=>["orb:artificer","rune:"+AUGMENT_RUNES[rune]].every(k=>toolAvailable(k,C.league||"challenge") && (opts&&opts.guessed || priceSource(keyName(k).name)!=="guess"))));
+  return solverApart(()=>runeContext(solverValues(C),rune=>["orb:artificer","rune:"+AUGMENT_RUNES[rune]].every(k=>toolAvailable(k,C.league||"challenge") && (opts&&opts.guessed || priceSource(keyName(k).name)!=="guess"))));
+}
+// A wanted modifier that is asked for by value, that only another kind of catalyst than this craft's would make large enough, and that the goal can do without (craft-engine.js, craftQuality:
+// spare): an item takes one kind of catalyst, so no plan with this kind can ever count it. The search goes on without it, for the same "at least N" of the others, with this kind of catalyst.
+// valueOut: what was left out, [{name, tool: the catalyst that would make it}]; the plan says so, and is not called the cheapest: a craft that goes for that one instead could cost less.
+function solverValues(C){
+  const q=C.valueOut?null:craftQuality(C); if(!q || !q.spare) return C; const out=new Set(q.spare.map(x=>x.t));
+  return Object.assign({},C,{targets:C.targets.filter(t=>!out.has(t)),qualityTag:q.tag,qualityPlan:undefined,menu:null,valueOut:q.spare.map(x=>({name:x.t.name,tool:x.tool}))});
 }
 // A step of an item as an object, made when somebody asks for it: menu entry m leads to item to[k] with chance p[k]. why: every result in words,
 // worked out only when somebody asks for it (say). u: the number of the step in the flat arrays.
@@ -1356,16 +1376,16 @@ class SolverGraph{
   words(i,m,to){ const by=new Map(); for(const [,u,why] of solverMerge(solverOutcomes(this.M,this.stateAt(i),this.menu[m])||[])){ const j=this.index.of(u); by.set(j,by.has(j)?by.get(j)+" / "+why:why); } return to.map(j=>by.get(j)); }
 }
 // The item that a key stands for (solverKey).
-const SOLVER_KEY=/^(.)(\d)(?:(.)(\d+))?\|(\d*)\|(\d*)\|(\d{8})(u\d*|h)?(?:z(\d+))?(?:a(.))?(?:r(\d+))?(?:m(\d{6})(?:\^(\d+))?(?:B(\d+))?)?(?:n(\d+))?(?:w(\d+))?(?:l(\d+))?(Q)?$/;
+const SOLVER_KEY=/^(.)(\d)(?:(.)(\d+))?\|(\d*)\|(\d*)\|(\d{8})(u\d*|h)?(?:z(\d+))?(?:a(.))?(?:r(\d+))?(?:m(\d{6})(?:\^(\d+))?(?:B(\d+))?)?(?:n(\d+))?(?:w(\d+))?(?:l(\d+))?(?:x(\d))?(Q)?$/;
 function solverOfKey(M,key){
-  if(key===SOLVER_DEAD) return SOLVER_DEAD; const [,r,pend,os,ol,t,b,n,u,dz,am,rn,mk,up,bm,nq,w,lk,q]=SOLVER_KEY.exec(key), side=x=>x==="p"?"prefix":x==="s"?"suffix":"", s=solverFresh(M);
+  if(key===SOLVER_DEAD) return SOLVER_DEAD; const [,r,pend,os,ol,t,b,n,u,dz,am,rn,mk,up,bm,nq,w,lk,fc,q]=SOLVER_KEY.exec(key), side=x=>x==="p"?"prefix":x==="s"?"suffix":"", s=solverFresh(M);
   s.r=r==="n"?"normal":r==="m"?"magic":"rare"; s.pend=+pend; if(s.pend){ s.os=os==="a"?"any":side(os); s.ol=+ol; } for(let i=0;i<t.length;i++){ const x=+t[i]; s.t[i]=x&1; s.f[i]=x>>1&1; s.c[i]=x>>2&1; } for(let k=0;k<b.length;k++) s.b[k]=+b[k];
   s.j.prefix=+n[0]; s.j.suffix=+n[1]; s.jc.prefix=+n[2]; s.jc.suffix=+n[3]; s.jd.prefix=+n[4]; s.jd.suffix=+n[5]; s.jf.prefix=+n[6]; s.jf.suffix=+n[7]; s.u=!u || u==="h"?0:u==="u"?1:+u.slice(1); s.hd=u==="h"?1:0; s.dz=dz?+dz:0; s.am=am?side(am):""; s.rn=rn?+rn:0;
-  if(mk) for(let k=0;k<3;k++){ s.mk.prefix[k]=+mk[k]; s.mk.suffix[k]=+mk[k+3]; } s.up=up?+up:0; s.bm=bm?+bm:0; s.nq=nq?+nq:0; s.w=w?+w:0; s.lk=lk?+lk:0; s.q=q?1:0; s.k=key; return s;
+  if(mk) for(let k=0;k<3;k++){ s.mk.prefix[k]=+mk[k]; s.mk.suffix[k]=+mk[k+3]; } s.up=up?+up:0; s.bm=bm?+bm:0; s.nq=nq?+nq:0; s.w=w?+w:0; s.lk=lk?+lk:0; s.fc=fc?+fc:0; s.q=q?1:0; s.k=key; return s;
 }
 // Items, each kept once and numbered from 0 on in the order in which they came: the same item is one with the same key (solverKey). In the place of the key stand a few whole numbers that say the same (pack), so a search with
 // some million items has no text and no object of them. add(item), of(item): its number (of: undefined where it is not there); stateOf(i): the item again; keys: their keys, made as they are read; get(key): the number of an item
-// by its key. What the numbers are, 32 bits each: 0 rarity, how many modifiers an orb owes and from where, and other small things; 1 the counts of the others, by side; 2 marks; then the wanted modifiers, three bits each;
+// by its key. What the numbers are, 32 bits each: 0 rarity, how many modifiers an orb owes and from where, and other small things (the two highest bits: fc); 1 the counts of the others, by side; 2 marks; then the wanted modifiers, three bits each;
 // the kinds of unwanted ones, four bits each; and u, up, nq, w and lk as they are. (Counts are single digits in the key, too.) load(i) and owe(n, side, level): item i in hand, with n modifiers owed; addHeld() goes on from there.
 const SOLVER_ITEMS=12, SOLVER_RARITIES=["normal","magic","rare"], SOLVER_FROM=["any","prefix","suffix"], SOLVER_AM=["","prefix","suffix"];
 class SolverItems{
@@ -1375,7 +1395,7 @@ class SolverItems{
   pack(s){
     const w=this.held, {t,f,c,b,j,jc,jd,jf}=s, a=s.mk.prefix, z=s.mk.suffix; let x=0, k=3;
     const r=s.r[0];      // (No item without a rarity: that ends here, as it does in solverKey.)
-    w[0]=(r==="n"?0:r==="m"?1:2)|(s.pend?s.pend<<2|(s.os==="any"?0:s.os==="prefix"?1:2)<<6|s.ol<<8:0)|(s.u?0:s.hd)<<15|s.q<<16|(s.am?s.am==="prefix"?1:2:0)<<17|s.rn<<19|s.dz<<23;
+    w[0]=(r==="n"?0:r==="m"?1:2)|(s.pend?s.pend<<2|(s.os==="any"?0:s.os==="prefix"?1:2)<<6|s.ol<<8:0)|(s.u?0:s.hd)<<15|s.q<<16|(s.am?s.am==="prefix"?1:2:0)<<17|s.rn<<19|s.dz<<23|(s.fc||0)<<30;
     w[1]=j.prefix|j.suffix<<4|jc.prefix<<8|jc.suffix<<12|jd.prefix<<16|jd.suffix<<20|jf.prefix<<24|jf.suffix<<28; w[2]=a[0]|a[1]<<4|a[2]<<8|z[0]<<12|z[1]<<16|z[2]<<20|s.bm<<24;
     for(let i=0,n=this.of_,at=0;i<n;i++){ x|=(t[i]|f[i]<<1|c[i]<<2)<<at; at+=3; if(at===30 || i===n-1){ w[k++]=x; x=at=0; } } for(let i=0,n=this.kinds,at=0;i<n;i++){ x|=b[i]<<at; at+=4; if(at===32 || i===n-1){ w[k++]=x; x=at=0; } }
     w[k]=s.u; w[k+1]=s.up; w[k+2]=s.nq; w[k+3]=s.w; w[k+4]=s.lk;
@@ -1404,7 +1424,7 @@ class SolverItems{
     if(i===this.dead) return SOLVER_DEAD; const B=this.blocks[i>>>SOLVER_ITEMS], q=(i&2**SOLVER_ITEMS-1)*this.wide, h=B[q], n=B[q+1], m=B[q+2], z=q+this.last, t=[], f=[], c=[], b=[];
     for(let k=0,x=q+3;k<this.of_;k++){ const v=B[x+(k/10|0)]>>3*(k%10)&7; t.push(v&1); f.push(v>>1&1); c.push(v>>2); } for(let k=0,x=q+this.b;k<this.kinds;k++) b.push(B[x+(k>>3)]>>4*(k&7)&15);
     return {r:SOLVER_RARITIES[h&3],pend:h>>2&15,os:SOLVER_FROM[h>>6&3],ol:h>>8&127,u:B[z],hd:h>>15&1,am:SOLVER_AM[h>>17&3],rn:h>>19&15,t,f,c,b,j:{prefix:n&15,suffix:n>>4&15},jc:{prefix:n>>8&15,suffix:n>>12&15},jd:{prefix:n>>16&15,suffix:n>>20&15},jf:{prefix:n>>24&15,suffix:n>>28&15},
-      mk:{prefix:[m&15,m>>4&15,m>>8&15],suffix:[m>>12&15,m>>16&15,m>>20&15]},up:B[z+1],bm:m>>24&15,nq:B[z+2],q:h>>16&1,w:B[z+3],lk:B[z+4],dz:h>>23&127};
+      mk:{prefix:[m&15,m>>4&15,m>>8&15],suffix:[m>>12&15,m>>16&15,m>>20&15]},up:B[z+1],bm:m>>24&15,nq:B[z+2],q:h>>16&1,w:B[z+3],lk:B[z+4],dz:h>>23&127,fc:h>>30&3};
   }
 }
 // Sums of chances by place, in the order in which the places come up: put(place, chance) returns which one of them it is, first whether it had not come yet. to, p: the places and their sums, n of them.
@@ -3212,8 +3232,11 @@ function solverBoneSuggest(C){
   return out;
 }
 function solverBoneCounts(des){
-  const less=(des.counts||[]).filter(c=>c.times>1.0000001), typed=pctText(des.chance); if(des.flat) return " No roll weights are known for this base, so the plan counts on that chance for every one of them alike.";
-  return less.map(c=>` The plan counts on the bone offering “${c.name}” ${bonePct(c.chance)} of the time: you typed ${typed} for your most common ${des.sides?c.side:"mod"} (“${c.easiest}”), and “${c.name}” rolls ${boneTimes(c.times)} times less often.`).join("")
+  const less=(des.counts||[]).filter(c=>c.times>1.0000001), typed=pctText(des.chance);
+  // (crowded: a reveal has three offers, and more of the wanted mods of a side can come than three offers hold at these chances. craft-engine.js, revealChances.)
+  const tight=(des.crowded||[]).map(x=>` A reveal offers three mods, so it can't offer all ${x.names.length} of your ${x.side}es that often. On an item that can still get every one of them, the plan counts on ${bonePct(x.chance)} for the most common one, and less for the others in step.`).join("");
+  if(des.flat) return " No roll weights are known for this base, so the plan counts on that chance for every one of them alike."+tight;
+  return tight+less.map(c=>` The plan counts on the bone offering “${c.name}” ${bonePct(c.chance)} of the time: you typed ${typed} for your most common ${des.sides?c.side:"mod"} (“${c.easiest}”), and “${c.name}” rolls ${boneTimes(c.times)} times less often.`).join("")
     +(less.length?" That a reveal follows the roll weights is the planner's assumption, not confirmed in game; it is the careful one.":"");
 }
 // What a plan says about the desecrated modifier of its craft: whether the bone is part of the plan (it is when the
@@ -3237,7 +3260,7 @@ function solverDesecration(C){
   // craft-engine.js boneShare. flat: the base has no real weights, so every one has the typed number. sides: they are on both sides, and each side has an easiest one.)
   const shares=any.map(w=>Object.assign({name:w.name,side:w.type},boneShare(C,w))), counts=C.desChance!=null && any.length?shares.map(x=>({name:x.name,side:x.side,chance:C.desChance*x.share,times:x.times,easiest:x.easiest})):null;
   const out={target:list.map(w=>w.name).join(" or "),side:wanted.type,chance:C.desChance,inPlan:C.desChance!=null,...(C.desFor?{chanceFor:C.desFor}:{}),...(any.length?{any:any.map(w=>w.name)}:{}),
-    ...(counts?{counts,easiest:Object.fromEntries(shares.map(x=>[x.side,x.easiest])),suggest:solverBoneSuggest(C),...(shares.some(x=>x.flat)?{flat:true}:{}),...(new Set(any.map(w=>w.type)).size>1?{sides:true}:{})}:{}),
+    ...(counts?{counts,easiest:Object.fromEntries(shares.map(x=>[x.side,x.easiest])),suggest:solverBoneSuggest(C),...(shares.some(x=>x.flat)?{flat:true}:{}),...(new Set(any.map(w=>w.type)).size>1?{sides:true}:{}),...(revealCrowded(C).length?{crowded:revealCrowded(C)}:{})}:{}),
     perTry,tryWith:tryStep?solverStepText(tryStep):null,undo,undoWith:light?solverStepText(light):null,echoes:echoes?cost(echoes):null};
   const each=perTry==null?"No bone for this item has a price, so a try cannot be priced."
     :`Each try costs ${costDisp(perTry)} (${out.tryWith})`+(undo==null?"; clearing a reveal that does not offer it cannot be priced (Omen of Light or the Orb of Annulment has no price).":`; a reveal that does not offer it costs ${costDisp(undo)} more to clear (${out.undoWith}).`);
@@ -3279,6 +3302,11 @@ function unknownNote(list){
     +`But if ${one?"it is":"one of them is"} of the same kind as a mod you want, the game never adds that mod while ${one?"it":"that one"} is on the item: if a mod you want does not come after many more tries than the plan counts, that is the likely reason, and no more tries will help.`
     +(can.length?` Omen of Whittling is not used while ${can.length===1?"the one":"one"} that can go is on the item: the omen takes the mod with the lowest level, and that level is not known.`:"");
 }
+// (A fractured one that is crafted as well holds the place of the item's crafted modifier for good: said with the note.)
+function unknownNoteOf(list){
+  const held=list.filter(m=>m.fractured && m.crafted), note=unknownNote(list); if(!held.length) return note;
+  return note.replace(/(being fractured never leaves|a fractured one never leaves)\./,`$1. ${list.length===1?"It is":held.length===1?"The fractured one is":"The fractured ones are"} crafted as well, so ${held.length===1?"it holds":"they hold"} the place of the item's crafted mod: no essence adds another.`);
+}
 // Said by a plan that uses a Flux, and by one that could cost less if the game does what is open of them (solverFluxFamilies, open).
 const FLUX_NOTE="Fluxes: which resistance a Flux makes of which is taken from a table in the game's files (fire, cold and lightning keep their tier; chaos has its own). Nobody has confirmed that the Fluxes go by that table. Which one it takes is assumed to be equally likely among those it can change, and the number is rolled again within the tier. A fractured mod is never changed (the game's own text).";
 const FLUX_OPEN={crafted:"whether a resistance from an essence is still a crafted mod after a Flux has changed it",level:"whether a Flux can make a resistance of a higher level than the item",type:"what a Flux does when the item already has the kind of resistance it makes",beside:"whether a Flux can take a desecrated mod with a resistance"};
@@ -3312,6 +3340,7 @@ function baseKindNote(C){
 function solverCaveats(C,R,G=R){
   const menu=solverPlanMenu(R), kinds=new Set(menu.map(a=>a.kind)), out=[];
   if(C.kind && (C.kind.prefix||C.kind.suffix)) out.push(baseKindNote(C));
+  if(rareOnlyBase(C.baseType)) out.push(`${rareOnlyNote(C.baseType)}, so this plan never starts over on a white one${C.startPrice!=null?". Where it gives an item up, it buys another Rare one":""}.`);
   { const more=kindQualityNote(C); if(more) out.push(more); }      // (a Breach Ring: craft-engine.js)
   if(!weightsKnown(C.base)) out.push(`No weights are known for ${C.base.name}: every tier of every modifier is treated as equally likely, so the odds and costs of this plan are not real. Use the steps, not the numbers.`);
   else out.push("The odds use community weights for each modifier tier (Craft of Exile's); the game does not publish weights.");
@@ -3363,7 +3392,7 @@ function solverCaveats(C,R,G=R){
   if(kinds.has("flux")) out.push(FLUX_NOTE);
   if(G.fluxed==="few") out.push("Not every use of the Fluxes was considered for this craft: with all of them it has more items to work out than the search allows. The plan has those that make a resistance you want, and no essence for another one that a Flux could then change.");
   if(G.fluxed===false) out.push("Fluxes were not considered for this craft: with them it has more items to work out than the search allows. The plan is the best one without them.");
-  const strangers=solverStrangers(C); if(strangers.length) out.push(unknownNote(strangers));
+  const strangers=solverStrangers(C); if(strangers.length) out.push(unknownNoteOf(strangers));
   if(R.M.T.some(t=>t.w101) && menu.some(a=>SOLVER_ROLLS.includes(a.kind))) out.push(patchWeightNote(R.M));
   const sockets=menu.filter(a=>a.kind==="socket"), free=C.runeSteps?C.runesFixed||[]:[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean);
   if(sockets.length) out.push(runeNote(C,sockets.map(a=>a.rune)));
@@ -3545,7 +3574,8 @@ function solverFractureRefusal(C,opts){
   // (On an item with a fractured modifier it takes a fresh base, and no fresh base has the fractured modifier that this item has and that must stay. tried: a fresh base is of no use,
   // whether it has a price or not: the answer then does not ask for that price.)
   const stays=C.targets.some(t=>t.fractured && (t.must!=null?t.must:t.isKeeper));
-  if(C.start.mods.some(m=>m.fractured) && (C.basePrice==null || stays)) return {detail:"fracture_on_a_fractured_item",names:names(open),tried:stays};
+  // (noFresh: the base only comes as Rare, so there is no fresh one whatever it costs: the answer does not ask for its price.)
+  if(C.start.mods.some(m=>m.fractured) && (!startsOver(C) || stays)) return {detail:"fracture_on_a_fractured_item",names:names(open),tried:stays,...(rareOnlyBase(C.baseType)?{noFresh:true}:{})};
   const league=C.league||"challenge", here=a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league)), priced=a=>opts&&opts.guessed || Object.keys(a.ledger).every(k=>priceSource(keyName(k).name)!=="guess"), menu=solverApart(()=>craftMenu(C)).filter(here);
   const forge=menu.filter(a=>{ const g=MARK_GRADES[a.grade]; return a.kind==="mark" && a.grade!==BLOOD && !(g.maxItemLvl!=null && a.tool!==MARK_TOOLS.jewel.plain && C.itemLvl>g.maxItemLvl) && C.itemLvl>=g.minLvl; });
   const by=(t,a)=>!t.crafted && !t.source && (a.grade==="upgrading"?targetUpgradable(C,t) || targetLockable(C,t):targetRollable(C,t));
@@ -3564,8 +3594,7 @@ function solverMarksNeeded(C){
 // quality of the craft's catalysts, where those are a step of the search (they have a price); else at the tier that has it by itself.
 // (So a value whose own tier is above the item's level is no impossible goal when a tier within it does with the quality.)
 function solverGoalContext(C,opts){
-  const q=craftQuality(C), step=q && q.tag?craftMenu(C).find(a=>a.kind==="quality"):null;
-  if(!step || !Object.keys(step.ledger).every(k=>toolAvailable(k,C.league||"challenge") && (opts.guessed || priceSource(keyName(k).name)!=="guess"))) return C;
+  const q=qualityInReach(C,opts.guessed); if(!q) return C;
   const targets=C.targets.map(t=>{ const x=t.des?null:q.tiers.get(t.id+"|"+t.type); if(!x || !(x.loose>x.strict)) return t;
     return Object.assign({},t,flatten(C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type),x.loose),{name:t.name}); });
   return Object.assign({},C,{targets});
@@ -3591,6 +3620,10 @@ function solverFluxOpen(C,G,opts){
 // much, so it is no step. It could serve a ring or an amulet that wants a modifier of a catalyst's kind which rolls.
 const CATALYSING_NOTE="Omen of Catalysing Exaltation isn't counted: it makes a mod of the kind of the ring's or amulet's quality more likely, but the game doesn't say by how much. It could make this craft cheaper.";
 const solverCatalysing=C=>takesCatalysts(C.base) && priceSource("Omen of Catalysing Exaltation")!=="guess" && (C.targets||[]).some(t=>!t.des && !t.blood && targetRollable(C,t) && ((C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type)||{}).tags||[]).some(x=>CATALYSTS[x]));
+// Said by a plan that leaves a wanted modifier out because it needs another kind of catalyst (solverValues). quality: the plan's own, where it has one.
+function valueOutNote(out,quality){
+  return `Left out: ${out.map(x=>`“${x.name}”`).join(" and ")}. ${out.length>1?"They need":"It needs"} ${[...new Set(out.map(x=>x.tool+"s"))].join(" or ")} to be that large, and an item takes one kind of catalyst${quality?`: this plan's is ${quality.tool}`:""}. The plan goes for your other picks, which are enough for what you asked. A craft that goes for ${out.length>1?"one of these":"this one"} instead could cost less.`;
+}
 function solvePlan(C,opts){ return solverRun(solvePlanWork(C,opts)); }
 // A search with a bone can use up its amount of work on a craft that it would finish without one, and then its plan in hand can cost more than the one without a bone (seen at a reveal chance of
 // 1%). A plan without a bone is one of this craft too. So the craft is searched without it as well, with an amount of work of its own, and the cheaper plan is the answer. boneDropped: it is that
@@ -3607,49 +3640,67 @@ function* solvePlanWork(C,opts){
   const ended=bare.ok?bare.stopped:bare.reason==="stopped";
   return !ended?plan:plan.ok?Object.assign(plan,{stopped:true}):bare;
 }
-function* solverPlanWork(asked,opts){
-  let C=solverContext(asked,opts);
+// What the search says of a craft before it begins: {C: the craft as it is searched (solverContext), setting: its goal and the sentences that state it, no: its answer where there is
+// nothing to search, or null}. (solverLevelNeeds asks the same of the craft at other item levels: so what the page says of an item's level is what the search goes by.)
+function solverRefused(asked,opts){
+  const C=solverContext(asked,opts);
   const startError=simStateError(craftStart(C),itemCap(C,craftStart(C)));
   // The goal the plan is made for, and the sentences that state it: for this plan, and for the tested strategies
   // shown with it (which always aim for every wanted modifier and remove everything else).
-  const setting={goal:craftGoal(C),goalNote:craftGoalNote(C,"solver"),goalNotes:[craftGoalNote(C,"solver"),craftGoalNote(C,"staged")]};
-  if(C.atLeast!=null && C.atLeast>setting.goal.wanted) return Object.assign({ok:false,reason:"impossible-goal",detail:"at_least_more_than_wanted"},setting);
-  if(startError) return Object.assign({ok:false,reason:"invalid-item",detail:startError},setting);
+  const setting={goal:craftGoal(C),goalNote:craftGoalNote(C,"solver"),goalNotes:[craftGoalNote(C,"solver"),craftGoalNote(C,"staged")]}, no=answer=>({C,setting,no:Object.assign(answer,setting)});
+  if(C.atLeast!=null && C.atLeast>setting.goal.wanted) return no({ok:false,reason:"impossible-goal",detail:"at_least_more_than_wanted"});
+  if(startError) return no({ok:false,reason:"invalid-item",detail:startError});
+  // A base that only comes as Rare (craft-engine.js, rareOnlyBase): nobody holds a Normal or a Magic one, so no plan begins with one.
+  if(rareOnlyBase(C.baseType) && C.start.rarity!=="rare") return no({ok:false,reason:"invalid-item",detail:"base_only_comes_as_rare"});
   const goal=craftGoalError(solverGoalContext(C,opts));
   if(goal){
     // Would the catalysts make it a goal, which have no price? (A value whose own tier is above the item's level.) Then the answer names them.
     const catalysts=craftMenu(C).find(a=>a.kind==="quality");
-    if(catalysts && !craftGoalError(solverGoalContext(C,{guessed:true}))) return Object.assign({ok:false,reason:"impossible-goal",detail:"needs_quality_without_a_price",leftOut:Object.keys(catalysts.ledger).map(k=>keyName(k).name)},setting);
+    if(catalysts && !craftGoalError(solverGoalContext(C,{guessed:true}))) return no({ok:false,reason:"impossible-goal",detail:"needs_quality_without_a_price",leftOut:Object.keys(catalysts.ledger).map(k=>keyName(k).name)});
     // Would a rune make it a goal, one that has no price? Then the answer names what is missing.
     const could=(C.runeSteps||[]).length?null:runeContext(asked,()=>true), gone=could && (could.runeSteps||[]).length && !craftGoalError(could)
       ?[...could.runeSteps.map(r=>"rune:"+AUGMENT_RUNES[r]),"orb:artificer"].map(k=>keyName(k).name).filter(n=>priceSource(n)==="guess"):[];
-    return Object.assign({ok:false,reason:"impossible-goal",detail:gone.length?"needs_a_rune_without_a_price":goal},gone.length?{leftOut:gone}:{},setting);
+    return no(Object.assign({ok:false,reason:"impossible-goal",detail:gone.length?"needs_a_rune_without_a_price":goal},gone.length?{leftOut:gone}:{}));
   }
   // A wanted modifier that is asked for by value which no tier of it has: with the quality that the item's catalysts bring it may, and
   // then the catalysts need a price.
   const wish=craftQuality(C), short=wish?[...wish.tiers.values()].filter(q=>q.strict<0):[];
   if(short.length){
     const step=craftMenu(C).find(a=>a.kind==="quality"), keys=step?Object.keys(step.ledger):[], priced=keys.every(k=>opts.guessed || priceSource(keyName(k).name)!=="guess"), here=keys.every(k=>toolAvailable(k,C.league||"challenge"));
-    if(!step || short.some(q=>q.loose<0) || !here) return Object.assign({ok:false,reason:"impossible-goal",detail:"value_out_of_reach"},setting);
-    if(!priced) return Object.assign({ok:false,reason:"impossible-goal",detail:"needs_quality_without_a_price",leftOut:keys.map(k=>keyName(k).name)},setting);
+    if(!step || short.some(q=>q.loose<0) || !here) return no({ok:false,reason:"impossible-goal",detail:"value_out_of_reach"});
+    if(!priced) return no({ok:false,reason:"impossible-goal",detail:"needs_quality_without_a_price",leftOut:keys.map(k=>keyName(k).name)});
   }
   // A wanted Bloodforged modifier comes from its vial alone. Nobody publishes a price for the vials, so the player types one: without a
   // price for any vial that brings it, the answer names them. On an item below level 65 no vial is used, and none on an item that
   // starts with a fractured modifier.
   const bled=craftBloodWanted(C);
-  if(bled && C.targets.some(t=>t.blood && t.isKeeper)) return Object.assign({ok:false,reason:"impossible-goal",detail:"one_bloodforged_modifier_per_item"},setting);
+  if(bled && C.targets.some(t=>t.blood && t.isKeeper)) return no({ok:false,reason:"impossible-goal",detail:"one_bloodforged_modifier_per_item"});
   // (Only where the craft cannot do without it: with "at least N of the wanted modifiers" it may.)
   if(bled && (bled.must===true || setting.goal.atLeast>=setting.goal.wanted)){
-    if(C.itemLvl<MARK_GRADES.blood.minLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"bloodvial_needs_item_level"},setting);
-    if(C.start.mods.some(m=>m.fractured) && C.basePrice==null) return Object.assign({ok:false,reason:"impossible-goal",detail:"bloodvial_not_on_a_fractured_item"},setting);
+    if(C.itemLvl<MARK_GRADES.blood.minLvl) return no({ok:false,reason:"impossible-goal",detail:"bloodvial_needs_item_level"});
+    if(C.start.mods.some(m=>m.fractured) && !startsOver(C)) return no(Object.assign({ok:false,reason:"impossible-goal",detail:"bloodvial_not_on_a_fractured_item"},rareOnlyBase(C.baseType)?{noFresh:true}:{}));
     const here=bled.blood.filter(v=>toolAvailable("mark:"+v,C.league||"challenge"));
-    if(!here.some(v=>opts.guessed || priceSource(v)!=="guess")) return Object.assign({ok:false,reason:"impossible-goal",detail:"needs_a_bloodvial_without_a_price",leftOut:here},setting);
+    if(!here.some(v=>opts.guessed || priceSource(v)!=="guess")) return no({ok:false,reason:"impossible-goal",detail:"needs_a_bloodvial_without_a_price",leftOut:here});
   }
   // A wanted modifier that has to be fractured (mustFracture), where that cannot be done, or has no price.
-  const unlocked=solverFractureRefusal(C,opts); if(unlocked){ const {detail,names,...more}=unlocked; return Object.assign({ok:false,reason:"impossible-goal",detail,fracture:Object.assign({names},more),...(more.leftOut?{leftOut:more.leftOut}:{})},setting); }
+  const unlocked=solverFractureRefusal(C,opts); if(unlocked){ const {detail,names,...more}=unlocked; return no(Object.assign({ok:false,reason:"impossible-goal",detail,fracture:Object.assign({names},more),...(more.leftOut?{leftOut:more.leftOut}:{})})); }
   // A desecrated modifier above the item's level cannot be revealed on it.
-  const hoped=C.desChance!=null?craftDesToAdd(C):null;
-  if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return Object.assign({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"},setting);
+  // (Without a chance for the reveal as well: the plan would stop before a bone that can never give the modifier on this item. Before, such a craft got its plan.)
+  const hoped=craftDesToAdd(C);
+  if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return no({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"});
+  return {C,setting,no:null};
+}
+// From which item level on the search takes this craft, by its own checks before it begins (solverRefused, for the craft at every level at which something starts or stops: craftLevelSteps):
+// {level, below: [[from, to], ...] the levels under it that it takes as well (an Upgrading Forgemark lifts a tier on an item of level 35 at most)}. null where it takes every level, or none.
+// So "this item's level is too low" is said of an item exactly where a search for it would say that the craft can't be done.
+function solverLevelNeeds(C,opts){
+  const steps=craftLevelSteps(C.base), takes=steps.map(L=>!solverApart(()=>solverRefused(craftAtLevel(C,L),opts||{})).no); if(!takes[takes.length-1] || takes.every(x=>x)) return null;
+  let k=steps.length-1; while(k>0 && takes[k-1]) k--; const below=[];
+  for(let i=0;i<k;i++) if(takes[i]){ let j=i; while(j+1<k && takes[j+1]) j++; below.push([steps[i],steps[j+1]-1]); i=j; }
+  return {level:steps[k],below};
+}
+function* solverPlanWork(asked,opts){
+  let {C,setting,no:refused}=solverRefused(asked,opts); if(refused) return refused;
   const room=opts.room||new SolverRoom(opts.maxBytes); opts=Object.assign({},opts,{room});
   const clock=opts.now||Date.now, began=clock(), timed=opts.maxMs>0, left=()=>timed?{maxMs:Math.max(1,opts.maxMs-(clock()-began))}:{};
   // What the search can do without: runes that the goal can do without, one Forgemark per item or both, Essence of the Abyss. Each of these multiplies the
@@ -3762,7 +3813,9 @@ function* solverPlanWork(asked,opts){
   const marked=G.menu.filter(a=>a.kind==="mark" && a.grade!==BLOOD), lifted=new Set(marked.filter(a=>a.grade==="upgrading").map(a=>a.cls.up!=null?a.cls.up:a.cls.lock));
   const slots=solverSlots(C);
   const marksLimited=G.marksPerItem>0 && G.marksPerItem<slots && (marked.some(a=>a.grade!=="upgrading") || lifted.size>G.marksPerItem)?G.marksPerItem:null;
-  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length && !boneOut.length && work.done<work.most, least=marksLimited || untried.length || boneOut.length || opts.boneDropped?null:bound;
+  // (valueOut: wanted modifiers asked for by value that the plan leaves out, because they need another kind of catalyst than its own: solverValues. A craft that goes for one of them instead could cost less.)
+  const valueOut=C.valueOut||[];
+  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length && !boneOut.length && !valueOut.length && work.done<work.most, least=marksLimited || untried.length || boneOut.length || valueOut.length || opts.boneDropped?null:bound;
   // (Of a plan from a smaller search: what the omen's search did without, against the largest one that was made.)
   const {way}=largest, runesDropped=stepsOf(way.craft)<stepsOf(full), lacks=best===largest?[]:[best.way.most<way.most?"Forgemarks":"",stepsOf(C)<stepsOf(way.craft)?"runes":"",way.has && !best.way.has?ABYSS_ESSENCE:"",uses(way.flux)>uses(best.way.flux)?"Fluxes":""].filter(Boolean);
   let whittling=best.whittling||largest.whittling; if(whittling){ const without=best.whittling && best.whittling.searched?[...new Set((best.whittling.without||[]).concat(lacks))]:[]; whittling=Object.assign({},whittling,{atBest:least}); delete whittling.without; if(without.length) whittling.without=without; }
@@ -3802,7 +3855,7 @@ function* solverPlanWork(asked,opts){
     ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(opts.boneDropped?{boneDropped:true}:boneUntyped(C).length?{boneUntyped:boneUntyped(C),...(bonePriced(C)?{}:{boneUnpriced:true})}:{}),...(boneYard(C).length?{boneYard:boneYard(C)}:{}),
     // (boneDropped: a chance was typed, but the search with a bone used up its work and had no plan as cheap as this one, which has none: solvePlanWork.)
     // catalysing: Omen of Catalysing Exaltation has a price and could serve this craft. It is no step of the search: how much it does is not known (CATALYSING_NOTE).
-    ...(solverCatalysing(C)?{catalysing:true}:{}),
+    ...(solverCatalysing(C)?{catalysing:true}:{}),...(valueOut.length?{valueOut}:{}),
     // memory: how many bytes the search could keep, how many it did at most, and short: whether that was too little for something it would have looked at.
     memory:{most:room.most,used:room.peak,short:room.short},
     // Tools that were not considered because they have no price, and tools of the plan priced from the dated built-in table.
@@ -3842,7 +3895,7 @@ function* solverPlanWork(asked,opts){
     // For every tool of the plan, how many of it a finished craft has used on average (restarts included); exact,
     // from the plan itself. (solverSimulate counts the same by playing the plan out.)
     expectedCounts:counts,
-    neededLevel:neededItemLevel(C),oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R,G).concat(openFlux.length?[fluxOpenNote(openFlux)]:[],solverCatalysing(C)?[CATALYSING_NOTE]:[],more>1?[`The cost given is ${pctText(more-1)} above the plan's own calculation (${costDisp(R.expected)}). The planner does not know every modifier level, and where it has to guess it was too hopeful here: held against the rules on full items, step by step, the plan came out that much dearer.`]:[],omen?[omen]:[],marksNote?[marksNote]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[],simpler),
+    neededLevel:neededItemLevel(C),oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R,G).concat(valueOut.length?[valueOutNote(valueOut,G.M.quality)]:[],openFlux.length?[fluxOpenNote(openFlux)]:[],solverCatalysing(C)?[CATALYSING_NOTE]:[],more>1?[`The cost given is ${pctText(more-1)} above the plan's own calculation (${costDisp(R.expected)}). The planner does not know every modifier level, and where it has to guess it was too hopeful here: held against the rules on full items, step by step, the plan came out that much dearer.`]:[],omen?[omen]:[],marksNote?[marksNote]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[],simpler),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
     // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
     startOver:solverStartOver(C,R),

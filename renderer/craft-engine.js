@@ -285,19 +285,49 @@ function upgradeLifts(m,itemLvl){ const below=(m.tiers||[])[m.tierIdx+1]; return
 // Kinds of base that nobody finds as a white item, so no craft can start from one. A player confirmed the Penumbra Ring (29 December 2026). The other seven are
 // of the same family in the game's files (Lake1 to Lake4, for rings and for amulets), and are taken to be the same.
 function rareOnlyBase(name){ return /^(Dusk|Gloam|Penumbra|Tenebrous) (Ring|Amulet)$/.test(name||""); }
+// So a craft on such a base never has a fresh Normal one to start over on, whatever a fresh base costs: "restart" is no step of it (craftPrecheck, craftMenu, and the search), and no plan
+// begins with a Normal or Magic one (finishInputError, solverPlanWork). Another Rare one like the starting item is what it can buy ("rebuy", with that item's price).
+// (The rule functions still take a Normal or Magic item of such a base as the glossary has it: practice makes its random Rare one with an Orb of Alchemy on a Normal one, practiceCraft.)
+const RARE_ONLY_SEEN={"Penumbra Ring":true};      // (confirmed in game; of the others it is inferred)
+const startsOver=C=>C.basePrice!=null && !rareOnlyBase(C.baseType);
+// The sentence for the player: what is known of such a base. (Only the Penumbra Ring is confirmed.)
+function rareOnlyNote(name){ return RARE_ONLY_SEEN[name]?`${name}s only come as Rare`:`${name}s are taken to come only as Rare, like Penumbra Rings (not confirmed in game)`; }
 // The item level that the wanted modifiers of a craft need: {level, names, plannedFor}, or null when any level will do. As a roll: what only an essence gives needs none,
 // unless the craft keeps essences within the item's level. strict: an essence that can give a modifier above the item's level counts for the others too, so below this
 // level the craft can't be done at all.
+// It goes by what the search goes by (craft-solver.js, solverRefused), so a plan never names a level below the one that it needs itself, nor one above the level it was made for:
+//   A desecrated modifier that is still to be added comes from a reveal alone, and a reveal offers nothing above the item's level: it needs the level of its tier. (Before, it was
+//   left out, and a plan for a level 65 modifier said "get a base of item level 54 or higher".) strict: not one that the craft can do without (must: false).
+//   One that is asked for by value needs the worst tier that has the value with the quality of the craft's catalysts, where those are a step of the plan (qualityInReach); else the
+//   tier that has it by itself. (Before, always that tier: a ring of level 38 that the search finishes was told to be of level 46.)
+// (The page's hint for the picks, the plan's own line and the paste box all ask here; the paste box asks the search itself as well, solverLevelNeeds.)
 function neededItemLevel(C,strict){
-  const want=C.targets.filter(t=>!t.isKeeper), only=t=>{ const raw=(C.base&&C.base.mods||[]).find(m=>m.id===t.id && m.type===t.type && !m.des===!t.des); return !!(t.crafted || raw&&raw.essOnly); };
-  const level=t=>!t.des && (strict||only(t)) && essenceFits(t,100,C.essencesBelowLevel)?(C.essencesBelowLevel===false?t.essLevel:1):t.ilvl;
+  const rawOf=t=>(C.base&&C.base.mods||[]).find(m=>m.id===t.id && m.type===t.type && !m.des===!t.des), only=t=>{ const raw=rawOf(t); return !!(t.crafted || raw&&raw.essOnly); };
+  const kept=(C.des||[]).filter(d=>d.keeper).map(d=>(d.state||d).id), all=(C.targets||[]).concat((C.desTargets||[]).filter(t=>!(C.targets||[]).includes(t)));
+  const want=all.filter((t,i)=>!t.isKeeper && !(t.des && (kept.includes(t.id) || strict && t.must===false || all.findIndex(x=>x.des && x.id===t.id)!==i)));
+  const q=C.base && want.some(t=>!t.des && typeof t.minValue==="number")?qualityInReach(C):null;
+  const loose=t=>{ const x=q&&!t.des?q.tiers.get(t.id+"|"+t.type):null, raw=x && x.loose>x.strict?rawOf(t):null; return raw&&raw.tiers[x.loose]?Object.assign({},t,flatten(raw,x.loose),{name:t.name}):t; };
+  const level=t=>{ if(t.des) return t.ilvl; const m=loose(t); return (strict||only(m)) && essenceFits(m,100,C.essencesBelowLevel)?(C.essencesBelowLevel===false?m.essLevel:1):m.ilvl; };
   const most=Math.max(1,...want.map(level).filter(Number.isFinite));
   return most>1?{level:most,names:want.filter(t=>level(t)===most).map(t=>t.name),plannedFor:C.itemLvl}:null;
 }
+// The craft's catalysts where they can be a step of a plan: they have a price (guessed: or count as if they had) and the craft's league has them. Else null. (craftQuality)
+function qualityInReach(C,guessed){ const q=craftQuality(C); return q && q.tag && toolAvailable("cat:"+q.tool,C.league||"challenge") && (guessed || priceSource(q.tool)!=="guess")?q:null; }
+// The item levels at which something starts or stops for a base, from 1 up: a tier of a modifier, what an essence gives, an orb's, a mark's or a bone's limit. Between two of them an item of
+// one level is to a plan what an item of another is.
+function craftLevelSteps(base){
+  const marks=Object.values(MARK_GRADES), bones=Object.values(CLIENT_FACTS.bones), from=[...base.mods.flatMap(m=>[...m.tiers.map(t=>t.ilvl),...(m.ess||[]).map(e=>e.lvl)]),...Object.values(ORB_MIN_LVL),...marks.map(g=>g.minLvl),...bones.map(b=>b.minModLevel)];
+  const after=[...marks.map(g=>g.maxItemLvl),...bones.map(b=>b.maxItemLevel)].filter(l=>l!=null).map(l=>l+1);
+  return [...new Set([1,...from,...after].filter(l=>Number.isInteger(l) && l>=1 && l<=100))].sort((a,b)=>a-b);
+}
+// The same craft for an item of another level, for the checks before a search (solverRefused): the goal, the tiers, the essences. Not to be searched or played: its tables are the old level's.
+function craftAtLevel(C,itemLvl){ return Object.assign({},C,{itemLvl,menu:null,qualityPlan:undefined,startLegal:null,againItem:null,runeCaps:null,table:()=>{ throw new Error("craftAtLevel: for the checks before a search only"); }}); }
 function finishInputError(keepers,junk,targets,rarity,itemLvl,meta={}){
   if(!Number.isInteger(itemLvl)||itemLvl<1||itemLvl>100) return "Enter the item's actual item level (1–100).";
   if(!["magic","rare"].includes(rarity)) return "Choose the item's actual rarity: Magic or Rare.";
   if(meta.rarity && !["magic","rare"].includes(meta.rarity)) return `The imported ${meta.rarity} item is not a Magic or Rare item supported by these finishing steps.`;
+  // (meta.kind: the base's own kind, baseType. One that only comes as Rare is no Magic item.)
+  if(meta.kind && rareOnlyBase(meta.kind.name) && rarity!=="rare") return `${rareOnlyNote(meta.kind.name)}. Set the rarity of your item to Rare.`;
   if(meta.corrupted||meta.sanctified||meta.mirrored) return `This imported item is ${meta.corrupted?"corrupted":meta.sanctified?"sanctified":"mirrored"} and cannot use these crafting steps.`;
   // (meta.unmodifiable: the item's text says "Unmodifiable". The game refuses every currency on such an item: "Target is unmodifiable.")
   if(meta.unmodifiable) return "This item is unmodifiable: the game lets no currency change it, so there is nothing to plan.";
@@ -839,6 +869,11 @@ function wantValue(raw,minValue,extra){
 //                value without quality (-1: none), and loose, the lowest tier that has it with the quality (-1: none)
 // One kind of quality is on an item at a time. The plan uses the catalyst the caller names (C.qualityTag), else the
 // one that helps the most wanted modifiers.
+//   spare        present only where there are any: the wanted modifiers asked for by value that this plan does without. No tier of such a one has the value, by itself or with the
+//                quality of this plan's catalysts, though another kind of catalyst would make it; and the goal can be met without it (it is no must, and enough others are left for
+//                "at least N"). The search then leaves it out (craft-solver.js, solverValues) and says so. Before, "Life of 125 or more, or Mana of 170 or more: one of them is
+//                enough" was refused, because one item cannot carry Flesh and Neural Catalysts, although either mod alone is a craft the planner can do. Where the kind that helps
+//                most leaves the goal out of reach and another kind does not, that other kind is the plan's.
 function craftQuality(C){
   if(C.qualityPlan!==undefined) return C.qualityPlan;
   const asked=(C.targets||[]).filter(t=>!t.des && typeof t.minValue==="number").map(t=>({t,raw:C.base.mods.find(m=>!m.des && m.id===t.id && m.type===t.type)}))
@@ -850,14 +885,17 @@ function craftQuality(C){
   const lowest=(raw,ok)=>{ let k=-1; raw.tiers.forEach((t,i)=>{ if(ok(tierFloor(raw,i))) k=i; }); return k; };
   const strictOf=x=>lowest(x.raw,f=>f>=x.t.minValue);
   const looseOf=(x,tag)=>(x.raw.tags||[]).includes(tag)?lowest(x.raw,f=>withQuality(f,percent)>=x.t.minValue):-1;
-  let tag=null;
+  let tag=null, spare=[];
   if(takesCatalysts(C.base)){
     const helps=g=>asked.filter(x=>looseOf(x,g)>strictOf(x)).length, needs=g=>asked.filter(x=>strictOf(x)<0 && looseOf(x,g)>=0).length;
-    const kinds=Object.keys(CATALYSTS);
-    tag=C.qualityTag&&CATALYSTS[C.qualityTag]?C.qualityTag:kinds.filter(g=>helps(g)>0).sort((a,b)=>needs(b)-needs(a) || helps(b)-helps(a) || kinds.indexOf(a)-kinds.indexOf(b))[0]||null;
+    const kinds=Object.keys(CATALYSTS), ranked=kinds.filter(g=>helps(g)>0).sort((a,b)=>needs(b)-needs(a) || helps(b)-helps(a) || kinds.indexOf(a)-kinds.indexOf(b));
+    // (lost: what a plan with catalysts of kind g can never count. fits: the goal can do without all of that, and each of them is one that another kind would make.)
+    const lost=g=>asked.filter(x=>strictOf(x)<0 && looseOf(x,g)<0), fits=g=>{ const out=lost(g); return out.every(x=>kinds.some(h=>looseOf(x,h)>=0)) && !out.some(x=>isMust(x.t)) && goal.wanted-out.length>=goal.atLeast; };
+    tag=C.qualityTag&&CATALYSTS[C.qualityTag]?C.qualityTag:ranked.find(fits)||ranked[0]||null;
+    if(tag && fits(tag)) spare=lost(tag).map(x=>({t:x.t,tool:CATALYSTS[kinds.find(h=>looseOf(x,h)>=0)]}));
   }
   const tiers=new Map(asked.map(x=>[x.t.id+"|"+x.t.type,{strict:strictOf(x),loose:tag?Math.max(strictOf(x),looseOf(x,tag)):strictOf(x)}]));
-  return C.qualityPlan={tag,tool:tag?CATALYSTS[tag]:null,percent,count:Math.ceil(percent/QUALITY_PER_CATALYST),tiers};
+  return C.qualityPlan=Object.assign({tag,tool:tag?CATALYSTS[tag]:null,percent,count:Math.ceil(percent/QUALITY_PER_CATALYST),tiers},spare.length?{spare}:{});
 }
 // ---------- Forgemarks ----------
 // Glossary, Forgemarks: "Forgemarks are unfinished Modifiers ... Reforging the item ... will transform each Forgemark
@@ -1016,6 +1054,35 @@ function boneShares(C){
   BONE_SHARES.set(C,{chance:C.desChance,targets:C.targets,of}); return of;
 }
 function boneShare(C,t){ return boneShares(C).get(t.id+"|"+t.type)||{share:1,times:1,easiest:t.name,flat:false}; }
+// ---------- one look at the Well of Souls, as the planner counts it ----------
+// For each wanted modifier that a bone may give (boneCandidates) and that can be among the offers on this item, the chance that one look offers it: a Map by id. One that cannot come has
+// no entry: by its side, the lord that a lich omen named, the minimum modifier level of an Ancient bone, the item's level, or a modifier of its group on the item. (And, in a search that
+// counts a modifier as crafted however it came, C.either, that one: such a search takes it from no bone.)
+// The chance is the typed one, or its share for a modifier that rolls less often than the easiest one of its side (boneShare). THREE modifiers are offered, so the chances of those that
+// can come add up to three at most. Where they would add up to more (four wanted modifiers of one side that can all come, at a typed chance of 100%), no three offers can hold them: each is
+// then cut by the same factor, so that they add up to three. That keeps the proportions between them, and never counts on more than was typed. It is no fact about the game, whose odds
+// nobody has published: it is the most that three offers can hold of what was typed.
+// The search (craft-solver.js, the reveal in solverOutcomesOf), the played-out plan (craftDraw), practice and its odds (practice.js, practiceOffers) all go by this one function. Before,
+// each of four modifiers at a typed 100% was "certain" to the plan, and practice offered each in three reveals of four.
+const REVEAL_OFFERS=3;
+function revealChances(C,st){
+  const out=new Map(), hidden=st.mods.find(m=>m.unrevealed); if(!hidden || C.desChance==null) return out;
+  const rest={rarity:st.rarity,mods:st.mods.filter(m=>m!==hidden)}, cap=itemCap(C,st); let total=0;
+  for(const t of boneCandidates(C)){ const level=desWantedLevel(C,t);
+    if(t.type!==hidden.type || hidden.lord && (t.faction||null)!==hidden.lord || level<hidden.minLvl || C.desFor==="ancient" && !(hidden.minLvl>0) || level>C.itemLvl || (C.either||[]).includes(t.id)
+      || !legalAdd(rest,sMod(t,simTier(t),{des:true}),cap)) continue;
+    const q=C.desChance*boneShare(C,t).share; out.set(t.id,q); total+=q; }
+  if(total>REVEAL_OFFERS) for(const [id,q] of out) out.set(id,q*REVEAL_OFFERS/total);
+  return out;
+}
+// Where three offers cannot hold every wanted modifier of a side at the chance the plan would count on: [{side, names, chance: of the easiest one, when every one of them can come}], for the
+// plan's note. Empty for nearly every craft: it takes four wanted modifiers on one side and a typed chance above three in four.
+function revealCrowded(C){
+  const out=[]; if(C.desChance==null) return out;
+  for(const side of ["prefix","suffix"]){ const on=boneCandidates(C).filter(t=>t.type===side && !(C.either||[]).includes(t.id)), total=on.reduce((n,t)=>n+C.desChance*boneShare(C,t).share,0);
+    if(total>REVEAL_OFFERS) out.push({side,names:on.map(t=>t.name),chance:C.desChance*REVEAL_OFFERS/total}); }
+  return out;
+}
 // A yardstick for the typed chance, not a rule: what the chance would be IF a reveal drew its three offers like ordinary rolls. Three different modifiers of the side, one after
 // the other by weight from all that roll on this base at the item's level (minLvl: an Ancient bone's minimum modifier level, as for an orb with one), each at a tier by its weights;
 // the wanted one counts at its tier or better. On a side with nothing else on it, so no group is shut out. Modifiers that only desecration gives are NOT in the pool: whether they
@@ -1135,8 +1202,13 @@ function craftSpec(C,st,a,keep){
       // On an item with the Mark of the Abyssal Lord the bone takes the Mark's place (side "mark"): no Necromancy omen,
       // no open slot. (A Mark that is fractured cannot be taken; what the bone does then is one wiki's word.)
       const mark=st.mods.find(isAbyssMark), lichFits=()=>!a.lord || !!desOmenFor(C.base,{faction:a.lord}).omen && a.grade!=="Gnawed";
+      // A lich omen "will guarantee a random … modifier" of its lord. Where none of that lord's modifiers can come on that side of this item, no text says what the game does, and nobody has
+      // reported it: the bone is refused, so nothing is used up for a promise that the planner cannot keep. One can come that is of that side, has a tier from the bone's minimum modifier level
+      // up to the item's level, and is of no kind that is on the item. (The craft's own wanted one counts where only a modifier of its kind is in its way: a plan may take that off before the
+      // reveal.) Before, a wand took Omen of the Blackblooded for a prefix, of which Kurgal has none on a wand, and the reveal showed three other modifiers.
+      const lordless=side=>!!a.lord && !C.base.mods.some(m=>m.des && m.faction===a.lord && m.type===side && m.tiers.some(t=>t.ilvl>=bone.minModLevel && t.ilvl<=C.itemLvl) && ((craftDesWanted(C)||{}).id===m.id || !sharesGroup(st.mods.filter(x=>x!==mark),m)));
       if((a.side==="mark")!==!!mark) return {refusal:mark?"abyssal_mark_takes_the_bone":"no_abyssal_mark"};
-      if(mark) return mark.fractured?{refusal:"abyssal_mark_fractured"}:!lichFits()?{refusal:"omen_not_for_this_bone"}
+      if(mark) return mark.fractured?{refusal:"abyssal_mark_fractured"}:!lichFits()?{refusal:"omen_not_for_this_bone"}:lordless(mark.type)?{refusal:"no_modifier_of_that_lord"}
         :{rarity:st.rarity,remove:{fixed:mark},add:{fixed:desUnrevealed(mark.type,a.lord,bone.minModLevel)}};
       // The planner always names the side with a Necromancy omen, and only desecrates with a slot open on that
       // side: which modifier a bone removes from a full item, and what the omen does when its side is full, is
@@ -1144,6 +1216,7 @@ function craftSpec(C,st,a,keep){
       if(st.mods.filter(m=>m.type===a.side).length>=craftLimits(itemCap(C,st),st.rarity)[a.side]) return {refusal:"bone_needs_open_slot"};
       // "your next Weapon or Jewellery Desecration attempt will guarantee a random … modifier" (the three lich omens).
       if(!lichFits()) return {refusal:"omen_not_for_this_bone"};
+      if(lordless(a.side)) return {refusal:"no_modifier_of_that_lord"};
       return {rarity:st.rarity,add:{fixed:desUnrevealed(a.side,a.lord,bone.minModLevel)}};
     }
     case "reveal": {
@@ -1158,14 +1231,9 @@ function craftSpec(C,st,a,keep){
       if(!hidden) return {refusal:"nothing_to_reveal"};
       if(C.desChance==null) return {refusal:"reveal_needs_a_chance"};
       if(!wanted) return {refusal:a.want!=null?"reveal_for_another_modifier":"reveal_needs_a_chance"};
-      const asked=sMod(wanted,simTier(wanted),{des:true}), others=st.mods.filter(m=>m!==hidden);
-      // Can the wanted modifier be among the options at all? Its side, the lord named by a lich omen, the minimum
-      // modifier level of an Ancient bone, the item's level, and no modifier of its group on the item.
-      const possible=asked.type===hidden.type && (!hidden.lord || asked.faction===hidden.lord) && desWantedLevel(C,wanted)>=hidden.minLvl && !(C.desFor==="ancient" && !(hidden.minLvl>0))
-        && desWantedLevel(C,wanted)<=C.itemLvl && legalAdd({rarity:st.rarity,mods:others},asked,itemCap(C,st));
-      // With the omen a second set of three is taken to be as likely to hold the modifier as the first.
-      // (q: the typed chance, or its share for a modifier that rolls less often than the easiest one, boneShare.)
-      const q=C.desChance*boneShare(C,wanted).share, hit=!possible?0:a.echoes?1-(1-q)*(1-q):q;
+      const asked=sMod(wanted,simTier(wanted),{des:true});
+      // Can the wanted modifier be among the options at all, and how often is it (revealChances)? With the omen a second set of three is taken to be as likely to hold the modifier as the first.
+      const q=revealChances(C,st).get(wanted.id)||0, hit=a.echoes?1-(1-q)*(1-q):q;
       return {rarity:st.rarity,remove:{fixed:hidden},add:{options:[[hit,asked],[1-hit,desOther(hidden.type)]].filter(o=>o[0]>0)}};
     }
     case "quality": {
@@ -1346,7 +1414,7 @@ function craftPrecheck(C,st,a){
   if(st.pending>0 ? a.kind!=="roll" : a.kind==="roll") return st.pending>0?"roll_pending":"unknown_policy_action";
   // A fresh base can replace any item, whatever state it is in; it only needs a price. So can another item like the
   // one the craft started from.
-  if(a.kind==="restart") return C.basePrice==null?"no_base_price":null;
+  if(a.kind==="restart") return C.basePrice==null?"no_base_price":rareOnlyBase(C.baseType)?"base_only_comes_as_rare":null;
   if(a.kind==="rebuy"){
     if(C.startPrice==null) return "no_start_price";
     if(C.startLegal==null) C.startLegal=!simStateError(craftStart(C),itemCap(C,craftStart(C)));      // an item that cannot exist cannot be bought
@@ -1434,11 +1502,13 @@ const CRAFT_REFUSAL_TEXT={
   roll_pending:"The modifiers the last orb still owes come first.",
   needs_two_open_slots:"With Omen of Greater Exaltation an Exalted Orb needs two open modifier slots, on the side omen's side when one is used.",
   no_base_price:"Starting over needs the price of a fresh base.",
+  base_only_comes_as_rare:"A base of this kind only comes as Rare, so there is no fresh Normal one to start over on.",
   wrong_bone_for_item:"This bone is for another kind of item.",
   item_level_above_bone:"A Gnawed bone cannot be used on an item above item level 64.",
   already_desecrated:"The item already has a desecrated modifier; it cannot be desecrated again until that one is removed.",
   bone_needs_open_slot:"The planner only desecrates with a slot open on the side its omen names: what a bone removes from a full item is not documented.",
   omen_not_for_this_bone:"The lich omens are for the desecration of weapons and jewellery, and are not planned with a Gnawed bone.",
+  no_modifier_of_that_lord:"The lich omen guarantees a modifier of its lord, and none of that lord's modifiers can come on that side of this item. What the game does then is not known.",
   nothing_to_reveal:"There is no Unrevealed Desecrated modifier on the item.",
   reveal_needs_a_chance:"The planner reveals only when the craft names the desecrated modifier it wants and the chance that a reveal offers it.",
   unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of one modifier on this item is not known: a desecrated one that is not revealed or was not asked for, or one that the planner does not know.",
@@ -1575,7 +1645,7 @@ function craftMenu(C){
   if(Object.keys(marks).length || bloodVials(C.base).length) menu.push({kind:"reforge",ledger:{}});
   // A rune in a new socket, in a craft whose runes are steps.
   (C.runeSteps||[]).forEach(rune=>menu.push({kind:"socket",rune,ledger:{"orb:artificer":1,["rune:"+AUGMENT_RUNES[rune]]:1}}));
-  if(C.basePrice!=null) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});
+  if(startsOver(C)) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});      // (not on a base that only comes as Rare: rareOnlyBase)
   if(C.startPrice!=null) menu.push({kind:"rebuy",ledger:{[SAME_ITEM]:1}});
   return C.menu=menu;
 }

@@ -10,7 +10,7 @@ const EXPORTS = ['BASES','ORBS','OMENS','PRICES','flatten','essFor','findConflic
   'policyRecipeStep','desecrationSection','desLedger','desecrateStep','desOnlyIntro','desAttempt','resetLedger',
   'ledgerPrice','finalBudget','budgetNote','shoppingListHTML','escapeHTML','priceSource','priceSourceNote',
   'craftLeagueKind','toolAvailable','toolAvailability','policyToolKeys','KIND_AVAILABILITY','STANDARD_ONLY_NAMES','BONES','BONE_TIERS','canSocketAugment',
-  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor','formerMod','changedMod','currentCraft',
+  'CLIENT_FACTS','MIN_MOD_LVL','desOmenFor','formerMod','changedMod','currentCraft','rareOnlyBase','rareOnlyNote','neededItemLevel',
   // item state and rules
   'CRAFT_KINDS','flattenBone','boneOrdinary','boneCandidates','boneCould','boneLeftOut','boneUntyped','baseTypesOf','baseType','limitsWith','craftLimits','addRefusal','simStateError','craftStart','craftSpec','craftRefusal','craftDraw','craftOutcomes',
   'craftResultState','FLUXES','fluxLines','fluxOf','craftMenu','legalCraftActions','finishInputError','craftedCap','AUGMENT_RUNES',
@@ -180,6 +180,8 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   const unknown = others.map(o => ({type: o.side, fractured: o.fractured === true, crafted: o.crafted === true, des: o.desecrated === true, name: typeof o.text === 'string' ? o.text.slice(0, 300) : undefined}));
   const rarity = start ? start.rarity : 'normal';
   if (mode == null) mode = start ? 'finish' : 'custom';
+  // A base that only comes as Rare (E.rareOnlyBase): nobody holds a Normal or a Magic one, so a craft on it needs a start that is Rare.
+  if (kind && E.rareOnlyBase(kind.name) && rarity !== 'rare') return {ok: false, reason: 'invalid-item', detail: 'base_only_comes_as_rare', message: `${E.rareOnlyNote(kind.name)}. Give the Rare item to start from as start: {rarity: 'rare', keep, remove}.`};
   const conflict = E.findConflict(mods);
   if (conflict) return {ok: false, reason: 'conflicting-modifiers', conflict: conflict.map(m => m.id)};
   E.resetLedger();

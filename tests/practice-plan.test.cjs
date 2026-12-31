@@ -169,6 +169,20 @@ function strayWalk({E, C, PL}, seed, steps, each, own = 0.55) {
   }
   return P;
 }
+// Issue 43, in practice. A plan that stops before the bone knows a desecrated mod only as one that nobody asked for. Where the craft began with such a mod to remove, the plan has steps for
+// items with one, and they take it off: with the WANTED desecrated mod on the item the guide said "Use Orb of Annulment", a third of the time on that very mod.
+test('a plan that stops before the bone never tells a step for an item that has the wanted desecrated mod on it', () => {
+  const E = priced({...MARKETS.LIVE_LIKE, 'Omen of Light': 20}), ring = baseNamed(E, 'Ring'), life = modNamed(ring, '+# to maximum Life'), mana = modNamed(ring, '+# to maximum Mana');
+  const plainDes = ring.mods.filter(m => m.des && m.type === 'suffix' && !m.faction), want = plainDes[0], junk = plainDes.find(m => m !== want && !m.groups.some(g => want.groups.includes(g)));
+  const C0 = craft(E, ring, {keep: [E.flatten(life, 3)], remove: [E.flatten(junk, 0), E.flatten(mana, 5)], want: [E.flatten(want, 0)], rarity: 'rare', startPrice: 30}), plan = E.context.V.planForPage(C0, {trials: 0}).plan; assert.equal(plan.ok && plan.conditional, true);
+  const PL = E.practicePlan(plan), C = PL.C, on = (...mods) => E.practiceStart(C, {seed: 1, item: {rarity: 'rare', mods: mods.map(([m, ti]) => ({id: m.id, side: m.type, ti}))}});
+  // The item the craft begins with has the other desecrated mod, which has to go: the plan has its step for that, and for an item with neither.
+  assert.ok(E.practiceGuide(C, PL, on([life, 3], [mana, 5], [junk, 0])).step, 'the starting item'); assert.ok(E.practiceGuide(C, PL, on([life, 3], [mana, 5])).step, 'without a desecrated mod');
+  // With the wanted one on it and Mana still to go: no step. With Mana gone: finished.
+  const early = E.practiceGuide(C, PL, on([life, 3], [mana, 5], [want, 0])); assert.equal(early.outside, 'bone'); assert.equal(early.step, undefined); assert.match(early.text, /^This plan stops before the bone/);
+  assert.equal(E.practiceGuide(C, PL, on([life, 3], [want, 0])).done, true);
+});
+
 test('what practice makes of an item is what the plan says to the same item when it is pasted: finished, no step, or what is still to pay', () => {
   const seen = {done: 0, outside: 0, step: 0, stand: 0, dead: 0};
   for (const name of ['two mods on a ring', 'Essence of the Abyss', 'a bone on the Mark on the wrong side', 'a step before the reveal', 'a Bloodvial beside a Forgemark', 'catalysts for a value', 'a Flux', 'a rune in a new socket', 'an Upgrading Forgemark', 'a mod to remove that is in the way']) {
