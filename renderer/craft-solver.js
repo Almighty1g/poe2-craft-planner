@@ -2762,8 +2762,13 @@ const simpleNote=x=>`Simplest good plan: the planner found a cheaper plan (${cos
   +`and pays 1% more only where that saves ${Math.round(1/SOLVER_SIMPLE.rate)}% of the work or more.${x.cheapest.bases-x.bases>=1?" It also hangs less on what bases cost: the cheap ones can run out.":""}`;
 // Is this finished plan (solverPlanWork) a simple one that costs more than the cheapest that was found? (One that costs the same is the cheapest as well, and nothing has to be said of it.)
 const solverDearer=plan=>!!plan.simple && plan.simple.more>SOLVER_PROVEN;
+// Does a craft that follows the solution S take the steps taken all the way?
+function solverAlike(S,taken){
+  const {flat}=S, seen=new Uint8Array(flat.places), queue=[S.start]; seen[S.start]=1;
+  while(queue.length){ const i=queue.pop(), u=S.taken[i]; if(u!==taken[i]) return false; if(u!==SOLVER_NONE) flat.each(u,j=>{ if(!seen[j]){ seen[j]=1; queue.push(j); } }); } return true;
+}
 // The simplest plan that costs about what the solution R does: {S: its solution, passing: how a craft passes through it, trouble: solverTrouble}, or null where there is none with less trouble. trouble: that of R. opts: priceOf, work, now, left (a function that gives the time
-// that is left, as an option).
+// that is left, as an option), other (called as soon as there is another plan to look at).
 function* solverSimpleWork(R,trouble,opts){
   const {share,rate,base,tries}=SOLVER_SIMPLE, {room}=R, N=R.flat.places, prices=opts.priceOf||R.C.p, mark=room.used, limit=R.expected*(1+share); if(!(R.expected>0 && trouble.all>1+1e-9)) return null;
   const skip=new Set(R.skip||[]); let h=rate*R.expected/trouble.all, low={cost:R.expected,all:trouble.all,taken:R.taken}, high=null, last=null, best=null, bad=0;
@@ -2774,7 +2779,7 @@ function* solverSimpleWork(R,trouble,opts){
   const where=({passing:{chain:{ids,results},visits}})=>{ const by=ids.map((i,v)=>v).filter(v=>results[v]); return {items:Int32Array.from(by,v=>ids[v]),visits:Float64Array.from(by,v=>visits[v])}; };
   const keep=()=>{ room.back(mark); if(best) room.take(12*N); for(const x of [high,last]) if(x) room.take(4*N+12*x.items.length); }, ended=e=>{ if(e!==SOLVER_FULL && e!==SOLVER_SPENT || !best) throw e; };
   try{ for(let n=0;n<tries;n++){
-    const S=yield* solve(low.taken); if(S.stopped) throw SOLVER_STOP; if(!S.converged || !S.certain) break;
+    const S=yield* solve(low.taken); if(S.stopped) throw SOLVER_STOP; if(!S.converged || !S.certain) break; if(!n && !bad){ if(solverAlike(S,R.taken)) break; if(opts.other) opts.other(); }
     // (A plan with levels has to lead on whatever lies behind a note, solverEnds. Where it does not, the steps in question are left out and it is solved again.)
     const within=S.expected<=limit, open=within && R.base?solverEnds(S):[]; if(open.length){ room.give(12*N); if(++bad>=SOLVER_ENDS_TRIES) break; for(const i of open) skip.add(S.taken[i]); n--; continue; }
     // (over: between the plan within the limit and the one beyond it there is none that is better at this h than they are. Then this one is as good as they are, at the most.)
@@ -2804,7 +2809,7 @@ function* solverMixWork(R,from,high,limit,solve){
 // starting over is no step, and an item that the plan goes on with is an end that costs what the plan says. Infinity: nothing is sure to get the item there. NaN: the plan does not start over on it.
 // For the cheapest plan it is never below 0 (what comes out below is rounding). A simple one (solverSimpleWork, R.simple) can give an item up although fixing it would cost less: where that is more trouble. null: not known (the plan has only its own
 // steps, solverSlim; no room, no time).
-// SOLVER_FIX: how much work that may take: this part of what the search took, and least in any case (two seconds or so in the core). On a craft on which junk leads to junk in large circles it can take as long as the search itself.
+// SOLVER_FIX: how much work that may take: this part of what the search took, and least in any case (a few seconds in the core). On a craft on which junk leads to junk in large circles it can take as long as the search itself.
 // (One more step on the item and then the same choice again would not do: an orb for 1 ex that changes nothing for the better fixes nothing. And a place in between, G.through, is worth what it leads to: what the plan says of it counts on starting over
 // where a bad item comes of it. So the ones that can come up are places here too.)
 const SOLVER_FIX={part:0.25,least:1e9};
@@ -3890,9 +3895,9 @@ function* solverPlanWork(asked,opts){
   // comes of it, and the search is not said to have been short of it. A large plan is not kept twice in the memory of the program.)
   const cheapest={R,more,...solverTrouble(R,passing)}; let simple=null;
   if(opts.simple!==false && !stopped && R.converged && !R.slim && work.done<work.most){
-    const mark=room.used, {short}=room; if(passing.chain.ids.length>SOLVER_HEAVY){ passing=null; R.choice=solverChoice(R,R.taken); }
+    const mark=room.used, {short}=room, other=()=>{ if(passing.chain.ids.length>SOLVER_HEAVY){ passing=null; R.choice=solverChoice(R,R.taken); } };
     try{
-      yield {what:"simple"}; const got=yield* solverTold(solverSimpleWork(R,cheapest,{work:{done:0,most:work.most-work.done},now:clock,left}),{what:"simple"});
+      yield {what:"simple"}; const got=yield* solverTold(solverSimpleWork(R,cheapest,{work:{done:0,most:work.most-work.done},now:clock,left,other}),{what:"simple"});
       if(got && solverSimpler(cheapest,got.trouble)){ const {S,passing:p}=got; let w=null, up=1;
         // (Its number is held against the rules on full items like that of any plan that goes by levels. By that number, too, it has to keep to the limit.)
         if(S.base && opts.weigh!==false){ w=yield* solverTold(solverWeighWork(S,{now:clock,steps:p.visits.reduce((n,x)=>n+x,0),maxMs:weighMs()}),{what:"simple"}); if(w && w.off>2*w.margin && w.off>SOLVER_WEIGH.small) up=1+w.off; }
