@@ -184,7 +184,7 @@ thrown away as 60 more (`solverSimpleWork`, `SOLVER_SIMPLE`). The plan that come
 where that saves 10% of the trouble or more, never throws more bases away, and is taken only where it saves at least 5% of the bases or of the steps. Its costs are worked out at the real
 prices, with nothing of the trouble in them. It is not the cheapest plan and says so: `provenCheapest` is false, `simple` has what it costs more and what that
 saves, and `least` is still the limit for every plan. Where nothing is gained, where the search was cut short, and where a large search had to let its other steps go to save memory, the plan is
-the cheapest one, word for word. `solver: {simple: false}` (`solvePlan(C, {simple: false})`) always gives the cheapest one. On 217 measured crafts and why it is sound: `docs/review/remaining-mechanics.md`, section 27.
+the cheapest one, word for word. `solver: {simple: false}` (`solvePlan(C, {simple: false})`) always gives the cheapest one. Of 217 measured crafts 66 get another plan, for 1.4% more and with 32% fewer bases on average; a search takes a quarter longer, a large one with Omen of Whittling 40 to 85%. Why it is sound, and the numbers: `docs/review/remaining-mechanics.md`, section 27.
 
 Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
 aim for every wanted modifier and remove everything else), and the answer says so in `goalNote`.
