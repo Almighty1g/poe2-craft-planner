@@ -239,6 +239,8 @@ function setUpPractice(){
     if(rare){ const item=madeUpRare(bases.value,kind,n); if(!item){ said.textContent="That didn't work. Try another item level."; return; } free(practiceCraft({base:bases.value,itemLevel:n,baseType:kind,item}),`${name}s only come as Rare, so you are practicing on one with random mods, item level ${n}.`,lookOf(bases.value,kind)); return; }
     free(practiceCraft(Object.assign({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice},ownKind(BASES[bases.value],baseType(BASES[bases.value],kind))?{baseType:kind}:{})),`You are practicing on a new ${name}, item level ${n}.`,lookOf(bases.value,kind));
   });
+  // The pointer on a way into practice: the work behind the plan makes room for it already, so that the click is not kept waiting.
+  document.addEventListener("pointerover",e=>{ if(e.target.closest&&e.target.closest("#practicethis,#pgplan,#tab-practice")&&planReady()&&SOLVED.practice.soon) SOLVED.practice.soon(); });
   out.addEventListener("click",e=>{ if(e.target.closest("#practicethis")&&planReady()){ if(tabNow!=="practice") openTab("practice"); else pick(false); offer(); planned(); window.scrollTo({top:0}); } });
   // Ctrl+V anywhere on this tab: practice on a copy of that item. (Before the other listeners of the page, which plan with it.)
   document.addEventListener("paste",e=>{ if(!open) return; const text=e.clipboardData?e.clipboardData.getData("text"):""; if(e.target.id==="rareitem"||picking&&e.target.id==="pasteitem"||!/^(Item Class|Rarity):/m.test(text)) return; e.preventDefault(); e.stopImmediatePropagation(); pasted(text); },true);

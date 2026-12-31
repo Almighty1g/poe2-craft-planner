@@ -416,7 +416,9 @@ test('the page asks the plan through one call, on the page itself and in the pla
   const said = fn => { box.onmessage({data: {id: 20, practice: fn}}); const m = out.filter(x => x.id === 20).pop(); assert.equal(m.error, undefined, m.error); structuredClone(m.answers); return plain(m.answers); };
   const here = E.practicePlan(E.context.V.planForPage(C, {trials: 0}).plan), there = said({fn: 'start', args: [{seed: 9}]});
   assert.deepEqual(there, plain(E.practiceStart(here.C, {seed: 9}))); assert.deepEqual(said({fn: 'turn', args: [there, {tool: 'orb:gtransmute'}]}), plain(E.practiceCall(here.C, here, {fn: 'turn', args: [there, {tool: 'orb:gtransmute'}]})));
-  assert.deepEqual(said({fn: 'outline'}), plain(E.practiceOutline(here)));
+  // (The outline is worked out in parts behind the plan. Whoever asks for it gets it when it is there, and other calls are answered meanwhile. A word that the player is about to practise has no answer.)
+  box.onmessage({data: {id: 30, practice: {fn: 'outline'}}}); const count = out.length; box.onmessage({data: {practice: {soon: true}}}); assert.equal(out.length, count); assert.deepEqual(said({fn: 'start', args: [{seed: 9}]}), there);
+  for (let k = 0; k < 2000 && !out.some(m => m.id === 30); k++) await new Promise(done => setTimeout(done, 5)); assert.deepEqual(plain(out.find(m => m.id === 30).answers), plain(E.practiceOutline(here)));
   box.onmessage({data: {id: 21, practice: {fn: 'nothing'}}}); assert.match(out.filter(x => x.id === 21).pop().error, /no such call/);
   // Asked before there is a plan, the worker says so and does not break.
   const early = [], young = vm.createContext({setTimeout, clearTimeout, console, postMessage: m => early.push(m), atob}); young.importScripts = (...names) => vm.runInContext(names.map(read).join('\n'), young); vm.runInContext(read('solve-worker.js'), young);

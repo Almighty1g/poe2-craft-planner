@@ -1337,7 +1337,7 @@ function solveCraft(ctx,signal,told,room){
     let worker, over=false, last=1; const asked=new Map(), later=planLater();
     const done=(value,fallback)=>{ if(over) return; over=true; const stay=value&&value.plan.ok&&!(signal&&signal.aborted); if(worker&&!stay) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
     const ask=items=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,ask:items}); });
-    const practice=ask=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,practice:ask}); });      // (practice on the plan's craft, where the plan is: practiceCall, practice.js)
+    const practice=ask=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,practice:ask}); }); practice.soon=()=>worker.postMessage({practice:{soon:true}});      // (practice on the plan's craft, where the plan is: practiceCall, practice.js)
     try{
       worker=new Worker("solve-worker.js"); halt=()=>worker.postMessage({stop:true});
       worker.onmessage=({data})=>{

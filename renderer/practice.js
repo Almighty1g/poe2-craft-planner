@@ -901,10 +901,21 @@ function practiceChain(plan){
     if(chain.results[v]){ const a=R.choice[i]; step[v]=R.menu[a.m]; price[v]=R.cost[a.m]; } }
   return {n,succ:chain.succ,loops:solverLoops(chain.succ),visits:P.visits,on,locked,dead,done,step,price,toGo,state:v=>at(chain.ids[v])};
 }
+// A large group of items that lead back to each other: x = c + rows*x, by going over it again and again until nothing moves (down: from the last item to the first). null: it does not settle.
+// On a big craft this is most of the work of the outline, seconds of it. So it lies in flat arrays, and it is work in parts (planDrive): whoever does it can answer something else in between.
+function* practiceSweepWork(m,rows,c,down){
+  const from=new Int32Array(m+1), free=new Float64Array(m), x=new Float64Array(m); let size=0; for(let k=0;k<m;k++){ let self=0; for(const [j,v] of rows[k]) if(j===k) self+=v; else size++; free[k]=1/(1-Math.min(self,1-1e-13)); from[k+1]=size; }
+  const at=new Int32Array(size), by=new Float64Array(size); for(let k=0,e=0;k<m;k++) for(const [j,v] of rows[k]) if(j!==k){ at[e]=j; by[e++]=v; }
+  const every=Math.max(1,Math.floor(2e6/(size+m))); let moved=1;
+  for(let pass=0;pass<20000 && moved>1e-13;pass++){ moved=0;
+    for(let q=0;q<m;q++){ const k=down?m-1-q:q; let sum=c[k]; for(let e=from[k];e<from[k+1];e++) sum+=by[e]*x[at[e]]; sum*=free[k]; const d=Math.abs(sum-x[k]); if(d>moved) moved=d; x[k]=sum; }
+    if(pass%every===every-1) yield {what:"outline"}; }
+  return moved>1e-9?null:x;
+}
 // Solves, for every item of the chain, x(v) = sum over the steps from v of p x gain(v, w, x(w)), where a step back to the start counts as
 // nothing: group by group from the end, each exactly (elimination) or, for a very large one, by passes. gain(v, w): what a step from v to w
 // passes on of x(w), as [factor, plus] (null: nothing). own(v): the value of an item that has no step. null where a group did not come out.
-function practiceBack(K,gain,own){
+function* practiceBackWork(K,gain,own){
   const {n,succ,loops}=K, x=new Float64Array(n), local=new Int32Array(n).fill(-1);
   for(const group of loops){
     const m=group.length; group.forEach((v,k)=>{ local[v]=k; });
@@ -913,14 +924,14 @@ function practiceBack(K,gain,own){
     let got=null;
     if(m===1){ let self=0; for(const [k,v] of rows[0]) self+=v; got=self<1-1e-13?[c[0]/(1-self)]:null; }
     else if(m<=PRACTICE_SOLVE) got=practiceDense(m,rows,c);
-    else { got=new Float64Array(m); let moved=1; for(let pass=0;pass<20000 && moved>1e-13;pass++){ moved=0; for(let k=m-1;k>=0;k--){ let sum=c[k], self=0; for(const [j,v] of rows[k]) if(j===k) self+=v; else sum+=v*got[j]; sum/=1-Math.min(self,1-1e-13); moved=Math.max(moved,Math.abs(sum-got[k])); got[k]=sum; } } if(moved>1e-9) got=null; }
+    else got=yield* practiceSweepWork(m,rows,c,true);
     if(!got) return null; group.forEach((v,k)=>{ x[v]=got[k]; local[v]=-1; });
   }
   return x;
 }
 // How much of the last try's passing through the chain comes to each item before a mark is met for the first time: forward, from the start,
 // group by group. chance(u, w, p): the chance of the step from u to w in the last try; inside(v): the walk goes on at v (it ends where it leaves).
-function practiceForward(K,chance,inside){
+function* practiceForwardWork(K,chance,inside){
   const {n,succ,loops}=K, flow=new Float64Array(n), into=new Float64Array(n), local=new Int32Array(n).fill(-1); into[0]=1;
   for(let g=loops.length-1;g>=0;g--){
     const group=loops[g].filter(inside), m=group.length; if(!m) continue; group.forEach((v,k)=>{ local[v]=k; });
@@ -930,7 +941,7 @@ function practiceForward(K,chance,inside){
     let got=null;
     if(m===1){ let self=0; for(const [k,v] of rows[0]) self+=v; got=self<1-1e-13?[c[0]/(1-self)]:null; }
     else if(m<=PRACTICE_SOLVE) got=practiceDense(m,rows,c);
-    else { got=new Float64Array(m); let moved=1; for(let pass=0;pass<20000 && moved>1e-13;pass++){ moved=0; for(let k=0;k<m;k++){ let sum=c[k], self=0; for(const [j,v] of rows[k]) if(j===k) self+=v; else sum+=v*got[j]; sum/=1-Math.min(self,1-1e-13); moved=Math.max(moved,Math.abs(sum-got[k])); got[k]=sum; } } if(moved>1e-9) got=null; }
+    else got=yield* practiceSweepWork(m,rows,c,false);
     if(!got) return null;
     group.forEach((u,j)=>{ flow[u]=got[j]; });
     group.forEach(u=>{ if(K.step[u]) for(const [w,p] of succ[u]) if(w!==0 && !(local[w]>=0 && group[local[w]]===w) && inside(w)){ const q=chance(u,w,p); if(q>0) into[w]+=flow[u]*q; } });
@@ -950,7 +961,8 @@ const practicePct=x=>pvChance(x), practiceAbout=x=>x>=9.5?String(Math.round(x)):
 // The numbers behind the outline: {K (the chain), total, parts, ends, first, last, lock, bone, lost}. parts: by name {spend, uses, at, tools: [[name, spend, uses]], bases}.
 // first, last: [{mods (the names of the wanted mods that come together), share, bone (they come by a reveal)}], with none: the share of crafts
 // whose last try brings no wanted mod at all. null where a group of items was too large to work out exactly.
-function practiceFacts(plan){
+function practiceFacts(plan){ return solverRun(practiceFactsWork(plan)); }
+function* practiceFactsWork(plan){
   const {R,M}=plan, K=practiceChain(plan), {n,succ,visits,on,locked,dead,done,step,price,toGo}=K, A0=on[0], fresh=v=>on[v]&~A0, names=mask=>M.T.filter((t,k)=>mask>>k&1).map(t=>t.name);
   const parts={}, over=v=>!!step[v] && (step[v].kind==="restart"||step[v].kind==="rebuy"), forged=new Float64Array(n); let total=0;
   // (forged: how many of an item's visits come right after a Reforge. Only starting over is shared out by it.)
@@ -962,13 +974,13 @@ function practiceFacts(plan){
   for(let v=0;v<n;v++){ if(!step[v]) continue; const after=over(v)?Math.min(visits[v],forged[v]):0; count(v,practicePart(step[v],dead[v],fresh(v),true),after); count(v,practicePart(step[v],dead[v],fresh(v),false),visits[v]-after); }
   for(const name in parts){ const p=parts[name]; p.at=p.uses?p.at/p.uses:0; p.tools=[...p.tools].map(([k,[spend,uses]])=>[k,spend,uses]).sort((a,b)=>b[1]-a[1] || b[2]-a[2]); }
   // The chance that a try which is at an item gets finished before the plan is back at the start.
-  const ends=practiceBack(K,()=>[1,0],v=>done[v]?1:0), sets=map=>[...map].map(([key,share])=>({mods:names(+key.split("|")[0]),share,bone:key.endsWith("|bone")})).sort((a,b)=>b.share-a.share);
+  const ends=yield* practiceBackWork(K,()=>[1,0],v=>done[v]?1:0), sets=map=>[...map].map(([key,share])=>({mods:names(+key.split("|")[0]),share,bone:key.endsWith("|bone")})).sort((a,b)=>b.share-a.share);
   let first=null, last=null;
   if(ends && ends[0]>0){
     // first: the last try is followed from the start for as long as no new wanted mod is on the item.
-    const chance=(u,w,p)=>ends[u]>0?p*ends[w]/ends[u]:0, flow=practiceForward(K,chance,v=>!fresh(v) && !done[v] && ends[v]>0);
+    const chance=(u,w,p)=>ends[u]>0?p*ends[w]/ends[u]:0, flow=yield* practiceForwardWork(K,chance,v=>!fresh(v) && !done[v] && ends[v]>0);
     // last: z, the chance that no wanted mod comes any more before the item is finished.
-    const z=practiceBack(K,(v,w)=>on[w]&~on[v] || !(ends[v]>0)?null:[ends[w]/ends[v],0],v=>done[v]?1:0);
+    const z=yield* practiceBackWork(K,(v,w)=>on[w]&~on[v] || !(ends[v]>0)?null:[ends[w]/ends[v],0],v=>done[v]?1:0);
     if(flow && z){ const a=new Map(), b=new Map(); let none=0;
       for(let u=0;u<n;u++){ if(!step[u] || !(ends[u]>0)) continue; const via=step[u].kind==="reveal"?"|bone":"";
         for(const [w,p] of succ[u]){ if(w===0 || !(ends[w]>0)) continue;
@@ -990,9 +1002,11 @@ function practiceFacts(plan){
 // The outline: {cost, lines: [{part, text, share, uses, at, claim}]}. share: the part of the plan's average cost that goes into the line's
 // steps (null on the closing line); uses: how often a finished craft takes one of its steps, on average; claim: what the text says, as numbers.
 // Worked out once per plan.
-function practiceOutline(plan){
+// (The same in parts, for whoever has to go on answering: practiceOutlineWork, with planDrive.)
+function practiceOutline(plan){ return plan.made.outline||solverRun(practiceOutlineWork(plan)); }
+function* practiceOutlineWork(plan){
   if(plan.made.outline) return plan.made.outline;
-  const F=practiceFacts(plan), {parts,total,first,last,lock,bone,lost}=F, {M,C,R}=plan, lines=[], said=practiceSaid, join=pvJoin, tool=k=>solverToolName(k);
+  const F=yield* practiceFactsWork(plan), {parts,total,first,last,lock,bone,lost}=F, {M,C,R}=plan, lines=[], said=practiceSaid, join=pvJoin, tool=k=>solverToolName(k);
   const share=p=>total>0?p.spend/total:0, using=(p,skip)=>{ const list=p.tools.filter(([k])=>!k.startsWith("base:") && !(skip&&skip(k))), sum=list.reduce((n,t)=>n+t[1],0); let got=0; const out=[];
     for(const [k,spend] of list){ if(out.length>=3 || out.length && got>=0.85*sum) break; out.push(tool(k)); got+=spend; } return out; };
   // Starting over, as a part does it: said with its reason only where nine in ten of those starts are from an item with none of the wanted mods on it.
