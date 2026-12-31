@@ -110,6 +110,7 @@
     </div>
   </div>
 
+  <p id="stale" class="legend" role="status" hidden>You changed something above. This plan is for what you had before. Press <b>Generate plan</b> for a new one.</p>
   <div class="panel" id="out" style="display:none"></div>
 
   <div class="panel" id="practice" hidden>
@@ -778,6 +779,7 @@ $("#pasteimport").addEventListener("click",()=>{
   if(readTooLong(txt)){msg.textContent="That text is too long to be one item. Copy one item in the game (Ctrl+C) and paste it again.";return;}
   // What the text is follows from the tab: on Finish My Item it is the item in hand, on every other one the item that is wanted. Nothing moves the
   // player to another tab: where the item belongs on another one that is said, with a button for it.
+  if((txt.match(/^\s*Rarity:/gm)||[]).length>1){ msg.textContent="There are two items in the box. Leave only one in it, then read it again."; return; }
   const made=readItem(txt), base=importBase(made);
   if(base.stop){ msg.textContent=base.stop; return; }
   if(tabNow==="practice"){ const own=base.jewel?"jewel":"custom"; if(mode!==own) setMode(own); }
@@ -787,6 +789,8 @@ $("#pasteimport").addEventListener("click",()=>{
   kindSel.value=base.kind||"";      // (the item's own base: a Penumbra Ring, or a plain one)
   $("#pasteitem").value=txt;
   const have=["magic","rare"].includes(made.rarity) && made.mods.length>0 && mode!=="finish" && !BASES[baseSel.value].jewel;
+  // The plan on the page is for what was there before this item.
+  if(typeof planTab!=="undefined"&&planTab===tabNow){ out.style.display="none"; planTab=null; }
   const n=importItemText(txt), unresolved=importIssues.filter(x=>!x.resolution).length+unresolvedTierIds().length, unknown=importOthers.length;
   if(have && tabNow!=="practice"){ importMeta.note='These are the mods you want. Is this an item you already have? <button class="btn sm ghost" id="importhave" type="button">Open it in Finish My Item</button>'; renderImportReview(); }
   msg.textContent=`Read ${n} mod${n===1?"":"s"}${mode==="finish"?", set to “keep”":""}${unknown?`, and ${unknown} that the planner doesn't know stay${unknown>1?"":"s"} on the item`:""}. ${unresolved?"Say which mod the lines below are, and choose the tiers, before Generate.":mode==="finish"?"They are first in the list. Set the ones you don't want to “remove”, and pick what to add.":"Look over the picks."}`
@@ -1419,6 +1423,11 @@ if(typeof document!=="undefined") ["input","change"].forEach(event=>document.add
   cancelPendingSimulation();
 }));
 
+// A plan that is on the page after its picks were changed is said to be for the old ones.
+const planAsked=c=>JSON.stringify([c.base,c.kind||"",c.mode,c.ilvl,c.rarity,c.leftovers,c.atLeast,c.essencesBelowLevel,c.anyRune,c.runes,c.desChance,c.bloodChance||null,c.picks]);
+function showStale(){ const shown=out.style.display!=="none"&&!activeSimulation&&lastPlanned&&SOLVED&&out.querySelector(".planview"); $("#stale").hidden=!(shown&&mode!=="ref"&&planAsked(captureCraft())!==planAsked(lastPlanned.ctx.craft)); }
+if(typeof document!=="undefined"){ for(const event of ["input","change","click"]) document.addEventListener(event,()=>setTimeout(showStale,0)); if(typeof MutationObserver==="function") new MutationObserver(showStale).observe(out,{attributes:true,attributeFilter:["style"],childList:true}); }
+
 /* ===================== LIVE PRICES (poe.ninja via main process) + the user's own ===================== */
 /* Main fetches and caches (price-source.js); price-book.js merges in manual prices. Everything is in Exalted. */
 const PRICE_LS="poe2_prices_cache", MANUAL_LS="poe2_manual_prices", LEAGUE_LS="poe2_league", BASE_LS="poe2_base_prices";
@@ -1638,7 +1647,7 @@ function sayNote(text,back,label){
 // The picks as they are now, or null when there are none; and the plan on the page, which is shown again as it is when nothing has taken its place.
 function keepBack(){
   const craft=captureCraft(), text=$("#pasteitem").value, plan=out.style.display!=="none"&&out.querySelector(".planview")&&SOLVED&&lastPlanned?SOLVED:null, was=plan?lastPlanned.ctx.craft:null; if(!craft.picks.length&&!was) return null;
-  const tab=tabNow; return ()=>{ tabNow=tab; markTab(); $("#pasteitem").value=text; if(!applyCraft(was||craft)) return; if(!was) return; if(SOLVED===plan&&out.querySelector(".planview")){ out.style.display="block"; seeAnswer(); } else $("#go").click(); };
+  const tab=tabNow, made=planTab; return ()=>{ tabNow=tab; markTab(); planTab=made; $("#pasteitem").value=text; if(!applyCraft(was||craft)) return; if(!was) return; if(SOLVED===plan&&out.querySelector(".planview")){ out.style.display="block"; seeAnswer(); } else $("#go").click(); };
 }
 const BRING_BACK="Bring back what I had";
 $("#go").addEventListener("click",()=>{ $("#note").hidden=true; });      // (going on: the way back is no longer asked for)
@@ -1653,7 +1662,8 @@ out.addEventListener("click",e=>{ if(e.target.closest("#backplan")&&lastBack){ c
 const TYPING="input,textarea,select,[contenteditable]", ITEM_TEXT=/^(Item Class|Rarity):/m;
 document.addEventListener("paste",e=>{
   const text=e.clipboardData?e.clipboardData.getData("text"):"", field=e.target.closest?e.target.closest(TYPING):null; if(!ITEM_TEXT.test(text)) return;
-  if(field){ if(field.id==="pasteitem") setTimeout(()=>$("#pasteimport").click(),0); else if(field.id!=="askitem") return; return; }
+  // (Into the item's own box: it takes the place of the text that is there. Two items in a row would be read as one.)
+  if(field){ if(field.id==="pasteitem"){ e.preventDefault(); field.value=text; $("#pasteimport").click(); } return; }
   if(e.defaultPrevented){ sayNote("Your item went to the plan on this page. What to do with it now is under the paste box."); return; }
   if(activeSimulation){ sayNote("A search is running. Wait for it or press Stop, then paste your item again."); return; }
   if(tabNow==="ref"){ sayNote("Click a tab first. Custom Craft is for an item you want to make, Finish My Item for one you have."); return; }

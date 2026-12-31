@@ -103,3 +103,21 @@ test('what each thing does: a line for every tool and omen on every base, and th
   }
   assert.ok(asked > 10000 && listed > 1000, `${asked} ${listed}`);
 });
+
+test('the long answer keeps to what a step really does: the level a Perfect orb asks for, one mark, two mods with the same words, and an omen that opens a tool', () => {
+  const about = (C, P, ask) => E.practiceCall(C, null, {fn: 'about', args: [P, ask]}), start = (level, seed) => { const {C, vals} = E.practiceCraft({base: id, itemLevel: level}); return [C, E.practiceStart(C, {seed, vals})]; };
+  // A mod without a tier of level 70 still comes, at its best one: +15% to all Elemental Resistances is of level 68.
+  { const [C, P] = start(82, 4), did = E.practiceDo(C, P, {tool: 'orb:ptransmute'}).P; assert.equal(E.practiceView(C, did).mods[0].level, 68); assert.match(about(C, P, {tool: 'orb:ptransmute'}).does, /Mods that have no tier that high can still come, at the best tier your item level allows\.$/); }
+  // One mark: its one new mod, with the chances. Two: no list.
+  { let [C, P] = start(30, 1); P = E.practiceDo(C, P, {tool: 'orb:alch'}).P; P = E.practiceDo(C, P, {tool: 'mark:Sanguar Oil', mod: 0}).P; const one = about(C, P, {tool: 'reforge'}); assert.equal(one.many, undefined); assert.ok(one.adds.length >= 1 && Math.abs(one.adds.reduce((n, x) => n + x.chance, 0) - (one.count <= 6 ? 1 : 0)) < 1.0001);
+    const two = about(C, E.practiceDo(C, P, {tool: 'mark:Sanguar Oil', mod: 1}).P, {tool: 'reforge'}); assert.equal(two.many, true); }
+  // The same words on both sides are two mods: a chance each, and the side.
+  { const mods = [['prefix', '#% increased Rarity of Items found'], ['suffix', '#% increased Rarity of Items found'], ['prefix', '+# to maximum Mana'], ['prefix', '+# to maximum Life']].map(([side, name]) => ({id: ring.mods.find(m => m.name === name && m.type === side && !m.des).id, side, ti: 0, vals: side && /Rarity/.test(name) ? [18] : undefined}));
+    const {C, vals} = E.practiceCraft({base: id, itemLevel: 82, item: {rarity: 'rare', mods, runes: []}}), P = E.practiceStart(C, {seed: 1, vals});
+    for (const [tool, list] of [['orb:annul', 'removes'], ['orb:fracture', 'locks']]) { const rows = about(C, P, {tool})[list]; assert.equal(rows.length, 4); assert.ok(rows.every(r => Math.abs(r.chance - 0.25) < 1e-9)); assert.equal(rows.filter(r => /Rarity/.test(r.text)).map(r => /\((prefix|suffix)\)$/.exec(r.text)[1]).sort().join(), 'prefix,suffix'); } }
+  // An omen is dim when switching it on opens nothing, and only then; a look changes nothing.
+  let opened = 0, shut = 0; for (let seed = 1; seed <= 40; seed++) { let [C, P] = start(82, seed); P = E.practiceDo(C, P, {tool: 'orb:alch'}).P; const was = JSON.stringify(P), {omens} = E.practiceActions(C, P); assert.equal(JSON.stringify(P), was);
+    for (const o of omens) { const on = E.practiceActions(C, E.practiceOmen(C, P, o.key, true).P).tools.some(t => t.can && t.omens.includes(o.name)); assert.equal(o.works, on, `${seed} ${o.name}`); on ? opened++ : shut++; }
+    const n = side => P.item.mods.filter(m => m.type === side).length, works = key => omens.find(o => o.key === 'omen:' + key).works; assert.equal(works('sin_necro'), n('prefix') < 3); assert.equal(works('dex_exalt'), n('suffix') < 3); }
+  assert.ok(opened > 100 && shut > 100);
+});

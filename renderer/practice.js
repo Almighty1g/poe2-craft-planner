@@ -529,14 +529,16 @@ function practiceActions(C,P){
     const code=practiceRefusal(C,st,a);
     list.push(Object.assign(row,code?{can:false,why:practiceWhy(code,C,st,a)}:{can:true,unsure:practiceUnsure(practiceOpen(C,st,a))}));
   }
-  return {omens:omens.map(o=>({key:o,name:name(o),does:PRACTICE_OMENS[o.slice(5)]||"",on:P.omens.includes(o),price:practicePrice(C,o),off:[...apart.get(o)].filter(x=>P.omens.includes(x)).map(name)})),tools:list,
+  // (works: with this omen on, and the ones off that it switches off, some tool can be used that would use it up.)
+  const works=o=>{ if(P.reveal) return false; const on=P.omens.includes(o)?P.omens:practiceOmen(C,P,o,true).P.omens; return [...tools.values()].some(t=>{ if(!t.omens.includes(o)) return false; const a=practiceWay(C,st,t,on); return !!a && practiceOmenKeys(a.ledger).includes(o) && !practiceRefusal(C,st,a); }); };
+  return {omens:omens.map(o=>({key:o,name:name(o),does:PRACTICE_OMENS[o.slice(5)]||"",works:works(o),on:P.omens.includes(o),price:practicePrice(C,o),off:[...apart.get(o)].filter(x=>P.omens.includes(x)).map(name)})),tools:list,
     reveal:P.reveal?{offers:practiceOffered(C,st,P.reveal),again:P.reveal.again}:null};
 }
 
 // ---------- what a tool does ----------
 // One sentence or two for a tool, in the player's words, whatever the item is. (a: one of its ways, for what it gives and its lowest modifier level.)
 function practiceUse(C,t){
-  const a=t.ways.get("")||[...t.ways.values()][0], least=n=>n>0?` The new mod is of level ${n} or higher, so the lowest tiers can't come.`:"", gives=()=>`“${a.output.name}”`;
+  const a=t.ways.get("")||[...t.ways.values()][0], least=n=>n>0?` The new mod's tier is of level ${n} or higher. Mods that have no tier that high can still come, at the best tier your item level allows.`:"", gives=()=>`“${a.output.name}”`;
   switch(a.kind){
     case "transmute": return "Makes a Normal item Magic and adds 1 random mod."+least(a.minLvl);
     case "augment": return "Adds 1 random mod to a Magic item."+least(a.minLvl);
@@ -582,13 +584,14 @@ function practiceExplain(C,P,ask){
   if(a.kind==="mark") return out;
   const code=practiceRefusal(C,st,a); if(code) return Object.assign(out,{why:practiceWhy(code,C,st,a)});
   out.unsure=practiceUnsure(practiceOpen(C,st,a)); if(["reveal","restart","rebuy","quality","socket"].includes(a.kind)) return out;
-  if(a.kind==="alch" || a.kind==="exalt" && a.two || a.kind==="reforge") return Object.assign(out,{many:true});
-  const sum=(map,k,p)=>map.set(k,(map.get(k)||0)+p), removes=new Map(), locks=new Map(), adds=new Map(), sides={prefix:0,suffix:0};
+  if(a.kind==="alch" || a.kind==="exalt" && a.two || a.kind==="reforge" && st.mods.filter(m=>m.mark).length>1) return Object.assign(out,{many:true});
+  // (Each mod of the item is a row of its own, and so is each mod that can come: where two say the same, their side is said with them.)
+  const removes=new Map(), locks=new Map(), adds=new Map(), sides={prefix:0,suffix:0}, sum=(map,k,m,text,p)=>map.set(k,{text,side:m.type,chance:(map.has(k)?map.get(k).chance:0)+p});
   for(const o of craftOutcomes(C,st,a)){
-    if(o.removed) sum(removes,practiceModText(o.removed,0),o.p); if(o.fractured) sum(locks,practiceModText(o.fractured,0),o.p);
-    if(o.added){ sides[o.added.type]+=o.p; const raw=o.added.unrevealed||o.added.mark?null:C.base.mods.find(m=>m.id===o.added.id && m.type===o.added.type); sum(adds,raw&&a.kind!=="essence_upgrade"&&a.kind!=="essence_replace"&&a.kind!=="flux"?raw.name:practiceModText(o.added,0),o.p); }
+    if(o.removed) sum(removes,st.mods.indexOf(o.removed),o.removed,practiceModText(o.removed,0),o.p); if(o.fractured) sum(locks,st.mods.indexOf(o.fractured),o.fractured,practiceModText(o.fractured,0),o.p);
+    if(o.added){ sides[o.added.type]+=o.p; const raw=o.added.unrevealed||o.added.mark?null:C.base.mods.find(m=>m.id===o.added.id && m.type===o.added.type); const text=raw&&a.kind!=="essence_upgrade"&&a.kind!=="essence_replace"&&a.kind!=="flux"&&!o.added.fractured?raw.name:practiceModText(o.added,0); sum(adds,o.added.type+" "+text,o.added,text,o.p); }
   }
-  const list=map=>[...map].map(([text,chance])=>({text,chance})).sort((x,y)=>y.chance-x.chance), all=list(adds);
+  const list=map=>{ const rows=[...map.values()]; return rows.map(r=>({text:rows.some(x=>x!==r&&x.text===r.text)?`${r.text} (${r.side})`:r.text,chance:r.chance})).sort((x,y)=>y.chance-x.chance); }, all=list(adds);
   return Object.assign(out,{removes:list(removes),locks:list(locks),adds:all.slice(0,6),count:all.length,sides,rough:all.length>1&&!weightsKnown(C.base)});
 }
 

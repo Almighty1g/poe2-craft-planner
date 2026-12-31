@@ -64,12 +64,12 @@ const pgPicture=(name,sign)=>PG_PICTURES[name]?`<img src="${PG_PICTURES[name]}" 
 const pgIcon=t=>{ const orb=Object.values(ORBS).find(o=>o.n===t.name); return pgPicture(t.name,orb&&orb.e||PG_ICON[t.group]||"🔹"); };
 // Each orb keeps its place whether it can be used or not: a second click must not land on another one that has moved there. The long lists have what can be used first.
 function pgTrayHTML(actions,group){
-  const {tools,omens}=actions, names=["Orbs",...(omens.length?["Omens"]:[]),...new Set(tools.map(t=>t.group).filter(g=>g!=="Orbs"))], open=names.includes(group)?group:"Orbs", useful=new Set(tools.filter(t=>t.can).flatMap(t=>t.takes||[]));
+  const {tools,omens}=actions, names=["Orbs",...(omens.length?["Omens"]:[]),...new Set(tools.map(t=>t.group).filter(g=>g!=="Orbs"))], open=names.includes(group)?group:"Orbs";
   const face=(t,icon)=>`<span class="pgicon" aria-hidden="true">${icon}</span><span class="pgname">${escapeHTML(t.name)}${t.omens&&t.omens.length?` <small>with ${escapeHTML(t.omens.join(", "))}</small>`:""}${t.count>1?` <small>×${t.count}</small>`:""}</span><span class="price">${pgCost(t)}</span>`;
   const tile=t=>t.can?`<button type="button" class="pgtile pgtool" data-id="${escapeHTML(t.id)}"${t.mods?' aria-haspopup="true"':""}>${face(t,pgIcon(t))}</button>`
     :`<button type="button" class="pgtile pgoff" data-id="${escapeHTML(t.id)}" data-why="${escapeHTML(t.why||"")}">${face(t,pgIcon(t))}</button>`;
-  const omen=o=>`<label class="pgtile pgomen${o.on?" on":""}${o.on||useful.has(o.name)?"":" pgidle"}" data-omen="${escapeHTML(o.key)}"><span class="pgicon" aria-hidden="true">${pgPicture(o.name,"🃏")}</span><span class="pgname">${escapeHTML(o.name)}</span><span class="price">${o.price==null?"no price":costDisp(o.price)}</span><input type="checkbox" class="pgomenbox" data-key="${escapeHTML(o.key)}"${o.on?" checked":""}></label>`;
-  const on=omens.filter(o=>o.on), can=g=>g==="Omens"?omens.filter(o=>o.on||useful.has(o.name)).length:tools.filter(t=>t.group===g&&t.can).length;
+  const omen=o=>`<label class="pgtile pgomen${o.on?" on":""}${o.works?"":" pgidle"}" data-omen="${escapeHTML(o.key)}"><span class="pgicon" aria-hidden="true">${pgPicture(o.name,"🃏")}</span><span class="pgname">${escapeHTML(o.name)}</span><span class="price">${o.price==null?"no price":costDisp(o.price)}</span><input type="checkbox" class="pgomenbox" data-key="${escapeHTML(o.key)}"${o.on?" checked":""}></label>`;
+  const on=omens.filter(o=>o.on), can=g=>g==="Omens"?omens.filter(o=>o.works).length:tools.filter(t=>t.group===g&&t.can).length;
   return `<div class="pgtray"><div class="pgtabs" role="group" aria-label="Kinds of currency">${names.map(g=>`<button type="button" class="pgtab${g===open?" active":""}" data-group="${escapeHTML(g)}" aria-pressed="${g===open}">${escapeHTML(g)} <small>${can(g)}</small></button>`).join("")}</div>
     ${names.map(g=>`<div class="pgtiles" data-group="${escapeHTML(g)}"${g===open?"":" hidden"}>${g==="Omens"?omens.map(omen).join(""):tools.filter(t=>t.group===g).sort((a,b)=>g==="Orbs"?0:(b.can?1:0)-(a.can?1:0)).map(tile).join("")}</div>`).join("")}
     ${on.length?`<p class="legend pgon">Switched on: <b>${escapeHTML(on.map(o=>o.name).join(", "))}</b>. The next step it works on uses it up.</p>`:""}<p id="pgwhy" class="legend" role="status"></p></div>`;
@@ -187,7 +187,8 @@ function setUpPractice(){
     return Object.assign({},turn,{P,times});
   },took);
   function begin(next,opts,words){
-    S=next; S.marking=null; said.textContent=words; $("#note").hidden=true;
+    S=next; S.marking=null; tipHide(); area.innerHTML='<p class="legend pgwait">Getting your bench ready…</p>'; said.textContent=words;      // (nothing of the last run stays while the new one is made)
+    $("#note").hidden=true;
     call(async()=>{ const P=await S.ask("start",opts), [turn,outline]=await Promise.all([S.ask("turn",P),S.planned?S.ask("outline"):null]); return {P,turn,outline}; },got=>{ S.P=got.P; S.turn=got.turn; S.outline=got.outline; picture(got.turn.actions); });
   }
   function planned(){ const solved=SOLVED; $("#pgchoice").hidden=true; begin({planned:true,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
