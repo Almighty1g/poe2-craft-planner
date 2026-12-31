@@ -776,7 +776,7 @@ function practiceGuide(C,plan,P){
   else if(a.goes){
     const mine=k=>plan.M.T.some(t=>simSatisfies(st.mods[k],t.flat)), risk=a.goes.filter(mine), own=a.levels.filter((l,k)=>l!=null && !st.mods[k].fractured && mine(k));
     lines.push(`The omen makes the orb take the mod with the lowest level. On your item that is ${a.goes.map(named).join(" or ")} (level ${a.levels[a.goes[0]]}).${risk.length?` You want ${pvJoin(risk.map(named))}, so this can go wrong.`:own.length?` Your own mods that could go are all level ${Math.min(...own)} or higher.`:""}`);
-  } else { if(a.on!=null) lines.push(`Put it on ${named(a.on)}.`); lines.push(PV_AGAIN[card.kind]?"Going on with this item would cost more, on average, than starting over.":pvWhy(card)); }
+  } else { if(a.on!=null) lines.push(`Put it on ${named(a.on)}.`); lines.push(pvWhy(card)); }
   const get=p.dead?[]:p.missing.concat(p.blocked), go=p.dead?[]:p.toRemove; if(!PV_AGAIN[card.kind]) lines.push(get.length?`Still to get: ${pvJoin(get)}.`:"",go.length?`Still to go: ${pvJoin(go)}.`:"");
   const then=a.marks?[`One Reforge turns all ${a.marks} marks on your item. The planner can't work out what comes of them all together on this very item, so it gives no chances here.`]
     :PV_AGAIN[card.kind]||card.results.length===1&&pvReason(card)?[]:pvResults(card).map(t=>t.replace(/back to this card$/,"an item like this one again"));

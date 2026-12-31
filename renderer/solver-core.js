@@ -75,7 +75,7 @@
     },M=>{ const {got}=M.x, end=got(5); return {V:M.view(Float64Array,got(0)>>>0,N).slice(),taken:M.view(Uint32Array,got(1)>>>0,N).slice(),rounds:got(2),converged:got(3)===1,found:got(4)===1,end}; },
     M=>{ const pairs=M.view(Uint32Array,M.x.asked(1)>>>0,2*M.x.asked(0)), hidden=solverUnrevealed(G); for(let k=0;k<pairs.length;k+=2) if(!hidden(pairs[k])) pairs[k+1]=SOLVER_NONE; },done=>{ tally.done=done; });
     if(!got){ take(-mine); return yield* solverRoundsWork(G,priceOf,opts,take); }
-    const {V,taken,rounds,converged,found,end}=got; return Object.assign(Object.create(Object.getPrototypeOf(G)),G,{taken,choice:solverChoice(G,taken),V,cost:trueCost,certain:found && !!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace:null,work:tally.done-had,...(end===3?{spent:true}:end===2?{full:true}:end===1?{stopped:true}:{})});
+    const {V,taken,rounds,converged,found,end}=got; return Object.assign(Object.create(Object.getPrototypeOf(G)),G,SOLVER_OWN,{taken,choice:solverChoice(G,taken),V,cost:trueCost,certain:found && !!safe[G.start] && V[G.start]<Infinity,expected:V[G.start],rounds,converged,trace:null,work:tally.done-had,...(end===3?{spent:true}:end===2?{full:true}:end===1?{stopped:true}:{})});
   }
   // (A list that ends before the last place: nothing for those behind it.)
   const lengthened=(list,n)=>{ if(list.length>=n) return list.subarray(0,n); const long=new list.constructor(n); long.set(list); return long; };

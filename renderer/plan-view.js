@@ -53,6 +53,7 @@ function planWord(word){
   const of=word.of>word.done?` of about ${pvCount(word.of)}`:"", first=word.first?"First a small search, without the extras. ":"";
   if(word.what==="list") return `${first}Listing every item this craft can come to: ${pvCount(word.done)}${of} so far.`;
   if(word.what==="levels") return `Following the mod levels, for ${OMENS.whittle.n}: ${pvCount(word.done)}${of} items so far.`;
+  if(word.what==="simple") return "Looking for a simpler plan that costs about the same.";
   return word.what==="check"?"Playing the plan to check what it costs.":`${first}Finding the cheapest step for every one of those items${word.round>1?`, round ${word.round}`:""}.`;      // (rounds: 5 to 12 on most crafts)
 }
 // What it takes to say what a solved plan does with single items (planStepFor): the plan without the steps that it does not take (solverSlim). steps.get: by the solver's
@@ -62,7 +63,8 @@ function planKeep(plan){
   const R=solverSlim(plan.solution), more=plan.expected/plan.calculated, {C,M,menu,cost}=R, had=new Map();
   const work=key=>{
     const id=R.index.get(key), a=id==null || R.done[id] || R.through[id]?null:R.choice[id]; if(!a) return undefined;      // (through: an item in between, while an orb still owes a modifier)
-    const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?"":what; by.set(w,(by.get(w)||0)+chance); } return {id,m:a.m,toGo:more*R.V[id],comes:[...by]};
+    const by=new Map(); for(const [chance,to,what] of solverResults(R,id,a)){ const w=to===id?"":what; by.set(w,(by.get(w)||0)+chance); }
+    const over=PV_AGAIN[menu[a.m].kind]?solverOver(R,id):null; if(over && over.more!=null) over.more*=more; return {id,m:a.m,toGo:more*R.V[id],...(over?{over}:{}),comes:[...by]};
   };
   // (bones: what the plan's own bones leave on an item, [side ("mark": in the Mark's place, on either), the lord of its omen, the least modifier level of the bone]: planStepFor.)
   // (boneNames: for each of them the bones that leave it so, with the omen that names a lord, in the player's words.)
@@ -205,7 +207,7 @@ function planStepOf(kept,item,bones){
   // (many: a Reforge of more marks than can be worked out for this very item. The plan's own words would be those of the first mark alone,
   // so nothing is said of what comes: the count of the marks, and no results.)
   const drawn=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id), many=drawn===PV_TOO_MANY, results=many?[]:drawn||own.comes.map(([what,chance])=>({chance,what,to:what?-1:own.id}));
-  return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,results:results.sort((x,y)=>y.chance-x.chance),...(many?{marks:mods.filter(m=>m.mark).length}:{}),
+  return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,...(own.over?{over:own.over}:{}),results:results.sort((x,y)=>y.chance-x.chance),...(many?{marks:mods.filter(m=>m.mark).length}:{}),
     ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
     // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
     ...(q?{quality:Object.assign(says(false).quality,step.kind==="quality"?{fewer:step.tag===q.tag}:{})}:{})};
@@ -377,6 +379,23 @@ function pvItem(c){
 }
 // The two ways to give an item up: a step of the player's, not a currency.
 const PV_AGAIN={restart:"Start over on a fresh base",rebuy:"Start over: buy another one like the item you started with"};
+// How many mods on an item nobody asked for (a mark is none: it stands in the place of one).
+const pvJunk=p=>["prefix","suffix"].reduce((n,x)=>{ const o=p.others[x]; return n+o.plain+o.crafted+o.desecrated+o.fractured+(o.unknown||0); },0)+pvBlocking(p).reduce((n,b)=>n+b.count,0)+p.toRemove.length+(p.resistances||[]).length+(p.unrevealed?1:0)+(p.abyssalMark?1:0);
+// One number for several items, or the range that theirs are in: "3", "2 or 3", "2 to 6"; "about 97 to 130 ex".
+const pvCounts=list=>{ const a=Math.min(...list), b=Math.max(...list); return a===b?String(a):`${a} ${b===a+1?"or":"to"} ${b}`; };
+const pvCosts=list=>{ const a=costDisp(Math.min(...list)), b=costDisp(Math.max(...list)), unit=x=>x.replace(/^\S+/,""); return a===b?a:`${unit(a)===unit(b)?a.slice(0,a.length-unit(a).length):a} to ${b}`; };
+// Why the plan gives an item up: what is wrong with it, and what it would cost to go on with it against what a new one costs. Both numbers are the plan's own (over, on its steps: craft-solver.js, solverGoOn). over.more is what going on costs more than
+// starting over, on average, with the best other step and the plan after it. So over.more and the price of the new one together are what it takes to get this item as far as a new one is: what fixing it costs.
+// It is called close where going on costs no more than a quarter of that price on top (PV_CLOSE). A plan that goes for less trouble (plan.simple) can give an item up although fixing it would cost a little less. Then that is more work, by the plan's count.
+const PV_CLOSE=0.25;
+function pvOver(c){
+  const p=c.position; if(!PV_AGAIN[c.kind] || p.dead) return ""; const over=c.items.map(s=>s.over).filter(Boolean), extras=over.some(o=>o.extras), junk=c.items.map(s=>pvJunk(s.position)), most=Math.max(...junk), on=p.on.length, want=on+p.missing.length+p.blocked.length;
+  const bad=`${pvCounts(junk)} ${extras?"extra ":""}mod${most===1?"":"s"}${extras?"":" you don't want"}`, mine=on===want?`all ${want} mods you want`:`${on} of the ${want} mods you want`, has=`Your item has ${!on?most?`${bad} and none that you ${extras?"want":"do"}`:"no mods on it":most?`${mine}, and ${bad}`:`only ${mine}`}.`;
+  if(over.length<c.items.length) return `${has} Going on with it would cost more, on average, than starting over.`; if(over.some(o=>o.more==null)) return `${has} Nothing else can be done with it.`;
+  const more=over.map(o=>o.more), fresh=c.kind==="rebuy"?"another one like your first":"a fresh base", price=costDisp(c.price), cost=pvCosts(more.map(x=>Math.max(0,x+c.price))), near=more.filter(x=>x<=PV_CLOSE*c.price).length;
+  if(more.some(x=>x<0)) return `${has} Fixing it would cost about as much as ${fresh} (${price}), but it is more work.`;
+  return cost===price?`${has} It's close: fixing it would cost about as much as ${fresh} (${price}), or a little more.`:`${has} Fixing it would cost about ${cost} on average, and ${fresh} costs ${price}${!near?"":near===more.length?", so it's close":", so at times it's close"}.`;
+}
 const pvUses=(c,key)=>key in c.ledger, pvWords=c=>c.items.flatMap(s=>s.results||[]).map(r=>r.what);
 // The sides on which the Mark of the Abyssal Lord can land.
 const pvMarkSides=c=>["prefix","suffix"].filter(x=>pvWords(c).some(w=>w.endsWith("the Mark of the Abyssal Lord as a "+x)));
@@ -441,7 +460,7 @@ const PV_FOR={
   reveal:"This shows what the bone left. Take the mod you want if it is offered."
 };
 const pvFor=c=>c.position.dead||PV_AGAIN[c.kind]||pvWaits(c)||pvReason(c)?"":PV_FOR[c.kind]||"";
-const pvWhy=c=>[pvFor(c),!pvWaits(c)?"":c.position.unrevealedWanted===false?"You don't need to reveal the desecrated mod: it can't be the one you want.":`Don't reveal the desecrated mod yet. ${pvTakesHidden(c)?"This can take it away, and then the reveal would have been wasted.":"If this goes wrong, the reveal would have been wasted."}`,pvReason(c)].filter(Boolean).join(" ");
+const pvWhy=c=>[pvFor(c),!pvWaits(c)?"":c.position.unrevealedWanted===false?"You don't need to reveal the desecrated mod: it can't be the one you want.":`Don't reveal the desecrated mod yet. ${pvTakesHidden(c)?"This can take it away, and then the reveal would have been wasted.":"If this goes wrong, the reveal would have been wasted."}`,pvReason(c),pvOver(c)].filter(Boolean).join(" ");
 // What a step rests on that nobody has confirmed in the game, by the engine's codes (steps[].unconfirmed). Always shown: a
 // code that is not in this list still gets a line.
 const PV_UNSURE={
@@ -593,8 +612,9 @@ function pvBoneOut(plan){
 }
 const pvBytes=n=>n>=2**30?`${(n/2**30).toFixed(1).replace(/\.0$/,"")} GB`:`${Math.round(n/2**20)} MB`;
 // Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one, stopped: one or none}, or null where the plan is proven the cheapest.
+// (Of a simple plan, plan.simple: why there may be a cheaper one than the cheapest that was found. That there is a cheaper one than this is known, and said by pvSimple. most is about this plan all the same.)
 function planOpen(plan){
-  if(plan.provenCheapest) return null; const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":plan.spent?"work left":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
+  if(plan.provenCheapest) return null; if(pvGaveUp(plan)){ const {why,stopped}=planOpen(Object.assign({},plan,plan.simple.cheapest,{simple:null}))||{why:[],stopped:""}; return {why,stopped,most:planMost(plan)}; } const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":plan.spent?"work left":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
   const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":"",plan.fluxes===false?"Fluxes":plan.fluxes==="few"?"every use of the Fluxes":""].filter(Boolean);
   if(large.length) why.push(`The search had no ${short} for ${pvJoin(large)}.`);
   if(w.tooLarge) why.push(`${omen} wasn't tried: the search had no ${short} for it.`);
@@ -621,16 +641,40 @@ function planOpen(plan){
   if(plan.marksUntried) why.push(`The planner doesn't yet try putting a ${plan.marksUntried.join(" or a ")} on a mod you want to keep. The rules allow it, and it could make the craft cheaper.`);
   if(plan.fluxOpen) why.push(fluxOpenNote(plan.fluxOpen));
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
-  // (Of the cost shown, or of what the plan costs by the averages of the limit, whichever is more: that is its own number, calculated, or sameCost where that one goes by other averages. A plan with a mark
-  // in it costs something else where the Reforge does: no share then.)
-  const save=least>0?1-least/Math.max(expected,plan.proved?plan.sameCost||plan.calculated||0:0):null, most=least>0 && plan.marksUsed?`No plan costs less than ${costDisp(least)}, by the planner's averages.`:save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
-  return {why,most,stopped:plan.stopped?"You stopped the search before it was done. This is the best plan it had found.":""};
+  return {why,most:planMost(plan),stopped:plan.stopped?"You stopped the search before it was done. This is the best plan it had found.":""};
+}
+// How much can still be saved at most, in a sentence.
+// (Of the cost shown, or of what the plan costs by the averages of the limit, whichever is more: that is its own number, calculated, or sameCost where that one goes by other averages. A plan with a mark
+// in it costs something else where the Reforge does: no share then.)
+function planMost(plan){
+  const {least,expected}=plan, save=least>0?1-least/Math.max(expected,plan.proved?plan.sameCost||plan.calculated||0:0):null;
+  return least>0 && plan.marksUsed?`No plan costs less than ${costDisp(least)}, by the planner's averages.`:save==null?"How much a better plan could save isn't known.":costDisp(least)===costDisp(expected)||save<0.005?"It can't save much: under 1%.":`At most ${Math.ceil(100*save)}% could be saved: no plan costs less than ${costDisp(least)}, by the planner's averages.`;
+}
+// ---------- a simple plan ----------
+// plan.simple (craft-solver.js, solverSimpleWork): the plan is not the cheapest that was found, but one that costs a little more, throws fewer bases away and takes fewer steps. The page never calls it the cheapest, and says what it costs more and what
+// that buys. (One that costs the same is the cheapest too, and needs no word.)
+const pvGaveUp=plan=>!!plan.simple && plan.simple.more>SOLVER_PROVEN;
+// A number of bases or steps, on average: 7,700, 207, 2.4.
+const pvAmount=n=>n>=1000?pvCount(n):n>=9.95?String(Math.round(n)):String(Math.round(10*n)/10);
+// A cost rounded up, as it is shown: nothing below it is shown for more.
+const pvNoLess=ex=>{ const cur=PRICES.display||"exalted", rate=cur==="exalted"?1:(PRICES.rates||{})[cur]||1, x=ex/rate; return costDisp((x<=9.9?Math.ceil(10*x-1e-9)/10:Math.ceil(x-1e-9))*rate); };
+// Is the cheapest plan that was found the cheapest there is? As soon as the search has said so, or the better limit that comes after the plan (plan.proved), which holds by the planner's averages.
+const pvCheapestProven=({simple,proved,least,stopped,converged})=>simple.cheapest.provenCheapest || !!proved && simple.cheapest.plain && converged && !stopped && simple.cheapest.expected<=least*(1+SOLVER_PROVEN);
+function pvSimple(plan){
+  const {more,bases,steps,cheapest:c}=plan.simple, less=100*more/(1+more), n=pvAmount, say=(x,what)=>`${n(x)} ${what}${n(x)==="1"?"":"s"}`, fewer=n(c.bases)!==n(bases), shorter=n(c.steps)!==n(steps) && steps<c.steps, longer=n(c.steps)!==n(steps) && steps>c.steps;
+  // (From which price of a base on this very plan costs less than that one: both costs go up with that price, each by the bases that the plan buys.)
+  const {basePrice,startPrice,positions,boughtAgain}=plan.startOver||{}, one=positions && !boughtAgain?basePrice:boughtAgain && !positions?startPrice:null, dear=one>0 && c.bases-bases>=1?one+(plan.simple.expected-c.expected)/(c.bases-bases):null;
+  return `${pvCheapestProven(plan)?"The cheapest plan":"The cheapest one we found"} costs ${less<0.1?"under 0.1":less<9.95?String(Math.round(10*less)/10):String(Math.round(less))}% less by the planner's averages, but it ${pvJoin([fewer?`throws away about ${say(c.bases,"base")}`:"",shorter?`takes about ${say(c.steps,"step")}`:""].filter(Boolean))}. `
+    +`This one ${pvJoin([fewer?`throws away about ${shorter||longer?say(bases,"base"):n(bases)}`:"",shorter?`takes about ${fewer?say(steps,"step"):n(steps)}`:""].filter(Boolean))}${longer?`, but it takes more steps: about ${n(steps)}, not ${n(c.steps)}`:""}.`
+    +(dear!=null && dear<=2*one?` If ${boughtAgain?"another item like your first":"a base"} costs more than ${pvNoLess(dear)}, this plan is the cheaper one.`:"");
 }
 // The heading, and the line that says what it rests on (proved: the better limit is there, planProveWork. Then the line says that the check has finished, for it can change both).
 // (Omen of Catalysing Exaltation is no step of the search, whatever the search has proven of the others.)
 function planClaim(plan,left){ const said=planClaimed(plan,left); if(plan.catalysing) said.claim=[said.claim,CATALYSING_NOTE].filter(Boolean).join(" "); return said; }
 function planClaimed(plan,left){
   const open=planOpen(plan), cheapest=!open && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length, done=plan.proved?"The check in the background has finished":"";
+  if(pvGaveUp(plan)){ const sure=pvCheapestProven(plan);
+    return {title:"Simplest good plan for this craft",claim:`<b>This is the simplest good plan, not the cheapest.</b> ${escapeHTML(pvSimple(plan))}${open.stopped&&` ${open.stopped}`}${sure?done&&` ${done}.`:` <b id="planmost">${open.most}</b>${done&&` ${done}.`}`}${!sure&&open.why.length?`<details><summary>Why the cheapest isn't proven</summary> ${open.why.join(" ")}</details>`:""}`}; }
   // (A bone that was skipped because no reveal chance is typed is a tool that was skipped, like one without a price: plan.boneUntyped.)
   return {title:!cheapest?"Best plan found for this craft":left.length||(plan.boneUntyped||[]).length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft",
     claim:open?`<b class="care">⚠ Not proven to be the cheapest.</b> ${open.stopped&&open.stopped+" "}<b id="planmost">${open.most}</b>${done&&` ${done}.`}${open.why.length?`<details><summary>Why it isn't proven</summary> ${open.why.join(" ")}</details>`:""}`
