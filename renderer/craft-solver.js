@@ -2745,9 +2745,10 @@ function* solverLevelPlanWork(H,P,priceOf,atBest,{more,left,clock,maxMs,trace,wo
 // So S is never more trouble than R, and what it costs more is no more than h (T(R) - T(S)). h is rate times what the cheapest plan costs for each unit of its trouble: then a plan that costs one part in a hundred more saves ten parts in a hundred
 // of the trouble or more. (At most, that would let it cost a tenth more. share is the limit that is set.) What S costs is worked out at the real prices alone, exactly, from every item: nothing of h is in the answer. Is it over the limit, then
 // smaller h are tried: the one at which the best plan within the limit and the best one beyond it are equally good. The next solution is a plan between those two, or there is none between them. (Each try begins with the last plan, so it takes few rounds.)
-// fewer: a plan with less than so much less trouble is not worth another word: then the cheapest stays. tries: how often it is solved at most.
+// Is there none, then a plan is put together from the two (solverMixWork). Without that a craft on which the simple plan costs 5.2% more would get nothing of it.
+// fewer: a plan with less than so much less trouble is not worth another word: then the cheapest stays. tries: how often it is solved at most. mixes: how many plans are put together at most.
 // SOLVER_HEAVY: a plan that comes to more items than this is not kept in the program's memory while another is worked out.
-const SOLVER_SIMPLE={share:0.05,rate:0.1,base:30,fewer:0.05,tries:4}, SOLVER_HEAVY=100000, solverGivesUp=a=>a.kind==="restart"||a.kind==="rebuy";
+const SOLVER_SIMPLE={share:0.05,rate:0.1,base:30,fewer:0.05,tries:4,mixes:8}, SOLVER_HEAVY=100000, solverGivesUp=a=>a.kind==="restart"||a.kind==="rebuy";
 // Is a plan with the trouble b clearly simpler than one with a? It never throws more bases away, and it throws so many fewer away, or takes so many fewer steps (SOLVER_SIMPLE.fewer), and one at least.
 const solverSimpler=(a,b)=>{ const fewer=k=>a[k]-b[k]>=Math.max(1,SOLVER_SIMPLE.fewer*a[k]); return b.bases<=a.bases*(1+1e-9)+1e-9 && (fewer("bases") || fewer("steps")); };
 // What a plan asks of the player, by how a craft passes through its items (solverPassing): bases, how many it throws away; steps, how many it takes (buying a base is one, and a Reforge is one, however many marks it turns: the search takes them one
@@ -2757,27 +2758,46 @@ function solverTrouble(R,{chain,visits}){
     if(a.kind==="reforge"){ const s=R.stateAt(i); if(s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return; } steps+=n; }); return {bases,steps,all};
 }
 // Said by a plan like that, among its notes. (x: plan.simple.)
-const simpleNote=x=>`Simplest good plan: the planner found a cheaper plan (${costDisp(x.cheapest.expected)}) and gave it up for one that is less work. A step counts as one, and a base that is thrown away as ${SOLVER_SIMPLE.base} more. It takes the plan with the least work among those that cost up to ${Math.round(100*SOLVER_SIMPLE.share)}% more, `
+const simpleNote=x=>`Simplest good plan: the planner found a cheaper plan (${costDisp(x.cheapest.expected)}) and gave it up for one that is less work. A step counts as one, and a base that is thrown away as ${SOLVER_SIMPLE.base} more. It looks for the least work at a cost of up to ${Math.round(100*SOLVER_SIMPLE.share)}% more, `
   +`and pays 1% more only where that saves ${Math.round(1/SOLVER_SIMPLE.rate)}% of the work or more.${x.cheapest.bases-x.bases>=1?" It also hangs less on what bases cost: the cheap ones can run out.":""}`;
 // Is this finished plan (solverPlanWork) a simple one that costs more than the cheapest that was found? (One that costs the same is the cheapest as well, and nothing has to be said of it.)
 const solverDearer=plan=>!!plan.simple && plan.simple.more>SOLVER_PROVEN;
 // The simplest plan that costs about what the solution R does: {S: its solution, passing: how a craft passes through it, trouble: solverTrouble}, or null where there is none with less trouble. trouble: that of R. opts: priceOf, work, now, left (a function that gives the time
 // that is left, as an option).
 function* solverSimpleWork(R,trouble,opts){
-  const {share,rate,base,tries}=SOLVER_SIMPLE, {room}=R, more=x=>Object.assign({work:opts.work,now:opts.now},opts.left?opts.left():{},x), mark=room.used, limit=R.expected*(1+share); if(!(R.expected>0 && trouble.all>1+1e-9)) return null;
-  const skip=new Set(R.skip||[]); let h=rate*R.expected/trouble.all, low={cost:R.expected,all:trouble.all}, high=null, best=null, bad=0;
-  for(let n=0;n<tries;n++){
-    const S=yield* solverSolveWork(R,opts.priceOf||R.C.p,more({from:best?best.S:R,skip,trouble:a=>a.kind==="roll"?0:solverGivesUp(a)?h*(1+base):h})); if(S.stopped) throw SOLVER_STOP; if(!S.converged || !S.certain) break;
+  const {share,rate,base,tries}=SOLVER_SIMPLE, {room}=R, N=R.flat.places, prices=opts.priceOf||R.C.p, mark=room.used, limit=R.expected*(1+share); if(!(R.expected>0 && trouble.all>1+1e-9)) return null;
+  const skip=new Set(R.skip||[]); let h=rate*R.expected/trouble.all, low={cost:R.expected,all:trouble.all,taken:R.taken}, high=null, last=null, best=null, bad=0;
+  // (The best plan for cost + h T, from the steps of another one on. of: what a solution is worth; of a large plan not two at a time. where: the items that a craft comes to with it, and how often. keep: the room that all of them take. ended: the room or the
+  // work has come to its end. What was found by then holds.)
+  const solve=taken=>solverSolveWork(R,prices,Object.assign({work:opts.work,now:opts.now,from:{flat:R.flat,taken},skip,trouble:a=>a.kind==="roll"?0:solverGivesUp(a)?h*(1+base):h},opts.left?opts.left():{}));
+  const of=S=>{ if(best && best.passing && best.passing.chain.ids.length>SOLVER_HEAVY){ best.passing=null; best.S.choice=solverChoice(best.S,best.S.taken); } const passing=solverPassing(S); return {S,passing,trouble:solverTrouble(S,passing)}; };
+  const where=({passing:{chain:{ids,results},visits}})=>{ const by=ids.map((i,v)=>v).filter(v=>results[v]); return {items:Int32Array.from(by,v=>ids[v]),visits:Float64Array.from(by,v=>visits[v])}; };
+  const keep=()=>{ room.back(mark); if(best) room.take(12*N); for(const x of [high,last]) if(x) room.take(4*N+12*x.items.length); }, ended=e=>{ if(e!==SOLVER_FULL && e!==SOLVER_SPENT || !best) throw e; };
+  try{ for(let n=0;n<tries;n++){
+    const S=yield* solve(low.taken); if(S.stopped) throw SOLVER_STOP; if(!S.converged || !S.certain) break;
     // (A plan with levels has to lead on whatever lies behind a note, solverEnds. Where it does not, the steps in question are left out and it is solved again.)
-    const within=S.expected<=limit, open=within && R.base?solverEnds(S):[]; if(open.length){ room.give(12*R.flat.places); if(++bad>=SOLVER_ENDS_TRIES) break; for(const i of open) skip.add(S.taken[i]); n--; continue; }
-    const passing=solverPassing(S), mine={S,passing,trouble:solverTrouble(S,passing)}, at={cost:S.expected,all:mine.trouble.all};
-    // (Between the two plans there is none: this one is no better at this h than they are.)
-    if(high && !(at.cost+h*at.all<(low.cost+h*low.all)*(1-1e-8))) break;
-    if(within){ best=mine; low=at; room.back(mark); room.take(12*R.flat.places); if(!high) break; } else { high=at; room.back(mark); if(best) room.take(12*R.flat.places); }
-    h=(high.cost-low.cost)/(low.all-high.all); if(!(h>0 && h<Infinity)) break;
-  }
+    const within=S.expected<=limit, open=within && R.base?solverEnds(S):[]; if(open.length){ room.give(12*N); if(++bad>=SOLVER_ENDS_TRIES) break; for(const i of open) skip.add(S.taken[i]); n--; continue; }
+    // (over: between the plan within the limit and the one beyond it there is none that is better at this h than they are. Then this one is as good as they are, at the most.)
+    const mine=of(S), at={cost:S.expected,all:mine.trouble.all,taken:S.taken}, over=!!high && !(at.cost+h*at.all<(low.cost+h*low.all)*(1-1e-8));
+    if(within && (!over || at.all<low.all*(1-1e-9))){ best=mine; low=at; } if(over){ if(within) last=Object.assign({},at,where(mine)); break; }
+    if(!within) high=Object.assign(at,where(mine)); keep(); if(!high) break; h=(high.cost-low.cost)/(low.all-high.all); if(!(h>0 && h<Infinity)) break;
+  } }catch(e){ ended(e); }
+  if(high && h>0 && h<Infinity && limit-low.cost>SOLVER_SIMPLE.fewer*(limit-R.expected)) try{ keep(); const S=yield* solverMixWork(R,last||low,high,limit,solve); if(S && !(R.base && solverEnds(S).length)){ const mine=of(S); if(mine.trouble.all<low.all*(1-1e-9)) best=mine; } }catch(e){ ended(e); }
   // (The same trouble as before: then it is no other plan, or one that is no better.)
-  if(best && best.trouble.all>=trouble.all*(1-1e-9)) best=null; if(!best) room.back(mark); else best.S.skip=skip; return best;
+  if(best && best.trouble.all>=trouble.all*(1-1e-9)) best=null; high=last=null; keep(); if(best){ best.S.skip=skip; if(!best.passing) best.passing=solverPassing(best.S); } return best;
+}
+// A plan within the limit from two that are equally good at some h, where no other one is better: from is within the limit, high is beyond it ({taken: the step on every item, items: those that a craft comes to, visits: how often}; from.items can be missing).
+// At that h the step of either is a best one on every item that it comes to. So a plan that has some of its steps from the one and some from the other is as good as they are: what it costs more than the one it saves in trouble at the same rate. The items get the step
+// of the simpler plan as long as the limit allows it, the ones that a craft comes to most often first: all of a list that fits, or else the one half of it and then the other (halves by how often a craft comes there). solve: solves the craft at that h from such steps
+// on. It leaves a step that is as good as any, and gives the plan's cost at the real prices. Returns the last solution that keeps to the limit, or null.
+function* solverMixWork(R,from,high,limit,solve){
+  const {room}=R, N=R.flat.places, mark=room.used, first=limit-from.cost, list=[]; room.take(8*N); const often=new Float64Array(N); for(const {items,visits} of [high,from]) if(items) items.forEach((i,k)=>{ if(!often[i] && from.taken[i]!==high.taken[i]) list.push(i); often[i]+=visits[k]; }); list.sort((a,b)=>often[b]-often[a] || a-b);
+  const halves=(a,b)=>{ let all=0, m=a, sum=0; for(let k=a;k<b;k++) all+=often[list[k]]; do sum+=often[list[m++]]; while(m<b-1 && 2*sum<all); return [[m,b],[a,m]]; }, parts=list.length>1?halves(0,list.length):[]; let {taken}=from, best=null;
+  for(let n=0;parts.length && n<SOLVER_SIMPLE.mixes && !(best && limit-best.expected<0.02*first);n++){
+    const [a,b]=parts.pop(), mix=Uint32Array.from(taken); for(let k=a;k<b;k++) mix[list[k]]=high.taken[list[k]]; room.take(4*N);
+    const S=yield* solve(mix); if(S.stopped) throw SOLVER_STOP; if(S.full || S.spent) break; if(S.certain && S.expected<=limit){ best=S; taken=S.taken; } else if(b-a>1) parts.push(...halves(a,b)); room.back(mark); room.take((best?20:8)*N);
+  }
+  room.back(mark); if(best) room.take(12*N); return best;
 }
 // Why a plan starts over: what it would cost to fix the item instead. For every item that R gives up (for a fresh base, or for another item like the first): the least that is to pay, on average, when it is not given up but worked on until it is an item that
 // the plan goes on with, and the plan is followed from there; less what the plan says of the item. So that and the price of the new base together are what the item is behind a fresh one. The same equations as those of a plan: the items that are given up are the places,
