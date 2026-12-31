@@ -1056,6 +1056,8 @@ function practiceOutline(plan){
 const PRACTICE_CALLS={
   start:(C,plan,opts)=>practiceStart(C,opts),
   reset:(C,plan,P,opts)=>practiceReset(C,P,opts),
+  // A new session with all that the page shows of it, in one go.
+  open:(C,plan,opts)=>PRACTICE_CALLS.turn(C,plan,practiceStart(C,opts)),
   undo:(C,plan,P)=>practiceUndo(P),
   omen:(C,plan,P,key,on)=>practiceOmen(C,P,key,on),
   actions:(C,plan,P)=>practiceActions(C,P),

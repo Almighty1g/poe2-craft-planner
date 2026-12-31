@@ -24,11 +24,12 @@ function perfectFluxNote(plan,level){
   return `Optional: Perfect Flux raises the skill on this item to level 20. ${price==null?"It has no price here. What it costs":`It costs ${costDisp(price)}. That`} comes on top of the cost above.`;
 }
 // Drives such work to its end in slices, with a turn for everything else in between, so a page or a worker goes on answering. told: gets a word on how far it is, a few times a second.
+// hold: gives how many milliseconds the work is to stand still, asked before every slice (somebody waits for something else).
 // Returns {done, stop}: done is a promise of what comes of the work. stop() ends it: done is then what it had in hand.
-function planDrive(work,told,slice=40){
+function planDrive(work,told,slice=40,hold=null){
   let begun=false, stopping=false, last=0;
   const done=new Promise((give,fail)=>{
-    const go=()=>{ try{ for(const from=Date.now();;){ const step=stopping&&begun?work.throw(SOLVER_STOP):work.next(); begun=true; if(step.done) return give(step.value); const now=Date.now(); if(told && now-last>=200){ last=now; told(step.value); } if(now-from>=slice) break; } setTimeout(go,0); }catch(e){ fail(e); } }; go(); });
+    const go=()=>{ const rest=hold?hold():0; if(rest>0) return void setTimeout(go,rest); try{ for(const from=Date.now();;){ const step=stopping&&begun?work.throw(SOLVER_STOP):work.next(); begun=true; if(step.done) return give(step.value); const now=Date.now(); if(told && now-last>=200){ last=now; told(step.value); } if(now-from>=slice) break; } setTimeout(go,0); }catch(e){ fail(e); } }; go(); });
   return {done,stop:()=>{ stopping=true; }};
 }
 // The check goes on when the plan is there: its steps are weighed on full items (solverWeigh) until the error of its number is known to a part in 500, or for so many items. Where the

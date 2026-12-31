@@ -7,14 +7,15 @@ const pgLines=(list,cls)=>(list||[]).map(x=>`<p${cls?` class="${cls}"`:""}>${esc
 const pgUnsure=list=>(list||[]).map(x=>`<p class="unsure"><b>⚠ Not confirmed in game:</b> ${escapeHTML(x)}</p>`).join("");
 
 // The item in hand, as the plan's side column draws one.
-function pgItemHTML(view){
+// look: {name, line} of the base in the game, where one is chosen or known (base-items.js): for show.
+function pgItemHTML(view,look){
   const tag=t=>` <span class="ip-tag">${t}</span>`;
   const line=m=>`<div data-line="${view.mods.indexOf(m)}" class="ip-mod${m.desecrated||m.unrevealed?" ip-des":""}${m.wanted?" ip-mine":""}"><span class="ip-text">${m.wanted?'<span class="ip-tick" title="You want this one">✓</span> ':""}${escapeHTML(m.text)}${m.fractured?tag("fractured"):""}${m.crafted?tag("crafted"):""}${m.desecrated?tag("desecrated"):""}</span>${m.tier?`<span class="ip-tier">${escapeHTML(m.tier)}</span>`:""}</div>`;
   // (Each side with its count: how many a base holds is what makes a Penumbra Ring another craft than a plain one.)
   const part=side=>{ const on=view.mods.filter(m=>m.side===side), most=view.holds&&view.rarity==="rare"; return `${most||on.length?`<div class="ip-side">${side==="prefix"?"Prefixes":"Suffixes"}${most?` ${on.length} of ${view.holds[side]}`:""}</div>`:""}${on.map(line).join("")}`; };
   const rows=view.mods.length?part("prefix")+part("suffix"):"", n=(k,one,many)=>`${k} ${k===1?one:many}`, holds=view.holds&&view.rarity!=="rare"?`<div class="ip-level">Holds ${n(view.holds.prefix,"prefix","prefixes")} and ${n(view.holds.suffix,"suffix","suffixes")} as a Rare</div>`:"", more=[...(view.runes||[]),...(view.quality?[`${view.quality.percent}% quality (${view.quality.kind} mods)`]:[])];
   return `<div class="itempreview ip-${view.rarity}"><h4 class="ip-title">${view.finished?"Your finished item":view.stopped?"Ready for the bone":"Your practice item"}</h4>
-    <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>
+    <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||look&&look.name||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>${look&&look.line?`<div class="ip-own">${escapeHTML(look.line).replace(/\n/g,"<br>")}</div>`:""}
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}${more.map(x=>`<div class="ip-none">${escapeHTML(typeof x==="string"?x:x.name||"")}</div>`).join("")}</div></div>`;
 }
 function pgSpentHTML(view){
@@ -25,7 +26,7 @@ function pgSpentHTML(view){
 }
 // The plan's approach in a few lines, with the share of the cost that goes into each.
 function pgOutlineHTML(outline){
-  if(!outline) return "";
+  if(!outline) return ""; if(outline.wait) return '<div class="pgbox" id="pgoutline"><h3>The approach</h3><p class="legend">Working it out…</p></div>';
   if(!outline.lines||!outline.lines.length) return outline.none?`<div class="pgbox"><h3>The approach</h3><p>${escapeHTML(typeof outline.none==="string"?outline.none:"This plan has no outline.")}</p></div>`:"";
   return `<details class="pgbox" id="pgoutline" open><summary><h3>The approach</h3></summary><ol>${outline.lines.map(l=>`<li>${escapeHTML(l.text)}${l.share!=null&&l.share>=0.005?` <span class="legend">(${Math.round(100*l.share)}% of the cost)</span>`:""}</li>`).join("")}</ol></details>`;
 }
@@ -107,7 +108,7 @@ function practicePageHTML(S){
   const {view,actions,guide,did}=S.turn;
   return `${problem}${view.reveal?"":pgTrayHTML(actions,S.group)}<div class="pgbench"><div class="planmain">${S.planned?pgOutlineHTML(S.outline):`<div class="pgbox"><h3>Free practice</h3><p>Try anything from the tray. For a step by step guide, paste the item you want above and press “Make this item”, or press “Pick mods”.</p></div>`}
       ${view.reveal?pgRevealHTML(view.reveal,guide):`${pgMarkHTML(actions,S.marking,view.mods)}${pgGuideHTML(guide,view.finished===true,!!S.again,!!view.stopped)}${S.result?`<div class="pgbox"><h3>How it went</h3>${pgLines([].concat(S.result))}</div>`:""}`}</div>
-    <div class="pgitemcol" aria-label="Your practice item">${pgItemHTML(view)}${pgDidHTML(did,S.times)}<div class="pgbackrow"><button type="button" class="btn sm ghost" id="pgundo"${view.canUndo?"":" disabled"}>One step back</button><button type="button" class="btn sm ghost" id="pgagain" title="The same item and the same luck: do something else this time and compare.">Start again, same luck</button><button type="button" class="btn sm ghost" id="pgnew">Start again, new luck</button></div></div>
+    <div class="pgitemcol" aria-label="Your practice item">${pgItemHTML(view,S.look)}${pgDidHTML(did,S.times)}<div class="pgbackrow"><button type="button" class="btn sm ghost" id="pgundo"${view.canUndo?"":" disabled"}>One step back</button><button type="button" class="btn sm ghost" id="pgagain" title="The same item and the same luck: do something else this time and compare.">Start again, same luck</button><button type="button" class="btn sm ghost" id="pgnew">Start again, new luck</button></div></div>
     <aside class="pgsidecol" aria-label="Spending and history">${pgSpentHTML(view)}${pgLogHTML(view)}</aside></div>`;
 }
 
@@ -189,10 +190,13 @@ function setUpPractice(){
   function begin(next,opts,words){
     S=next; S.marking=null; tipHide(); area.innerHTML='<p class="legend pgwait">Getting your bench ready…</p>'; said.textContent=words;      // (nothing of the last run stays while the new one is made)
     $("#note").hidden=true;
-    call(async()=>{ const P=await S.ask("start",opts), [turn,outline]=await Promise.all([S.ask("turn",P),S.planned?S.ask("outline"):null]); return {P,turn,outline}; },got=>{ S.P=got.P; S.turn=got.turn; S.outline=got.outline; picture(got.turn.actions); });
+    call(()=>S.ask("open",opts),got=>{ S.P=got.P; S.turn=got; picture(got.actions);
+      // (The approach can take a moment on a big craft. The bench does not wait for it.)
+      const mine=S; if(S.planned){ S.outline={wait:true}; setTimeout(()=>mine.ask("outline").then(o=>{ mine.outline=o; if(mine===S) draw(); }).catch(()=>{ mine.outline=null; if(mine===S) draw(); }),0); } });
   }
-  function planned(){ const solved=SOLVED; $("#pgchoice").hidden=true; begin({planned:true,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
-  function free(craft,words){ const {C,vals}=craft; begin({planned:false,ask:async(fn,...args)=>practiceCall(C,null,{fn,args})},{vals},words); }
+  const lookOf=(base,name)=>{ const x=baseItem(BASES[base],name); return x?{name:x[0],line:x[2]||""}:null; };
+  function planned(){ const solved=SOLVED, craft=lastPlanned&&lastPlanned.ctx.craft; $("#pgchoice").hidden=true; begin({planned:true,look:craft?lookOf(craft.base,craft.kind):null,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
+  function free(craft,words,look){ const {C,vals}=craft; begin({planned:false,look,ask:async(fn,...args)=>practiceCall(C,null,{fn,args})},{vals},words); }
   // A pasted item is the one to make, or one to go on with: the player says which.
   function pasted(text){
     if(picking) pick(false); const field=$("#pgpaste"); field.value=text.replace(/\r/g,"").trim(); field.scrollTop=0; $("#pgchoice").hidden=false; $("#pgmake").focus({preventScroll:true});
@@ -201,7 +205,7 @@ function setUpPractice(){
   function onCopy(){
     // (Where the text fits several kinds of item, the base chosen above decides.)
     const text=$("#pgpaste").value, read=practiceRead(text,{base:bases.value}); if(!read.ok){ said.textContent=read.problem+(read.bases?" Choose it under “New base”, then try again.":""); return; }
-    free(practiceCraft(Object.assign({basePrice:PRICES.basePrice},read)),["You are practicing on a copy of the item you pasted. Your real item stays as it is.",...(read.notes||[])].join(" ")); $("#pgpaste").value=text; $("#pgchoice").hidden=true;
+    free(practiceCraft(Object.assign({basePrice:PRICES.basePrice},read)),["You are practicing on a copy of the item you pasted. Your real item stays as it is.",...(read.notes||[])].join(" "),lookOf(read.base,read.baseType||kindNamed(BASES[read.base],readItem(text)))); $("#pgpaste").value=text; $("#pgchoice").hidden=true;
   }
   // Its mods become the picks for a new item (the page's own reading of a wish list). They can be looked over and changed before the plan is made.
   function makeIt(){
@@ -232,8 +236,8 @@ function setUpPractice(){
   $("#pgstart").addEventListener("click",()=>{
     const n=Number(level.value); if(!Number.isInteger(n)||n<1||n>100){ said.textContent="Type an item level from 1 to 100."; level.focus(); return; }
     $("#pgpaste").value=""; $("#pgchoice").hidden=true; const kind=kinds.value, name=kind||BASES[bases.value].name, rare=rareOnlyBase(kind);
-    if(rare){ const item=madeUpRare(bases.value,kind,n); if(!item){ said.textContent="That didn't work. Try another item level."; return; } free(practiceCraft({base:bases.value,itemLevel:n,baseType:kind,item}),`${name}s only come as Rare, so you are practicing on one with random mods, item level ${n}.`); return; }
-    free(practiceCraft(Object.assign({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice},kind?{baseType:kind}:{})),`You are practicing on a new ${name}, item level ${n}.`);
+    if(rare){ const item=madeUpRare(bases.value,kind,n); if(!item){ said.textContent="That didn't work. Try another item level."; return; } free(practiceCraft({base:bases.value,itemLevel:n,baseType:kind,item}),`${name}s only come as Rare, so you are practicing on one with random mods, item level ${n}.`,lookOf(bases.value,kind)); return; }
+    free(practiceCraft(Object.assign({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice},ownKind(BASES[bases.value],baseType(BASES[bases.value],kind))?{baseType:kind}:{})),`You are practicing on a new ${name}, item level ${n}.`,lookOf(bases.value,kind));
   });
   out.addEventListener("click",e=>{ if(e.target.closest("#practicethis")&&planReady()){ if(tabNow!=="practice") openTab("practice"); else pick(false); offer(); planned(); window.scrollTo({top:0}); } });
   // Ctrl+V anywhere on this tab: practice on a copy of that item. (Before the other listeners of the page, which plan with it.)
