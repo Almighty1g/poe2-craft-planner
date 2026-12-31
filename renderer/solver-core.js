@@ -66,7 +66,7 @@
   function* roundsWork(G,priceOf,opts,take){
     const asked=opts||{}, {flat,done,safe,through,menu,gone,first}=G, N=flat.places, more=G.more||null;
     if(asked.trace) return yield* solverRoundsWork(G,priceOf,opts,take);
-    let mine=0; const {trueCost,floored,cost}=solverStepCosts(menu,priceOf||G.C.p), clock=asked.now||Date.now, began=clock(), number=x=>x==null?NaN:x, tally=asked.work||{done:0,most:Infinity}, had=tally.done;
+    let mine=0; const {trueCost,floored,cost}=solverStepCosts(menu,priceOf||G.C.p,asked.trouble), clock=asked.now||Date.now, began=clock(), number=x=>x==null?NaN:x, tally=asked.work||{done:0,most:Infinity}, had=tally.done;
     const got=yield* work(flat,n=>{ take(n); mine+=n; },()=>clock(),M=>{
       M.put("from",Uint32Array,flat.from,N); M.put("count",Uint16Array,flat.count,N); if(more){ M.put("moreFrom",Uint32Array,lengthened(more.from,N)); M.put("moreCount",Uint16Array,lengthened(more.count,N)); }
       M.put("p",Float64Array,flat.p,flat.held); M.put("done",Uint8Array,done); M.put("safe",Uint8Array,safe); M.put("through",Uint8Array,through); if(first) M.put("first",Uint32Array,first); M.put("kind",Uint8Array,menu.map((a,m)=>(gone && gone[m]?1:0)|(a.kind==="reveal"?2:0)));

@@ -2060,9 +2060,11 @@ function* solverFirstWork(G,live,ok,price,spend){
 // A step that costs nothing could be repeated for ever at no cost, and then a plan that never ends would look
 // as good as one that does. Every step is given a price of at least a billionth of an Exalted Orb while solving. (Not the steps that never cost
 // anything: each of them uses up what one with a price has left on the item, a modifier still owed, a mark, an unrevealed modifier.)
-function solverStepCosts(menu,priceOf){
+// trouble (opts.trouble of a solving, a function of an entry of the menu): what a step counts for on top of its price while solving, and only then (solverSimpleWork). The plan is the best one with it; what the plan is said to cost is without it.
+function solverStepCosts(menu,priceOf,trouble){
   const trueCost=solverApart(()=>menu.map(a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*priceOf(k),0)));
-  const least=menu.map(a=>["roll","reforge","reveal"].includes(a.kind)?0:SOLVER_MIN_STEP); return {trueCost,floored:trueCost.some((c,m)=>!(c>=least[m])),cost:Float64Array.from(trueCost,(c,m)=>c>=least[m]?c:least[m])};
+  const least=menu.map(a=>["roll","reforge","reveal"].includes(a.kind)?0:SOLVER_MIN_STEP), cost=Float64Array.from(trueCost,(c,m)=>c>=least[m]?c:least[m]); if(trouble) menu.forEach((a,m)=>{ cost[m]+=trouble(a); });
+  return {trueCost,floored:!!trouble || trueCost.some((c,m)=>!(c>=least[m])),cost};
 }
 // Does the item at place i of the graph have an unrevealed modifier?
 function solverUnrevealed(G){ if(!G.base) return i=>{ const s=G.stateAt(i); return s!==SOLVER_DEAD && !!s.u; }; const of=Uint8Array.from(G.G.keys,k=>{ const s=k===SOLVER_DEAD?null:solverOfKey(G.M,k); return s && s.u?1:0; }); return i=>G.base[i]>=0 && of[G.base[i]]===1; }
@@ -2083,7 +2085,7 @@ const solverUncounted=()=>false, SOLVER_OWN={cheapest:null,goOn:null};      // (
 // priceOf(ledgerKey) defaults to the craft's own prices. opts.from: an earlier solution of the same graph to start from (a
 // small change of prices then needs few rounds), or a plan carried over from another (solverCarry). opts.upper: for every place what some plan costs from there, Infinity where
 // none is known: that plan need not be given, the first pass finds one that is no dearer (the search with levels starts from
-// the costs without levels that way). opts.skip: steps (by number) that are not to be used (except on an item that has no other).
+// the costs without levels that way). opts.skip: steps (by number) that are not to be used (except on an item that has no other). opts.trouble: see solverStepCosts.
 function solverSolve(G,priceOf,opts){ return solverRun(solverSolveWork(G,priceOf,opts)); }
 function* solverSolveWork(G,priceOf,opts){
   // (What it keeps while it works comes out of the graph's room and goes back into it, all but the answer: a cost and a step for every place.)
@@ -2093,7 +2095,7 @@ function* solverSolveWork(G,priceOf,opts){
 function* solverRoundsWork(G,priceOf,opts,take){
   opts=opts||{}; priceOf=priceOf||G.C.p;
   const {done,safe,menu,through,flat,gone}=G, N=flat.places, {from,count,blocks,to:results,p:chance}=flat, more=G.more||null, clock=opts.now||Date.now, began=clock(); let until=opts.maxMs>0?began+opts.maxMs:Infinity;
-  const prices=solverStepCosts(menu,priceOf), {trueCost,floored}=prices; let {cost}=prices; const count_=opts.work||{done:0,most:Infinity}, before_=count_.done, spend=solverSpend(count_);
+  const prices=solverStepCosts(menu,priceOf,opts.trouble), {trueCost,floored}=prices; let {cost}=prices; const count_=opts.work||{done:0,most:Infinity}, before_=count_.done, spend=solverSpend(count_);
   const live=(()=>{ let n=0; for(let i=0;i<N;i++) if(safe[i] && !done[i]) n++; const a=new Int32Array(n); n=0; for(let i=0;i<N;i++) if(safe[i] && !done[i]) a[n++]=i; return a; })();
   const {MASK,ALL}={MASK:SOLVER_STEP_OF,ALL:SOLVER_RESULT_OF};
   // What a step costs, for as often as it is taken until something changes.
@@ -2745,7 +2747,7 @@ function* solverLevelPlanWork(H,P,priceOf,atBest,{more,left,clock,maxMs,trace,wo
 // smaller h are tried: the one at which the best plan within the limit and the best one beyond it are equally good. The next solution is a plan between those two, or there is none between them. (Each try begins with the last plan, so it takes few rounds.)
 // fewer: a plan with less than so much less trouble is not worth another word: then the cheapest stays. tries: how often it is solved at most.
 // SOLVER_HEAVY: a plan that comes to more items than this is not kept in the program's memory while another is worked out.
-const SOLVER_SIMPLE={share:0.05,rate:0.1,base:30,fewer:0.05,tries:4}, SOLVER_HEAVY=100000, SOLVER_HASSLE="hassle", solverGivesUp=a=>a.kind==="restart"||a.kind==="rebuy";
+const SOLVER_SIMPLE={share:0.05,rate:0.1,base:30,fewer:0.05,tries:4}, SOLVER_HEAVY=100000, solverGivesUp=a=>a.kind==="restart"||a.kind==="rebuy";
 // Is a plan with the trouble b clearly simpler than one with a? It never throws more bases away, and it throws so many fewer away, or takes so many fewer steps (SOLVER_SIMPLE.fewer), and one at least.
 const solverSimpler=(a,b)=>{ const fewer=k=>a[k]-b[k]>=Math.max(1,SOLVER_SIMPLE.fewer*a[k]); return b.bases<=a.bases*(1+1e-9)+1e-9 && (fewer("bases") || fewer("steps")); };
 // What a plan asks of the player, by how a craft passes through its items (solverPassing): bases, how many it throws away; steps, how many it takes (buying a base is one, and a Reforge is one, however many marks it turns: the search takes them one
@@ -2754,24 +2756,28 @@ function solverTrouble(R,{chain,visits}){
   let bases=0, steps=0, all=0; chain.ids.forEach((i,v)=>{ if(!chain.results[v]) return; const a=R.menu[R.flat.entry(R.taken[i])], n=visits[v]; all+=n; if(solverGivesUp(a)){ bases+=n; all+=SOLVER_SIMPLE.base*n; }
     if(a.kind==="reforge"){ const s=R.stateAt(i); if(s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return; } steps+=n; }); return {bases,steps,all};
 }
-// The simplest plan that costs about what the solution R does: its solution at the real prices, or null where the cheapest one stays. trouble: of R. opts: priceOf, work, now, left (a function that gives the time that is left, as an option).
+// Said by a plan like that, among its notes. (x: plan.simple.)
+const simpleNote=x=>`Simplest good plan: the planner found a cheaper plan (${costDisp(x.cheapest.expected)}) and gave it up for one that is less work. A step counts as one, and a base that is thrown away as ${SOLVER_SIMPLE.base} more. It takes the plan with the least work among those that cost up to ${Math.round(100*SOLVER_SIMPLE.share)}% more, `
+  +`and pays 1% more only where that saves ${Math.round(1/SOLVER_SIMPLE.rate)}% of the work or more.${x.cheapest.bases-x.bases>=1?" It also hangs less on what bases cost: the cheap ones can run out.":""}`;
+// Is this finished plan (solverPlanWork) a simple one that costs more than the cheapest that was found? (One that costs the same is the cheapest as well, and nothing has to be said of it.)
+const solverDearer=plan=>!!plan.simple && plan.simple.more>SOLVER_PROVEN;
+// The simplest plan that costs about what the solution R does: {S: its solution, passing: how a craft passes through it, trouble: solverTrouble}, or null where there is none with less trouble. trouble: that of R. opts: priceOf, work, now, left (a function that gives the time
+// that is left, as an option).
 function* solverSimpleWork(R,trouble,opts){
-  const {share,rate,base,tries}=SOLVER_SIMPLE, {room,flat}=R, priceOf=opts.priceOf||R.C.p, more=x=>Object.assign({work:opts.work,now:opts.now},opts.left?opts.left():{},x), mark=room.used, answer=12*flat.places; if(!(R.expected>0 && trouble.all>1+1e-9)) return null;
-  const menu=R.menu.map(a=>a.kind==="roll"?a:Object.assign({},a,{ledger:Object.assign({},a.ledger,{[SOLVER_HASSLE]:1})})), G=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{menu}), skip=new Set(R.skip||[]);
-  let h=rate*R.expected/trouble.all, low={cost:R.expected,all:trouble.all}, high=null, best=null, bad=0;
+  const {share,rate,base,tries}=SOLVER_SIMPLE, {room}=R, more=x=>Object.assign({work:opts.work,now:opts.now},opts.left?opts.left():{},x), mark=room.used, limit=R.expected*(1+share); if(!(R.expected>0 && trouble.all>1+1e-9)) return null;
+  const skip=new Set(R.skip||[]); let h=rate*R.expected/trouble.all, low={cost:R.expected,all:trouble.all}, high=null, best=null, bad=0;
   for(let n=0;n<tries;n++){
-    const from=best||R, at=room.used, S=yield* solverSolveWork(G,k=>k===SOLVER_HASSLE?h:k===NEW_BASE||k===SAME_ITEM?priceOf(k)+base*h:priceOf(k),more({from,skip})); if(!S.converged || !S.certain){ if(S.stopped) throw SOLVER_STOP; break; }
-    // (Between the two plans there is none: this one is no better than they are.)
-    if(high && !(S.expected<(low.cost+h*low.all)*(1-1e-9))) break;
-    const T=yield* solverSolveWork(R,priceOf,more({from:S,maxRounds:1})); if(T.stopped) throw SOLVER_STOP; const mine={cost:T.expected,all:(S.expected-T.expected)/h}; room.back(at);
-    if(mine.cost<=R.expected*(1+share)){
-      // (A plan with levels has to lead on whatever lies behind a note, solverEnds. Where it does not, the steps in question are left out and it is solved again.)
-      const open=R.base?solverEnds(T):[]; if(open.length){ if(++bad>=SOLVER_ENDS_TRIES) break; for(const i of open) skip.add(T.taken[i]); n--; continue; }
-      room.back(mark); room.take(answer); best=T; low=mine; if(!high) break;
-    } else high=mine;
+    const S=yield* solverSolveWork(R,opts.priceOf||R.C.p,more({from:best?best.S:R,skip,trouble:a=>a.kind==="roll"?0:solverGivesUp(a)?h*(1+base):h})); if(S.stopped) throw SOLVER_STOP; if(!S.converged || !S.certain) break;
+    // (A plan with levels has to lead on whatever lies behind a note, solverEnds. Where it does not, the steps in question are left out and it is solved again.)
+    const within=S.expected<=limit, open=within && R.base?solverEnds(S):[]; if(open.length){ room.give(12*R.flat.places); if(++bad>=SOLVER_ENDS_TRIES) break; for(const i of open) skip.add(S.taken[i]); n--; continue; }
+    const passing=solverPassing(S), mine={S,passing,trouble:solverTrouble(S,passing)}, at={cost:S.expected,all:mine.trouble.all};
+    // (Between the two plans there is none: this one is no better at this h than they are.)
+    if(high && !(at.cost+h*at.all<(low.cost+h*low.all)*(1-1e-8))) break;
+    if(within){ best=mine; low=at; room.back(mark); room.take(12*R.flat.places); if(!high) break; } else { high=at; room.back(mark); if(best) room.take(12*R.flat.places); }
     h=(high.cost-low.cost)/(low.all-high.all); if(!(h>0 && h<Infinity)) break;
   }
-  if(!best) room.back(mark); return best;
+  // (The same trouble as before: then it is no other plan, or one that is no better.)
+  if(best && best.trouble.all>=trouble.all*(1-1e-9)) best=null; if(!best) room.back(mark); return best;
 }
 // Where a plan gives the item up: what it would cost more to go on with it. For every item on which R starts over (on a fresh base, or on another item like the first) the least that any other step leads to, by the plan's own costs from there on, less what
 // the plan says of the item. Infinity: there is no other step; NaN: R does not start over there. For the cheapest plan it is never below 0. A simple one (solverSimpleWork) can give an item up although going on would cost a little less: where that is
@@ -3852,14 +3858,16 @@ function* solverPlanWork(asked,opts){
   // (It has to be the solution of a search that came to its end and still has all of its steps. The work that this takes is no part of the search's own: only what is left of that can be used.)
   const cheapest={R,more,...solverTrouble(R,passing)}; let simple=null;
   if(opts.simple!==false && !stopped && R.converged && !R.slim && work.done<work.most){
-    const mark=room.used; if(passing.chain.ids.length>SOLVER_HEAVY){ passing=null; R.choice=solverChoice(R,R.taken); }      // (a large plan is not kept twice in the memory of the program)
+    const mark=room.used, {short}=room; if(passing.chain.ids.length>SOLVER_HEAVY){ passing=null; R.choice=solverChoice(R,R.taken); }      // (a large plan is not kept twice in the memory of the program)
     try{
-      yield {what:"simple"}; const S=yield* solverTold(solverSimpleWork(R,cheapest,{work:{done:0,most:work.most-work.done},now:clock,left}),{what:"simple"});
-      if(S){ const p=solverPassing(S), t=solverTrouble(S,p); if(solverSimpler(cheapest,t)){ simple={S,passing:p,weighed:null,more:1,...t}; if(S.base && opts.weigh!==false){ const w=simple.weighed=yield* solverTold(solverWeighWork(S,{now:clock,steps:p.visits.reduce((n,x)=>n+x,0),maxMs:weighMs()}),{what:"simple"}); if(w && w.off>2*w.margin && w.off>SOLVER_WEIGH.small) simple.more=1+w.off; }
-        // (Weighed, too, it has to keep to the limit.)
-        if(!(simple.more*S.expected<=(1+SOLVER_SIMPLE.share)*more*R.expected)) simple=null; } }
+      yield {what:"simple"}; const got=yield* solverTold(solverSimpleWork(R,cheapest,{work:{done:0,most:work.most-work.done},now:clock,left}),{what:"simple"});
+      if(got && solverSimpler(cheapest,got.trouble)){
+        simple={S:got.S,passing:got.passing,weighed:null,more:1,...got.trouble}; const {S,passing:p}=got;
+        // (Its number is held against the rules on full items like that of any plan that goes by levels. By that number, too, it has to keep to the limit.)
+        if(S.base && opts.weigh!==false){ const w=simple.weighed=yield* solverTold(solverWeighWork(S,{now:clock,steps:p.visits.reduce((n,x)=>n+x,0),maxMs:weighMs()}),{what:"simple"}); if(w && w.off>2*w.margin && w.off>SOLVER_WEIGH.small) simple.more=1+w.off; }
+        if(!(simple.more*S.expected<=(1+SOLVER_SIMPLE.share)*more*R.expected)) simple=null; }
     }catch(e){ if(e===SOLVER_STOP) stopped=true; else if(e!==SOLVER_FULL && e!==SOLVER_SPENT) throw e; simple=null; }
-    if(simple){ ({passing,weighed,more}=simple); R=simple.S; R.cheapest=cheapest.R; } else { room.back(mark); if(!passing) passing=solverPassing(R); }
+    if(simple){ ({passing,weighed,more}=simple); R=simple.S; R.cheapest=cheapest.R; } else { room.back(mark); room.short=short; if(!passing) passing=solverPassing(R); }      // (short: the search itself had room for all it looked at)
   }
   C=best.way.craft;
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE||k===SAME_ITEM?"typed":priceSource(keyName(k).name);
@@ -3980,7 +3988,7 @@ function* solverPlanWork(asked,opts){
     // For every tool of the plan, how many of it a finished craft has used on average (restarts included); exact,
     // from the plan itself. (solverSimulate counts the same by playing the plan out.)
     expectedCounts:counts,
-    neededLevel:neededItemLevel(C),oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R,G).concat(valueOut.length?[valueOutNote(valueOut,G.M.quality)]:[],openFlux.length?[fluxOpenNote(openFlux)]:[],solverCatalysing(C)?[CATALYSING_NOTE]:[],more>1?[`The cost given is ${pctText(more-1)} above the plan's own calculation (${costDisp(R.expected)}). The planner does not know every modifier level, and where it has to guess it was too hopeful here: held against the rules on full items, step by step, the plan came out that much dearer.`]:[],omen?[omen]:[],marksNote?[marksNote]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[],simpler),
+    neededLevel:neededItemLevel(C),oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:solverCaveats(C,R,G).concat(costsMore>SOLVER_PROVEN?[simpleNote(simplest)]:[],valueOut.length?[valueOutNote(valueOut,G.M.quality)]:[],openFlux.length?[fluxOpenNote(openFlux)]:[],solverCatalysing(C)?[CATALYSING_NOTE]:[],more>1?[`The cost given is ${pctText(more-1)} above the plan's own calculation (${costDisp(R.expected)}). The planner does not know every modifier level, and where it has to guess it was too hopeful here: held against the rules on full items, step by step, the plan came out that much dearer.`]:[],omen?[omen]:[],marksNote?[marksNote]:[],runesDropped?["Socketing a rune was not considered for this craft: with it the craft has more items to work out than the search allows. The plan is the best one without it."]:[],simpler),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,
     // When the plan gives an item up for a fresh base: from how many of the items it can reach, and what that assumes.
     startOver:solverStartOver(C,R),
@@ -4134,7 +4142,8 @@ function solverPlanHTML(plan,simulated){
     +(plan.builtinPrices.length?`<p class="legend"><b>⚠ Dated prices:</b> ${plan.builtinPrices.map(escapeHTML).join(", ")} ${plan.builtinPrices.length>1?"are":"is"} priced from the built-in estimates of ${FALLBACK_DATE}, which may be far off.</p>`:"")
     +(plan.leftOut.length?`<p class="legend"><b>Not considered, for lack of a price:</b> ${plan.leftOut.map(escapeHTML).join(", ")}. Enter a price for any of them and the planner will use it where it pays.</p>`:"")
   return `<div class="simbox"><h4>Order worked out for this craft</h4>
-    <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${notes}
+    <p>Expected cost about <b>${costDisp(plan.expected)}</b>.${played}${plan.conditional?" The desecrated modifier is not part of this number.":""}</p>${solverDearer(plan)?`
+    <p class="legend">This is not the cheapest plan that was found (${costDisp(plan.simple.cheapest.expected)}), but one that is less work: on average it throws ${plan.simple.bases.toFixed(1)} bases away, not ${plan.simple.cheapest.bases.toFixed(1)}, and takes ${Math.round(plan.simple.steps)} steps, not ${Math.round(plan.simple.cheapest.steps)}.</p>`:""}${notes}
     <p class="legend">After every step look at the item, find it in this list and take the step given there. The list shows the items this craft most often passes through; ${plan.positions} positions were worked out in all.</p>
     <ol>${rows}</ol>
     <p class="legend"><b>Goal:</b> ${plan.goalNotes.map(escapeHTML).join(" ")}</p>${plan.desecration?`

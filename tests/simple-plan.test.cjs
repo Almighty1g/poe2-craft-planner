@@ -1,0 +1,138 @@
+'use strict';
+// The simplest of the plans that cost about the same (craft-solver.js, solverSimpleWork). When the cheapest plan is there, the craft is solved again with the trouble of each step as a price on top.
+// 1. On small graphs made by hand, and on random ones of which every plan is listed, it is the plan that it should be.
+// 2. On whole crafts: what it costs is true and within the limit, it is never more trouble, the rules allow it, it plays out at what it says, and without it (simple: false) the cheapest plan is as before.
+// (What the page says of it: tests/simple-plan-page.test.cjs.)
+const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), path = require('node:path');
+const {createEngine, planItem, prng, pick, SHIFT, flatOf, engineFor, randomCraft, agreesWithPlan, foreseen, checkListedSteps, awkwardCraft, contextOf, GUARD} = require('./support/solver-kit.cjs'), {plain} = require('./support/page-kit.cjs'), {crafts, load} = require('./bench/crafts.cjs');
+const inside = (E, code) => vm.runInContext(code, E.context), near = (a, b, why, within = 1e-9) => assert.ok(Math.abs(a - b) <= within * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`), BASE = 'a fresh base', AGAIN = 'another item like the starting one';
+const bench = (name, more) => load(path.resolve(__dirname, '..')).one(crafts.find(c => c.name === name), more);
+
+// ---------- 1. small graphs ----------
+// places: for each place a list of steps [name, [[place, chance], ...]]; none: the item is finished. prices: by the name of a step. A step "over" is a fresh base. Place 0 is the start.
+function graph(E, places, prices) {
+  const names = [...new Set(places.flat().map(s => s[0]))], menu = names.map(n => ({kind: n === 'over' ? 'restart' : 'x', ledger: n === 'over' ? {'base:new': 1} : {[`ess:${n}`]: 1}})), n = places.length, done = Uint8Array.from(places, l => l.length ? 0 : 1);
+  const flat = flatOf(E, places.map(l => l.map(([name, to]) => [names.indexOf(name), to]))), p = k => prices[k === 'base:new' ? 'over' : k.slice(4)], state = {f: [], jf: {prefix: 0, suffix: 0}};
+  const G = new (inside(E, 'SolverGraph'))({C: {p}, M: {}, menu, keys: places, flat, done, through: new Uint8Array(n), gone: null, room: flat.room, start: 0, made: {read: new Map()}}); G.stateAt = () => state;
+  return Object.assign(G, E.context.solverRun(E.context.solverSafeWork(flat, done, null, null, false)), {names});
+}
+// The cheapest plan of a graph and the simple one (or null), each with what it takes at every place, its cost and its trouble.
+function both(E, G) {
+  const X = E.context, R = E.solverSolve(G, null, {}), of = S => ({S, way: [...S.taken].map((u, i) => G.done[i] ? '' : G.names[G.flat.entry(u)]), cost: S.expected, ...X.solverTrouble(S, X.solverPassing(S))}), a = of(R), got = X.solverRun(X.solverSimpleWork(R, a, {work: {done: 0, most: Infinity}}));
+  return {cheapest: a, simple: got && of(got.S)};
+}
+
+test('two ways cost exactly the same and one throws a base away: that one is not taken', () => {
+  // The start: a gamble of 10 ex that ends half the time and leaves junk else. Junk: a fresh base for 5 ex, or an orb for 5 ex that makes the item as good as new. V = 10 + (5 + V) / 2 = 25 either way.
+  for (const core of [false, true]) {
+    const E = createEngine({core}), places = [[['gamble', [[1, 0.5], [2, 0.5]]]], [], [['over', [[0, 1]]], ['fix', [[0, 1]]]]], {cheapest, simple} = both(E, graph(E, places, {gamble: 10, over: 5, fix: 5}));
+    near(cheapest.cost, 25); assert.equal(cheapest.way[2], 'over'); near(cheapest.bases, 1); near(cheapest.steps, 3); near(simple.cost, 25); assert.equal(simple.way[2], 'fix'); assert.equal(simple.bases, 0);
+    near(cheapest.all, 33, 'two gambles, one base and thirty more for it'); near(simple.all, 3);
+    // Through another item, so that the two are not one step in two dresses.
+    const other = both(E, graph(E, [places[0], [], [['over', [[0, 1]]], ['fix', [[3, 1]]]], [['gamble', [[1, 0.5], [2, 0.5]]]]], {gamble: 10, over: 5, fix: 5})); assert.deepEqual([other.cheapest.way[2], other.simple.way[2]], ['over', 'fix']); near(other.simple.cost, 25);
+  }
+});
+
+test('the simple way costs a little more: it is taken as far as the limit allows, and not beyond it', () => {
+  const E = createEngine(), {share, rate, base} = inside(E, 'SOLVER_SIMPLE'), places = [[['gamble', [[1, 0.5], [2, 0.5]]]], [], [['over', [[0, 1]]], ['fix', [[0, 1]]]]], at = fix => both(E, graph(E, places, {gamble: 10, over: 5, fix}));
+  assert.deepEqual([share, rate, base], [0.05, 0.1, 30]);      // (the numbers below go by these)
+  // V = 20 + fix. The cheapest costs 25 and is 33 of trouble, so a unit of it counts for 2.5 / 33 = 0.0758 ex, and a base for 31 of them, 2.35 ex.
+  for (const [fix, taken] of [[5.01, true], [5.5, true], [6.2, true], [6.3, false], [7.2, false], [7.4, false], [50, false]]) {
+    const {cheapest, simple} = at(fix), dearer = (20 + fix) / 25 - 1; near(cheapest.cost, 25, `${fix}`); assert.equal(!!simple, taken, `${fix}: ${(100 * dearer).toFixed(1)}% dearer`); if (!simple) continue;
+    near(simple.cost, 20 + fix); assert.ok(dearer <= share); assert.deepEqual([simple.way[2], simple.bases], ['fix', 0]); near(simple.S.V[2], 20 + fix + fix, 'what is to go on junk, at the real prices');
+  }
+  // (Up to 7.27 ex the trouble alone would have it, 9% dearer: there the limit speaks.)
+  { const saved = inside(E, 'SOLVER_SIMPLE'); saved.share = 0.2; assert.ok(at(7.2).simple); assert.ok(!at(7.4).simple); saved.share = share; }
+});
+
+test('where the simplest way is too dear, the one between is found', () => {
+  // Junk: a fresh base for 5 ex; an orb for 5.6 ex that saves the item three times in four; one for 7 ex that always does.
+  const E = createEngine(), {cheapest, simple} = both(E, graph(E, [[['gamble', [[1, 0.5], [2, 0.5]]]], [], [['over', [[0, 1]]], ['some', [[0, 0.75], [3, 0.25]]], ['fix', [[0, 1]]]], [['over', [[0, 1]]]]], {gamble: 10, over: 5, some: 4.9, fix: 7.2}));
+  near(cheapest.cost, 25); assert.equal(cheapest.way[2], 'over'); near(simple.cost, 20 + 4.9 + 1.25); assert.equal(simple.way[2], 'some'); near(simple.bases, 0.25); assert.ok(simple.all < cheapest.all);
+});
+
+test('on random small graphs of which every plan is listed it is the best one: of those within the limit that are the best for some price of trouble, the one with the least', t => {
+  const R = prng(71 + SHIFT), tally = {graphs: 0, simple: 0, beyond: 0, none: 0, core: 0}, plainE = createEngine(), coreE = createEngine({core: true});
+  while (tally.graphs < 700) {
+    const share = pick(R, [0.05, 0.05, 0.02, 0.005]); for (const E of [plainE, coreE]) Object.assign(inside(E, 'SOLVER_SIMPLE'), {tries: 30, share});
+    // The start: a gamble or two that seldom end it and leave junk of several kinds. Junk: mostly a fresh base, and orbs for about as much that lead to a clean item, to other junk or, seldom, to the end.
+    const n = 5 + Math.floor(R() * 2), names = ['a', 'b', 'c', 'd', 'e', 'over'], cheap = 0.5 + 3 * R(), prices = {a: 3 + 12 * R(), b: 3 + 12 * R(), over: cheap, ...Object.fromEntries(['c', 'd', 'e'].map(k => [k, cheap * (0.6 + 1.6 * R())]))}, mix = (list, end) => { const w = list.map(() => 0.1 + R()), all = w.reduce((x, y) => x + y, 0); return list.map((j, k) => [j, (1 - end) * w[k] / all]).concat(end > 0 ? [[n - 1, end]] : []); };
+    const some = i => { const list = Array.from({length: n - 1}, (_, j) => j).filter(j => j !== i && R() < 0.5); return list.length ? list : [i ? 0 : 1]; }, places = Array.from({length: n}, (_, i) => i === n - 1 ? [] : !i ? ['a', 'b'].filter((x, k) => !k || R() < 0.5).map(x => [x, mix(some(0), 0.05 + 0.3 * R())])
+      : [...(R() < 0.9 ? [['over', [[0, 1]]]] : []), ...['c', 'd', 'e'].filter(() => R() < 0.6).map(x => [x, mix(some(i), R() < 0.2 ? 0.1 * R() : 0)])]).map((l, i) => l.length || i === n - 1 ? l : [['over', [[0, 1]]]]);
+    const G = graph(plainE, places, prices); if (!G.safe[0] || G.done[0]) continue; const got = both(plainE, G); if (!got.cheapest.S.certain || !(got.cheapest.cost > 0)) continue; tally.graphs++;
+    // Every plan: what it costs from the start, and its trouble, by the equations of its places (plain passes; one that does not end is left out).
+    const live = places.map((l, i) => l.length ? i : -1).filter(i => i >= 0), plans = [], choose = (k, taken) => {
+      if (k < live.length) { places[live[k]].forEach(s => choose(k + 1, {...taken, [live[k]]: s})); return; }
+      const solve = price => { const V = new Float64Array(n); for (let pass = 0; pass < 20000; pass++) { let far = 0; for (const i of live) { const v = price(taken[i][0]) + taken[i][1].reduce((a, [j, p]) => a + p * V[j], 0); far = Math.max(far, Math.abs(v - V[i])); V[i] = v; } if (far < 1e-13) return V[0]; if (V[0] > 1e7) return Infinity; } return Infinity; };
+      const cost = solve(name => prices[name]); if (cost < Infinity) plans.push({cost, all: solve(name => name === 'over' ? 31 : 1)}); }; choose(0, {});
+    const least = Math.min(...plans.map(p => p.cost)), what = JSON.stringify([places, prices]); near(got.cheapest.cost, least, what, 1e-7);
+    const from = got.cheapest.all, h = 0.1 * least / from, best = h => Math.min(...plans.map(p => p.cost + h * p.all)), limit = least * (1 + share), top = plans.filter(p => p.cost + h * p.all <= best(h) + 1e-9), beyond = top.every(p => p.cost > limit);
+    // The corners: the plans that are the best for a whole stretch of prices of trouble up to h. (Where two plans meet, others can be as good as both at that one price. Those are not looked for.)
+    const meet = [0, h, ...plans.flatMap((p, k) => plans.slice(k + 1).map(q => (q.cost - p.cost) / (p.all - q.all)).filter(x => x > 0 && x < h))].sort((x, y) => x - y), corners = new Map();
+    meet.forEach((x, k) => { if (!k || x - meet[k - 1] < 1e-9 * h) return; const mid = (x + meet[k - 1]) / 2, p = plans.reduce((a, b) => b.cost + mid * b.all < a.cost + mid * a.all ? b : a); if (p.cost <= limit * (1 + 1e-12)) corners.set(p.all, p); });
+    const want = corners.size ? Math.min(...corners.keys()) : from;
+    if (!got.simple) { tally.none++; assert.ok(want >= from - 1e-6, `${what}: none, and there is one with ${want} against ${from}`); }
+    else { tally.simple++; if (beyond) tally.beyond++; const s = got.simple; assert.ok(s.cost <= limit * (1 + 1e-9), what); assert.ok(s.cost >= least * (1 - 1e-9) && s.all <= from * (1 + 1e-9), what); assert.ok(s.cost - least <= 0.1 * least * (from - s.all) / from + 1e-7 * least, `${what}: every hundredth more saves a tenth of the trouble`);
+      assert.ok(plans.some(p => Math.abs(p.cost - s.cost) <= 1e-7 * p.cost && Math.abs(p.all - s.all) <= 1e-6 * p.all), `${what}: one of the plans`); near(s.all, want, `${what}: the least trouble`, 1e-6); near(s.S.V[0], s.cost); }
+    // The core comes to the same plan.
+    const c = both(coreE, graph(coreE, places, prices)); assert.deepEqual([c.cheapest.way, c.simple && c.simple.way, c.simple && c.simple.cost], [got.cheapest.way, got.simple && got.simple.way, got.simple && got.simple.cost], what); tally.core++;
+  }
+  t.diagnostic(JSON.stringify(tally)); assert.ok(tally.simple > 100 && tally.none > 100 && tally.beyond > 12, JSON.stringify(tally));
+});
+
+test('a plan with levels that would not lead on whatever lies behind a note is not taken: the steps in question are left out, and after a few tries the cheapest plan stays', () => {
+  const {E, C} = bench('general-1052'), X = E.context, real = X.solverEnds, off = E.solvePlan(C, {simple: false}), R = off.solution, trouble = X.solverTrouble(R, X.solverPassing(R)), ask = () => X.solverRun(X.solverSimpleWork(R, trouble, {work: {done: 0, most: Infinity}})); assert.ok(R.base && R.converged);
+  const free = ask(); assert.ok(free && real(free.S).length === 0 && free.trouble.all < trouble.all); const at = [...free.S.taken].findIndex((u, i) => u !== R.taken[i] && !free.S.done[i] && free.S.flat.count[i] > 1 && X.solverPassing(free.S).chain.ids.includes(i)), left = free.S.taken[at], had = R.room.used; assert.ok(at >= 0);
+  try {
+    let asked = 0; X.solverEnds = S => { asked++; return S.taken[at] === left ? [at] : []; }; const other = ask(); assert.ok(asked >= 2 && (!other || other.S.taken[at] !== left && other.S.expected <= 1.05 * R.expected), `${asked}`); R.room.back(had);
+    asked = 0; X.solverEnds = S => { asked++; return [S.start]; }; assert.equal(ask(), null); assert.ok(asked > 0 && asked <= inside(E, 'SOLVER_ENDS_TRIES'), `${asked}`); assert.equal(R.room.used, had, 'nothing stays in the room');
+  } finally { X.solverEnds = real; }
+});
+
+// ---------- 2. whole crafts ----------
+// A plan without its solution, as plain data.
+// (memory.used is what the search and what came after it kept at most: looking for a simpler plan takes a little, too.)
+const shown = ({solution, memory, ...rest}) => plain({...rest, room: [memory.most, memory.short]});
+// All that a simple plan (on) says of itself against the cheapest one of the same craft (off).
+function checkSimple(E, C, on, off, what) {
+  const x = on.simple, S = on.solution, R = off.solution, X = E.context, {share, base, fewer, rate} = inside(E, 'SOLVER_SIMPLE'); assert.ok(on.ok && off.ok && !off.simple, what);
+  if (!x) { assert.deepEqual(shown(on), shown(off), `${what}: the same plan, word for word`); assert.deepEqual([...S.taken], [...R.taken], what); assert.ok(S.cheapest == null); return false; }
+  // The cost: true at the real prices from every item, within the limit, and with nothing in it of the prices of trouble.
+  assert.equal(x.cheapest.expected, off.expected, what); assert.ok(on.expected <= (1 + share) * off.expected * (1 + 1e-9) && on.expected >= off.expected * (1 - 1e-6) || off.solution.base, `${what}: ${on.expected} against ${off.expected}`); near(x.more, on.expected / off.expected - 1, what); near(x.expected, on.expected, what);
+  near(X.solverEvaluate(S, C.p), S.expected, `${what}: worked out again`, 1e-7); let worst = 0; for (let i = 0; i < S.flat.places; i++) { const u = S.taken[i]; if (u === 0xffffffff || !(S.V[i] < Infinity)) continue; const own = S.cost[S.flat.entry(u)] * S.flat.again(u) + S.flat.mean(u, S.V); worst = Math.max(worst, Math.abs(own - S.V[i]) / Math.max(1, S.V[i])); } assert.ok(worst < 1e-7, `${what}: a cost that does not fit its step by ${worst}`);
+  for (const [m, a] of S.menu.entries()) assert.equal(S.cost[m], Object.entries(a.ledger).reduce((sum, [k, q]) => sum + q * C.p(k), 0), what); assert.equal(S.menu, R.menu.length === S.menu.length ? S.menu : null);
+  const spent = Object.entries(on.expectedCounts).reduce((sum, [name, n]) => sum + n * (name === BASE ? C.basePrice : name === AGAIN ? C.startPrice : X.unitPrice(name, 'orb')), 0); near(spent, on.expected, `${what}: what it uses adds up to its cost`, 1e-6);
+  // The trouble: no more bases, clearly less of the one or the other, and a tenth of it for every hundredth that it costs more.
+  const of = S => X.solverTrouble(S, X.solverPassing(S)), a = of(R), b = of(S), up = on.expected / on.calculated, was = off.expected / off.calculated; near(x.bases, up * b.bases, what, 1e-7); near(x.steps, up * b.steps, what, 1e-7); near(x.cheapest.bases, was * a.bases, what, 1e-7); near(x.cheapest.steps, was * a.steps, what, 1e-7);
+  assert.ok(b.bases <= a.bases * (1 + 1e-6) + 1e-9, `${what}: bases ${a.bases} -> ${b.bases}`); assert.ok(b.all <= a.all * (1 + 1e-9), what); assert.ok([['bases'], ['steps']].some(([k]) => a[k] - b[k] >= Math.max(1, fewer * a[k])), `${what}: ${JSON.stringify([a, b])}`); near(b.all - b.steps, base * b.bases, what, 0.2);
+  assert.ok(S.expected / R.expected - 1 <= rate * (1 - b.all / a.all) + 1e-7, `${what}: ${S.expected / R.expected - 1} more for ${1 - b.all / a.all} less`); near((on.expectedCounts[BASE] || 0) + (on.expectedCounts[AGAIN] || 0), x.bases, what, 1e-7);
+  // It is certain, and what is said of "cheapest" is said of the other one.
+  assert.ok(S.certain && on.converged === off.converged, what); if (S.base) assert.deepEqual([...X.solverEnds(S)], [], what); const dearer = x.more > 1e-6; assert.equal(on.least, off.least, what); assert.equal(x.cheapest.provenCheapest, off.provenCheapest, what); assert.equal(on.provenCheapest, off.provenCheapest && !dearer, what);
+  for (const k of ['cheapestWithinMarks', 'cheapestButForMarks', 'otherwiseCheapest']) { assert.equal(x.cheapest[k], off[k], `${what}: ${k}`); assert.equal(on[k], off[k] && !dearer, `${what}: ${k}`); } assert.ok(on.least == null || on.least <= on.expected * (1 + 1e-6), what);
+  assert.equal(on.caveats.some(t => /^Simplest good plan: /.test(t)), dearer, what); assert.ok(!/hassle|trouble/.test(JSON.stringify(shown(on))), what); assert.equal(S.cheapest.expected, R.expected); return true;
+}
+
+test('on random crafts in three markets: true costs within the limit, never more bases, clearly less trouble, or else the cheapest plan word for word; the rules follow it on real items, and it plays out at what it says', t => {
+  const R = prng(5150 + SHIFT), tally = {crafts: 0, simple: 0, bases: 0, steps: 0, longer: 0, tie: 0, played: 0, walked: 0, items: 0, more: 0};
+  while ((tally.simple < 25 || tally.crafts < 70) && tally.crafts < 400) {
+    const name = pick(R, ['BUILTIN_LIKE', 'LIVE_LIKE', 'CHEAP_OMENS']), seed = 9000 + tally.crafts + SHIFT, odd = R() < 0.4, E = engineFor(name); tally.crafts++;
+    // Plain crafts from a fresh base, and awkward items to finish, with a price for another one or for a fresh base.
+    const craft = odd ? awkwardCraft(E, seed) : randomCraft(E, R), C = odd ? contextOf(E, craft) : Object.assign(E.planContext(craft.base, [], [], craft.targets, craft.ilvl, 'normal', 'custom', {basePrice: pick(R, [0, 1, 5, 40]), leftovers: R() < 0.4}), {league: 'challenge'}); if (odd) { C.basePrice = pick(R, [1, 5, 40]); if (craft.rarity !== 'normal' && R() < 0.5) C.startPrice = pick(R, [1, 5, 40]); }
+    const what = `${name}, seed ${seed}: ${odd ? JSON.stringify(craft) : `${craft.base.name} ${craft.ilvl} ${craft.targets.map(x => x.tierLabel + ' ' + x.name).join(' + ')}`}, bases ${C.basePrice} and ${C.startPrice}`, opts = {maxStates: 6000}, off = E.solvePlan(C, {...opts, simple: false}); if (!off.ok) { assert.equal(E.solvePlan(C, opts).reason, off.reason); continue; }
+    const on = E.solvePlan(C, opts); if (!checkSimple(E, C, on, off, what)) continue; const x = on.simple; tally.simple++; tally.more += x.more; if (x.cheapest.bases - x.bases >= 1) tally.bases++; if (x.cheapest.steps - x.steps >= 1) tally.steps++; if (x.steps - x.cheapest.steps >= 1) tally.longer++; if (x.more <= 1e-6) tally.tie++;
+    checkListedSteps(assert, on, what); const seen = foreseen(assert, E, C, on, {steps: 40, seed, what}); tally.walked++; tally.items += seen.items;
+    if (on.expected < 3000 && tally.played < 12) { const sim = E.solverSimulate(C, on.solution, 250, seed, {maxActions: 400000, ...GUARD}); assert.equal(sim.completed, sim.trials, `${what}: ${JSON.stringify(sim.reasons)}`); assert.ok(agreesWithPlan(E, on, sim).ok, `${what}: ${on.expected} by the plan, ${sim.mean} ± ${sim.standardError} played out`);
+      // (And the bases that the tries threw away are those that the plan says it does.)
+      const bases = (sim.counts['base:new'] || 0) + (sim.counts['base:start'] || 0); assert.ok(Math.abs(bases - x.bases) <= 5 * Math.sqrt((x.bases * x.bases + x.bases) / sim.completed) + 0.03 * x.bases + 0.05, `${what}: ${x.bases} bases by the plan, ${bases} played out`); tally.played++; }
+  }
+  t.diagnostic(JSON.stringify(tally)); assert.ok(tally.simple >= 25 && tally.bases >= 10 && tally.steps >= 10 && tally.played >= 6 && tally.items > 400, JSON.stringify(tally));
+});
+
+test('crafts that are measured, plans with levels among them: the same, and the solver core comes to the very same plan', () => {
+  // (general-1012: no levels, a fifth fewer bases for 0.2%. 1015, 1052: with Omen of Whittling. 1026, 1042: the cheapest plan is proven. 1030: fewer bases and more steps. 1009, 1053: the cheapest stays.)
+  let levels = 0, simple = 0; for (const name of ['general-1012', 'general-1015', 'general-1052', 'general-1026', 'general-1042', 'general-1030', 'general-1009', 'general-1053']) {
+    const {E, C} = bench(name), on = E.solvePlan(C), {E: F, C: D} = bench(name), off = F.solvePlan(D, {simple: false}); if (checkSimple(E, C, on, off, name)) simple++; if (on.simple && on.solution.base) { levels++; assert.ok(on.weighed && on.weighed.tries > 10, 'weighed on full items'); }
+    process.env.POE2_SOLVER_CORE = process.env.POE2_SOLVER_CORE || ''; const was = process.env.POE2_SOLVER_CORE; try { process.env.POE2_SOLVER_CORE = was === '1' ? '0' : '1'; const twin = bench(name), same = twin.E.solvePlan(twin.C); assert.equal(inside(twin.E, 'solverCore') != null, was !== '1'); assert.deepEqual(shown(same), shown(on), `${name}: JavaScript and the core`); assert.deepEqual([...same.solution.taken], [...on.solution.taken], name); assert.deepEqual([...same.solution.V], [...on.solution.V], name); } finally { process.env.POE2_SOLVER_CORE = was; }
+  }
+  assert.ok(simple >= 6 && levels >= 2, `${simple} simple plans, ${levels} with levels`);
+});

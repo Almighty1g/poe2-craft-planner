@@ -87,7 +87,7 @@ const noSuchMod = (E, base, id) => { const other = E.changedMod(base, id); retur
 //                     start.keep is a must unless it says must: false; a target is a must when it says must: true.
 // mustFracture: true on a target or a kept modifier: it has to be fractured on the finished item (and is a must). The solver plans
 //   for it; the staged strategies have no plan for such a craft (reason 'needs-a-fractured-modifier').
-// solver: {trials, maxStates, maxBytes, maxMs, simMs, sensitivity, compare, guessed} or false. The solver works out the order of steps for this craft
+// solver: {trials, maxStates, maxBytes, maxMs, simMs, sensitivity, compare, guessed, simple} or false. The solver works out the order of steps for this craft
 //   (result.solver); the staged plan stays in the other fields. trials: how often the plan is played out as a
 //   check (default 400; 0 for none); simMs stops the playing-out after that many milliseconds (default 3000).
 //   maxMs stops the search after that many milliseconds (default 20000): the plan in hand is then valid, only not
@@ -96,7 +96,8 @@ const noSuchMod = (E, base, id) => { const other = E.changedMod(base, id); retur
 //   things out and says so (memory.short, caveats). sensitivity: true adds which prices the plan hangs on (slower). compare: {name: {tool: price}} adds
 //   the best plan under each of those price tables and what each plan would cost under the others. A tool with no
 //   price at all is left out of the plan and named in solver.leftOut; guessed: true keeps such tools in at the
-//   engine's rough guess, and the plan is then marked as not reliable.
+//   engine's rough guess, and the plan is then marked as not reliable. simple: false gives the cheapest plan that was found. Without it the plan
+//   can be one that costs up to a twentieth more, where that throws clearly fewer bases away or takes clearly fewer steps (result.solver.simple says so).
 function planItem(E, args) {
   const {prices = null, basePrice = null, startPrice = null} = args;
   if (prices != null && (typeof prices !== 'object' || Array.isArray(prices))) throw Error('prices must be an object of name: Exalted Orbs');
@@ -290,8 +291,8 @@ function solverAnswer(E, C, seed, options) {
   catch (error) { return {ok: false, reason: 'error', detail: String(error && error.message || error)}; }
 }
 // The solver's answer for one craft, as plain data.
-function solverSummary(E, C, seed, {trials = 400, maxStates, maxBytes, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null} = {}) {
-  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxBytes > 0 ? {maxBytes} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed});
+function solverSummary(E, C, seed, {trials = 400, maxStates, maxBytes, maxMs = 20000, simMs = 3000, sensitivity = false, sensitivityMs = 20000, guessed = false, compare = null, simple = true} = {}) {
+  const plan = E.solvePlan(C, {...(maxStates ? {maxStates} : {}), ...(maxBytes > 0 ? {maxBytes} : {}), ...(maxMs > 0 ? {maxMs} : {}), guessed, simple});
   if (!plan.ok) return {ok: false, reason: plan.reason, detail: plan.detail, ...(plan.fracture ? {fracture: plan.fracture} : {}), positions: plan.positions, leftOut: plan.leftOut, goal: plan.goal, goalNote: plan.goalNote};
   const sim = trials > 0 ? E.solverSimulate(C, plan.solution, trials, seed, simMs > 0 ? {maxMs: simMs} : {}) : null;
   // What the played-out average says about the solver's number: the margin (two standard errors), whether the two
@@ -309,6 +310,8 @@ function solverSummary(E, C, seed, {trials = 400, maxStates, maxBytes, maxMs = 2
     leftOut: plan.leftOut, builtinPrices: plan.builtinPrices, notModelled: plan.notModelled, whittling: plan.whittling, quality: plan.quality, searchFinished: plan.converged, provenCheapest: plan.provenCheapest,
     // (least: no plan costs less than this, by the planner's averages; null where nobody knows. memory: what the search could keep, what it did, and whether that was too little for something.)
     least: plan.least, memory: plan.memory,
+    // (simple: the plan is not the cheapest that was found: it costs a little more and asks less of the player. Absent where it is the cheapest.)
+    simple: plan.simple,
     // (marksLimited: the marks per item that the search allowed, where the game sets no limit and more could make a cheaper plan.)
     marksLimited: plan.marksLimited, cheapestWithinMarks: plan.cheapestWithinMarks, marksAsked: plan.marksAsked, marksPerItem: plan.marksPerItem,
     // (marksUntried: marks that the rules also allow on a wanted modifier, which the search does not try. Then nothing is proven and least is null.)

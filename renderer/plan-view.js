@@ -614,7 +614,7 @@ const pvBytes=n=>n>=2**30?`${(n/2**30).toFixed(1).replace(/\.0$/,"")} GB`:`${Mat
 // Why there may be a cheaper plan than this one, in the player's words, and how much can still be saved at most. {why: sentences, most: one, stopped: one or none}, or null where the plan is proven the cheapest.
 // (Of a simple plan, plan.simple: why there may be a cheaper one than the cheapest that was found. That there is a cheaper one than this is known, and said by pvSimple. most is about this plan all the same.)
 function planOpen(plan){
-  if(plan.provenCheapest) return null; if(pvGaveUp(plan)){ const {why,stopped}=planOpen(Object.assign({},plan,plan.simple.cheapest,{simple:null}))||{why:[],stopped:""}; return {why,stopped,most:planMost(plan)}; } const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":plan.spent?"work left":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
+  if(plan.provenCheapest) return null; if(solverDearer(plan)){ const {why,stopped}=planOpen(Object.assign({},plan,plan.simple.cheapest,{simple:null}))||{why:[],stopped:""}; return {why,stopped,most:planMost(plan)}; } const w=plan.whittling||{}, omen=OMENS.whittle.n, short=plan.stopped?"time":plan.spent?"work left":"room", ways=[...(plan.either||[]),...(plan.oneWay||[])].map(escapeHTML), {least,expected}=plan, why=[];
   const large=[plan.marksPerItem===0?"Forgemarks":"",plan.abyss===false?ABYSS_ESSENCE:"",plan.runesDropped?"runes":"",plan.fluxes===false?"Fluxes":plan.fluxes==="few"?"every use of the Fluxes":""].filter(Boolean);
   if(large.length) why.push(`The search had no ${short} for ${pvJoin(large)}.`);
   if(w.tooLarge) why.push(`${omen} wasn't tried: the search had no ${short} for it.`);
@@ -652,14 +652,15 @@ function planMost(plan){
 }
 // ---------- a simple plan ----------
 // plan.simple (craft-solver.js, solverSimpleWork): the plan is not the cheapest that was found, but one that costs a little more, throws fewer bases away and takes fewer steps. The page never calls it the cheapest, and says what it costs more and what
-// that buys. (One that costs the same is the cheapest too, and needs no word.)
-const pvGaveUp=plan=>!!plan.simple && plan.simple.more>SOLVER_PROVEN;
+// that buys. (One that costs the same is the cheapest too, and needs no word: solverDearer.)
 // A number of bases or steps, on average: 7,700, 207, 2.4.
 const pvAmount=n=>n>=1000?pvCount(n):n>=9.95?String(Math.round(n)):String(Math.round(10*n)/10);
 // A cost rounded up, as it is shown: nothing below it is shown for more.
 const pvNoLess=ex=>{ const cur=PRICES.display||"exalted", rate=cur==="exalted"?1:(PRICES.rates||{})[cur]||1, x=ex/rate; return costDisp((x<=9.9?Math.ceil(10*x-1e-9)/10:Math.ceil(x-1e-9))*rate); };
 // Is the cheapest plan that was found the cheapest there is? As soon as the search has said so, or the better limit that comes after the plan (plan.proved), which holds by the planner's averages.
 const pvCheapestProven=({simple,proved,least,stopped,converged})=>simple.cheapest.provenCheapest || !!proved && simple.cheapest.plain && converged && !stopped && simple.cheapest.expected<=least*(1+SOLVER_PROVEN);
+// The line under the cost when the check of the plan is done, and while the search for a better lower limit goes on (index.html, showChecked). A simple plan is known not to be the cheapest: then that is not what is looked for.
+const planCheckedWord=plan=>plan.provenCheapest||solverDearer(plan)&&pvCheapestProven(plan)?"Cost checked.":solverDearer(plan)?"Cost checked. Still working out how much could be saved at most.":"Cost checked. Still looking for proof that it is the cheapest.";
 function pvSimple(plan){
   const {more,bases,steps,cheapest:c}=plan.simple, less=100*more/(1+more), n=pvAmount, say=(x,what)=>`${n(x)} ${what}${n(x)==="1"?"":"s"}`, fewer=n(c.bases)!==n(bases), shorter=n(c.steps)!==n(steps) && steps<c.steps, longer=n(c.steps)!==n(steps) && steps>c.steps;
   // (From which price of a base on this very plan costs less than that one: both costs go up with that price, each by the bases that the plan buys.)
@@ -673,7 +674,7 @@ function pvSimple(plan){
 function planClaim(plan,left){ const said=planClaimed(plan,left); if(plan.catalysing) said.claim=[said.claim,CATALYSING_NOTE].filter(Boolean).join(" "); return said; }
 function planClaimed(plan,left){
   const open=planOpen(plan), cheapest=!open && plan.oddsBasis!=="placeholder" && !plan.guessedPrices.length, done=plan.proved?"The check in the background has finished":"";
-  if(pvGaveUp(plan)){ const sure=pvCheapestProven(plan);
+  if(solverDearer(plan)){ const sure=pvCheapestProven(plan);
     return {title:"Simplest good plan for this craft",claim:`<b>This is the simplest good plan, not the cheapest.</b> ${escapeHTML(pvSimple(plan))}${open.stopped&&` ${open.stopped}`}${sure?done&&` ${done}.`:` <b id="planmost">${open.most}</b>${done&&` ${done}.`}`}${!sure&&open.why.length?`<details><summary>Why the cheapest isn't proven</summary> ${open.why.join(" ")}</details>`:""}`}; }
   // (A bone that was skipped because no reveal chance is typed is a tool that was skipped, like one without a price: plan.boneUntyped.)
   return {title:!cheapest?"Best plan found for this craft":left.length||(plan.boneUntyped||[]).length?"Cheapest plan with the tools that have a price":"Cheapest plan for this craft",
@@ -864,7 +865,7 @@ function planNoneHTML(view,recipe){
 function planText(plan,title){
   const bare=h=>h.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
   const cards=planCards(plan), notes=pvUnsureNotes(cards);
-  const lines=[title,`Average cost: about ${costDisp(plan.expected)}${pvPlus(plan)}. After every step, find the line that matches your item.`,
+  const lines=[title,`Average cost: about ${costDisp(plan.expected)}${pvPlus(plan)}. After every step, find the line that matches your item.`,...(solverDearer(plan)?[`This is the simplest good plan, not the cheapest. ${pvSimple(plan)}`]:[]),
     ...(plan.conditional?["The bone is not in this cost: no reveal chance was typed, so the plan stops before it."]:[]),...((plan.boneUntyped||[]).length?[`Skipped: bones, because no reveal chance is typed${plan.boneUnpriced?" and no bone for this item has a price":""}. A bone could give ${plan.boneUntyped.map(n=>`“${n}”`).join(" or ")}.`]:[]),
     ...notes.texts.map((reason,k)=>`Not confirmed in game (note ${k+1}): ${reason}`),""];
   cards.forEach((c,i)=>{
