@@ -8,7 +8,7 @@ const {MARKETS} = require('./support/markets.cjs');
 const {priced, baseNamed, modNamed} = require('./support/page-kit.cjs');
 
 const E = priced({...MARKETS.LIVE_LIKE}), X = E.context;
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/practice-page.js'), 'utf8') + '\nglobalThis.PG={practicePageHTML,pgToolsHTML,pgRevealHTML,pgDidHTML,pgItemHTML,pgOutlineHTML,pgGuideHTML};', X);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/practice-page.js'), 'utf8') + '\nglobalThis.PG={practicePageHTML,pgTrayHTML,pgRevealHTML,pgDidHTML,pgItemHTML,pgOutlineHTML,pgGuideHTML};', X);
 const {PG} = X, text = html => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const ring = baseNamed(E, 'Ring'), id = Object.keys(E.BASES).find(k => E.BASES[k] === ring);
 
@@ -17,7 +17,7 @@ test('a planned craft: the approach, the next step, the item, the cost and every
   const plan = E.practicePlan(X.V.planForPage(C0, {trials: 0}).plan), ask = (fn, ...args) => E.practiceCall(plan.C, plan, {fn, args});
   const S = {planned: true, outline: ask('outline')}; let P = ask('start', {seed: 42}); S.turn = ask('turn', P);
   let said = text(PG.practicePageHTML(S)); for (const line of S.outline.lines) assert.ok(said.includes(line.text), line.text);
-  assert.match(said, /^The approach /); assert.match(said, /Next step of the plan Use Greater Orb of Transmutation /); assert.match(said, /Do this step From here the plan needs about /); assert.match(said, /Your practice item Ring Normal · Item level 82 No mods yet/);
+  assert.match(said, /^Orbs 4 .* The approach /); assert.match(said, /Next step of the plan Use Greater Orb of Transmutation /); assert.match(said, /Do this step From here the plan needs about /); assert.match(said, /Your practice item Ring Normal · Item level 82 No mods yet/);
   assert.match(PG.practicePageHTML(S), /id="pgundo" disabled/);
   S.turn = ask('turn', P, S.turn.guide.step); P = S.turn.P; said = text(PG.practicePageHTML(S));
   assert.ok(said.includes(S.turn.did.text) && said.includes("That was the plan's own step.")); assert.match(said, /in 1 step\. Nothing real was spent\./); assert.doesNotMatch(PG.practicePageHTML(S), /id="pgundo" disabled/);
@@ -31,11 +31,15 @@ test('free practice: every tool that can be used is a button, every other one is
   const {C, vals} = E.practiceCraft({base: id, itemLevel: 82, basePrice: 5}); let P = E.practiceStart(C, {seed: 7, vals});
   for (const tool of [null, 'orb:alch', 'orb:chaos']) {
     if (tool) P = E.practiceDo(C, P, {tool}).P;
-    const turn = E.practiceCall(C, null, {fn: 'turn', args: [P]}), html = PG.practicePageHTML({planned: false, turn}), {tools, omens} = turn.actions, buttons = [...html.matchAll(/class="btn sm ghost pgtool" data-id="([^"]*)"/g)].map(m => m[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
+    const turn = E.practiceCall(C, null, {fn: 'turn', args: [P]}), html = PG.practicePageHTML({planned: false, turn}), {tools, omens} = turn.actions, buttons = [...html.matchAll(/class="pgtile pgtool" data-id="([^"]*)"/g)].map(m => m[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
     assert.deepEqual(buttons.slice().sort(), Array.from(tools.filter(t => t.can), t => t.id).sort());
-    const folded = text(html.slice(html.indexOf('class="pgblocked"'))); for (const t of tools.filter(t => !t.can)) assert.ok(folded.includes(`${t.name}: ${t.why}`), t.name);
-    for (const o of omens) assert.equal(text(html.slice(html.indexOf('class="pgtools"'))).split(o.name).length > 1, true, o.name);
-    assert.match(text(html), /This is free practice: try anything\./); assert.doesNotMatch(text(html), /undefined|null|NaN|\[object/);
+    const off = [...html.matchAll(/class="pgtile pgoff" data-why="([^"]*)" title="([^"]*)">.*?<span class="pgname">([^<]*)/g)].map(m => [text(m[3]), text(m[1])]); assert.deepEqual(off.map(String).sort(), Array.from(tools.filter(t => !t.can), t => String([t.name, t.why])).sort());
+    // Every orb has one place, whatever can be used.
+    const orbs = [...html.slice(html.indexOf('class="pgtiles" data-group="Orbs"'), html.indexOf('class="pgtiles" data-group="Omens"')).matchAll(/<span class="pgname">([^<]*)/g)].map(m => text(m[1])); assert.deepEqual(orbs, Array.from(tools.filter(t => t.group === 'Orbs'), t => t.name));
+    // One tab is open, and each says how much of it can be used now.
+    assert.equal(html.split('class="pgtab active"').length - 1, 1); assert.match(html, new RegExp(`data-group="Orbs" aria-pressed="true">Orbs <small>${tools.filter(t => t.group === 'Orbs' && t.can).length}</small>`));
+    for (const o of omens) assert.equal(html.split(`<span class="pgname">${o.name}</span>`).length === 2, true, o.name);
+    assert.match(text(html), /Free practice Try anything from the tray\./); assert.doesNotMatch(text(html), /undefined|null|NaN|\[object/);
   }
   // A mark goes on a mod of the player's choice.
   const turn = E.practiceCall(C, null, {fn: 'turn', args: [P]}), mark = turn.actions.tools.find(t => t.can && t.mods); assert.ok(mark);
@@ -46,7 +50,7 @@ test('at a reveal the three offers are the only thing to click, and the one that
   const reveal = {offers: [{text: 'A', tier: 'T1', wanted: true}, {text: 'B'}, {text: 'C'}], again: true};
   const html = PG.pgRevealHTML(reveal, {pick: 0}); assert.equal(html.split('pgpick').length - 1, 3); assert.match(text(html), /✓ A \(T1\) — the plan takes this one/); assert.match(text(html), /Look again \(Omen of Abyssal Echoes\)$/); assert.match(text(PG.pgRevealHTML(reveal, {again: true})), /Look again \(Omen of Abyssal Echoes\) — the plan does this$/);
   const view = {base: 'Ring', rarity: 'rare', itemLevel: 82, mods: [], spent: {cost: 0, unpriced: [], counts: []}, steps: 1, reveal};
-  assert.doesNotMatch(PG.practicePageHTML({planned: false, turn: {view, actions: {tools: [], omens: []}}}), /pgtools/);
+  assert.doesNotMatch(PG.practicePageHTML({planned: false, turn: {view, actions: {tools: [], omens: []}}}), /pgtray/);
 });
 
 test('a mod that has to be fractured: practice says so in its approach, and no run is finished before that mod is fractured', () => {

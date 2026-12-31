@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("poeapi", {
   fetchLeagues: () => ipcRenderer.invoke("fetch-leagues"),
   fetchPrices: (league, force) => ipcRenderer.invoke("fetch-prices", league, force),
+  fetchPictures: (names) => ipcRenderer.invoke("fetch-pictures", names),
   appVersion: () => ipcRenderer.invoke("app-version"),
   memory: () => ipcRenderer.invoke("memory"),
   checkUpdate: () => ipcRenderer.invoke("check-update"),

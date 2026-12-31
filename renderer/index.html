@@ -23,19 +23,18 @@
   </header>
 
   <div class="panel setup" id="setup">
-    <div id="pgpicking" class="pgbox" hidden><p><b>Pick the mods you want to practice.</b> Then press “Plan and practice” at the bottom. <button type="button" class="linkish" id="pgnopick">Back to practice</button></p></div>
+    <div id="pgpicking" class="pgbox" hidden><p><b>Pick the mods you want to practice.</b> Then press “Plan and practice” at the bottom. <button type="button" class="linkish" id="pgnopick">Back to practice</button></p><p id="pgneeds" hidden>Tip: type what a new base costs under Prices. Without it the plan can't start over, and some items then have no plan.</p></div>
     <div class="startrow notref">
       <div class="basepick"><label class="lbl" for="base">What are you making?</label>
       <select id="base"></select></div>
       <label id="kindrow" class="ilvlrow" style="display:none" title="Some rings and amulets hold another number of prefixes and suffixes than usual, or take more quality. The base says so in a line of its own, like “+2 Prefix Modifiers allowed” or “+20% to Maximum Quality”. Choose the base your item is. A pasted item sets this by itself.">Which one <select id="basekind" aria-label="Which base of this kind"></select></label>
       <label id="ilvlrow" class="ilvlrow" title="Item level of the base you'll craft on (for a found item, its real item level). It decides which tiers can roll, and Greater/Perfect Exalts need 35/50+.">Item level <input id="ilvl" type="number" min="1" max="100" value="82"></label>
       <label id="rarityrow" class="ilvlrow" style="display:none" title="Is the item you're finishing still Magic (blue) or already Rare (yellow)?">Item is <select id="rarity"><option value="rare">Rare</option><option value="magic">Magic</option><option value="unknown">Choose rarity…</option></select></label>
-      <div id="pasterow"><button type="button" class="btn sm ghost" id="pasteitembtn" aria-expanded="false" aria-controls="pastebox" title="In the game, point at the item and press Ctrl+C. Then press Ctrl+V anywhere on this page, or use this button.">Paste an item (Ctrl+V)</button></div>
     </div>
-    <div id="pastebox" style="display:none">
-      <label class="lbl" for="pasteitem">In the game, point at the item and press Ctrl+C. Then paste it here.</label>
-      <textarea id="pasteitem" class="search" spellcheck="false" autocomplete="off"></textarea>
-      <button type="button" class="btn sm" id="pasteimport">Read this item</button>
+    <div id="pastebox" class="notref">
+      <label class="lbl" for="pasteitem">Have an item to start from or to copy? In the game, point at it and press Ctrl+C. Then paste it here.</label>
+      <textarea id="pasteitem" class="search" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste an item (Ctrl+V)"></textarea>
+      <button type="button" class="btn sm ghost" id="pasteimport">Read this item</button>
     </div>
     <p id="pastemsg" class="notref" role="status"></p>
     <div id="importreview" class="legend" style="display:none" aria-live="polite"></div>
@@ -103,6 +102,8 @@
     </div>
     <div class="pickbar notref">
       <div class="warn" id="warn" role="alert"></div>
+      <div id="rarebox" hidden><label class="lbl" for="rareitem">Paste your Rare one here. The mods you picked stay your goal.</label>
+        <textarea id="rareitem" class="search" rows="3" spellcheck="false" autocomplete="off" placeholder="Paste your Rare item (Ctrl+V)"></textarea></div>
       <div id="picks"></div>
       <button type="button" class="btn" id="go">Generate plan</button>
     </div>
@@ -111,16 +112,20 @@
   <div class="panel" id="out" style="display:none"></div>
 
   <div class="panel" id="practice" hidden>
+    <label class="lbl" for="pgpaste"><b>What do you want to make?</b> Point at the item in the game, press Ctrl+C and paste it here. A friend's item or one from the trade site works too.</label>
+    <textarea id="pgpaste" class="search" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste an item (Ctrl+V)"></textarea>
+    <div id="pgchoice" class="pgstartrow" hidden>
+      <button type="button" class="btn" id="pgmake" title="Plans how to make an item with these mods from a new base, then you craft it here step by step">Make this item</button>
+      <button type="button" class="btn ghost" id="pgcopy" title="Starts with this very item, as it is now">Craft on a copy of it</button>
+    </div>
     <div class="startrow pgstartrow">
-      <button type="button" class="btn sm" id="pgplan" hidden>Practice the craft I planned</button>
-      <label>New base <select id="pgbase"></select></label>
+      <label>Or choose a base <select id="pgbase"></select></label>
       <label>Item level <input id="pglevel" type="number" min="1" max="100" value="82"></label>
-      <button type="button" class="btn sm ghost" id="pgstart" title="Free practice on this base, with no goal">Start with a white one</button>
       <button type="button" class="btn sm" id="pgpick" title="Pick the mods you want on this base. You then get a step by step guide.">Pick mods</button>
+      <button type="button" class="btn sm ghost" id="pgstart" title="Free practice on this base, with no goal">Start with a white one</button>
+      <button type="button" class="btn sm ghost" id="pgplan" hidden>Practice the craft I planned</button>
       <button type="button" class="btn sm ghost" id="pgback" hidden>Back to the plan</button>
     </div>
-    <label class="lbl" for="pgpaste">Or practice on a copy of your own item: point at it in the game, press Ctrl+C and paste it here.</label>
-    <textarea id="pgpaste" class="search" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste your item (Ctrl+V)"></textarea>
     <p id="pgsaid" class="legend" role="status"></p>
     <div id="pgarea"></div>
   </div>
@@ -193,6 +198,12 @@ function showKinds(){
   kindSel.innerHTML=""; for(const name of names.length?["",...names]:[]){ const o=document.createElement("option"); o.value=name; o.textContent=words(name); kindSel.appendChild(o); }
   kindSel.value=names.includes(cur)?cur:""; $("#kindrow").style.display=names.length&&mode!=="ref"?"":"none";
 }
+// How many of each side the chosen kind of base holds (a Penumbra Ring: 5 and 1), over the two lists.
+function sideHints(){
+  if(mode!=="custom"&&mode!=="perfect"||!BASES[baseSel.value]) return;
+  const b=BASES[baseSel.value], usual=craftLimits(limitsWith(b,false,false,null),"rare"), held=craftLimits(limitsWith(b,false,false,kindNow()),"rare");
+  modcols.querySelectorAll(".modcol h3 span").forEach((el,i)=>{ const side=i?"suffix":"prefix"; el.dataset.usual=el.dataset.usual||el.textContent; el.textContent=held[side]===usual[side]?el.dataset.usual:`(up to ${held[side]}${mode==="perfect"?", all T1":""})`; });
+}
 kindSel.addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); warn.textContent=""; if(typeof showPicks==="function") showPicks(); });
 // The base dropdown shows jewels only in the Jewels tab, gear bases everywhere else.
 function populateBases(){
@@ -221,10 +232,9 @@ function renderMods(){
   resetImportedState();
   // The reference tab hides the crafting controls and shows the glossary instead.
   const refMode = mode==="ref";
-  const craftEls=[$("#base"), $("#kindrow"), $("#ilvlrow"), $("#esslevelrow"), $("#runerow"), $("#hasrunerow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), $("#pasterow"), document.querySelector('label[for="base"]')];
+  const craftEls=[$("#base"), $("#kindrow"), $("#ilvlrow"), $("#esslevelrow"), $("#runerow"), $("#hasrunerow"), $("#leftrow"), $("#atleastrow"), $("#modsearch"), $("#go"), document.querySelector('label[for="base"]')];
   craftEls.forEach(el=>{ if(el) el.style.display = refMode?"none":""; });
   document.querySelectorAll(".savebar").forEach(el=>el.style.display = refMode?"none":"");
-  if(refMode) showPasteBox(false);
   if(refMode){ $("#valuehelp").style.display="none"; modcols.innerHTML=renderReference(); warn.textContent=""; out.style.display="none"; return; }
 
   const b=BASES[baseSel.value];
@@ -281,12 +291,12 @@ function renderMods(){
         ${mustBox(m)}${keepBone(m)}${lockBox(m)}
       </div></div>`;
   };
-  const hint=perfect?"(up to 3, all T1)":finish?"(what is on your item, and what do you want?)":mode==="jewel"?"(up to 2)":"(up to 3)";
+  const hint=perfect?"(up to 3, all T1)":finish?"(what is on your item, and what do you want?)":mode==="jewel"?"(up to 2)":"(up to 3)";      // (a base of another kind holds another number: sideHints)
   shown("#valuehelp",!perfect&&b.mods.some(valueAskable)); shown("#valuehelpq",takesCatalysts(b));
   const sufHint=canSocketAugment(b)?hint.replace("up to 3","up to 3, or 4 with Serle's Triumph"):hint;
   const col=(title,arr,h=hint)=>`<div class="modcol"><h3>${title} <span>${h}</span></h3>`+
     arr.map(row).join("")+`</div>`;
-  modcols.innerHTML=col("Prefixes",pre)+col("Suffixes",suf,sufHint);
+  modcols.innerHTML=col("Prefixes",pre)+col("Suffixes",suf,sufHint); sideHints();
   applyFilter();   // re-apply any active search after a re-render (base/mode change)
   showGoal();
   updateConflicts();
@@ -371,7 +381,14 @@ function updateConflicts(){
   showPicks();
 }
 // What is picked, in the bar that stays in sight: one button per mod, which goes to its row. It only shows what the rows say.
+// The item level that the picks ask of a base, as soon as they are there (the plan says the same, neededItemLevel). Not on the Finish tab: there the item has its level.
+function picksLevel(){
+  if(mode==="finish"||mode==="ref"||!BASES[baseSel.value]) return null;
+  const picks=selected().filter(m=>!m.unresolved&&Number.isFinite(m.ilvl)); return picks.length?neededItemLevel({targets:picks,base:BASES[baseSel.value],essencesBelowLevel:$("#esslevel").checked,itemLvl:+$("#ilvl").value}):null;
+}
+const levelWords=need=>`Get a base of item level ${need.level} or higher`;
 function showPicks(){
+  if(typeof sideHints==="function") sideHints();
   const b=BASES[baseSel.value], bar=$("#picks"); if(mode==="ref"||!b){ bar.innerHTML=""; return; }
   const said=[], n={prefix:0,suffix:0}; let gone=0;
   modcols.querySelectorAll(".mod").forEach(row=>{
@@ -381,8 +398,8 @@ function showPicks(){
     const what=typed?`${m.name}, ${typed} or more`:t?`${t.val} (${t.t})`:`${m.name} (choose the tier)`, lock=!junk&&readLock(m.id).mustFracture?" 🔒 fractured":"";
     said.push(`<button type="button" class="pick${junk?" junk":""}" data-id="${m.id}" title="Go to this mod in the list">${rs?`<b>${{keep:"keep",junk:"remove",up:"better",add:"add"}[rs.value]}</b> `:""}${escapeHTML(what+lock)}</button>`);
   });
-  const held=craftLimits(limitsWith(b,false,false,kindNow()),"rare"), side=(k,w)=>`${n[k]} of ${held[k]} ${w}`;
-  bar.innerHTML=said.length?`<span>${mode==="finish"?`${n.prefix+n.suffix} wanted${gone?`, ${gone} to remove`:""}`:`${side("prefix","prefixes")}, ${side("suffix","suffixes")}`}</span>`+said.join(""):`<span>${mode==="finish"?"Paste your item, or say in the list which mods it has.":"Nothing picked yet. Tick the mods you want."}</span>`;
+  const need=typeof picksLevel==="function"?picksLevel():null, held=craftLimits(limitsWith(b,false,false,kindNow()),"rare"), side=(k,w)=>`${n[k]} of ${held[k]} ${w}`;
+  bar.innerHTML=said.length?`<span>${mode==="finish"?`${n.prefix+n.suffix} wanted${gone?`, ${gone} to remove`:""}`:`${side("prefix","prefixes")}, ${side("suffix","suffixes")}`}</span>`+said.join("")+(need?`<span id="picklevel" title="${escapeHTML(need.names.map(n=>`“${n}”`).join(" and "))} need${need.names.length>1?"":"s"} it."><b>${levelWords(need)}.</b>${need.plannedFor<need.level?" Yours is set lower.":""}</span>`:""):`<span>${mode==="finish"?"Paste your item, or say in the list which mods it has.":"Nothing picked yet. Tick the mods you want."}</span>`;
 }
 $("#picks").addEventListener("click",e=>{
   const pick=e.target.closest(".pick"), row=pick&&modcols.querySelector(`.mod[data-id="${pick.dataset.id}"]`); if(!row) return;
@@ -630,7 +647,7 @@ function renderImportReview(){
   el.innerHTML=`<b>${importMeta.source||importRead.length||importOthers.length||importIssues.length||mode==="finish"?"Your item":"This craft"}</b>${status.length?` · ${status.map(inputEscape).join(", ")}`:""}${importMeta.note?`<p>${importMeta.note}</p>`:""}${quality}${readRows?`<p>Read from your item:</p><ul>${readRows}</ul>`:""}${stays}${pending.length?`<p>${pending.length} line(s) can be more than one thing. Say which before Generate.</p>`:""}${issueRows?`<ul>${issueRows}</ul>`:""}${tiers.length?`<p>Choose the actual tier for ${tiers.length} selected modifier(s) in the rows below. The pasted values did not identify one tier.</p>`:""}<button class="btn sm ghost" id="clearimport">Clear imported item</button>`;
   el.style.display="block";
   el.querySelectorAll("select.importresolve").forEach(sel=>sel.addEventListener("change",()=>resolveImportIssue(+sel.dataset.issue,sel.value)));
-  el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); $("#pasteitembtn").focus(); });
+  el.querySelector("#clearimport").addEventListener("click",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); $("#pasteitem").value=""; renderMods(); $("#pasteitem").focus(); });
   const wish=el.querySelector("#importaswish"); if(wish) wish.addEventListener("click",()=>{ importAsWish=true; setMode("custom"); $("#pasteimport").click(); });
 }
 // The ways to read such lines that go together with what the player has said of the others.
@@ -730,8 +747,6 @@ modcols.addEventListener("change",event=>{
   if(id && event.target.classList?.contains("modflag")) importFlags[id]=readModFlags(id);
   renderImportReview();
 });
-function showPasteBox(yes){ $("#pastebox").style.display=yes?"block":"none"; const button=$("#pasteitembtn"); if(button.setAttribute) button.setAttribute("aria-expanded",String(yes)); }
-$("#pasteitembtn").addEventListener("click",()=>{ const show=$("#pastebox").style.display==="none"; showPasteBox(show); if(show)$("#pasteitem").focus(); });
 // The base that a pasted text belongs to: {id, jewel, kind}, or {stop: why it can't be taken}. The text decides, not what happens to be
 // chosen on the page: read against another base, a good mod looks like one that the planner doesn't know. A text without an item class
 // (bare lines) goes by the page.
@@ -770,7 +785,8 @@ $("#pasteimport").addEventListener("click",()=>{
     // (A jewel that is already made: the planner makes jewels from a new base only, so its mods are a wish list. Said, or the plan looks like one for the pasted jewel.)
     +(BASES[baseSel.value].jewel && ["magic","rare"].includes(made.rarity) && made.mods.length?" A jewel is planned from a new base: the mods of yours are picked as a wish list, and the plan does not start from the jewel you pasted.":"")
     +(importItemText.said?" "+importItemText.said:"");
-  if(typeof liftPicked==="function") liftPicked(); showPasteBox(false);      // (the text is read: the list says what was in it)
+  { const need=typeof picksLevel==="function"?picksLevel():null; if(need) msg.textContent+=` ${levelWords(need)}: “${need.names[0]}”${need.names.length>1?` and ${need.names.length-1} more need it`:" needs it"}.`; }
+  if(typeof liftPicked==="function") liftPicked();
 });
 
 renderMods();
@@ -842,7 +858,9 @@ function readStartPrice(){
 }
 // A mod that only desecration gives is wanted, and the bone is kept for another one: an item holds one desecrated mod, so both can't be.
 const boneTaken=(only,keptFor)=>`“${only.name}” only comes from a bone, and an item holds one desecrated mod. So the bone can't be kept for “${keptFor.name}”: untick “🦴 keep the bone for this one” on it.`;
+$("#ilvl").addEventListener("input",()=>{ if(typeof showPicks==="function") showPicks(); });
 $("#go").addEventListener("click",()=>{
+  $("#rarebox").hidden=true;
   const b=BASES[baseSel.value];
   lastBase=b; lastDesTargets=[]; lastItemMods=[];
   warn.textContent="";
@@ -931,7 +949,7 @@ $("#go").addEventListener("click",()=>{
   const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal,...kindOption()});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   const no=goalProblem(ctx,levelFits); if(no){warn.textContent=no;return;}
-  if(rareOnlyBase(kindSel.value)){warn.textContent=`${kindSel.value}s only come as Rare, so there is no white one to start from. Buy a cheap Rare one, copy it in the game and paste it here. Set the mods you don't want to “remove”, pick the ones you want, and type what another one like it costs.`;return;}
+  if(rareOnlyBase(kindSel.value)){warn.textContent=`${kindSel.value}s only come as Rare, so there is no white one to start from. Buy a cheap Rare one, point at it in the game, press Ctrl+C and paste it into the box below.`; $("#rarebox").hidden=false; $("#rareitem").value=""; $("#rareitem").focus({preventScroll:true}); return;}
   planWithSim(ctx);
 });
 
@@ -1546,8 +1564,9 @@ out.addEventListener("click",e=>{
 // Plans from the pasted item: the Finish tab with that item filled in, and with the goal of the plan that it did not fit. What is wanted
 // and on it stays, what is on it at a worse tier is to get better, what is missing is added. The rest is set to go, but for a fractured
 // one, which can't: the player's to change.
-function askFinish(source){
-  const goal=lastPlanned.ctx.craft, item=readItem(source), {ids,sure}=readBases(item), role=id=>modcols.querySelector(`select.rolesel[data-id="${id}"]`), tier=id=>modcols.querySelector(`select.tiersel[data-id="${id}"]`);
+// from: the craft whose picks are the goal (else the last plan's).
+function askFinish(source,from){
+  const goal=from||lastPlanned.ctx.craft, item=readItem(source), {ids,sure}=readBases(item), role=id=>modcols.querySelector(`select.rolesel[data-id="${id}"]`), tier=id=>modcols.querySelector(`select.tiersel[data-id="${id}"]`);
   if(!applyCraft(Object.assign({},goal,{base:ids[0]||goal.base,mode:"finish",picks:[],runes:[],startPrice:null,importState:null}))) return;
   // (Which base of its class the item is, a Penumbra Ring or a plain one, is the item's to say and not the old plan's.)
   { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
@@ -1566,9 +1585,19 @@ function askFinish(source){
     const lock=flag(w.id,"mustFracture"); if(lock) lock.checked=w.lock;      // (on a mod that is on the item and fractured the choice is met, and says nothing: readLock)
   }
   const never=wanted.filter(w=>!role(w.id)).length, goes=[...modcols.querySelectorAll("select.rolesel")].some(rs=>rs.value==="junk");
-  importMeta.note=`This is the item you pasted, with the goal of your last plan. Mods that are not part of it are set to “remove”: to keep one, set it to “keep” and press Generate again.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}${sure?"":" <b>Check the base above:</b> the planner doesn't know the name of yours."}${importItemText.said?" "+inputEscape(importItemText.said):""}`;
+  importMeta.note=`This is the item you pasted, with ${from?"the mods you picked as the goal":"the goal of your last plan"}. Mods that are not part of it are set to “remove”: to keep one, set it to “keep” and press Generate again.${goes&&goal.leftovers===true?" (One set to “remove” has to go, even though extra mods may stay. That can cost more.)":""}${never?` (${never} of your mods can't be on this base.)`:""}${sure?"":" <b>Check the base above:</b> the planner doesn't know the name of yours."}${importItemText.said?" "+inputEscape(importItemText.said):""}`;
   showValueHints(); updateConflicts(); renderImportReview(); if(typeof liftPicked==="function") liftPicked(); $("#importreview").scrollIntoView({behavior:typeof glide==="function"?glide():"auto",block:"center"}); $("#go").focus({preventScroll:true});
 }
+// A base that only comes as Rare: the one the player bought, pasted into the box under the message. The picks stay the goal.
+function rarePasted(text){
+  const item=readItem(text), base=importBase(item); if(base.stop){ warn.textContent=base.stop; return; }
+  if(base.id!==baseSel.value||(base.kind||"")!==kindSel.value){ warn.textContent=`That isn't ${/^[AEIOU]/.test(kindSel.value)?"an":"a"} ${kindSel.value}. Paste the Rare ${kindSel.value} you want to craft on.`; return; }
+  const goal=captureCraft(); if(mode==="perfect") goal.picks=goal.picks.map(p=>Object.assign({},p,{ti:0}));
+  askFinish(text,goal); $("#pasteitem").value=text; $("#rarebox").hidden=true; warn.textContent=""; sayNote(`Your ${kindSel.value} is read. Now type what another one like it costs, so the plan can start over when a step goes wrong. Then press ${$("#go").textContent}.`);
+  const price=$("#startprice"); price.scrollIntoView({behavior:glide(),block:"center"}); price.focus({preventScroll:true});
+}
+$("#rareitem").addEventListener("paste",e=>{ const text=e.clipboardData?e.clipboardData.getData("text"):""; if(!text.trim()) return; e.preventDefault(); e.stopPropagation(); e.target.value=text; rarePasted(text); });
+$("#rareitem").addEventListener("input",e=>{ if(/\n/.test(e.target.value.trim())) rarePasted(e.target.value); });
 $("#getprices").addEventListener("click",()=>getPrices(true));
 $("#curdisplay").addEventListener("change",()=>{ PRICES.display=$("#curdisplay").value; replan(); });
 $("#leaguesel").addEventListener("change",()=>{ try{ localStorage.setItem(LEAGUE_LS,league()); }catch(e){} priceProblem=""; applyPrices(); renderPriceRows(); replan(); if(window.poeapi) getPrices(); });
@@ -1602,7 +1631,7 @@ document.addEventListener("paste",e=>{
   if(e.defaultPrevented){ sayNote("Your item went to the plan on this page. What to do with it now is under the paste box."); return; }
   if(activeSimulation){ sayNote("A search is running. Wait for it or press Stop, then paste your item again."); return; }
   if(mode==="ref") setMode("custom");
-  e.preventDefault(); showPasteBox(true); $("#pasteitem").value=text; $("#pasteimport").click(); $("#setup").scrollIntoView({behavior:glide(),block:"start"});
+  e.preventDefault(); $("#pasteitem").value=text; $("#pasteimport").click(); $("#setup").scrollIntoView({behavior:glide(),block:"start"});
 });
 pricesReady=true; applyPrices();
 populateLeagues().then(()=>{ applyPrices(); if(window.poeapi) return getPrices(); });

@@ -14,6 +14,9 @@ const GAP_MS = 700, TIMEOUT_MS = 15000, MAX_PRICE_EX = 1e9;
 const DEFAULT_LEAGUES = ['Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'Standard', 'Hardcore'];
 
 const goodNumber = n => typeof n === 'number' && Number.isFinite(n) && n > 0;
+// The feed names a picture for every item. They are the only addresses that pictures are taken from.
+const goodPicture = s => typeof s === 'string' && s.length <= 200 && /^https:\/\/assets\.poe\.ninja\/poe2\/items\/[a-z0-9/_-]+\.(webp|png)$/i.test(s);
+const PICTURE_GAP_MS = 150, PICTURE_MOST = 100 * 1024, PICTURES_AT_ONCE = 24;
 const goodName = s => typeof s === 'string' && s.length > 0 && s.length <= 80 && /^[\p{L}\p{N}][\p{L}\p{N} '’:,()-]*$/u.test(s);
 
 class Refused extends Error {}
@@ -25,12 +28,14 @@ class Refused extends Error {}
 function parseOverview(json) {
   const core = json && json.core;
   if (!core || !Array.isArray(json.lines) || !Array.isArray(json.items)) throw Error('unknown price format');
-  if (!json.lines.length) return {prices: {}, traded: {}, rates: null};
+  if (!json.lines.length) return {prices: {}, traded: {}, rates: null, pictures: {}};
   const per = core.rates || {}, inEx = core.primary === 'exalted' ? 1 : core.primary === 'divine' ? per.exalted : NaN;   // Exalted for one of the unit
   const divine = core.primary === 'divine' ? inEx : inEx / per.divine, chaos = inEx / per.chaos;                          // one Divine, one Chaos, in Exalted
   if (!goodNumber(inEx) || !goodNumber(divine) || !goodNumber(chaos)) throw Error('unknown price format');
   const names = new Map();
   for (const it of json.items) if (it && typeof it.id === 'string' && goodName(it.name)) names.set(it.id, it.name);
+  const pictures = {};
+  for (const it of json.items) if (it && goodName(it.name) && goodPicture(it.image)) pictures[it.name] = it.image;
   const prices = {}, traded = {};
   for (const line of json.lines) {
     if (!line || !names.has(line.id) || !goodNumber(line.primaryValue)) continue;
@@ -41,7 +46,7 @@ function parseOverview(json) {
     if (goodNumber(line.volumePrimaryValue)) traded[names.get(line.id)] = line.volumePrimaryValue / line.primaryValue;
   }
   if (!Object.keys(prices).length) throw Error('no usable prices');
-  return {prices, traded, rates: {divine, chaos}};
+  return {prices, traded, rates: {divine, chaos}, pictures};
 }
 
 function parseLeagues(json) {
@@ -51,7 +56,7 @@ function parseLeagues(json) {
   return [...new Set(names)];
 }
 
-function createPriceSource({fetch, cacheFile, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), userAgent}) {
+function createPriceSource({fetch, cacheFile, pictureFile, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), userAgent}) {
   let state = {version: 1, refusedUntil: 0, leagues: null, prices: {}};
   try {
     const saved = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
@@ -94,6 +99,7 @@ function createPriceSource({fetch, cacheFile, now = Date.now, sleep = ms => new 
         try {
           const got = parseOverview(await get(`${BASE}/economy/exchange/current/overview?league=${encodeURIComponent(league)}&type=${type}`));
           for (const [name, ex] of Object.entries(got.prices)) { byName[name] = ex; times[name] = now(); if (got.traded[name]) traded[name] = got.traded[name]; else delete traded[name]; }
+          state.pictures = {...state.pictures, ...got.pictures};
           if (type === 'Currency') rates = got.rates;
         } catch (e) {
           missed.push(type);
@@ -110,6 +116,30 @@ function createPriceSource({fetch, cacheFile, now = Date.now, sleep = ms => new 
     });
   }
 
+  // The pictures of the named items, as data addresses. Each is fetched once and then kept on this computer; one that can't be had is left out, and the page shows a sign in its place.
+  let kept = null;
+  const keptPictures = () => { if (!kept) { kept = {}; try { const saved = JSON.parse(fs.readFileSync(pictureFile, 'utf8')); if (saved && typeof saved === 'object') for (const [name, p] of Object.entries(saved)) if (goodName(name) && p && goodPicture(p.url) && /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(p.data)) kept[name] = p; } catch (e) { /* none yet */ } } return kept; };
+  function pictures(names) {
+    return inTurn(async () => {
+      const have = keptPictures(), out = {}, known = state.pictures || {}; let fresh = false;
+      for (const name of (Array.isArray(names) ? names : []).filter(goodName).slice(0, PICTURES_AT_ONCE)) {
+        const url = known[name];
+        if (have[name] && (!url || have[name].url === url)) { out[name] = have[name].data; continue; }
+        if (!goodPicture(url) || refused() || !pictureFile) continue;
+        if (fresh) await sleep(PICTURE_GAP_MS); fresh = true;
+        try {
+          const r = await fetch(url, {headers: {'User-Agent': userAgent}, signal: AbortSignal.timeout(TIMEOUT_MS)});
+          if (r.status === 403 || r.status === 429) { state.refusedUntil = now() + REFUSED_MS; save(); break; }
+          const bytes = r.ok ? Buffer.from(await r.arrayBuffer()) : Buffer.alloc(0), webp = bytes.length > 12 && bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP', png = bytes.length > 8 && bytes.readUInt32BE(0) === 0x89504e47;
+          if (!(webp || png) || bytes.length > PICTURE_MOST) continue;
+          have[name] = {url, data: `data:image/${webp ? 'webp' : 'png'};base64,${bytes.toString('base64')}`}; out[name] = have[name].data;
+        } catch (e) { /* the page keeps its sign */ }
+      }
+      if (fresh && pictureFile) try { fs.writeFileSync(pictureFile, JSON.stringify(have)); } catch (e) { /* they are still there for this session */ }
+      return out;
+    });
+  }
+
   // Same shape the league picker always used. Falls back to the last good list, then to the built-in one.
   function leagues() {
     return inTurn(async () => {
@@ -120,6 +150,6 @@ function createPriceSource({fetch, cacheFile, now = Date.now, sleep = ms => new 
       return names.map((Value, i) => ({Value, IsCurrent: i === 0}));
     });
   }
-  return {prices, leagues};
+  return {prices, leagues, pictures};
 }
 module.exports = {createPriceSource, parseOverview, parseLeagues, CATEGORIES, FRESH_MS, BUTTON_MS, RETRY_MS, REFUSED_MS, DEFAULT_LEAGUES};

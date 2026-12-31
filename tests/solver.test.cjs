@@ -745,7 +745,7 @@ test('a Fracturing Orb next to crafted modifiers: four modifiers, two of them cr
     const all = s.t.reduce((n, x) => n + x, 0) + s.j.prefix + s.j.suffix + s.b.reduce((n, x) => n + x, 0);
     assert.ok(Math.abs(a.p[lock] - 1 / all) < 1e-12, `one chance in ${all}`);
   }
-  assert.ok(plan.caveats.some(c => /A crafted modifier is taken to count as fracturable/.test(c)), 'and the plan says that this is not tested in game');
+  assert.ok(plan.caveats.some(c => /A crafted modifier counts as fracturable/.test(c)), 'and the plan says that this is not tested in game');
   const without = (() => { const y = solve({'Fracturing Orb': 1e6}); return y.X.solvePlan(y.craft); })();
   assert.ok(plan.expected <= without.expected + 1e-9, `${plan.expected.toFixed(0)} ex with the orb, ${without.expected.toFixed(0)} ex without`);
 });

@@ -44,7 +44,7 @@ test('unknown formats are refused and bad lines are dropped, never used', () => 
   for (const bad of [null, {}, {core: {}, lines: []}, page([['A', 1]], {primary: 'chaos'}), page([['A', 1]], {rates: {exalted: 0, chaos: 1}}),
     page([['A', 1]], {rates: {exalted: 1}}), page([['A', 0], ['B', -1], ['C', '5'], ['D', NaN], ['E', Infinity], ['F', 1e300]])]) assert.throws(() => S.parseOverview(bad));
   assert.deepEqual(Object.keys(S.parseOverview(page([['<img src=x>', 1], ['__proto__', 1], ['x'.repeat(99), 1], ['Good Orb', 1]])).prices), ['Good Orb']);
-  assert.deepEqual(S.parseOverview(page([])), {prices: {}, traded: {}, rates: null});
+  assert.deepEqual(S.parseOverview(page([])), {prices: {}, traded: {}, rates: null, pictures: {}});
 });
 test('one pass asks once per category, spaced out, with an honest agent; then the cache answers for an hour, even after a restart', async () => {
   const t = setup({answer: good}), r = await t.src.prices(LG);
@@ -107,4 +107,18 @@ test('how many were traded comes from the value traded, survives a restart, and 
   const got = parseOverview(feed(4.2));
   assert.ok(Math.abs(got.traded['Omen A'] - 420) < 1e-9); assert.ok(!('Omen B' in got.traded)); assert.equal(got.prices['Omen B'], 600);
   for (const bad of [0, -1, NaN, '7', null]) assert.ok(!('Omen A' in parseOverview(feed(bad)).traded), String(bad));
+});
+test('pictures: only the addresses the feed gives on its own picture host, each fetched once, kept on disk, and none after a refusal', async () => {
+  const at = n => `https://assets.poe.ninja/poe2/items/stackablecurrency/${n}.webp`, webp = Buffer.concat([Buffer.from('RIFF\0\0\0\0WEBP'), Buffer.alloc(20)]);
+  const items = [['Chaos Orb', at('chaos')], ['Orb of Annulment', at('annul')], ['Regal Orb', 'https://example.com/a.webp'], ['Exalted Orb', at('page')], ['Orb of Alchemy', at('huge')], ['Vaal Orb', 'javascript:alert(1)']];
+  const feed = page(items.map(([n]) => [n, 1])); feed.items.forEach((it, i) => { it.image = items[i][1]; });
+  assert.deepEqual(Object.keys(S.parseOverview(feed).pictures), ['Chaos Orb', 'Orb of Annulment', 'Exalted Orb', 'Orb of Alchemy']);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pictures-')), calls = []; let refuse = false;
+  const make = () => S.createPriceSource({cacheFile: path.join(dir, 'c.json'), pictureFile: path.join(dir, 'p.json'), now: () => 1e12, sleep: async () => {}, userAgent: 'test-agent', fetch: async url => { calls.push(url); if (refuse) return {status: 429, ok: false};
+    if (!url.startsWith('https://assets.')) return {status: 200, ok: true, json: async () => /type=Currency/.test(url) ? feed : page([['Other thing', 1]])};
+    const body = /page/.test(url) ? Buffer.from('<html>not a picture</html>') : /huge/.test(url) ? Buffer.concat([webp, Buffer.alloc(200 * 1024)]) : webp; return {status: 200, ok: true, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.length)}; }});
+  const src = make(); assert.deepEqual(await src.pictures(['Chaos Orb']), {}, 'nothing is known before the prices'); await src.prices(LG); calls.length = 0;
+  const got = await src.pictures(['Chaos Orb', 'Orb of Annulment', 'Regal Orb', 'Exalted Orb', 'Orb of Alchemy', 'No such orb', 7, '<b>']); assert.deepEqual(Object.keys(got), ['Chaos Orb', 'Orb of Annulment']); assert.match(got['Chaos Orb'], /^data:image\/webp;base64,/);
+  assert.deepEqual(calls, [at('chaos'), at('annul'), at('page'), at('huge')]); calls.length = 0; assert.deepEqual(Object.keys(await src.pictures(['Chaos Orb'])), ['Chaos Orb']); assert.deepEqual(Object.keys(await make().pictures(['Orb of Annulment'])), ['Orb of Annulment']); assert.deepEqual(calls, []);
+  refuse = true; assert.deepEqual(await src.pictures(['Exalted Orb', 'Orb of Alchemy']), {}); assert.equal(calls.length, 1); await src.pictures(['Exalted Orb']); assert.equal(calls.length, 1, 'no more requests after a refusal');
 });

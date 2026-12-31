@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {createEngine} = require('../engine.cjs');
-const {itemText} = require('./support/item-text.cjs');
+const {itemText, REAL} = require('./support/item-text.cjs');
 const ring = createEngine().BASES['1'], ringMod = name => ring.mods.find(m => m.name === name && !m.des);
 // A Rare ring (without modifiers a Normal one) as the game copies it.
 const copied = (level, ...mods) => itemText(ring, {rarity: mods.length ? 'rare' : 'normal', mods: mods.map(([m, ti]) => m.mark ? m : ({id: m.id, type: m.type, ti}))}, level);
@@ -52,7 +52,6 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     await page.locator('#rarity').selectOption('rare');
   }
   async function paste(text) {
-    if (!(await page.locator('#pasteitem').isVisible())) await page.locator('#pasteitembtn').click();
     await page.locator('#pasteitem').fill(text);
     await page.locator('#pasteimport').click();
   }
@@ -354,27 +353,45 @@ const item = (lines, rarity = 'Rare', level = 82) => [
     });
 
     await check('the Practice tab: free practice on a new base and on a pasted item, a planned craft followed to its end with its costs, one step back, and the plan is still there afterwards', async () => {
-      const idle = () => page.waitForFunction(() => !document.querySelector('#pgarea').hasAttribute('aria-busy')), side = async () => (await page.locator('#practice .planside').innerText()).replace(/\s+/g, ' ');
-      await page.locator('#tab-practice').click(); assert.equal(await page.locator('#setup').isVisible(), false); assert.match(await page.locator('#pgsaid').innerText(), /^Pick a base and the mods you want|^You are practicing/);
+      const idle = () => page.waitForFunction(() => !document.querySelector('#pgarea').hasAttribute('aria-busy')), side = async () => (await page.locator('#practice .pgitemcol').innerText()).replace(/\s+/g, ' ');
+      await page.locator('#tab-practice').click(); assert.equal(await page.locator('#setup').isVisible(), false); assert.match(await page.locator('#pgsaid').innerText(), /^Paste the item you want to make|^You are practicing/);
       await page.locator('#pgbase').selectOption('1'); await page.locator('#pgstart').click(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle();
       assert.equal(await page.locator('#practice .ip-mod').count(), 4); assert.match(await side(), /Rare · Item level 82 .* Orb of Alchemy: .* The item is Rare now\./);
       // (An Orb of Alchemy can fill all three suffixes: then the omen has nothing to work on, and another try is made.)
-      for (let k = 0; k < 30 && (await page.locator('#practice .ip-mod').count() !== 4 || !await page.locator('.pgomenbox[data-key="omen:dex_exalt"]').count()); k++) { await page.locator('#pgnew').click(); await idle(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle(); }
-      await page.locator('.pgomenbox[data-key="omen:dex_exalt"]').check(); await idle(); assert.match(await page.locator('.pgtool[data-id="orb:exalt"]').innerText(), /with Omen of Dextral Exaltation/);
+      for (let k = 0; k < 30 && (await page.locator('#practice .ip-mod').count() !== 4 || !await page.evaluate(() => { const o = document.querySelector('.pgomenbox[data-key="omen:dex_exalt"]'); return !!o && !o.closest('.pgidle'); })); k++) { await page.locator('#pgnew').click(); await idle(); await page.locator('.pgtool[data-id="orb:alch"]').click(); await idle(); }
+      await page.locator('.pgtab[data-group="Omens"]').click(); await page.locator('.pgomenbox[data-key="omen:dex_exalt"]').check(); await idle(); assert.match(await page.locator('.pgon').innerText(), /^Switched on: Omen of Dextral Exaltation\./);
+      await page.locator('.pgtab[data-group="Orbs"]').click(); assert.match(await page.locator('.pgtool[data-id="orb:exalt"]').innerText(), /with Omen of Dextral Exaltation/);
+      await page.locator('.pgoff').first().click(); assert.match(await page.locator('#pgwhy').innerText(), /\.$/);
       await page.locator('#pgundo').click(); await idle(); assert.equal(await page.locator('#practice .ip-mod').count(), 0);
       // A pasted item: a copy of it, wherever the keyboard is on this tab.
       await page.evaluate(text => { const data = new DataTransfer(); data.setData('text/plain', text); document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, copied(82, [ringMod('+# to maximum Life'), 2], [ringMod('+#% to Fire Resistance'), 6]));
-      await idle(); await page.waitForFunction(() => document.querySelectorAll('#practice .ip-mod').length === 2); assert.match(await page.locator('#pgsaid').innerText(), /^You are practicing on a copy of the item you pasted\. Your real item stays as it is\./);
+      // (Asked first: the item to make, or one to go on with.)
+      await page.waitForSelector('#pgmake'); await page.locator('#pgcopy').click(); await idle(); await page.waitForFunction(() => document.querySelectorAll('#practice .ip-mod').length === 2); assert.match(await page.locator('#pgsaid').innerText(), /^You are practicing on a copy of the item you pasted\. Your real item stays as it is\./);
       assert.match(await page.locator('#pgpaste').inputValue(), /^Item Class: Rings\nRarity: Rare/, 'the box shows the item');
+      // The item to make: its mods are the picks, for a new base, and the plan leads straight into practice.
+      await page.evaluate(text => { const data = new DataTransfer(); data.setData('text/plain', text); document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, copied(82, [ringMod('+# to maximum Life'), 6], [ringMod('+#% to Fire Resistance'), 6]));
+      await page.locator('#pgmake').click(); assert.equal(await page.evaluate(() => mode), 'custom'); assert.equal(await page.evaluate(() => selected().length), 2); assert.equal(await page.locator('.tab.active').innerText(), 'Practice'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.match(await side(), /^Your practice item Ring Normal · Item level 82 No mods yet/); await screenshot('practice-goal.png', '#practice');
+      for (let k = 0; k < 6 && await page.locator('#pgfollow').count(); k++) { await page.locator('#pgfollow').click(); await idle(); } await screenshot('practice-bench.png', '#pgarea');
+      // A base that only comes as Rare: the message has a box of its own, and what was picked stays the goal.
+      await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#basekind').selectOption('Penumbra Ring'); assert.deepEqual(await page.locator('.modcol h3 span').allInnerTexts(), ['(up to 5)', '(up to 1)']); for (const box of await page.locator('#modcols input[type=checkbox]:checked:not(.modflag)').all()) await box.uncheck();
+      const mana = ringMod('+# to maximum Mana'); await page.locator(`#cb_${mana.id}`).check(); await page.locator(tier(mana.id)).selectOption('0'); assert.match(await page.locator('#picklevel').innerText(), new RegExp(`^Get a base of item level ${mana.tiers[0].ilvl} or higher\\.`)); assert.equal(await page.locator('#rarebox').isVisible(), false);
+      await page.locator('#go').click(); assert.match(await page.locator('#warn').innerText(), /^Penumbra Rings only come as Rare.* paste it into the box below\.$/); assert.ok(await page.locator('#rareitem').isVisible()); await screenshot('rare-box.png', '#rarebox');
+      const penumbra = REAL.penumbra, own = await page.evaluate(text => { const base = BASES['1'], item = readItem(text); return item.mods.flatMap(e => readMatches(base, e, item.told).map(f => f.m.id)); }, penumbra);
+      await page.evaluate(text => { const data = new DataTransfer(); data.setData('text/plain', text); document.querySelector('#rareitem').dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }, penumbra);
+      assert.equal(await page.locator('#warn').innerText(), ''); assert.equal(await page.evaluate(() => mode), 'finish'); assert.equal(await page.locator(role(mana.id)).inputValue(), 'add'); assert.ok(own.length > 2 && !own.includes(mana.id)); assert.deepEqual(await page.evaluate(() => [...new Set([...document.querySelectorAll('select.rolesel')].map(r => r.value))].includes('junk')), true); assert.equal(await page.locator('#basekind').inputValue(), 'Penumbra Ring');
+      await page.locator('#tab-practice').click();
       // Picked on this tab: the page's own list, then straight into practice. The tab stays the lit one, and the way back leaves the run as it was.
       await page.locator('#pgbase').selectOption('1'); await page.locator('#pglevel').fill('80'); await page.locator('#pgpick').click(); assert.ok(await page.locator('#modsearch').isVisible()); assert.equal(await page.locator('#practice').isVisible(), false);
       assert.equal(await page.locator('.tab.active').innerText(), 'Practice'); assert.equal(await page.locator('#go').innerText(), 'Plan and practice'); assert.equal(await page.locator('#ilvl').inputValue(), '80');
-      await page.locator('#pgnopick').click(); assert.equal(await page.locator('#practice .ip-mod').count(), 2); assert.equal(await page.locator('#go').textContent(), 'Generate plan'); await page.locator('#pgpick').click();
+      assert.equal(await page.locator('#basekind').inputValue(), '', 'a plain ring, not the kind of the last item'); assert.deepEqual(await page.locator('.modcol h3 span').allInnerTexts(), ['(up to 3)', '(up to 3)']);
+      await page.locator('#pgnopick').click(); assert.ok(await page.locator('#practice').isVisible()); assert.equal(await page.locator('#go').textContent(), 'Generate plan'); await page.locator('#pgpick').click();
       const cold = ringMod('+#% to Cold Resistance'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check(); await page.locator(`#cb_${cold.id}`).check(); await page.locator(tier(cold.id)).selectOption('6'); await screenshot('practice-pick.png', '#pgpicking');
       await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.ok(await page.locator('#practice').isVisible()); assert.match(await page.locator('#pgoutline').innerText(), /to Cold Resistance/); assert.equal(await page.locator('.tab.active').innerText(), 'Practice');
       await screenshot('practice-start.png', '#practice');
       // A planned craft, from its plan.
       await page.locator('#tab-custom').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
+      for (const box of await page.locator('#modcols input[type=checkbox]:checked:not(.modflag)').all()) await box.uncheck();
       const life = ringMod('+# to maximum Life'); await page.locator(`#cb_${life.id}`).check(); await page.locator(tier(life.id)).selectOption('6'); await generated();
       await page.locator('#practicethis').click(); await page.waitForSelector('#pgfollow'); assert.match(await page.locator('#pgoutline').innerText(), /^The approach/);
       for (let k = 0; k < 60 && await page.locator('#pgfollow').count(); k++) { await page.locator(await page.locator('#pgkeep').count() ? '#pgkeep' : '#pgfollow').click(); await idle(); }

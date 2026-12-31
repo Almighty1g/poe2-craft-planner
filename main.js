@@ -77,12 +77,13 @@ ipcMain.handle("open-external", (_e, url) => { try { shell.openExternal(String(u
 let priceSource = null;
 function prices() {
   if (!priceSource) priceSource = require("./price-source.js").createPriceSource({
-    fetch, cacheFile: path.join(app.getPath("userData"), "price-cache.json"),
+    fetch, cacheFile: path.join(app.getPath("userData"), "price-cache.json"), pictureFile: path.join(app.getPath("userData"), "picture-cache.json"),
     userAgent: `PoE2CraftPlanner/${APP_VERSION} (desktop app)` });
   return priceSource;
 }
 ipcMain.handle("fetch-leagues", () => prices().leagues());
 ipcMain.handle("fetch-prices", (_e, league, force) => prices().prices(league, { force: force === true }));
+ipcMain.handle("fetch-pictures", (_e, names) => prices().pictures(names));
 
 function createWindow() {
   const win = new BrowserWindow({

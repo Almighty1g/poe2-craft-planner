@@ -17,7 +17,7 @@ function pgItemHTML(view){
 }
 function pgSpentHTML(view){
   const {cost,unpriced,counts}=view.spent, few=counts.slice(0,8);
-  return `<div class="shoplist"><h4>Practice cost</h4><p class="shoptotal"><b>${costDisp(cost)}</b> in ${view.steps} step${view.steps===1?"":"s"}. Nothing real was spent.</p>
+  return `<div class="shoplist"><h4>Spending</h4><p class="shoptotal"><b>${costDisp(cost)}</b> in ${view.steps} step${view.steps===1?"":"s"}. Nothing real was spent.</p>
     ${few.map(c=>`<div class="pgcount"><span class="qty">×${c.count}</span><span>${escapeHTML(c.name)}</span><span class="price">${c.price==null?"no price":costDisp(c.cost)}</span></div>`).join("")}
     ${counts.length>few.length?`<p class="legend">and ${counts.length-few.length} more kinds</p>`:""}${unpriced.length?`<p class="legend">Without a price, so not counted: ${escapeHTML(unpriced.join(", "))}.</p>`:""}</div>`;
 }
@@ -53,27 +53,39 @@ function pgRevealHTML(reveal,guide){
     ${reveal.offers.map((m,i)=>`<button type="button" class="btn ghost pgpick" data-n="${i}">${m.wanted?"✓ ":""}${escapeHTML(m.text)}${m.tier?` (${escapeHTML(m.tier)})`:""}${best===i?" — the plan takes this one":""}</button>`).join("")}
     ${reveal.again?`<button type="button" class="btn ghost pgagain">Look again (Omen of Abyssal Echoes)${again?" — the plan does this":""}</button>`:""}</div>`;
 }
-// Everything that can be done now, under its headings; what can't, folded, each with the reason.
-function pgToolsHTML(actions,marking,mods,planned){
-  const {tools,omens}=actions, groups=[...new Set(tools.map(t=>t.group))], can=tools.filter(t=>t.can), blocked=tools.filter(t=>!t.can), useful=new Set(can.flatMap(t=>t.takes||[]));
-  const button=t=>`<button type="button" class="btn sm ghost pgtool" data-id="${escapeHTML(t.id)}"${t.mods?' aria-haspopup="true"':""}><span>${escapeHTML(t.name)}${t.omens&&t.omens.length?` <small>with ${escapeHTML(t.omens.join(", "))}</small>`:""}${t.count>1?` <small>×${t.count}</small>`:""}</span> <span class="price">${pgCost(t)}</span></button>`;
-  const chosen=marking&&can.find(t=>t.id===marking);
-  const omen=o=>`<label class="pgomen${o.on?" on":""}"><input type="checkbox" class="pgomenbox" data-key="${escapeHTML(o.key)}"${o.on?" checked":""}> ${escapeHTML(o.name)} <span class="price">${o.price==null?"no price":costDisp(o.price)}</span></label>`;
-  const now=omens.filter(o=>o.on||useful.has(o.name)), rest=omens.filter(o=>!now.includes(o));
-  return `${chosen?`<div class="pgbox pgmark"><h3>Which mod does ${escapeHTML(chosen.name)} go on?</h3>${chosen.mods.filter(x=>x.can).map(x=>`<button type="button" class="btn sm ghost pgmod" data-mod="${x.mod}">${escapeHTML(mods[x.mod]?mods[x.mod].text:"this mod")}</button>`).join("")}<button type="button" class="linkish pgcancel">Cancel</button></div>`:""}
-    <div class="pgtools"><h3>${planned?"Or try something yourself":"What do you want to use?"}</h3>
-    ${now.length?`<div class="pggroup"><h4>Omens <span class="legend">Switch one on. The next step it works on uses it up.</span></h4><div class="pgomens">${now.map(omen).join("")}</div></div>`:""}
-    ${groups.map(g=>{ const list=can.filter(t=>t.group===g); return list.length?`<div class="pggroup"><h4>${escapeHTML(g)}</h4><div class="pgbuttons">${list.map(button).join("")}</div></div>`:""; }).join("")}
-    ${blocked.length||rest.length?`<details class="pgblocked"><summary>What can't be used right now, and why</summary><ul>${blocked.map(t=>`<li><b>${escapeHTML(t.name)}:</b> ${escapeHTML(t.why||"")}</li>`).join("")}${rest.length?`<li><b>Omens with nothing to work on now:</b> ${escapeHTML(rest.map(o=>o.name).join(", "))}.</li>`:""}</ul></details>`:""}</div>`;
+// The tray: every tool of this base in one place, a tab for each kind. What can't be used now is dim and says why when it is pressed.
+// group: the open tab. (All of them are in the page, so a tab opens at once.)
+const PG_ICON={Essences:"🟢",Bones:"🦴",Marks:"🔨",Catalysts:"⚗️",Fluxes:"🔥",Runes:"💎","At a bench":"🛠️","Start over":"↩️",Omens:"🃏"};
+// The game's own pictures where the app has them (price-source.js), by name; else a sign.
+const PG_PICTURES={};
+const pgPicture=(name,sign)=>PG_PICTURES[name]?`<img src="${PG_PICTURES[name]}" alt="" width="40" height="40">`:sign;
+const pgIcon=t=>{ const orb=Object.values(ORBS).find(o=>o.n===t.name); return pgPicture(t.name,orb&&orb.e||PG_ICON[t.group]||"🔹"); };
+// Each orb keeps its place whether it can be used or not: a second click must not land on another one that has moved there. The long lists have what can be used first.
+function pgTrayHTML(actions,group){
+  const {tools,omens}=actions, names=["Orbs",...(omens.length?["Omens"]:[]),...new Set(tools.map(t=>t.group).filter(g=>g!=="Orbs"))], open=names.includes(group)?group:"Orbs", useful=new Set(tools.filter(t=>t.can).flatMap(t=>t.takes||[]));
+  const face=(t,icon)=>`<span class="pgicon" aria-hidden="true">${icon}</span><span class="pgname">${escapeHTML(t.name)}${t.omens&&t.omens.length?` <small>with ${escapeHTML(t.omens.join(", "))}</small>`:""}${t.count>1?` <small>×${t.count}</small>`:""}</span><span class="price">${pgCost(t)}</span>`;
+  const tile=t=>t.can?`<button type="button" class="pgtile pgtool" data-id="${escapeHTML(t.id)}"${t.mods?' aria-haspopup="true"':""}>${face(t,pgIcon(t))}</button>`
+    :`<button type="button" class="pgtile pgoff" data-why="${escapeHTML(t.why||"")}" title="${escapeHTML(t.why||"")}">${face(t,pgIcon(t))}</button>`;
+  const omen=o=>`<label class="pgtile pgomen${o.on?" on":""}${o.on||useful.has(o.name)?"":" pgidle"}"${o.on||useful.has(o.name)?"":' title="It has nothing to work on right now."'}><span class="pgicon" aria-hidden="true">${pgPicture(o.name,"🃏")}</span><span class="pgname">${escapeHTML(o.name)}</span><span class="price">${o.price==null?"no price":costDisp(o.price)}</span><input type="checkbox" class="pgomenbox" data-key="${escapeHTML(o.key)}"${o.on?" checked":""}></label>`;
+  const on=omens.filter(o=>o.on), can=g=>g==="Omens"?omens.filter(o=>o.on||useful.has(o.name)).length:tools.filter(t=>t.group===g&&t.can).length;
+  return `<div class="pgtray"><div class="pgtabs" role="group" aria-label="Kinds of currency">${names.map(g=>`<button type="button" class="pgtab${g===open?" active":""}" data-group="${escapeHTML(g)}" aria-pressed="${g===open}">${escapeHTML(g)} <small>${can(g)}</small></button>`).join("")}</div>
+    ${names.map(g=>`<div class="pgtiles" data-group="${escapeHTML(g)}"${g===open?"":" hidden"}>${g==="Omens"?omens.map(omen).join(""):tools.filter(t=>t.group===g).sort((a,b)=>g==="Orbs"?0:(b.can?1:0)-(a.can?1:0)).map(tile).join("")}</div>`).join("")}
+    ${on.length?`<p class="legend pgon">Switched on: <b>${escapeHTML(on.map(o=>o.name).join(", "))}</b>. The next step it works on uses it up.</p>`:""}<p id="pgwhy" class="legend" role="status"></p></div>`;
 }
-const pgLogHTML=view=>view.log&&view.log.length?`<details class="pglog"><summary>Everything you did (${view.steps})</summary><ol reversed>${[...view.log].reverse().map(l=>`<li>${escapeHTML(l.name)}${l.omens&&l.omens.length?` with ${escapeHTML([].concat(l.omens).join(" and "))}`:""}: ${escapeHTML(l.text)}</li>`).join("")}</ol></details>`:"";
-// S: {planned, outline, turn: {view, actions, guide, did}, marking, result, problem, note}
+function pgMarkHTML(actions,marking,mods){
+  const chosen=marking&&actions.tools.find(t=>t.can&&t.id===marking); if(!chosen) return "";
+  return `<div class="pgbox pgmark"><h3>Which mod does ${escapeHTML(chosen.name)} go on?</h3>${chosen.mods.filter(x=>x.can).map(x=>`<button type="button" class="btn sm ghost pgmod" data-mod="${x.mod}">${escapeHTML(mods[x.mod]?mods[x.mod].text:"this mod")}</button>`).join("")}<button type="button" class="linkish pgcancel">Cancel</button></div>`;
+}
+const pgLogHTML=view=>view.log&&view.log.length?`<details class="pglog" open><summary>History (${view.steps})</summary><ol reversed>${[...view.log].reverse().map(l=>`<li>${escapeHTML(l.name)}${l.omens&&l.omens.length?` with ${escapeHTML([].concat(l.omens).join(" and "))}`:""}: ${escapeHTML(l.text)}</li>`).join("")}</ol></details>`:"";
+// S: {planned, outline, turn: {view, actions, guide, did}, marking, group, times, again, result, problem}
+// A bench: the tray over everything, then the guide, the item in the middle, and what it has cost.
 function practicePageHTML(S){
-  if(!S.turn) return `${S.problem?`<p class="warn" role="alert">${escapeHTML(S.problem)}</p>`:""}`;
+  const problem=S.problem?`<p class="warn" role="alert">${escapeHTML(S.problem)}</p>`:""; if(!S.turn) return problem;
   const {view,actions,guide,did}=S.turn;
-  return `<div class="plangrid"><div class="planmain">${S.problem?`<p class="warn" role="alert">${escapeHTML(S.problem)}</p>`:""}${S.planned?pgOutlineHTML(S.outline):`<div class="pgbox"><p>This is free practice: try anything. For a step by step guide, plan a craft first, then press “Practice this craft” on the plan.</p></div>`}
-    ${view.reveal?pgRevealHTML(view.reveal,guide):`${pgGuideHTML(guide,view.finished===true,!!S.again)}${S.result?`<div class="pgbox"><h3>How it went</h3>${pgLines([].concat(S.result))}</div>`:""}${pgToolsHTML(actions,S.marking,view.mods,S.planned)}`}</div>
-    <aside class="planside" aria-label="Your practice item">${pgItemHTML(view)}${pgDidHTML(did,S.times)}<div class="pgbackrow"><button type="button" class="btn sm ghost" id="pgundo"${view.canUndo?"":" disabled"}>One step back</button><button type="button" class="btn sm ghost" id="pgagain" title="The same item and the same luck: do something else this time and compare.">Start again, same luck</button><button type="button" class="btn sm ghost" id="pgnew">Start again, new luck</button></div>${pgSpentHTML(view)}${pgLogHTML(view)}</aside></div>`;
+  return `${problem}${view.reveal?"":pgTrayHTML(actions,S.group)}<div class="pgbench"><div class="planmain">${S.planned?pgOutlineHTML(S.outline):`<div class="pgbox"><h3>Free practice</h3><p>Try anything from the tray. For a step by step guide, paste the item you want above and press “Make this item”, or press “Pick mods”.</p></div>`}
+      ${view.reveal?pgRevealHTML(view.reveal,guide):`${pgMarkHTML(actions,S.marking,view.mods)}${pgGuideHTML(guide,view.finished===true,!!S.again)}${S.result?`<div class="pgbox"><h3>How it went</h3>${pgLines([].concat(S.result))}</div>`:""}`}</div>
+    <div class="pgitemcol" aria-label="Your practice item">${pgItemHTML(view)}${pgDidHTML(did,S.times)}<div class="pgbackrow"><button type="button" class="btn sm ghost" id="pgundo"${view.canUndo?"":" disabled"}>One step back</button><button type="button" class="btn sm ghost" id="pgagain" title="The same item and the same luck: do something else this time and compare.">Start again, same luck</button><button type="button" class="btn sm ghost" id="pgnew">Start again, new luck</button></div></div>
+    <aside class="pgsidecol" aria-label="Spending and history">${pgSpentHTML(view)}${pgLogHTML(view)}</aside></div>`;
 }
 
 // ---------- the page ----------
@@ -101,7 +113,7 @@ function setUpPractice(){
   function lit(){ const other=current(); if(other){ other.classList.remove("active"); other.removeAttribute("aria-current"); } tab.classList.add("active"); tab.setAttribute("aria-current","true"); }
   function pickMods(){
     const base=bases.value, kind=BASES[base].jewel?"jewel":"custom", same=mode===kind&&$("#base").value===base;
-    if(!same){ setMode(kind); $("#base").value=base; $("#base").dispatchEvent(new Event("change",{bubbles:true})); }
+    if(!same){ setMode(kind); $("#basekind").value=""; $("#base").value=base; $("#base").dispatchEvent(new Event("change",{bubbles:true})); }
     if(level.value) $("#ilvl").value=level.value; out.style.display="none"; pick(true); $("#modsearch").focus({preventScroll:true}); window.scrollTo({top:0});
   }
   window.practicePlanned=()=>{ if(!open||!picking) return; if(!planReady()){ out.style.display="block"; return; } show(true); planned(); window.scrollTo({top:0}); };
@@ -120,6 +132,16 @@ function setUpPractice(){
     finally{ if(run===turnRun) area.removeAttribute("aria-busy"); }
     if(mine===S) draw();
   }
+  // A few at a time, in the background: each batch shows as soon as it is there.
+  const wantedPictures=new Set(); let picturing=false;
+  async function picture(actions){
+    if(!window.poeapi||!window.poeapi.fetchPictures||picturing) return; picturing=true;
+    try{
+      const names=[...actions.tools,...actions.omens].map(t=>t.name).filter(n=>!PG_PICTURES[n]&&!wantedPictures.has(n)); names.forEach(n=>wantedPictures.add(n));
+      for(let i=0;i<names.length;i+=8){ const got=await window.poeapi.fetchPictures(names.slice(i,i+8)); if(Object.keys(got||{}).length){ Object.assign(PG_PICTURES,got); if(S.turn) draw(); } }
+      names.forEach(n=>{ if(!PG_PICTURES[n]) wantedPictures.delete(n); });      // (asked for again when the next run begins)
+    }catch(e){ /* the signs stay */ }finally{ picturing=false; }
+  }
   function took(turn){
     if(turn.refused){ S.problem=turn.refused.why; return; }
     const last=S.turn&&S.turn.guide; S.P=turn.P||S.P; S.turn=turn; S.marking=null; S.result=null; S.times=turn.times||1;
@@ -137,35 +159,49 @@ function setUpPractice(){
   },took);
   function begin(next,opts,words){
     S=next; S.marking=null; said.textContent=words;
-    call(async()=>{ const P=await S.ask("start",opts), [turn,outline]=await Promise.all([S.ask("turn",P),S.planned?S.ask("outline"):null]); return {P,turn,outline}; },got=>{ S.P=got.P; S.turn=got.turn; S.outline=got.outline; });
+    call(async()=>{ const P=await S.ask("start",opts), [turn,outline]=await Promise.all([S.ask("turn",P),S.planned?S.ask("outline"):null]); return {P,turn,outline}; },got=>{ S.P=got.P; S.turn=got.turn; S.outline=got.outline; picture(got.turn.actions); });
   }
-  function planned(){ const solved=SOLVED; $("#pgpaste").value=""; begin({planned:true,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
+  function planned(){ const solved=SOLVED; $("#pgchoice").hidden=true; begin({planned:true,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
   function free(craft,words){ const {C,vals}=craft; begin({planned:false,ask:async(fn,...args)=>practiceCall(C,null,{fn,args})},{vals},words); }
+  // A pasted item is the one to make, or one to go on with: the player says which.
   function pasted(text){
-    if(picking) pick(false); const field=$("#pgpaste"); field.value=text.replace(/\r/g,"").trim(); field.scrollTop=0;
+    if(picking) pick(false); const field=$("#pgpaste"); field.value=text.replace(/\r/g,"").trim(); field.scrollTop=0; $("#pgchoice").hidden=false; $("#pgmake").focus({preventScroll:true});
+    said.textContent="Is this the item you want to make, or one you have?";
+  }
+  function onCopy(){
     // (Where the text fits several kinds of item, the base chosen above decides.)
-    const read=practiceRead(text,{base:bases.value}); if(!read.ok){ said.textContent=read.problem+(read.bases?" Choose it under “New base”, then paste it again.":""); return; }
-    free(practiceCraft(Object.assign({basePrice:PRICES.basePrice},read)),["You are practicing on a copy of the item you pasted. Your real item stays as it is.",...(read.notes||[])].join(" "));
+    const text=$("#pgpaste").value, read=practiceRead(text,{base:bases.value}); if(!read.ok){ said.textContent=read.problem+(read.bases?" Choose it under “New base”, then try again.":""); return; }
+    free(practiceCraft(Object.assign({basePrice:PRICES.basePrice},read)),["You are practicing on a copy of the item you pasted. Your real item stays as it is.",...(read.notes||[])].join(" ")); $("#pgpaste").value=text; $("#pgchoice").hidden=true;
+  }
+  // Its mods become the picks for a new item (the page's own reading of a wish list). They can be looked over and changed before the plan is made.
+  function makeIt(){
+    const text=$("#pgpaste").value, base=importBase(readItem(text)); if(base.stop){ said.textContent=base.stop; return; }
+    const kind=base.jewel?"jewel":"custom"; if(mode!==kind) setMode(kind); $("#pasteitem").value=text; importAsWish=true; $("#pasteimport").click(); out.style.display="none";
+    if(!$("#baseprice").value) $("#pgneeds").hidden=false; pick(true); $("#pgchoice").hidden=true; window.scrollTo({top:0});
   }
 
-  tab.addEventListener("click",()=>{ show(true); if(!S.turn){ if(planReady()) planned(); else said.textContent="Pick a base and the mods you want, start with a white one, or paste your own item."; } });
+  tab.addEventListener("click",()=>{ show(true); if(!S.turn){ if(planReady()) planned(); else said.textContent="Paste the item you want to make, or pick a base and its mods."; } });
   // Back to the tab one came from: its picks and its plan are still there. (Another tab begins anew, as ever.)
   document.querySelector(".tabs").addEventListener("click",e=>{ if(!open) return; const t=e.target.closest(".tab"); if(!t||t===tab) return; const same=t===current(); show(false); if(same){ e.stopImmediatePropagation(); e.preventDefault(); } },true);
   $("#pgback").addEventListener("click",()=>{ show(false); if(typeof seeAnswer==="function") seeAnswer(); });
   $("#pgplan").addEventListener("click",planned);
-  $("#pgpick").addEventListener("click",pickMods);
+  $("#pgpick").addEventListener("click",()=>{ $("#pgneeds").hidden=true; pickMods(); });
+  $("#pgmake").addEventListener("click",makeIt);
+  $("#pgcopy").addEventListener("click",onCopy);
   $("#pgnopick").addEventListener("click",()=>{ pick(false); offer(); });
   $("#pgpaste").addEventListener("input",e=>{ if(/\n/.test(e.target.value.trim())) pasted(e.target.value); });
   $("#pgstart").addEventListener("click",()=>{
     const n=Number(level.value); if(!Number.isInteger(n)||n<1||n>100){ said.textContent="Type an item level from 1 to 100."; level.focus(); return; }
-    $("#pgpaste").value=""; free(practiceCraft({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice}),`You are practicing on a new ${BASES[bases.value].name}, item level ${n}.`);
+    $("#pgpaste").value=""; $("#pgchoice").hidden=true; free(practiceCraft({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice}),`You are practicing on a new ${BASES[bases.value].name}, item level ${n}.`);
   });
   out.addEventListener("click",e=>{ if(e.target.closest("#practicethis")&&planReady()){ show(true); planned(); window.scrollTo({top:0}); } });
   // Ctrl+V anywhere on this tab: practice on a copy of that item. (Before the other listeners of the page, which plan with it.)
-  document.addEventListener("paste",e=>{ if(!open) return; const text=e.clipboardData?e.clipboardData.getData("text"):""; if(!/^(Item Class|Rarity):/m.test(text)) return; e.preventDefault(); e.stopImmediatePropagation(); pasted(text); },true);
+  document.addEventListener("paste",e=>{ if(!open) return; const text=e.clipboardData?e.clipboardData.getData("text"):""; if(e.target.id==="rareitem"||picking&&e.target.id==="pasteitem"||!/^(Item Class|Rarity):/m.test(text)) return; e.preventDefault(); e.stopImmediatePropagation(); pasted(text); },true);
   area.addEventListener("click",e=>{
     const at=x=>e.target.closest(x); let t; if(area.getAttribute("aria-busy")||!S.turn) return;
-    if(at("#pgfollow")) step(S.turn.guide.step);
+    if(t=at(".pgtab")){ S.group=t.dataset.group; draw(`.pgtab[data-group="${CSS.escape(S.group)}"]`); }
+    else if(t=at(".pgoff")) $("#pgwhy").textContent=t.dataset.why;
+    else if(at("#pgfollow")) step(S.turn.guide.step);
     else if(at("#pgkeep")) keep();
     else if(t=at(".pgtool")){ const tool=S.turn.actions.tools.find(x=>x.id===t.dataset.id); if(tool&&tool.mods){ S.marking=tool.id; draw(".pgmod"); } else if(tool) step({tool:tool.id}); }
     else if(t=at(".pgmod")) step({tool:S.marking,mod:Number(t.dataset.mod)});
