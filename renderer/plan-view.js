@@ -673,7 +673,7 @@ function pvSimple(plan){
   // (From which price of a base on this very plan costs less than that one: both costs go up with that price, each by the bases that the plan buys.)
   const {basePrice,startPrice,positions,boughtAgain}=plan.startOver||{}, one=positions && !boughtAgain?basePrice:boughtAgain && !positions?startPrice:null, dear=one>0 && c.bases-bases>=1?one+(plan.simple.expected-c.expected)/(c.bases-bases):null;
   return `${pvCheapestProven(plan)?"The cheapest plan":"The cheapest one we found"} costs ${less<0.1?"under 0.1":less<9.95?String(Math.round(10*less)/10):String(Math.round(less))}% less by the planner's averages, but it ${pvJoin([fewer?`throws away about ${say(c.bases,"base")}`:"",shorter?`takes about ${say(c.steps,"step")}`:""].filter(Boolean))}. `
-    +`This one ${pvJoin([fewer?`throws away about ${shorter||longer?say(bases,"base"):n(bases)}`:"",shorter?`takes about ${fewer?say(steps,"step"):n(steps)}`:""].filter(Boolean))}${longer?`, but it takes more steps: about ${n(steps)}, not ${n(c.steps)}`:""}.`
+    +`This one ${pvJoin([fewer?n(bases)==="0"?"throws away none":`throws away about ${shorter||longer?say(bases,"base"):n(bases)}`:"",shorter?`takes about ${fewer?say(steps,"step"):n(steps)}`:""].filter(Boolean))}${longer?`, but it takes more steps: about ${n(steps)}, not ${n(c.steps)}`:""}.`
     +(dear!=null && dear<=2*one?` If ${boughtAgain?"another item like your first":"a base"} costs more than ${pvNoLess(dear)}, this plan is the cheaper one.`:"");
 }
 // The heading, and the line that says what it rests on (proved: the better limit is there, planProveWork. Then the line says that the check has finished, for it can change both).

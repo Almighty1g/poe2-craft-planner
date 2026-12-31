@@ -144,7 +144,8 @@ r.solver.marksUntried            // the marks ("Forgemark", "Bloodmark") that ca
                                  // modifier, and the search does not try that yet: such a plan is never provenCheapest, and least is null.
                                  // cheapestButForMarks: it is the cheapest of all that the search knows. Absent when no mark has a price.
 r.solver.simple                  // the plan is not the cheapest that was found: it costs a little more and is less work. {expected, more, bases,
-                                 // steps, cheapest: {expected, bases, steps, provenCheapest, ...}}, see "The simplest good plan". Absent when it is the cheapest.
+                                 // steps, cheapest: {expected, bases, steps, provenCheapest, ...}}, see "The simplest good plan". Absent when it is that plan itself.
+                                 // (more is a part of the cheapest one's cost. With Omen of Whittling it can be below 0: both are checked on full items.)
 r.solver.least                   // no plan costs less than this, by the planner's averages; null where nobody knows
 r.solver.memory                  // {most, used, short}: what the search could keep and did, in bytes; short: that was too little for something
 ```

@@ -3974,7 +3974,7 @@ function* solverPlanWork(asked,opts){
     // the cheapest of all plans that the search knows of. marksNote: the sentence among the caveats that says so. marksUsed: the plan has a mark in it, so its cost hangs on what a Reforge can bring back.
     converged:cheapest.R.converged && !stopped,provenCheapest,least,
     // simple: this plan is not the cheapest that was found, but one that costs a little more and asks less of the player: {expected, more, bases, steps, cheapest: {expected, bases, steps, provenCheapest, ...}}, see solverSimpleWork. more: what it costs more, as
-    // a part of what the cheapest one costs (at most SOLVER_SIMPLE.share). Absent where the plan is the cheapest one itself. (All that a plan says of "cheapest", provenCheapest and the like, is said of the plan it is on.)
+    // a part of what the cheapest one costs (at most SOLVER_SIMPLE.share; below 0 where the check on full items has found the simple one to be the cheaper one as well: then it is the best plan found, and nothing more is said). Absent where the plan is the cheapest one itself. (All that a plan says of "cheapest", provenCheapest and the like, is said of the plan it is on.)
     ...(gaveUp?{simple:gaveUp}:{}),
     ...(marksLimited?{marksLimited,cheapestWithinMarks:within && !untried.length && same,...(opts.maxMarks!=null?{marksAsked:true}:{})}:{}),...(untried.length?{marksUntried:untried,marksNote,cheapestButForMarks:within && same,marksUsed:solverPlanMenu(R).some(a=>a.kind==="mark")}:{}),...(stopped?{stopped:true}:{}),
     // (spent: the search's amount of work was used up, SOLVER_BUDGET or opts.maxWork: what it has is the best plan in hand, and the page says that it gave up after a set amount of work.)
