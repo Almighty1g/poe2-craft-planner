@@ -9,7 +9,7 @@ const pgUnsure=list=>(list||[]).map(x=>`<p class="unsure"><b>⚠ Not confirmed i
 // The item in hand, as the plan's side column draws one.
 function pgItemHTML(view){
   const tag=t=>` <span class="ip-tag">${t}</span>`;
-  const line=m=>`<div class="ip-mod${m.desecrated||m.unrevealed?" ip-des":""}${m.wanted?" ip-mine":""}"><span class="ip-text">${m.wanted?'<span class="ip-tick" title="You want this one">✓</span> ':""}${escapeHTML(m.text)}${m.fractured?tag("fractured"):""}${m.crafted?tag("crafted"):""}${m.desecrated?tag("desecrated"):""}</span>${m.tier?`<span class="ip-tier">${escapeHTML(m.tier)}</span>`:""}</div>`;
+  const line=m=>`<div data-line="${view.mods.indexOf(m)}" class="ip-mod${m.desecrated||m.unrevealed?" ip-des":""}${m.wanted?" ip-mine":""}"><span class="ip-text">${m.wanted?'<span class="ip-tick" title="You want this one">✓</span> ':""}${escapeHTML(m.text)}${m.fractured?tag("fractured"):""}${m.crafted?tag("crafted"):""}${m.desecrated?tag("desecrated"):""}</span>${m.tier?`<span class="ip-tier">${escapeHTML(m.tier)}</span>`:""}</div>`;
   // (Each side with its count: how many a base holds is what makes a Penumbra Ring another craft than a plain one.)
   const part=side=>{ const on=view.mods.filter(m=>m.side===side), most=view.holds&&view.rarity==="rare"; return `${most||on.length?`<div class="ip-side">${side==="prefix"?"Prefixes":"Suffixes"}${most?` ${on.length} of ${view.holds[side]}`:""}</div>`:""}${on.map(line).join("")}`; };
   const rows=view.mods.length?part("prefix")+part("suffix"):"", n=(k,one,many)=>`${k} ${k===1?one:many}`, holds=view.holds&&view.rarity!=="rare"?`<div class="ip-level">Holds ${n(view.holds.prefix,"prefix","prefixes")} and ${n(view.holds.suffix,"suffix","suffixes")} as a Rare</div>`:"", more=[...(view.runes||[]),...(view.quality?[`${view.quality.percent}% quality (${view.quality.kind} mods)`]:[])];
@@ -67,8 +67,8 @@ function pgTrayHTML(actions,group){
   const {tools,omens}=actions, names=["Orbs",...(omens.length?["Omens"]:[]),...new Set(tools.map(t=>t.group).filter(g=>g!=="Orbs"))], open=names.includes(group)?group:"Orbs", useful=new Set(tools.filter(t=>t.can).flatMap(t=>t.takes||[]));
   const face=(t,icon)=>`<span class="pgicon" aria-hidden="true">${icon}</span><span class="pgname">${escapeHTML(t.name)}${t.omens&&t.omens.length?` <small>with ${escapeHTML(t.omens.join(", "))}</small>`:""}${t.count>1?` <small>×${t.count}</small>`:""}</span><span class="price">${pgCost(t)}</span>`;
   const tile=t=>t.can?`<button type="button" class="pgtile pgtool" data-id="${escapeHTML(t.id)}"${t.mods?' aria-haspopup="true"':""}>${face(t,pgIcon(t))}</button>`
-    :`<button type="button" class="pgtile pgoff" data-why="${escapeHTML(t.why||"")}" title="${escapeHTML(t.why||"")}">${face(t,pgIcon(t))}</button>`;
-  const omen=o=>`<label class="pgtile pgomen${o.on?" on":""}${o.on||useful.has(o.name)?"":" pgidle"}"${o.on||useful.has(o.name)?"":' title="It has nothing to work on right now."'}><span class="pgicon" aria-hidden="true">${pgPicture(o.name,"🃏")}</span><span class="pgname">${escapeHTML(o.name)}</span><span class="price">${o.price==null?"no price":costDisp(o.price)}</span><input type="checkbox" class="pgomenbox" data-key="${escapeHTML(o.key)}"${o.on?" checked":""}></label>`;
+    :`<button type="button" class="pgtile pgoff" data-id="${escapeHTML(t.id)}" data-why="${escapeHTML(t.why||"")}">${face(t,pgIcon(t))}</button>`;
+  const omen=o=>`<label class="pgtile pgomen${o.on?" on":""}${o.on||useful.has(o.name)?"":" pgidle"}" data-omen="${escapeHTML(o.key)}"><span class="pgicon" aria-hidden="true">${pgPicture(o.name,"🃏")}</span><span class="pgname">${escapeHTML(o.name)}</span><span class="price">${o.price==null?"no price":costDisp(o.price)}</span><input type="checkbox" class="pgomenbox" data-key="${escapeHTML(o.key)}"${o.on?" checked":""}></label>`;
   const on=omens.filter(o=>o.on), can=g=>g==="Omens"?omens.filter(o=>o.on||useful.has(o.name)).length:tools.filter(t=>t.group===g&&t.can).length;
   return `<div class="pgtray"><div class="pgtabs" role="group" aria-label="Kinds of currency">${names.map(g=>`<button type="button" class="pgtab${g===open?" active":""}" data-group="${escapeHTML(g)}" aria-pressed="${g===open}">${escapeHTML(g)} <small>${can(g)}</small></button>`).join("")}</div>
     ${names.map(g=>`<div class="pgtiles" data-group="${escapeHTML(g)}"${g===open?"":" hidden"}>${g==="Omens"?omens.map(omen).join(""):tools.filter(t=>t.group===g).sort((a,b)=>g==="Orbs"?0:(b.can?1:0)-(a.can?1:0)).map(tile).join("")}</div>`).join("")}
@@ -79,6 +79,27 @@ function pgMarkHTML(actions,marking,mods){
   return `<div class="pgbox pgmark"><h3>Which mod does ${escapeHTML(chosen.name)} go on?</h3>${chosen.mods.filter(x=>x.can).map(x=>`<button type="button" class="btn sm ghost pgmod" data-mod="${x.mod}">${escapeHTML(mods[x.mod]?mods[x.mod].text:"this mod")}</button>`).join("")}<button type="button" class="linkish pgcancel">Cancel</button></div>`;
 }
 const pgLogHTML=view=>view.log&&view.log.length?`<details class="pglog" open><summary>History (${view.steps})</summary><ol reversed>${[...view.log].reverse().map(l=>`<li>${escapeHTML(l.name)}${l.omens&&l.omens.length?` with ${escapeHTML([].concat(l.omens).join(" and "))}`:""}: ${escapeHTML(l.text)}</li>`).join("")}</ol></details>`:"";
+// What the pointer is on, in a small box: a line or two, and with more (Alt held) all there is to say of it on this very item.
+const pgPercent=p=>p>=0.995?"100%":p>=0.1?`${Math.round(100*p)}%`:p>=0.001?`${(100*p).toFixed(1)}%`:"under 0.1%";
+function pgTipHTML(x,about,more){
+  const rows=(title,list,rest)=>list&&list.length?`<h5>${title}</h5><ul>${list.map(r=>`<li><span>${escapeHTML(r.text)}</span><b>${pgPercent(r.chance)}</b></li>`).join("")}</ul>${rest||""}`:"", para=(s,c)=>s?`<p${c?` class="${c}"`:""}>${escapeHTML(s)}</p>`:"";
+  let html=`<h4>${escapeHTML(x.name)}</h4>${para(x.does)}${para(x.can===false?x.why:"","pgtipno")}`;
+  if(!more) return html+'<p class="legend">Hold Alt for more</p>'; if(!about) return html+para("One moment…","legend");
+  if(about.many) html+=para("It brings more than one mod, so there is no short list of chances.");
+  const n=about.sides||{prefix:0,suffix:0}, one=about.count===1, left=(about.count||0)-(about.adds||[]).length;
+  html+=rows("On your item now, it takes off",about.removes)+rows("On your item now, it locks",about.locks)
+    +rows(one?"It adds":"It adds one of these",about.adds,(left>0?para(`and ${left} other${left===1?"":"s"}.`,"legend"):"")+(!one&&n.prefix+n.suffix>0?para(`Prefix ${pgPercent(n.prefix/(n.prefix+n.suffix))}, suffix ${pgPercent(n.suffix/(n.prefix+n.suffix))}.`):""))
+    +(about.rough?para("Nobody has published the real odds for this kind of item, so take these as a rough guess.","legend"):"");
+  if(about.omens&&about.omens.length) html+=`<h5>Omens that work with it</h5>${about.omens.map(o=>`<p><b>${escapeHTML(o.name)}:</b> ${escapeHTML(o.does)}</p>`).join("")}`;
+  if(about.tools&&about.tools.length) html+=`<h5>Works with</h5>${para(about.tools.join(", ")+".")}`;
+  if(x.lines) html+=x.lines.map(s=>para(s)).join("");
+  return html+(about.unsure||[]).map(u=>para(typeof u==="string"?u:u.text||"","legend")).join("");
+}
+// A mod of the item, for the same box.
+function pgLineTip(m){
+  const side=m.side==="prefix"?"Prefix":"Suffix", notes=[m.fractured?"Fractured: it is locked and never leaves the item.":"",m.crafted?"Crafted: it came from an essence or the like.":"",m.desecrated?"Desecrated: it came from a bone.":"",m.wanted?"You want this one.":""].filter(Boolean);
+  return {name:m.text,does:[side,m.tier?`${m.tier} of ${m.tiers}`:""].filter(Boolean).join(" · ")+". "+notes.join(" "),lines:[m.range?`This tier: ${m.range}.`:"",m.level!=null&&Number.isFinite(m.level)&&m.level>0?`Mod level ${m.level}: the item needs that item level or higher for it to roll.`:""].filter(Boolean)};
+}
 // S: {planned, outline, turn: {view, actions, guide, did}, marking, group, times, again, result, problem}
 // A bench: the tray over everything, then the guide, the item in the middle, and what it has cost.
 function practicePageHTML(S){
@@ -133,7 +154,7 @@ function setUpPractice(){
   function draw(focus){
     const top=document.activeElement&&area.contains(document.activeElement)?document.activeElement:null, was=focus||(top&&(top.id?"#"+top.id:top.dataset.id?`.pgtool[data-id="${CSS.escape(top.dataset.id)}"]`:top.dataset.key?`.pgomenbox[data-key="${CSS.escape(top.dataset.key)}"]`:null));
     const folded=[...area.querySelectorAll("details")].map(d=>[d.id||d.className,d.open]);
-    area.innerHTML=practicePageHTML(S);
+    area.innerHTML=practicePageHTML(S); $("#pgtip").hidden=true;
     for(const [name,on] of folded){ const d=[...area.querySelectorAll("details")].find(x=>(x.id||x.className)===name); if(d) d.open=on; }
     const next=was&&area.querySelector(was)||(was&&area.querySelector("#pgfollow")); if(next) next.focus({preventScroll:true});
   }
@@ -235,5 +256,27 @@ function setUpPractice(){
     else if(at("#pgundo")) call(async()=>{ const {P}=await S.ask("undo",S.P); return Object.assign(await S.ask("turn",P),{P}); },took);
     else if(at("#pgagain")||at("#pgnew")){ const other=at("#pgnew")?{seed:Math.floor(Math.random()*4294967296)}:{}; call(async()=>{ const got=await S.ask("reset",S.P,other), P=got.P||got; return Object.assign(await S.ask("turn",P),{P}); },took); }
   });
+  // The box beside what the pointer or the keyboard is on. Alt shows all of it, as in the game. The long answer is asked for only then, once for each state of the item.
+  const tip=$("#pgtip"); let tipOn=null, tipMore=false, tipAbout=null, tipRun=0;
+  function tipFor(el){
+    if(!S.turn) return null; const {tools,omens}=S.turn.actions;
+    if(el.dataset.line!=null){ const m=S.turn.view.mods[+el.dataset.line]; return m?{x:pgLineTip(m),about:{}}:null; }
+    if(el.dataset.omen){ const o=omens.find(o=>o.key===el.dataset.omen); return o?{x:Object.assign({},o,el.classList.contains("pgidle")?{can:false,why:"It has nothing to work on right now."}:{}),ask:{omen:o.key}}:null; }
+    const t=tools.find(t=>t.id===el.dataset.id); return t?{x:t,ask:{tool:t.id}}:null;
+  }
+  function tipHide(){ tipOn=null; tipRun++; tip.hidden=true; }
+  function tipDraw(){
+    const got=tipOn&&tipOn.isConnected?tipFor(tipOn):null; if(!got) return tipHide();
+    tip.innerHTML=pgTipHTML(got.x,got.about||tipAbout,tipMore); tip.hidden=false;
+    const at=tipOn.getBoundingClientRect(), w=tip.offsetWidth, h=tip.offsetHeight, below=at.bottom+8+h<=innerHeight, above=at.top-8-h>=0;
+    tip.style.left=`${Math.max(8,Math.min(below||above?at.left:at.right+8+w<=innerWidth?at.right+8:at.left-8-w,innerWidth-w-8))}px`; tip.style.top=`${below?at.bottom+8:above?at.top-8-h:Math.max(8,innerHeight-h-8)}px`;
+    if(tipMore&&!got.about&&!tipAbout){ const run=++tipRun, P=S.P; S.ask("about",P,got.ask).then(a=>{ if(run===tipRun&&P===S.P){ tipAbout=a||{}; tipDraw(); } }).catch(()=>{ if(run===tipRun){ tipAbout={}; tipDraw(); } }); }
+  }
+  const tipAt=e=>{ const el=e.target.closest&&e.target.closest(".pgtile,.ip-mod[data-line]"); if(el===tipOn) return; tipAbout=null; tipRun++; tipOn=el; if(el) tipDraw(); else tipHide(); };
+  area.addEventListener("pointerover",e=>{ if(e.pointerType!=="touch") tipAt(e); }); area.addEventListener("pointerleave",tipHide); area.addEventListener("focusin",e=>{ if(e.target.matches(":focus-visible")) tipAt(e); }); area.addEventListener("focusout",tipHide);
+  // (Alt also opens the menu bar of the window: not while it is for this box.)
+  document.addEventListener("keydown",e=>{ if(!open||picking) return; if(e.key==="Escape"&&tipOn) return tipHide(); if(e.key!=="Alt") return; e.preventDefault(); if(tipMore) return; tipMore=true; if(tipOn) tipDraw(); });
+  document.addEventListener("keyup",e=>{ if(e.key!=="Alt"||!tipMore) return; e.preventDefault(); tipMore=false; if(tipOn) tipDraw(); });
+  window.addEventListener("blur",()=>{ tipMore=false; tipHide(); }); window.addEventListener("scroll",tipHide,true);
   area.addEventListener("change",e=>{ const t=e.target.closest(".pgomenbox"); if(!t||!S.turn) return; const key=t.dataset.key, on=t.checked; call(async()=>{ const {P}=await S.ask("omen",S.P,key,on); return Object.assign(await S.ask("turn",P),{P,did:S.turn.did}); },took); });
 }

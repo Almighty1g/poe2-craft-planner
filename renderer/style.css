@@ -296,7 +296,7 @@ details.everycard{margin-top:18px} details.everycard>summary{cursor:pointer;colo
 #pgarea .asked.step{margin:0 0 16px} #pgarea[aria-busy] .btn{cursor:progress}
 .pgtray{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:4px 0 18px} .pgtray .legend{margin:8px 0 0} #pgwhy:empty{display:none}
 .pgtabs{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--line);margin-bottom:10px} .pgtab{background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);font-weight:600;padding:5px 11px;cursor:pointer} .pgtab.active{color:var(--txt);border-bottom-color:var(--go)} .pgtab small{font-weight:400;font-size:13px}
-.pgtiles{display:flex;flex-wrap:wrap;gap:7px;max-height:256px;overflow-y:auto;scrollbar-width:thin}
+.pgtiles{display:flex;flex-wrap:wrap;gap:7px;max-height:340px;overflow-y:auto;scrollbar-width:thin}
 .pgtile{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;width:112px;padding:8px 6px;background:var(--field);color:var(--txt);border:1px solid var(--edge);border-radius:5px;text-align:center;font-size:13px;line-height:1.25;cursor:pointer;position:relative}
 .pgtile:hover{background:#2a231e} .pgtile .pgicon{font-size:24px;line-height:1.1;min-height:27px} .pgtile .pgicon img{display:block;object-fit:contain} .pgtile .price{color:var(--muted);margin-top:auto} .pgtile small{display:block;color:var(--go);font-size:13px}
 .pgoff,.pgidle{border-color:var(--line)} .pgoff .pgicon,.pgidle .pgicon{filter:grayscale(1);opacity:.45} .pgoff .pgname,.pgidle .pgname{color:var(--muted)}
@@ -310,3 +310,5 @@ details.everycard{margin-top:18px} details.everycard>summary{cursor:pointer;colo
 #pasteitem,#rareitem{font:14px/1.4 Consolas,ui-monospace,monospace;resize:vertical} #rarebox{flex-basis:100%;border-left:4px solid var(--go);padding-left:12px} #pastebox{margin:12px 0}
 #picklevel{color:var(--txt);border-left:3px solid var(--go);padding-left:9px} #picks{align-items:center}
 .ip-side{text-align:left;color:var(--muted);font-size:13px;margin:8px 0 2px} .ip-side:first-child{margin-top:0} #pgkindrow[hidden]{display:none} #pgkind{max-width:290px}
+#pgtip{position:fixed;z-index:60;width:330px;max-height:calc(100vh - 16px);overflow:hidden;pointer-events:none;background:#0b0a09;border:1px solid var(--go);border-radius:6px;padding:10px 13px;box-shadow:0 8px 26px #000a;font-size:14px;line-height:1.45} #pgtip[hidden]{display:none}
+#pgtip h4{margin:0 0 4px;font-size:16px} #pgtip h5{margin:9px 0 2px;font-size:13px;color:var(--muted);font-weight:600} #pgtip p{margin:3px 0} #pgtip ul{list-style:none;margin:0;padding:0} #pgtip li{display:flex;justify-content:space-between;gap:12px} #pgtip .pgtipno{color:var(--red)}

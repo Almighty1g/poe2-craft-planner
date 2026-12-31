@@ -8,7 +8,7 @@ const {MARKETS} = require('./support/markets.cjs');
 const {priced, baseNamed, modNamed} = require('./support/page-kit.cjs');
 
 const E = priced({...MARKETS.LIVE_LIKE}), X = E.context;
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/practice-page.js'), 'utf8') + '\nglobalThis.PG={practicePageHTML,pgTrayHTML,pgRevealHTML,pgDidHTML,pgItemHTML,pgOutlineHTML,pgGuideHTML};', X);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/practice-page.js'), 'utf8') + '\nglobalThis.PG={practicePageHTML,pgTipHTML,pgLineTip,pgTrayHTML,pgRevealHTML,pgDidHTML,pgItemHTML,pgOutlineHTML,pgGuideHTML};', X);
 const {PG} = X, text = html => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const ring = baseNamed(E, 'Ring'), id = Object.keys(E.BASES).find(k => E.BASES[k] === ring);
 
@@ -33,7 +33,7 @@ test('free practice: every tool that can be used is a button, every other one is
     if (tool) P = E.practiceDo(C, P, {tool}).P;
     const turn = E.practiceCall(C, null, {fn: 'turn', args: [P]}), html = PG.practicePageHTML({planned: false, turn}), {tools, omens} = turn.actions, buttons = [...html.matchAll(/class="pgtile pgtool" data-id="([^"]*)"/g)].map(m => m[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
     assert.deepEqual(buttons.slice().sort(), Array.from(tools.filter(t => t.can), t => t.id).sort());
-    const off = [...html.matchAll(/class="pgtile pgoff" data-why="([^"]*)" title="([^"]*)">.*?<span class="pgname">([^<]*)/g)].map(m => [text(m[3]), text(m[1])]); assert.deepEqual(off.map(String).sort(), Array.from(tools.filter(t => !t.can), t => String([t.name, t.why])).sort());
+    const off = [...html.matchAll(/class="pgtile pgoff" data-id="[^"]*" data-why="([^"]*)">.*?<span class="pgname">([^<]*)/g)].map(m => [text(m[2]), text(m[1])]); assert.deepEqual(off.map(String).sort(), Array.from(tools.filter(t => !t.can), t => String([t.name, t.why])).sort());
     // Every orb has one place, whatever can be used.
     const orbs = [...html.slice(html.indexOf('class="pgtiles" data-group="Orbs"'), html.indexOf('class="pgtiles" data-group="Omens"')).matchAll(/<span class="pgname">([^<]*)/g)].map(m => text(m[1])); assert.deepEqual(orbs, Array.from(tools.filter(t => t.group === 'Orbs'), t => t.name));
     // One tab is open, and each says how much of it can be used now.
@@ -82,4 +82,24 @@ test('the item says how many mods of each side its base holds, and its quality i
   }
   const {C, P} = at('Breach Ring', 'orb:alch'), cat = E.practiceActions(C, P).tools.find(t => t.can && /Catalyst$/.test(t.name)), done = E.practiceDo(C, P, {tool: cat.id});
   assert.match(text(PG.pgItemHTML(E.practiceView(C, done.P))), /\d+% quality \([a-z ]+ mods\)$/);
+});
+
+test('what each thing does: a line for every tool and omen on every base, and the chances of this very item in the long answer', () => {
+  const clean = html => { const said = text(html); assert.doesNotMatch(said, /undefined|null|NaN|\[object|  /); return said; }, near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a}`); let asked = 0, listed = 0;
+  for (const baseId of Object.keys(E.BASES)) {
+    const {C, vals} = E.practiceCraft({base: baseId, itemLevel: 82, basePrice: 5}); let P = E.practiceStart(C, {seed: 5, vals});
+    for (const go of [null, 'orb:transmute', 'orb:regal', 'orb:exalt']) {
+      if (go) P = E.practiceDo(C, P, {tool: go}).P; const {tools, omens} = E.practiceActions(C, P);
+      for (const o of omens) { assert.ok(o.does, o.name); const about = E.practiceCall(C, null, {fn: 'about', args: [P, {omen: o.key}]}); assert.ok(about.tools.length); clean(PG.pgTipHTML(o, about, true)); }
+      for (const t of tools) {
+        assert.ok(t.does, `${baseId} ${t.id}`); const short = clean(PG.pgTipHTML(t, null, false)); assert.ok(short.includes(t.does.replace(/\s+/g, ' ')) && /Hold Alt for more$/.test(short)); if (!t.can) assert.ok(short.includes(t.why));
+        const about = E.practiceCall(C, null, {fn: 'about', args: [P, {tool: t.id}]}), sum = list => list.reduce((n, x) => n + x.chance, 0); asked++; clean(PG.pgTipHTML(t, about, true)); assert.equal(!!about.why, !t.can && t.kind !== 'mark', t.id);
+        if (!about.adds) continue; listed++; const got = Array.from(E.craftOutcomes(C, P.item, X.practiceWay(C, P.item, X.practiceTools(C).tools.get(t.id), P.omens)));
+        const part = f => got.filter(f).reduce((n, o) => n + o.p, 0); near(sum(about.removes), part(o => o.removed), 'removes'); near(sum(about.locks), part(o => o.fractured), 'locks'); near(about.sides.prefix, part(o => o.added && o.added.type === 'prefix'), 'prefix'); near(about.sides.suffix, part(o => o.added && o.added.type === 'suffix'), 'suffix');
+        if (about.count <= 6) near(sum(about.adds), about.sides.prefix + about.sides.suffix, 'adds'); assert.ok(about.adds.every((x, k, all) => !k || x.chance <= all[k - 1].chance));
+      }
+      for (const m of E.practiceView(C, P).mods) { const tip = PG.pgLineTip(m); assert.match(clean(PG.pgTipHTML(tip, {}, true)), /(Prefix|Suffix)( · T\d+ of \d+)?\./); }
+    }
+  }
+  assert.ok(asked > 10000 && listed > 1000, `${asked} ${listed}`);
 });

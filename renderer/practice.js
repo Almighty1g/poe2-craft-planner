@@ -483,7 +483,7 @@ function practiceOdds(C,P,ask){
 function practiceLine(C,m,quality){
   const raw=m.mark||m.unrevealed||m.unknown?null:C.base.mods.find(x=>x.id===m.id && x.type===m.type), tier=raw&&raw.tiers[m.ti], acts=quality&&raw&&(raw.tags||[]).includes(quality.tag)?quality.pct:0;
   const wanted=!m.mark && !m.unrevealed && (C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)).some(t=>simSatisfies(m,t));
-  return {side:m.type,text:practiceModText(m,acts),tier:tier&&raw.tiers.length>1?tier.t:"",level:raw?modLevel(C,m):null,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,mark:m.mark||null,unrevealed:!!m.unrevealed,wanted,...(acts?{quality:acts}:{})};
+  return {side:m.type,text:practiceModText(m,acts),tier:tier&&raw.tiers.length>1?tier.t:"",range:tier?tier.val:"",tiers:raw?raw.tiers.length:0,level:raw?modLevel(C,m):null,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,mark:m.mark||null,unrevealed:!!m.unrevealed,wanted,...(acts?{quality:acts}:{})};
 }
 // What was spent: {cost, unpriced, counts: [{name, count, price, cost}]}, the dearest first. unpriced: what has no price and is not in the cost.
 function practiceSpent(C,P){
@@ -516,7 +516,7 @@ function practiceView(C,P,plan){
 function practiceActions(C,P){
   const {tools,omens,apart}=practiceTools(C), st=P.item, name=o=>keyName(o).name;
   const list=[]; for(const t of tools.values()){
-    const a=practiceWay(C,st,t,P.omens), row={id:t.id,name:practiceToolName(t),group:t.group,kind:t.kind,omens:a?practiceOmenKeys(a.ledger).map(name):[],takes:t.omens.map(name)};
+    const a=practiceWay(C,st,t,P.omens), row={id:t.id,name:practiceToolName(t),group:t.group,kind:t.kind,does:practiceUse(C,t),omens:a?practiceOmenKeys(a.ledger).map(name):[],takes:t.omens.map(name)};
     if(!a){ list.push(Object.assign(row,{price:null,unpriced:[],can:false,why:PRACTICE_WHY.omens_apart})); continue; }
     const {cost,unpriced}=practiceCost(C,a.ledger); Object.assign(row,{price:cost,unpriced});
     if(P.reveal){ list.push(Object.assign(row,{can:false,why:PRACTICE_WHY.reveal_open})); continue; }
@@ -529,8 +529,67 @@ function practiceActions(C,P){
     const code=practiceRefusal(C,st,a);
     list.push(Object.assign(row,code?{can:false,why:practiceWhy(code,C,st,a)}:{can:true,unsure:practiceUnsure(practiceOpen(C,st,a))}));
   }
-  return {omens:omens.map(o=>({key:o,name:name(o),on:P.omens.includes(o),price:practicePrice(C,o),off:[...apart.get(o)].filter(x=>P.omens.includes(x)).map(name)})),tools:list,
+  return {omens:omens.map(o=>({key:o,name:name(o),does:PRACTICE_OMENS[o.slice(5)]||"",on:P.omens.includes(o),price:practicePrice(C,o),off:[...apart.get(o)].filter(x=>P.omens.includes(x)).map(name)})),tools:list,
     reveal:P.reveal?{offers:practiceOffered(C,st,P.reveal),again:P.reveal.again}:null};
+}
+
+// ---------- what a tool does ----------
+// One sentence or two for a tool, in the player's words, whatever the item is. (a: one of its ways, for what it gives and its lowest modifier level.)
+function practiceUse(C,t){
+  const a=t.ways.get("")||[...t.ways.values()][0], least=n=>n>0?` The new mod is of level ${n} or higher, so the lowest tiers can't come.`:"", gives=()=>`“${a.output.name}”`;
+  switch(a.kind){
+    case "transmute": return "Makes a Normal item Magic and adds 1 random mod."+least(a.minLvl);
+    case "augment": return "Adds 1 random mod to a Magic item."+least(a.minLvl);
+    case "regal": return "Makes a Magic item Rare and adds 1 random mod."+least(a.minLvl);
+    case "alch": return "Makes a Normal or Magic item Rare with 4 new random mods. The mods it had are gone.";
+    case "exalt": return "Adds 1 random mod to a Rare item."+least(a.minLvl);
+    case "chaos": return "Takes 1 random mod off a Rare item and adds a new random one."+least(a.minLvl);
+    case "annul": return "Takes 1 random mod off the item.";
+    case "fracture": return "Locks 1 random mod of a Rare item for good. The item needs at least 4 mods that can be locked.";
+    case "essence_upgrade": return `Makes a Magic item Rare and adds ${gives()}.`;
+    case "essence_replace": return a.abyss?"Takes 1 random mod off a Rare item and adds the Mark of the Abyssal Lord. The next bone turns that Mark into a desecrated mod.":`Takes 1 random mod off a Rare item and adds ${gives()}.`;
+    case "flux": return `Turns 1 random resistance of another kind on the item into ${practiceBig(a.to)} Resistance.`;
+    case "desecrate": { const f=CLIENT_FACTS.bones[a.bone]||{}; return "Puts a hidden desecrated mod on a Rare item. At the Well of Souls you then pick 1 of 3."+least(f.minModLevel)+(f.maxItemLevel?` Only for items up to item level ${f.maxItemLevel}.`:""); }
+    case "mark": { const g=MARK_GRADES[a.grade]||{}, upTo=g.maxItemLvl?` For items up to item level ${g.maxItemLvl}${a.grade==="plain"&&C.base.jewel?" (any jewel)":""}.`:"";
+      return a.grade===BLOOD?"Goes in place of a suffix you choose. The Reforging Bench turns it into a mod that only this vial can give. An item holds 1 Bloodmark."
+        :a.grade==="upgrading"?"Goes in place of a mod you choose. The Reforging Bench brings that mod back one tier better, and locked for good (fractured)."+upTo
+        :"Goes in place of a mod you choose. The Reforging Bench turns it into a new random mod that is locked for good (fractured)."+least(g.minLvl)+upTo; }
+    case "reforge": return "Turns every mark on the item into its new mod.";
+    case "reveal": return "Shows 3 mods for the hidden desecrated one. You pick 1.";
+    case "quality": return `Adds quality that makes the item's ${a.tag} mods stronger. Quality of another kind is replaced.`;
+    case "socket": return a.rune==="serles"?"Adds a socket and puts this rune in it, for good. The item can then hold 1 more suffix.":"Adds a socket and puts this rune in it, for good. The item can then hold 1 more crafted mod, the kind essences give.";
+    case "restart": return "Leaves this item and starts over on a fresh base.";
+    case "rebuy": return "Leaves this item and starts over on another one like the first.";
+  }
+  return "";
+}
+const PRACTICE_OMENS={sin_exalt:"Your next Exalted Orb adds only a prefix.",dex_exalt:"Your next Exalted Orb adds only a suffix.",sin_coronation:"Your next Regal Orb adds only a prefix.",dex_coronation:"Your next Regal Orb adds only a suffix.",
+  greater_exalt:"Your next Exalted Orb adds 2 mods.",sin_annul:"Your next Orb of Annulment takes only a prefix off.",dex_annul:"Your next Orb of Annulment takes only a suffix off.",ab_light:"Your next Orb of Annulment takes only the desecrated mod off.",
+  whittle:"Your next Chaos Orb takes the mod with the lowest level off.",sin_erase:"Your next Chaos Orb takes a prefix off. The new mod can be of either side.",dex_erase:"Your next Chaos Orb takes a suffix off. The new mod can be of either side.",
+  sin_cryst:"Your next Alloy, or Perfect or Corrupted Essence, takes only a prefix off.",dex_cryst:"Your next Alloy, or Perfect or Corrupted Essence, takes only a suffix off.",ab_echoes:"At your next reveal you can look again once for 3 new mods. Switch it on before you reveal.",
+  sin_necro:"Your next bone adds only a prefix.",dex_necro:"Your next bone adds only a suffix.",om_liege:"Your next bone gives a mod of Amanamu.",om_sovereign:"Your next bone gives a mod of Ulaman.",om_blackblood:"Your next bone gives a mod of Kurgal."};
+// The long answer to "what does this do", for the item as it is now and with the omens that are switched on. ask: {tool}, or {omen: its key}.
+//   {does, why (when it can't be used), omens: [{name, does}] that go with it, tools: names (an omen: what it goes with), unsure: [], count: how many mods can come,
+//    removes, locks, adds: [{text, chance}], the likeliest first; sides: {prefix, suffix}, the chances that the new mod is one; many: more than one mod comes, so there is no list; rough}
+// (rough: nobody has published how often each mod rolls on this base, so every tier counts the same. The chances are those that the step itself is rolled with: craftOutcomes.)
+function practiceExplain(C,P,ask){
+  const {tools}=practiceTools(C), st=P.item, words=o=>({name:keyName(o).name,does:PRACTICE_OMENS[o.slice(5)]||""});
+  if(ask.omen) return {does:words(ask.omen).does,tools:[...tools.values()].filter(t=>t.omens.includes(ask.omen)).map(practiceToolName)};
+  const t=tools.get(ask.tool); if(!t) return null;
+  const out={does:practiceUse(C,t),omens:t.omens.map(words)}, a=practiceWay(C,st,t,P.omens);
+  if(!a) return Object.assign(out,{why:PRACTICE_WHY.omens_apart});
+  if(P.reveal) return Object.assign(out,{why:PRACTICE_WHY.reveal_open});
+  if(a.kind==="mark") return out;
+  const code=practiceRefusal(C,st,a); if(code) return Object.assign(out,{why:practiceWhy(code,C,st,a)});
+  out.unsure=practiceUnsure(practiceOpen(C,st,a)); if(["reveal","restart","rebuy","quality","socket"].includes(a.kind)) return out;
+  if(a.kind==="alch" || a.kind==="exalt" && a.two || a.kind==="reforge") return Object.assign(out,{many:true});
+  const sum=(map,k,p)=>map.set(k,(map.get(k)||0)+p), removes=new Map(), locks=new Map(), adds=new Map(), sides={prefix:0,suffix:0};
+  for(const o of craftOutcomes(C,st,a)){
+    if(o.removed) sum(removes,practiceModText(o.removed,0),o.p); if(o.fractured) sum(locks,practiceModText(o.fractured,0),o.p);
+    if(o.added){ sides[o.added.type]+=o.p; const raw=o.added.unrevealed||o.added.mark?null:C.base.mods.find(m=>m.id===o.added.id && m.type===o.added.type); sum(adds,raw&&a.kind!=="essence_upgrade"&&a.kind!=="essence_replace"&&a.kind!=="flux"?raw.name:practiceModText(o.added,0),o.p); }
+  }
+  const list=map=>[...map].map(([text,chance])=>({text,chance})).sort((x,y)=>y.chance-x.chance), all=list(adds);
+  return Object.assign(out,{removes:list(removes),locks:list(locks),adds:all.slice(0,6),count:all.length,sides,rough:all.length>1&&!weightsKnown(C.base)});
 }
 
 // ---------- with a solved plan ----------
@@ -967,6 +1026,7 @@ const PRACTICE_CALLS={
   guide:(C,plan,P)=>plan?practiceGuide(C,plan,P):null,
   compare:(C,plan,P,ask)=>plan?practiceCompare(C,plan,P,ask):null,
   odds:(C,plan,P,ask)=>practiceOdds(C,P,ask),
+  about:(C,plan,P,ask)=>practiceExplain(C,P,ask),
   outline:(C,plan)=>plan?practiceOutline(plan):null,
   result:(C,plan,P,opts)=>plan?practiceResult(C,plan,P,opts):null,
   // All that a page shows after a step, in one go.

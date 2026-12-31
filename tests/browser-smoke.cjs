@@ -75,8 +75,9 @@ const item = (lines, rarity = 'Rare', level = 82) => [
   }
   // The box shows the item that was pasted, all of it without a scroll bar up to its largest height, and the keyboard is in it.
   const boxReady = async () => assert.deepEqual(await page.evaluate(() => { const box = document.querySelector('#askitem'); return [document.activeElement.id, /^(Item Class|Rarity):/.test(box.value), box.value.split('Rarity:').length, box.scrollHeight <= box.clientHeight + 2 || box.offsetHeight >= 355]; }), ['askitem', true, 2, true]);
-  async function screenshot(name, target) {
-    if (target) await page.locator(target).scrollIntoViewIfNeeded();
+  async function screenshot(name, target, how) {
+    if (how && how.hold) { /* as it is: a scroll would close the box */ }
+    else if (target) await page.locator(target).scrollIntoViewIfNeeded();
     else await page.evaluate(() => window.scrollTo(0, 0));
     const destination = path.join(output, name);
     await page.screenshot({path: destination});
@@ -388,6 +389,13 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       for (const box of await page.locator('#modcols input[type=checkbox]:checked:not(.modflag)').all()) await box.uncheck(); const fire = ringMod('+#% to Fire Resistance'); await page.locator(`#cb_${fire.id}`).check(); await page.locator(tier(fire.id)).selectOption('5'); await page.locator('#leftovers').check();
       await page.locator('#go').click(); await page.locator('#raremade').click(); assert.equal(await page.evaluate(() => mode), 'finish'); assert.equal(await page.locator(role(fire.id)).inputValue(), 'add'); assert.equal(await page.locator('.tab.active').innerText(), 'Practice'); assert.equal(await page.locator('#basekind').inputValue(), 'Tenebrous Ring');
       await page.locator('#startprice').fill('5'); await page.locator('#leftovers').check(); await page.locator('#go').click(); await page.waitForFunction(() => !document.querySelector('#practice').hidden && document.querySelector('#pgfollow'), null, {timeout: 60000}); assert.match(await side(), /^Your practice item Tenebrous Ring Rare /); await screenshot('practice-made-up.png', '#practice');
+      // What a thing does: a line on hover, all of it with Alt held, for what can be used, for what can't, for an omen and for a mod.
+      const tip = page.locator('#pgtip'), over = async (what, more) => { await page.mouse.move(2, 2); await what.hover(); assert.ok(await tip.isVisible()); const short = await tip.innerText(); await page.keyboard.down('Alt'); await page.waitForFunction(() => !/One moment|Hold Alt/.test(document.querySelector('#pgtip').innerText)); const long = await tip.innerText(); if (more) await screenshot(more, '#practice', {hold: true}); await page.keyboard.up('Alt'); assert.match(await tip.innerText(), /Hold Alt for more$/); return [short, long]; };
+      { const [short, long] = await over(page.locator('.pgtool[data-id="orb:chaos"]'), 'practice-tip.png'); assert.match(short, /^Chaos Orb\s+Takes 1 random mod off a Rare item/); assert.match(long, /it takes off[^]*%[^]*It adds one of these[^]*Omens that work with it[^]*Omen of Whittling/); }
+      { const [short] = await over(page.locator('.pgoff[data-id="orb:regal"]')); assert.match(short, /This needs a Magic item/); }
+      { const [short] = await over(page.locator('#practice .ip-mod').first()); assert.match(short, /(Prefix|Suffix) · T\d+ of \d+/); }
+      await page.locator('.pgtab[data-group="Omens"]').click(); { const [short, long] = await over(page.locator('.pgomen[data-omen="omen:whittle"]')); assert.match(short, /takes the mod with the lowest level off/); assert.match(long, /Works with\s+Chaos Orb/); }
+      await page.mouse.move(2, 2); assert.equal(await tip.isVisible(), false); await page.locator('.pgtab[data-group="Orbs"]').click();
       await page.locator('#pgbase').selectOption('3'); assert.equal(await page.locator('#pgkindrow').isVisible(), false); assert.equal(await page.locator('#pgstart').innerText(), 'Start with a white one');
       // Picked on this tab: the page's own list, then straight into practice. The tab stays the lit one, and the way back leaves the run as it was.
       await page.locator('#pgbase').selectOption('1'); await page.locator('#pglevel').fill('80'); await page.locator('#pgpick').click(); assert.ok(await page.locator('#modsearch').isVisible()); assert.equal(await page.locator('#practice').isVisible(), false);
