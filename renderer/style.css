@@ -283,3 +283,15 @@ details.rests,details.oldplan{margin-top:16px}
 
 /* One card at a time: the rest of the plan's cards are folded. */
 details.everycard{margin-top:18px} details.everycard>summary{cursor:pointer;color:var(--go);font-size:16px;padding:8px 0} details.careful>summary{cursor:pointer} details.alsoon>summary{cursor:pointer;color:var(--muted);font-size:14px} .planhead .lead.now[hidden]{display:none}
+
+/* ---- the Practice tab ---- */
+[data-practice=yes] #setup,[data-practice=yes] #out{display:none !important}
+.pgstartrow{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center} .pgstartrow label{display:flex;gap:7px;align-items:center} #pglevel{width:76px}
+.pgbox{background:var(--raised);border-radius:4px;padding:12px 16px;margin:0 0 14px} .pgbox h3{display:inline-block;margin:0 0 4px;font-size:18px} .pgbox p{margin:4px 0} .pgbox ol{margin:6px 0 2px;padding-left:22px;max-width:76ch} .pgbox li{margin:6px 0}
+.pgdid{border-left:4px solid var(--go);padding:2px 0 2px 12px;margin:0 0 16px;overflow-wrap:anywhere} .pgdid p{margin:3px 0} .pgdid .why,#pgarea .step .why{color:var(--muted);font-size:14.5px}
+#pgarea .asked.step{margin:0 0 16px} #pgarea[aria-busy] .btn{cursor:progress}
+.pgtools>h3{font-size:18px;margin:4px 0 6px} .pggroup{margin:0 0 14px} .pggroup h4{margin:0 0 6px;font-size:15.5px} .pgbuttons,.pgomens{display:flex;flex-wrap:wrap;gap:7px}
+.pgtool{display:flex;gap:9px;align-items:baseline;text-align:left} .pgtool small{color:var(--muted);font-weight:400} .pgtool .price,.pgomen .price{color:var(--muted);font-weight:400;font-size:13.5px}
+.pgomen{display:flex;gap:7px;align-items:center;border:1px solid var(--line);border-radius:4px;padding:5px 10px;cursor:pointer} .pgomen.on{border-color:var(--go);background:var(--go-deep)}
+.pgreveal .btn,.pgmark .btn{display:block;width:100%;text-align:left;margin:7px 0} .pgbackrow{display:grid;gap:7px;margin:0 0 16px}
+.pgcount{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:5px 0;border-top:1px solid var(--line)} .pgblocked ul{padding-left:18px} .pgblocked li,.pglog li{margin:4px 0;color:var(--muted);font-size:14px} .pgblocked b{color:var(--txt)}

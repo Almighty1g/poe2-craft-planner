@@ -18,6 +18,7 @@
       <button type="button" class="tab" id="tab-finish">Finish My Item</button>
       <button type="button" class="tab" id="tab-jewel">Jewels</button>
       <button type="button" class="tab" id="tab-ref">Currency &amp; Omens</button>
+      <button type="button" class="tab" id="tab-practice" title="Try a craft here without spending anything in the game">Practice</button>
     </nav>
   </header>
 
@@ -108,6 +109,18 @@
 
   <div class="panel" id="out" style="display:none"></div>
 
+  <div class="panel" id="practice" hidden>
+    <div class="startrow pgstartrow">
+      <button type="button" class="btn sm" id="pgplan" hidden>Practice the craft I planned</button>
+      <label>New base <select id="pgbase"></select></label>
+      <label>Item level <input id="pglevel" type="number" min="1" max="100" value="82"></label>
+      <button type="button" class="btn sm ghost" id="pgstart">Start</button>
+      <button type="button" class="btn sm ghost" id="pgback" hidden>Back to the plan</button>
+    </div>
+    <p id="pgsaid" class="legend" role="status"></p>
+    <div id="pgarea"></div>
+  </div>
+
   <div id="pricebook" role="dialog" aria-label="My prices" style="display:none">
     <div class="bookhead"><h3>My prices</h3><button type="button" class="btn sm ghost" id="closeprices">Close</button></div>
     <p class="legend">Type what an item costs you in this league. Your price is used instead of the live one until you clear it.</p>
@@ -139,6 +152,7 @@
 <script src="plan-view.js"></script>
 <script src="plan-ask.js"></script>
 <script src="practice.js"></script>
+<script src="practice-page.js"></script>
 <script src="price-book.js"></script>
 <script>
 /* MOD DATA lives in data.js (BASES) — generated from Craft of Exile's 1.0 dataset. */
@@ -1135,7 +1149,7 @@ function haveHTML(have){
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}</div></div>`;
 }
 function renderPlan(html){
-  out.innerHTML=`<div class="sharebar">${lastBack?'<button type="button" class="btn sm" id="backplan">Back to my last plan</button>':""}<button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
+  out.innerHTML=`<div class="sharebar">${lastBack?'<button type="button" class="btn sm" id="backplan">Back to my last plan</button>':""}<button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="practicethis" title="Try this plan here first, without spending anything in the game">Practice this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
     `<button type="button" class="btn sm ghost" id="copycode">Copy craft code</button>`+
     `<span class="copymsg" id="copymsg" role="status"></span></div>`+
     planAnswerHTML(html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),
@@ -1592,6 +1606,7 @@ setInterval(applyPrices,60000);   // keeps the age shown honest while the app st
   window.poeapi.checkUpdate().then(show).catch(()=>{}); setInterval(()=>window.poeapi.checkUpdate().then(show).catch(()=>{}),4*3600*1000);
 })();
 
+setUpPractice();
 </script>
 </body>
 </html>

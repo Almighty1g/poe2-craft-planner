@@ -1,0 +1,57 @@
+'use strict';
+// The Practice tab's drawing (renderer/practice-page.js): plain data in, HTML out. What it says is practice.js's; here it is only that
+// all of it is shown, that nothing can break out of the text, and that a player sees what can't be used and why.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const {MARKETS} = require('./support/markets.cjs');
+const {priced, baseNamed, modNamed} = require('./support/page-kit.cjs');
+
+const E = priced({...MARKETS.LIVE_LIKE}), X = E.context;
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/practice-page.js'), 'utf8') + '\nglobalThis.PG={practicePageHTML,pgToolsHTML,pgRevealHTML,pgDidHTML,pgItemHTML,pgOutlineHTML,pgGuideHTML};', X);
+const {PG} = X, text = html => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const ring = baseNamed(E, 'Ring'), id = Object.keys(E.BASES).find(k => E.BASES[k] === ring);
+
+test('a planned craft: the approach, the next step, the item, the cost and every tool are on the page, before and after a step', () => {
+  const want = name => E.flatten(modNamed(ring, name), 2), C0 = Object.assign(E.planContext(ring, [], [], [want('+# to maximum Life'), want('+#% to Fire Resistance')], 82, 'normal', 'custom', {basePrice: 5}), {league: 'challenge'});
+  const plan = E.practicePlan(X.V.planForPage(C0, {trials: 0}).plan), ask = (fn, ...args) => E.practiceCall(plan.C, plan, {fn, args});
+  const S = {planned: true, outline: ask('outline')}; let P = ask('start', {seed: 42}); S.turn = ask('turn', P);
+  let said = text(PG.practicePageHTML(S)); for (const line of S.outline.lines) assert.ok(said.includes(line.text), line.text);
+  assert.match(said, /^The approach /); assert.match(said, /Next step of the plan Use Greater Orb of Transmutation /); assert.match(said, /Do this step From here the plan needs about /); assert.match(said, /Your practice item Ring Normal · Item level 82 No mods yet/);
+  assert.match(PG.practicePageHTML(S), /id="pgundo" disabled/);
+  S.turn = ask('turn', P, S.turn.guide.step); P = S.turn.P; said = text(PG.practicePageHTML(S));
+  assert.ok(said.includes(S.turn.did.text) && said.includes("That was the plan's own step.")); assert.match(said, /in 1 step\. Nothing real was spent\./); assert.doesNotMatch(PG.practicePageHTML(S), /id="pgundo" disabled/);
+  for (let i = 0; i < 2000 && S.turn.view.finished !== true; i++) { S.turn = ask('turn', P, S.turn.guide.step); P = S.turn.P; }
+  S.result = ask('result', P, {place: false}).text; said = text(PG.practicePageHTML(S)); assert.match(said, /Finished Your item has everything you asked for\. Stop here\. How it went Finished in /); assert.match(said, /Your finished item/); assert.doesNotMatch(said, /Next step of the plan/);
+  // The two mods that were asked for have their tick.
+  assert.equal(PG.pgItemHTML(S.turn.view).split('ip-tick').length - 1, 2);
+});
+
+test('free practice: every tool that can be used is a button, every other one is named with its reason, and each omen is in one place', () => {
+  const {C, vals} = E.practiceCraft({base: id, itemLevel: 82, basePrice: 5}); let P = E.practiceStart(C, {seed: 7, vals});
+  for (const tool of [null, 'orb:alch', 'orb:chaos']) {
+    if (tool) P = E.practiceDo(C, P, {tool}).P;
+    const turn = E.practiceCall(C, null, {fn: 'turn', args: [P]}), html = PG.practicePageHTML({planned: false, turn}), {tools, omens} = turn.actions, buttons = [...html.matchAll(/class="btn sm ghost pgtool" data-id="([^"]*)"/g)].map(m => m[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
+    assert.deepEqual(buttons.slice().sort(), Array.from(tools.filter(t => t.can), t => t.id).sort());
+    const folded = text(html.slice(html.indexOf('class="pgblocked"'))); for (const t of tools.filter(t => !t.can)) assert.ok(folded.includes(`${t.name}: ${t.why}`), t.name);
+    for (const o of omens) assert.equal(text(html.slice(html.indexOf('class="pgtools"'))).split(o.name).length > 1, true, o.name);
+    assert.match(text(html), /This is free practice: try anything\./); assert.doesNotMatch(text(html), /undefined|null|NaN|\[object/);
+  }
+  // A mark goes on a mod of the player's choice.
+  const turn = E.practiceCall(C, null, {fn: 'turn', args: [P]}), mark = turn.actions.tools.find(t => t.can && t.mods); assert.ok(mark);
+  const box = PG.practicePageHTML({planned: false, turn, marking: mark.id}); assert.equal(box.split('pgmod"').length - 1, mark.mods.filter(m => m.can).length); assert.ok(text(box).includes(`Which mod does ${mark.name} go on?`));
+});
+
+test('at a reveal the three offers are the only thing to click, and the one that the plan takes is marked', () => {
+  const reveal = {offers: [{text: 'A', tier: 'T1', wanted: true}, {text: 'B'}, {text: 'C'}], again: true};
+  const html = PG.pgRevealHTML(reveal, {pick: 0}); assert.equal(html.split('pgpick').length - 1, 3); assert.match(text(html), /✓ A \(T1\) — the plan takes this one/); assert.match(text(html), /Look again \(Omen of Abyssal Echoes\)$/); assert.match(text(PG.pgRevealHTML(reveal, {again: true})), /Look again \(Omen of Abyssal Echoes\) — the plan does this$/);
+  const view = {base: 'Ring', rarity: 'rare', itemLevel: 82, mods: [], spent: {cost: 0, unpriced: [], counts: []}, steps: 1, reveal};
+  assert.doesNotMatch(PG.practicePageHTML({planned: false, turn: {view, actions: {tools: [], omens: []}}}), /pgtools/);
+});
+
+test('names and texts are text, never markup', () => {
+  const bad = '<img src=x onerror=alert(1)>"\'', view = {base: bad, rarity: 'rare', itemLevel: 1, mods: [{side: 'prefix', text: bad, tier: bad}], runes: [bad], spent: {cost: 1, unpriced: [bad], counts: [{name: bad, count: 1, price: 1, cost: 1}]}, steps: 1, log: [{name: bad, text: bad, omens: [bad]}]};
+  const turn = {view, did: {name: bad, omens: [bad], text: bad, weighed: {text: bad}, assumed: {text: bad}}, guide: {step: {}, text: bad, why: bad, then: [bad], unsure: [bad], price: 1, toGo: 1}, actions: {tools: [{id: bad, name: bad, group: bad, can: true, omens: [bad], unpriced: [], price: 1}, {id: 'x', name: bad, group: bad, can: false, why: bad}], omens: [{key: bad, name: bad, on: true, price: 1}]}};
+  const html = PG.practicePageHTML({planned: true, turn, outline: {lines: [{text: bad, share: 0.5}]}, result: [bad], problem: bad}) + PG.pgRevealHTML({offers: [{text: bad, tier: bad}]}, null);
+  assert.ok(!html.includes('<img') && !/data-(id|key)="[^"]*"'/.test(html)); assert.ok(html.split('&lt;img').length > 15);
+});
