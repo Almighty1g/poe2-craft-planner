@@ -3,7 +3,7 @@
 // 9. Omen of Greater Exaltation.  10. Starting from a bought item.  11. Desecration.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {onlySteps, foreseen, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
+const {leastFound, onlySteps, foreseen, createEngine, planItem, prng, pick, awkwardCraft, contextOf, market, MARKETS, SHIFT, engineFor, baseNamed, LIFE, FIRE, COLD, MANA, GREATER, ringCraft, GUARD, onlyCounted, agrees, agreesWithPlan, randomCraft, MACE, modifiersOn, AGAIN, boughtRing, BONE, NECRO, LIGHT, ECHOES, desRing, madeUpBase, onFullItems, stepAgainstRules} = require('./support/solver-kit.cjs');
 const {setPrices} = require('./support/fixed-prices.cjs');
 const near = (a, b, why, within = 1e-9) => assert.ok(Math.abs(a - b) < within * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`);
 
@@ -311,7 +311,7 @@ test('on random crafts that start from a bought item (until 40 have a plan and 1
     // Never dearer than the same craft without the price.
     const without = contextOf(E, craft); without.basePrice = C.basePrice; without.leftovers = C.leftovers;
     const alone = E.solvePlan(without, {maxStates: 2500});
-    if (alone.ok) assert.ok(plan.expected <= alone.expected * (1 + 1e-9) + 1e-9, `${what}: ${plan.expected} with the price, ${alone.expected} without`);
+    if (alone.ok) assert.ok(leastFound(plan) <= leastFound(alone) * (1 + 1e-9) + 1e-9, `${what}: ${leastFound(plan)} with the price, ${leastFound(alone)} without`);
     const sim = E.solverSimulate(C, plan.solution, 8, seed, {maxActions: 3000, ...GUARD});
     assert.deepEqual(Object.keys(sim.reasons).filter(r => r !== 'targets_satisfied' && r !== 'action_cap'), [], `${what}: ${JSON.stringify(sim.reasons)}`);
     // One craft step by step: the results the plan lists are those the rules give; buying again gives the starting item.
