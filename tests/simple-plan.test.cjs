@@ -4,7 +4,7 @@
 // 2. On whole crafts: what it costs is true and within the limit, it is never more trouble, the rules allow it, it plays out at what it says, and without it (simple: false) the cheapest plan is as before.
 // (What the page says of it: tests/simple-plan-page.test.cjs.)
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), path = require('node:path');
-const {createEngine, planItem, prng, pick, SHIFT, flatOf, engineFor, randomCraft, agreesWithPlan, foreseen, checkListedSteps, awkwardCraft, contextOf, GUARD} = require('./support/solver-kit.cjs'), {plain} = require('./support/page-kit.cjs'), {crafts, load} = require('./bench/crafts.cjs');
+const {createEngine, planItem, prng, pick, SHIFT, LIFE, FIRE, flatOf, engineFor, randomCraft, agreesWithPlan, foreseen, checkListedSteps, awkwardCraft, contextOf, GUARD} = require('./support/solver-kit.cjs'), {plain} = require('./support/page-kit.cjs'), {crafts, load} = require('./bench/crafts.cjs');
 const inside = (E, code) => vm.runInContext(code, E.context), near = (a, b, why, within = 1e-9) => assert.ok(Math.abs(a - b) <= within * Math.max(1, Math.abs(b)), `${why || ''}: ${a} against ${b}`), BASE = 'a fresh base', AGAIN = 'another item like the starting one';
 const bench = (name, more) => load(path.resolve(__dirname, '..')).one(crafts.find(c => c.name === name), more);
 
@@ -135,4 +135,79 @@ test('crafts that are measured, plans with levels among them: the same, and the 
     process.env.POE2_SOLVER_CORE = process.env.POE2_SOLVER_CORE || ''; const was = process.env.POE2_SOLVER_CORE; try { process.env.POE2_SOLVER_CORE = was === '1' ? '0' : '1'; const twin = bench(name), same = twin.E.solvePlan(twin.C); assert.equal(inside(twin.E, 'solverCore') != null, was !== '1'); assert.deepEqual(shown(same), shown(on), `${name}: JavaScript and the core`); assert.deepEqual([...same.solution.taken], [...on.solution.taken], name); assert.deepEqual([...same.solution.V], [...on.solution.V], name); } finally { process.env.POE2_SOLVER_CORE = was; }
   }
   assert.ok(simple >= 6 && levels >= 2, `${simple} simple plans, ${levels} with levels`);
+});
+
+// ---------- 3. ended early, or short of room, of work or of time ----------
+// The steps of a plan without what is said of fixing the items that it gives up.
+const bare = plan => shown({...plan, steps: plan.steps.map(({over, ...s}) => s)});
+// A whole search, driven look by look. at: the look (counted from the first) from which on it is told to stop. Returns {plan, words: what every look was about, after: how many looks came after the first stop}.
+function drive({E, C}, opts, at = Infinity) {
+  const stop = inside(E, 'SOLVER_STOP'), work = E.context.solvePlanWork(C, opts || {}), words = []; let x = work.next(), after = 0; while (!x.done) { words.push(x.value ? x.value.what : ''); if (words.length > at) { after++; x = work.throw(stop); } else x = work.next(); } return {plan: x.value, words, after};
+}
+
+test('stopped while it looks for a simpler plan: the cheapest one is the answer, and it says that it was stopped; stopped after that, the plan is whole', () => {
+  for (const [name, levels] of [['general-1012', false], ['general-1026', false], ['general-1015', true]]) {
+    const {plan: on, words} = drive(bench(name)), off = drive(bench(name), {simple: false}).plan, first = words.indexOf('simple'), last = words.lastIndexOf('simple'), over = words.indexOf('over'); assert.ok(on.simple && first > 0 && over === last + 1 && !!on.solution.base === levels, `${name}: ${first}, ${last}, ${over}`);
+    for (const at of new Set([first, first + 1, Math.floor((first + last) / 2), last])) {
+      const {plan, after} = drive(bench(name), {}, at); assert.ok(after <= 4, `${name}: ${after} looks after the stop`); assert.equal(plan.simple, undefined, `${name}: stopped at ${at}`); assert.deepEqual([plan.ok, plan.stopped, plan.converged, plan.expected, plan.calculated], [true, true, false, off.expected, off.calculated], `${name}, ${at}`); assert.deepEqual([...plan.solution.taken], [...off.solution.taken]);
+      // (Nothing else is another: what the search had proven by then stays proven. What fixing an item would cost was not worked out.)
+      const {stopped, ...rest} = bare(plan); assert.deepEqual({...rest, converged: true}, bare(off), `${name}, ${at}`); for (const s of plan.steps) if (s.over) assert.equal('more' in s.over, false);
+    }
+    // In what comes after it: the plan is the finished one, simple as it is.
+    for (const at of new Set([over, words.length - 1])) { const {plan} = drive(bench(name), {}, at); assert.deepEqual(bare(plan), bare(on), `${name}, ${at}`); assert.equal(plan.stopped, undefined); for (const s of plan.steps) if (s.over) assert.deepEqual([s.over.more, s.over.simple], [undefined, true]); }
+  }
+});
+
+test('short of memory: the cheapest plan stays, and nothing says that the search was short of it', () => {
+  let without = 0, simple = 0, unknown = 0; for (const name of ['general-1042', 'general-1052', 'general-1035']) {
+    const one = opts => { const {E, C} = bench(name); return E.solvePlan(C, opts); }, off = one({simple: false}), on = one(), low = off.memory.used, high = on.memory.used; assert.ok(on.simple && high > low, `${name}: ${low} and ${high}`);
+    for (const part of [0, 0.2, 0.5, 0.9, 1]) { const maxBytes = Math.ceil(low + part * (high - low)), plan = one({maxBytes}), was = one({maxBytes, simple: false}); assert.ok(plan.memory.used <= maxBytes, `${name}: ${plan.memory.used} of ${maxBytes}`);
+      if (plan.simple) { simple++; assert.equal(plan.expected, on.expected); assert.equal(plan.memory.short, was.memory.short); } else { without++; assert.deepEqual(bare(plan), bare(was), `${name} with ${maxBytes} bytes`); } if (plan.steps.some(s => s.over && !('more' in s.over))) unknown++; }
+  }
+  assert.ok(without >= 3 && simple >= 3, `${without} times the cheapest, ${simple} times the simple plan, ${unknown} times without the cost of fixing`);
+});
+
+test('the work of the search used up, or its time: the cheapest plan stays, and is not said to have been short of it', () => {
+  // (The least work that the search itself does with, and the plan that it gives then. What is left of it is all that there is for a simpler one.)
+  for (const name of ['general-1012', 'general-1035']) {
+    const one = opts => { const {E, C} = bench(name); return E.solvePlan(C, opts); }, off = one({simple: false}); let low = 1e5, high = 1e9; while (high / low > 1.02) { const mid = Math.sqrt(low * high), p = one({simple: false, maxWork: mid}); if (p.ok && !p.spent) high = mid; else low = mid; }
+    const plan = one({maxWork: high}); assert.deepEqual([plan.simple, plan.spent, plan.converged], [undefined, undefined, true]); assert.deepEqual(bare(plan), bare(off)); const more = one({maxWork: 4 * high}); assert.ok(more.simple && !more.spent, name); assert.deepEqual(bare(more), bare(one()));
+    // Of a search that used its work up itself there is no simpler plan: what it has is not the cheapest.
+    const cut = one({maxWork: 0.9 * low}); assert.ok(!cut.ok || cut.spent && !cut.simple);
+  }
+  // A clock on which the search is as quick as can be, and whatever comes after it takes for ever.
+  const {E, C} = bench('general-1012'), X = E.context, real = X.solverSimpleWork; let t = 0, late = 0; X.solverSimpleWork = function* (...a) { late++; return yield* real(...a); }; const plan = E.solvePlan(C, {maxMs: 1000, now: () => late ? t += 1e6 : t}), {E: F, C: D} = bench('general-1012'), off = F.solvePlan(D, {maxMs: 1000, now: () => 0, simple: false});
+  assert.equal(late, 1); assert.deepEqual([plan.simple, plan.stopped, plan.converged, plan.expected], [undefined, undefined, true, off.expected]); assert.deepEqual(bare(plan), bare(off));
+});
+
+// ---------- 4. what else goes by the plan ----------
+test('what fixing an item would cost: below a new one where the plan goes for less work, and never for the cheapest plan', () => {
+  // Junk: a fresh base for 5 ex, or an orb for 0.1 ex that works one time in forty, 4 ex and 40 steps on average. With 1 ex for every step the fresh base is the better way.
+  const E = createEngine(), X = E.context, places = [[['gamble', [[1, 0.5], [2, 0.5]]]], [], [['over', [[0, 1]]], ['fix', [[0, 1 / 40], [2, 39 / 40]]]]], G = graph(E, places, {gamble: 10, over: 5, fix: 0.1}), R = E.solverSolve(G, null, {}), S = X.solverRun(X.solverSolveWork(R, null, {from: R, trouble: () => 1})), way = S => G.names[G.flat.entry(S.taken[2])], fix = S => X.solverRun(X.solverGoOnWork(S, {}));
+  assert.deepEqual([way(R), way(S)], ['fix', 'over']); near(S.expected, 25); assert.equal(fix(R), null, 'this plan never starts over'); S.simple = true; const list = fix(S); near(list[2], -1, 'four for the orbs, against five', 1e-6); assert.ok(list[0] !== list[0] && list[1] !== list[1], 'nothing of the items that it does not give up');
+  // (Of a plan that is the cheapest, a number below zero can only be rounding.)
+  S.simple = false; assert.equal(fix(S)[2], 0); S.goOn = list; assert.deepEqual(plain(X.solverOver(Object.assign(S, {M: {leftovers: true}, simple: true}), 2)), {more: list[2], extras: true, simple: true}); assert.deepEqual(plain(X.solverOver(Object.assign(S, {goOn: null, M: {}, simple: false}), 2)), {});
+  // Nothing is sure to fix it: the orb can also ruin the item for good, or there is only the fresh base.
+  for (const junk of [[['over', [[0, 1]]], ['fix', [[0, 0.5], [3, 0.5]]]], [['over', [[0, 1]]]]]) { const H = graph(E, [places[0], [], junk, [['over', [[0, 1]]]]], {gamble: 10, over: 5, fix: 4}), T = E.solverSolve(H, null, {}); assert.equal(H.names[H.flat.entry(T.taken[2])], 'over'); assert.equal(fix(T)[2], Infinity); T.goOn = fix(T); T.M = {}; assert.deepEqual(plain(X.solverOver(T, 2)), {more: null}); }
+});
+
+test('the better limit in the background, which prices decide, and planItem: all of it knows a simple plan', () => {
+  // The limit is one for every plan, so it is that of the cheapest plan. A simple plan that costs more is never proven the cheapest, however good the limit is; the cheapest one can be, and the page then says so.
+  let proofs = 0; for (const name of ['general-1012', 'general-1035', 'general-1056']) {
+    const {E, C} = bench(name, {proof: true}), X = E.context, V = X.V, on = E.solvePlan(C, {proof: true}), {E: F, C: D} = bench(name), off = F.solvePlan(D, {proof: true, simple: false}); assert.ok(on.simple && on.simple.more > 1e-6, name); assert.equal(!!on.proof, !!off.proof, name); if (!on.proof) continue; proofs++;
+    const a = X.solverProve(on, on.proof), b = F.context.solverProve(off, off.proof); assert.equal(a.least, b.least, name); assert.ok(a.least <= off.expected * (1 + 1e-9) && a.least < on.expected, name); const told = X.solverRun(X.planProveWork(on, on.proof, {cost: null})); assert.equal(told.proven, false, name); assert.equal(told.least, a.least);
+  }
+  assert.ok(proofs > 0, `${proofs} with a limit to better`);
+  // Which prices decide is asked of the cheapest plan.
+  { const {E, C} = bench('general-1035'), on = E.solvePlan(C), off = E.solvePlan(C, {simple: false}); assert.ok(on.simple && !off.simple); const list = E.solverSensitivity(on.solution, {maxMs: 0}); assert.ok(list.length > 0); assert.deepEqual(plain([...list]), plain([...E.solverSensitivity(off.solution, {maxMs: 0})])); }
+  // Through the Node API: the option, and the answer that says what the plan is. The ring of the acceptance example, with a base for 40 ex.
+  const ring = Object.entries(createEngine().BASES).find(([, b]) => b.name === 'Ring'), id = n => ring[1].mods.find(m => m.name === n && !m.des).id, ask = solver => planItem(engineFor('LIVE_LIKE'), {baseId: ring[0], targets: [{id: id(LIFE), tier: 2}, {id: id(FIRE), tier: 2}], basePrice: 40, seed: 7, search: {screenN: 8, finalN: 20, screenMs: 0, finalMs: 0, minTrials: 5}, solver: {trials: 400, simMs: 0, maxMs: 0, ...solver}}).solver;
+  const some = ask({}), least = ask({simple: false}), x = some.simple; assert.ok(some.ok && least.ok && x && !('simple' in least && least.simple)); near(x.cheapest.expected, least.expectedExalted); near(x.expected, some.expectedExalted); assert.ok(x.more > 0 && x.more <= 0.05 && x.bases < x.cheapest.bases, JSON.stringify(x)); assert.deepEqual([some.provenCheapest, some.least], [false, least.least]);
+  assert.equal(some.simulated.agrees, true); assert.ok(some.caveats.some(t => /^Simplest good plan: /.test(t)) && !least.caveats.some(t => /^Simplest good plan: /.test(t)));
+});
+
+test('a search with a bone that used up its work, and one without a bone after it: the two are held against each other by the cheapest plan of each', () => {
+  // (Made up: the craft without a bone has a simple plan for 104 that costs more than its cheapest one, 100. Which of the two crafts is the cheaper one must not hang on that. A search that used up its work has no simple plan.)
+  const {E, C} = bench('general-1012', {desChance: 0.0005}), X = E.context, real = X.solverPlanWork, of = cost => { let asked = 0; X.solverPlanWork = function* (c, opts) { asked++; yield {what: 'solve'}; return opts.boneDropped ? {ok: true, expected: 104, simple: {cheapest: {expected: 100}}, name: 'without'} : {ok: true, spent: true, expected: cost, solution: {slim: true, flat: {steps: 0}}, name: 'with'}; }; try { const plan = E.solvePlan(C, {}); return [plan.name, asked]; } finally { X.solverPlanWork = real; } };
+  assert.ok(C.desChance > 0); assert.deepEqual([of(102), of(105), of(98)], [['without', 2], ['without', 2], ['with', 2]]);
 });

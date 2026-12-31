@@ -148,7 +148,7 @@ test('on 40 random crafts or more a price for Omen of Greater Exaltation never m
     const craft = randomCraft(E, R), options = {basePrice: R() < 0.6 ? pick(R, [1, 5, 40]) : null, leftovers: R() < 0.6}, league = pick(R, ['challenge', 'standard']);
     const context = () => Object.assign(E.planContext(craft.base, [], [], craft.targets, craft.ilvl, 'normal', 'custom', options), {league});
     const what = `${craft.base.name}, item level ${craft.ilvl}, ${craft.targets.map(x => x.tierLabel + ' ' + x.name).join(' + ')}, ${JSON.stringify(options)}`;
-    const C = context(), withOmen = E.solvePlan(C, {maxStates: 6000});
+    const C = context(), withOmen = E.solvePlan(C, {maxStates: 6000, simple: false});
     if (!withOmen.ok) { assert.equal(withOmen.reason, 'search-limited', `${what}: ${withOmen.reason}`); continue; }
     const usesIt = withOmen.tools.includes(GREATER), sim = usesIt ? E.solverSimulate(C, withOmen.solution, withOmen.expected > 3000 ? 250 : 700, 300 + n, {maxActions: 400000, ...GUARD}) : null;
     if (usesIt) {
@@ -156,7 +156,7 @@ test('on 40 random crafts or more a price for Omen of Greater Exaltation never m
       assert.ok(agreesWithPlan(E, withOmen, sim).ok, `${what}: solver ${withOmen.expected.toFixed(1)}, played out ${sim.mean.toFixed(1)} ± ${sim.standardError.toFixed(1)}`);
     }
     unpriced();
-    const without = E.solvePlan(context(), {maxStates: 6000});
+    const without = E.solvePlan(context(), {maxStates: 6000, simple: false});
     assert.equal(without.ok, true, what); both++;
     assert.ok(!without.tools.includes(GREATER) && without.leftOut.includes(GREATER), what);
     assert.ok(withOmen.expected <= without.expected * (1 + 1e-9), `${what}: ${withOmen.expected} with the omen, ${without.expected} without`);
@@ -545,7 +545,7 @@ function desCraft(name, prices, wanted, opts) {
   const E = createEngine(), base = desBase(name), flat = id => E.flatten(base.mods.find(m => m.id === id), 0); setPrices(E, {'Exalted Orb': 1, 'Fracturing Orb': 60, ...prices}, {}); const C = Object.assign(E.planContext(base, ['p0', 'p1'].map(flat), ['s0', 's1'].map(flat), wanted.map(flat), 82, 'rare', 'finish', opts), {league: 'challenge'}), G = E.solverGraph(C), D = G.M.des.i;
   // What the craft costs when some steps are not to be used: allowed(item, step).
   const without = allowed => E.solverSolve(onlySteps(E, G, (s, a) => s === 'dead' || allowed(s, a)), null, {}).expected;
-  return {E, C, G, base, plan: E.solvePlan(C), atOnce: () => without((s, a) => !s.u || a.kind === 'reveal'), sparing: () => without((s, a) => (!s.u || a.kind === 'reveal') && !(s.t[D] && a.kind === 'annul' && a.side === 'des'))};
+  return {E, C, G, base, plan: E.solvePlan(C, {simple: false}), atOnce: () => without((s, a) => !s.u || a.kind === 'reveal'), sparing: () => without((s, a) => (!s.u || a.kind === 'reveal') && !(s.t[D] && a.kind === 'annul' && a.side === 'des'))};
 }
 
 test('before the reveal every step is the rules\' own; the reveal waits where that is cheaper, worked out by hand, and the plan says so', () => {

@@ -195,7 +195,7 @@ test('a new modifier is none that the ring keeps away: with p3 on it, whose grou
 test('the levels that a note does not tell are guessed from the orbs that the plan rolls with, a tenth of them without a minimum', () => {
   const {E, C, ring} = largeRing({'Greater Chaos Orb': 13, 'Greater Exalted Orb': 1.2, 'Omen of Greater Exaltation': undefined}), X = E.context, G = E.solverGraph(C), R = E.solverSolve(G, null, {}), rolls = Array.from(X.solverRolls(R)), levels = [...G.M.levels]; assert.deepEqual(levels, [0, 35, 44, 50, 70]);
   // How often each orb is used, by the plan's own counts: each of them adds one modifier.
-  const counts = E.solvePlan(C, {levels: false}).expectedCounts, all = Object.entries(counts).filter(([n]) => /(Chaos|Exalted) Orb$/.test(n)), sum = all.reduce((s, [, v]) => s + v, 0), of = re => all.filter(([n]) => re.test(n)).reduce((s, [, v]) => s + v, 0) / sum; assert.ok(of(/^Greater /) > 0.2 && of(/^(Chaos|Exalted)/) > 0 && of(/^Perfect /) > 0, JSON.stringify(counts)); assert.ok(!Object.keys(counts).some(n => /Alchemy|Regal|Greater Exaltation/.test(n)));
+  const counts = E.solvePlan(C, {levels: false, simple: false}).expectedCounts, all = Object.entries(counts).filter(([n]) => /(Chaos|Exalted) Orb$/.test(n)), sum = all.reduce((s, [, v]) => s + v, 0), of = re => all.filter(([n]) => re.test(n)).reduce((s, [, v]) => s + v, 0) / sum; assert.ok(of(/^Greater /) > 0.2 && of(/^(Chaos|Exalted)/) > 0 && of(/^Perfect /) > 0, JSON.stringify(counts)); assert.ok(!Object.keys(counts).some(n => /Alchemy|Regal|Greater Exaltation/.test(n)));
   near(rolls[0], 0.1 + 0.9 * of(/^(Chaos|Exalted)/)); near(rolls[1], 0.9 * of(/^Greater /)); near(rolls[3], 0.9 * of(/^Perfect /)); near(rolls.reduce((a, b) => a + b, 0), 1);
   // The guess for another prefix, worked out here again: at each minimum level its share of the pool there, each draw by the plan's share of it.
   const M = X.solverLines(G.M, 7, rolls), plain = X.solverLines(G.M, 7), own = ring.mods.filter(m => !m.des && !m.essOnly && !m.blood && !m.tree), others = own.filter(m => m.type === 'prefix' && !M.T.some(t => t.groups.some(g => m.groups.includes(g))) && !M.mustGo.has(m.id)), want = new Float64Array(M.lv.top + 1);
@@ -602,7 +602,7 @@ test('"proven the cheapest" is said only where nothing was left out and no use o
 
 test('other prices: sensitivity and compare have the omen where it pays, also when the plan itself does without it; a time limit, and what it left out is named', () => {
   // At 2,200 the omen is a little too dear for this ring. At a tenth of that the plan with it costs little more than half.
-  const {E, C, plan: solve} = ringCraft({[OMEN]: DEAR}), plan = solve(); assert.ok(!uses(plan)); const afresh = Object.fromEntries([2, 10].map(n => [n, ringCraft({[OMEN]: DEAR / n}).plan()])); assert.ok(uses(afresh[2]) && uses(afresh[10]) && afresh[10].expected < 0.7 * plan.expected);
+  const {E, C, plan: solve} = ringCraft({[OMEN]: DEAR}), plan = solve({simple: false}); assert.ok(!uses(plan)); const afresh = Object.fromEntries([2, 10].map(n => [n, ringCraft({[OMEN]: DEAR / n}).plan({simple: false})])); assert.ok(uses(afresh[2]) && uses(afresh[10]) && afresh[10].expected < 0.7 * plan.expected);
   const rows = Object.fromEntries([...E.solverCompare(plan.solution, {today: {}, half: {[OMEN]: DEAR / 2}, tenth: {[OMEN]: DEAR / 10}})].map(r => [r.market, r])); near(rows.today.expected, plan.expected); near(rows.half.expected, afresh[2].expected); near(rows.tenth.expected, afresh[10].expected); assert.ok(rows.tenth.tools.includes(OMEN) && !rows.today.tools.includes(OMEN)); assert.equal(rows.tenth.whittling.searched, true);
   // What each of these plans costs at the other prices: never less than the best one there.
   for (const a of Object.values(rows)) for (const [m, cost] of Object.entries(a.costOfThisPlanAt)) assert.ok(cost >= rows[m].expected * (1 - 1e-9), `${a.market} at ${m}`); near(rows.today.costOfThisPlanAt.tenth, plan.expected);
@@ -610,7 +610,7 @@ test('other prices: sensitivity and compare have the omen where it pays, also wh
   for (const x of list) assert.ok(x.expectedBestThen <= x.expectedIfPlanKept * (1 + 1e-9), `${x.tool} at ${x.factor}`);
   // From a plan that has the omen: what is said of another price of it is what planning afresh finds, and at ten times its price that is the
   // plan without it.
-  const with1 = ringCraft({[OMEN]: DEAR / 10}), S1 = with1.plan().solution, back = with1.E.solverSensitivity(S1, {maxMs: 0}).find(x => x.tool === OMEN && x.factor > 1), then = ringCraft({[OMEN]: DEAR / 10 * back.factor}).plan(); near(back.expectedBestThen, then.expected); assert.deepEqual([...back.toolsThen].sort(), [...then.tools].sort()); assert.ok(back.expectedIfPlanKept > back.expectedBestThen);
+  const with1 = ringCraft({[OMEN]: DEAR / 10}), S1 = with1.plan({simple: false}).solution, back = with1.E.solverSensitivity(S1, {maxMs: 0}).find(x => x.tool === OMEN && x.factor > 1), then = ringCraft({[OMEN]: DEAR / 10 * back.factor}).plan({simple: false}); near(back.expectedBestThen, then.expected); assert.deepEqual([...back.toolsThen].sort(), [...then.tools].sort()); assert.ok(back.expectedIfPlanKept > back.expectedBestThen);
   const dear = [...with1.E.solverCompare(S1, {dear: {[OMEN]: DEAR}})][0]; near(dear.expected, plan.expected); assert.ok(!dear.tools.includes(OMEN));
   // No room for the omen's search: a row says so and does not pass for the best there is.
   const tight = [...E.solverCompare(plan.solution, {tenth: {[OMEN]: DEAR / 10}}, {maxStates: 50})][0]; assert.equal(tight.whittling.tooLarge, true); near(tight.expected, plan.expected);
@@ -630,7 +630,7 @@ test('other prices: a search that told fewer levels apart is not taken for the o
 });
 
 test('a larger craft: with loops of more than 400 items the visits still add up to its cost; the search ends with all levels told apart', () => {
-  const {E, C} = largeRing(), plan = E.solvePlan(C), S = plan.solution, P = E.context.solverPassing(S), {chain} = P; assert.equal(plan.ok, true, plan.reason); assert.ok(uses(plan) && plan.converged && plan.whittling.lines === 4);
+  const {E, C} = largeRing(), plan = E.solvePlan(C, {simple: false}), S = plan.solution, P = E.context.solverPassing(S), {chain} = P; assert.equal(plan.ok, true, plan.reason); assert.ok(uses(plan) && plan.converged && plan.whittling.lines === 4);
   assert.ok(Math.max(...[...E.context.solverLoops(chain.succ)].map(g => g.length)) > 400, 'too large for the elimination');
   near(chain.ids.reduce((sum, i, v) => sum + (chain.results[v] ? P.visits[v] * S.cost[S.choice[i].m] : 0), 0), plan.expected, 'visits times prices'); near(chain.ids.reduce((sum, i, v) => sum + (S.done[i] ? P.visits[v] : 0), 0), 1, 'a craft finishes once');
   // A method of one's own on such a graph: the plan's steps as a rule cost what the plan costs, and only the items they come to are made
