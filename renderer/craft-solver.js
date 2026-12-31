@@ -1617,6 +1617,11 @@ function solverUses(G,R){
   while(queue.length){ const u=R.taken[queue.pop()]; if(u===SOLVER_NONE) continue; entries.add(flat.entry(u)); flat.each(u,j=>{ if(!seen[j]){ seen[j]=1; queue.push(j); } }); }
   for(const m of entries) for(const n in SOLVER_LARGE) if(SOLVER_LARGE[n](G.menu[m])) used.add(n); return used;
 }
+// Every step (entry of the menu) that a plan takes on the items it can come to.
+function solverEntries(R){
+  const {flat,taken}=R, seen=new Uint8Array(flat.places), queue=[R.start], used=new Set(); seen[R.start]=1;
+  while(queue.length){ const u=taken[queue.pop()]; if(u===SOLVER_NONE) continue; used.add(flat.entry(u)); flat.each(u,j=>{ if(!seen[j]){ seen[j]=1; queue.push(j); } }); } return [...used].map(m=>R.menu[m]);
+}
 // The graph G without some of them (names): the same items under the same numbers and the same steps, but for those of these tools (gone). Of the items only those count that come
 // up without them. Nothing has to be listed again. whole: G.
 function solverWithout(G,names){
@@ -2207,7 +2212,7 @@ const solverSlimSize=S=>S.flat.room.used+31*S.flat.places;      // (its own list
 function solverSlim(R,small){
   const {flat}=R, N=flat.places, slim=new SolverFlat(new SolverRoom(Infinity)), taken=new Uint32Array(N).fill(SOLVER_NONE), to=[], p=[]; if(flat.steps<20000 && !small || R.slim) return R;
   for(let i=0;i<N;i++){ const u=R.taken[i]; if(u===SOLVER_NONE){ slim.open(i,0); continue; } to.length=p.length=0; flat.each(u,(j,q)=>{ to.push(j); p.push(q); }); slim.open(i,1); taken[i]=slim.add(flat.entry(u),to,p,0,to.length,flat.again(u)); }
-  if(R.base) R.M.notes.forget(); slim.close(); const S=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{flat:slim,taken,made:{read:new Map()},slim:true},R.base?{plain:null}:{}); S.choice=solverChoice(S,taken); return S;
+  if(R.base) R.M.notes.forget(); slim.close(); const S=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{flat:slim,taken,made:{read:new Map()},slim:true,cheapest:null,skip:null},R.base?{plain:null}:{}); S.choice=solverChoice(S,taken); return S;
 }
 // Solves V(i) = over(i) (price(i) + sum of p V(j)) for the positions ids, with the values of all others given (over(i) is 1 / (1 - the chance to stay), which is in no
 // sum; the results of ids[x] are the entries from[x] to end[x] of to and p). Most positions lead on and never come back. So each group of positions that lead back to each
@@ -2720,13 +2725,52 @@ function* solverLevelPlanWork(H,P,priceOf,atBest,{more,left,clock,maxMs,trace,wo
     const taken=S.taken.slice(); for(const i of open){ let best=Infinity; for(let u=flat.from[i],end=u+flat.count[i];u<end;u++){ const m=flat.entry(u); if(solverWhittles(H.menu[m])) continue; let sum=S.cost[m]*flat.again(u); flat.each(u,(j,p)=>{ sum+=p*upper[j]; }); if(sum<best*(1-1e-12)){ best=sum; taken[i]=u; } } }
     S=yield* solverSolveWork(H,priceOf,{from:{flat:H.flat,taken},maxRounds:1,now:clock}); S.converged=false;
   }
-  if(trace) trace.skipped=skip.size;
+  if(trace) trace.skipped=skip.size; if(S) S.skip=skip;      // (skip: the search for a simpler plan does without these steps too, solverSimpleWork)
   // The lower limit goes by the average of what a roll can give. The notes say more of that, and a plan that uses it can come out a little
   // lower. The limit is none then, and is not stated.
   const under=!!S && S.certain && atBest!=null && S.expected<atBest*(1-1e-9), out={searched:true,atBest:under?null:atBest,lines:H.wanted,...(H.wanted<H.M.allLines?{linesOf:H.M.allLines}:{}),...(H.G.without?{without:H.G.without}:{})};
   // (No plan that is sure to end, or one that costs far less than any can, which would be a fault: it is not used.)
   if(!S || under && S.expected<atBest*(1-SOLVER_UNDER)) return {S:null,whittling:Object.assign(out,{atBest,refused:true})};
   return {S,whittling:out};
+}
+// ---------- the simplest of the plans that cost about the same ----------
+// On a dear craft most of the early choices come to nearly the same in the end. The cheapest plan takes the best of them all the same, however little it saves. On a ring of 350,000 ex it throws 690 bases away and takes 7,700 steps, where
+// a plan that costs 4 in 100 more throws away 210 and takes 3,500. Nobody crafts like the first, and 690 bases do not cost what the first one does. So when the cheapest plan R is there, the craft is solved once more on the same graph, with
+// the trouble of a step as a price on top of its own: h for every step, and base times h more for every base that is bought again (a fresh one, or another item like the first).
+// The trouble T of a plan is its steps and base times the bases it throws away, for one finished craft on average (solverTrouble). The new plan S is the best there is for cost + h T, by the same solver. So it is sure to finish like any other, and
+//   cost(S) + h T(S) <= cost(R) + h T(R), while cost(S) >= cost(R), for R is the cheapest.
+// So S is never more trouble than R, and what it costs more is no more than h (T(R) - T(S)). h is rate times what the cheapest plan costs for each unit of its trouble: then a plan that costs one part in a hundred more saves ten parts in a hundred
+// of the trouble or more. (At most, that would let it cost a tenth more. share is the limit that is set.) What S costs is worked out at the real prices alone, exactly, from every item: nothing of h is in the answer. Is it over the limit, then
+// smaller h are tried: the one at which the best plan within the limit and the best one beyond it are equally good. The next solution is a plan between those two, or there is none between them. (Each try begins with the last plan, so it takes few rounds.)
+// fewer: a plan with less than so much less trouble is not worth another word: then the cheapest stays. tries: how often it is solved at most.
+// SOLVER_HEAVY: a plan that comes to more items than this is not kept in the program's memory while another is worked out.
+const SOLVER_SIMPLE={share:0.05,rate:0.1,base:30,fewer:0.05,tries:4}, SOLVER_HEAVY=100000, SOLVER_HASSLE="hassle", solverGivesUp=a=>a.kind==="restart"||a.kind==="rebuy";
+// Is a plan with the trouble b clearly simpler than one with a? It never throws more bases away, and it throws so many fewer away, or takes so many fewer steps (SOLVER_SIMPLE.fewer), and one at least.
+const solverSimpler=(a,b)=>{ const fewer=k=>a[k]-b[k]>=Math.max(1,SOLVER_SIMPLE.fewer*a[k]); return b.bases<=a.bases*(1+1e-9)+1e-9 && (fewer("bases") || fewer("steps")); };
+// What a plan asks of the player, by how a craft passes through its items (solverPassing): bases, how many it throws away; steps, how many it takes (buying a base is one, and a Reforge is one, however many marks it turns: the search takes them one
+// after another); all: the trouble as the solving above counts it.
+function solverTrouble(R,{chain,visits}){
+  let bases=0, steps=0, all=0; chain.ids.forEach((i,v)=>{ if(!chain.results[v]) return; const a=R.menu[R.flat.entry(R.taken[i])], n=visits[v]; all+=n; if(solverGivesUp(a)){ bases+=n; all+=SOLVER_SIMPLE.base*n; }
+    if(a.kind==="reforge"){ const s=R.stateAt(i); if(s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return; } steps+=n; }); return {bases,steps,all};
+}
+// The simplest plan that costs about what the solution R does: its solution at the real prices, or null where the cheapest one stays. trouble: of R. opts: priceOf, work, now, left (a function that gives the time that is left, as an option).
+function* solverSimpleWork(R,trouble,opts){
+  const {share,rate,base,tries}=SOLVER_SIMPLE, {room,flat}=R, priceOf=opts.priceOf||R.C.p, more=x=>Object.assign({work:opts.work,now:opts.now},opts.left?opts.left():{},x), mark=room.used, answer=12*flat.places; if(!(R.expected>0 && trouble.all>1+1e-9)) return null;
+  const menu=R.menu.map(a=>a.kind==="roll"?a:Object.assign({},a,{ledger:Object.assign({},a.ledger,{[SOLVER_HASSLE]:1})})), G=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{menu}), skip=new Set(R.skip||[]);
+  let h=rate*R.expected/trouble.all, low={cost:R.expected,all:trouble.all}, high=null, best=null, bad=0;
+  for(let n=0;n<tries;n++){
+    const from=best||R, at=room.used, S=yield* solverSolveWork(G,k=>k===SOLVER_HASSLE?h:k===NEW_BASE||k===SAME_ITEM?priceOf(k)+base*h:priceOf(k),more({from,skip})); if(!S.converged || !S.certain){ if(S.stopped) throw SOLVER_STOP; break; }
+    // (Between the two plans there is none: this one is no better than they are.)
+    if(high && !(S.expected<(low.cost+h*low.all)*(1-1e-9))) break;
+    const T=yield* solverSolveWork(R,priceOf,more({from:S,maxRounds:1})); if(T.stopped) throw SOLVER_STOP; const mine={cost:T.expected,all:(S.expected-T.expected)/h}; room.back(at);
+    if(mine.cost<=R.expected*(1+share)){
+      // (A plan with levels has to lead on whatever lies behind a note, solverEnds. Where it does not, the steps in question are left out and it is solved again.)
+      const open=R.base?solverEnds(T):[]; if(open.length){ if(++bad>=SOLVER_ENDS_TRIES) break; for(const i of open) skip.add(T.taken[i]); n--; continue; }
+      room.back(mark); room.take(answer); best=T; low=mine; if(!high) break;
+    } else high=mine;
+    h=(high.cost-low.cost)/(low.all-high.all); if(!(h>0 && h<Infinity)) break;
+  }
+  if(!best) room.back(mark); return best;
 }
 // ---------- using the solution ----------
 // The step the solution takes on a real item: an action for the trial loop, or a terminal answer.
@@ -3640,7 +3684,7 @@ function* solvePlanWork(C,opts){
   // (The plan in hand keeps only its own steps meanwhile: two whole searches would take twice the memory.)
   if(plan.ok){ delete plan.proof; plan.solution=solverSlim(plan.solution); }
   let bare; try{ bare=yield* solverApartWork(solverPlanWork(Object.assign({},C,{desChance:null,desFor:null}),Object.assign({},opts,{boneDropped:true}))); }catch(e){ if(e!==SOLVER_STOP) throw e; return plan.ok?Object.assign(plan,{stopped:true}):plan; }
-  if(bare.ok && !(plan.ok && plan.expected<=bare.expected)) return bare;
+  if(bare.ok && !(plan.ok && plan.expected<=(bare.simple?bare.simple.cheapest.expected:bare.expected))) return bare;      // (a simple plan costs a little more than the cheapest one: that is no reason against it)
   // (Stop while the craft is searched without a bone: that search keeps its end to itself. Where its plan is not the answer, the answer says for it that the search was stopped: the plan
   // with a bone that was in hand, or that there is none. Without this the page said that the work was used up, of a search that somebody had stopped.)
   const ended=bare.ok?bare.stopped:bare.reason==="stopped";
@@ -3784,13 +3828,26 @@ function* solverPlanWork(asked,opts){
   // The number of a plan that goes by modifier levels rests on guesses where a note does not say them. So it is held against the rules on
   // full items (solverWeigh). Where the plan surely costs more than it says, the higher number is given out, and all that is still to
   // go on an item and every count of the plan with it. A plan that then costs more than the one without the omen is not used.
-  let passing=solverPassing(R), weighed=null, more=1;
+  let passing=solverPassing(R), weighed=null, more=1; const weighMs=()=>opts.maxMs>0?Math.min(SOLVER_WEIGH.maxMs,Math.max(SOLVER_WEIGH.part/2*opts.maxMs,Math.min(SOLVER_WEIGH.part*opts.maxMs,left().maxMs))):0;
   if(R.base && opts.weigh!==false){
     // (Stopped in the middle of it: the plan is as it is, and its number is not held against anything yet.)
-    try{ yield {what:"check"}; weighed=yield* solverWeighWork(R,{now:clock,steps:passing.visits.reduce((n,x)=>n+x,0),maxMs:opts.maxMs>0?Math.min(SOLVER_WEIGH.maxMs,Math.max(SOLVER_WEIGH.part/2*opts.maxMs,Math.min(SOLVER_WEIGH.part*opts.maxMs,left().maxMs))):0}); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; }
+    try{ yield {what:"check"}; weighed=yield* solverWeighWork(R,{now:clock,steps:passing.visits.reduce((n,x)=>n+x,0),maxMs:weighMs()}); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; }
     // (Of the number a small error is no matter. Against the plan without the omen it is, where the omen saves no more than that.)
     const sure=weighed && weighed.off>2*weighed.margin?1+weighed.off:1; if(sure>1+SOLVER_WEIGH.small) more=sure;
     const other=searched.filter(run=>run.plain.certain).sort((a,b)=>a.plain.expected-b.plain.expected)[0]; if(sure>1 && other && sure*R.expected>=other.plain.expected){ best=other; R=other.plain; passing=solverPassing(R); weighed=null; more=1; }
+  }
+  // Now the simplest plan that costs about the same (solverSimpleWork; opts.simple: false leaves it out). cheapest: the cheapest plan that was found. What is said of a lower limit, and of what stands between a plan and "cheapest", is about that one.
+  // (It has to be the solution of a search that came to its end and still has all of its steps. The work that this takes is no part of the search's own: only what is left of that can be used.)
+  const cheapest={R,more,...solverTrouble(R,passing)}; let simple=null;
+  if(opts.simple!==false && !stopped && R.converged && !R.slim && work.done<work.most){
+    const mark=room.used; if(passing.chain.ids.length>SOLVER_HEAVY){ passing=null; R.choice=solverChoice(R,R.taken); }      // (a large plan is not kept twice in the memory of the program)
+    try{
+      yield {what:"simple"}; const S=yield* solverTold(solverSimpleWork(R,cheapest,{work:{done:0,most:work.most-work.done},now:clock,left}),{what:"simple"});
+      if(S){ const p=solverPassing(S), t=solverTrouble(S,p); if(solverSimpler(cheapest,t)){ simple={S,passing:p,weighed:null,more:1,...t}; if(S.base && opts.weigh!==false){ const w=simple.weighed=yield* solverTold(solverWeighWork(S,{now:clock,steps:p.visits.reduce((n,x)=>n+x,0),maxMs:weighMs()}),{what:"simple"}); if(w && w.off>2*w.margin && w.off>SOLVER_WEIGH.small) simple.more=1+w.off; }
+        // (Weighed, too, it has to keep to the limit.)
+        if(!(simple.more*S.expected<=(1+SOLVER_SIMPLE.share)*more*R.expected)) simple=null; } }
+    }catch(e){ if(e===SOLVER_STOP) stopped=true; else if(e!==SOLVER_FULL && e!==SOLVER_SPENT) throw e; simple=null; }
+    if(simple){ ({passing,weighed,more}=simple); R=simple.S; R.cheapest=cheapest.R; } else { room.back(mark); if(!passing) passing=solverPassing(R); }
   }
   C=best.way.craft;
   const keys=solverPlanKeys(R), sourceOf=k=>k===NEW_BASE||k===SAME_ITEM?"typed":priceSource(keyName(k).name);
@@ -3800,7 +3857,7 @@ function* solverPlanWork(asked,opts){
   // come to its end (nothing left out for size, and nothing on request: opts.maxMarks, abyss, levels). Without Omen of Whittling it is what that search comes to. With
   // the omen it is what the craft would cost if the omen always took what the plan would like to lose. The search with levels goes by what the planner notes
   // of the levels of the unwanted modifiers, which is not all a player can see. So a plan is only proven the cheapest where it costs no more than that limit.
-  let bound=!every?null:every.G.whittles.length?every.whittling?every.whittling.atBest:null:every.plain.converged?every.plain.expected:null; const holds=b=>more===1 && b!=null && R.expected<=b*(1+SOLVER_PROVEN);
+  let bound=!every?null:every.G.whittles.length?every.whittling?every.whittling.atBest:null:every.plain.converged?every.plain.expected:null; const holds=b=>cheapest.more===1 && b!=null && cheapest.R.expected<=b*(1+SOLVER_PROVEN);
   // (openFlux: what nobody knows of the Fluxes in this craft. That limit then has to allow for all of it: solverFluxReadings. Where it cannot, there is none. fluxOpen: the readings that alone stand between
   // this plan and "cheapest", or between it and a limit.)
   const openFlux=solverFluxOpen(C,G,opts), other=!opts.boneDropped && holds(bound); if(openFlux.length && bound!=null){ let b=null; if(!openFlux.includes("level") && every.G.M.flux && !every.G.slim && !stopped) try{ b=yield* solverBoundWork(every.G,every.plain,Object.assign({flux:true},left())); }catch(e){ if(e!==SOLVER_STOP) throw e; stopped=true; } bound=b?Math.min(bound,b.least):null; }
@@ -3821,7 +3878,7 @@ function* solverPlanWork(asked,opts){
   const marksLimited=G.marksPerItem>0 && G.marksPerItem<slots && (marked.some(a=>a.grade!=="upgrading") || lifted.size>G.marksPerItem)?G.marksPerItem:null;
   // (valueOut: wanted modifiers asked for by value that the plan leaves out, because they need another kind of catalyst than its own: solverValues. A craft that goes for one of them instead could cost less.)
   const valueOut=C.valueOut||[];
-  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), provenCheapest=within && !marksLimited && !untried.length && !boneOut.length && !valueOut.length && work.done<work.most, least=marksLimited || untried.length || boneOut.length || valueOut.length || opts.boneDropped?null:bound;
+  const boneOut=boneLeftOut(C), untried=solverMarksUntried(C,opts), proven=within && !marksLimited && !untried.length && !boneOut.length && !valueOut.length && work.done<work.most, least=marksLimited || untried.length || boneOut.length || valueOut.length || opts.boneDropped?null:bound;
   // (Of a plan from a smaller search: what the omen's search did without, against the largest one that was made.)
   const {way}=largest, runesDropped=stepsOf(way.craft)<stepsOf(full), lacks=best===largest?[]:[best.way.most<way.most?"Forgemarks":"",stepsOf(C)<stepsOf(way.craft)?"runes":"",way.has && !best.way.has?ABYSS_ESSENCE:"",uses(way.flux)>uses(best.way.flux)?"Fluxes":""].filter(Boolean);
   let whittling=best.whittling||largest.whittling; if(whittling){ const without=best.whittling && best.whittling.searched?[...new Set((best.whittling.without||[]).concat(lacks))]:[]; whittling=Object.assign({},whittling,{atBest:least}); delete whittling.without; if(without.length) whittling.without=without; }
@@ -3835,9 +3892,15 @@ function* solverPlanWork(asked,opts){
   const named=ids=>C.targets.filter(t=>!t.des && (ids||[]).includes(t.id)).map(t=>t.name), either=named(way.craft.either), oneWay=named(way.craft.oneWay);
   const simpler=either.concat(oneWay).length?[`${[either.length?`counts ${either[0]} as a crafted modifier, whether an essence gives it or it rolls`:"",oneWay.length?`has ${oneWay.join(" and ")} from rolls only, not from an essence`:""].filter(Boolean).join(", and ")}`].map(x=>`The plan ${x}: anything else takes more items or more time than the search has. A cheaper plan may exist.`):[];
   const marksNote=untried.length?`The game's rules let a ${untried.join(" or a ")} go on a modifier you want as well. The planner does not try that yet, and a craft that does could cost less. So this plan is not called the cheapest, and no lower limit is given.`:null;
+  // (All of this is about the cheapest plan that was found. A simpler one that costs more is not the cheapest; one that costs the same is. costsMore: what it costs more, as a part of what the cheapest one costs.)
+  const costsMore=simple?more*R.expected/(cheapest.more*cheapest.R.expected)-1:0, same=!(costsMore>SOLVER_PROVEN), provenCheapest=proven && same;
+  // What was given up for the simpler plan: what both cost and ask of the player, for one finished craft on average (solverTrouble). cheapest: the cheapest plan that was found, with what is said of it: proven, and the rest as on a plan. plain: its
+  // number goes by the planner's averages alone, so a better limit that comes later can still prove it (it has no mark in it, and no levels).
+  const simplest=!simple?null:{more:costsMore,bases:more*simple.bases,steps:more*simple.steps,cheapest:{expected:cheapest.more*cheapest.R.expected,bases:cheapest.more*cheapest.bases,steps:cheapest.more*cheapest.steps,provenCheapest:proven,
+    ...(marksLimited?{cheapestWithinMarks:within && !untried.length}:{}),...(untried.length?{cheapestButForMarks:within}:{}),...(fluxOpen.length?{otherwiseCheapest:other && !marksLimited && !untried.length}:{}),plain:cheapest.more===1 && !cheapest.R.base && !solverEntries(cheapest.R).some(a=>a.kind==="mark")}};
   const steps=solverBranches(R,opts,passing), counts=passing.counts; solverUnlike(R,steps); if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
   // What a better limit is worked out from when the plan is there (solverProveWork). It is no part of the plan's data.
-  const keep=plan=>{ if(opts.proof && !opts.boneDropped && every && !every.G.slim && !stopped && !provenCheapest && !marksLimited && (!untried.length || solverMarksBounded(C,opts)) && !openFlux.includes("level") && (!openFlux.length || every.G.M.flux)) Object.defineProperty(plan,"proof",{value:{G:every.G,R:every.plain,own:every.own,marks:untried.length>0,flux:openFlux.length>0},configurable:true}); return plan; };
+  const keep=plan=>{ if(opts.proof && !opts.boneDropped && every && !every.G.slim && !stopped && !proven && !marksLimited && (!untried.length || solverMarksBounded(C,opts)) && !openFlux.includes("level") && (!openFlux.length || every.G.M.flux)) Object.defineProperty(plan,"proof",{value:{G:every.G,R:every.plain,own:every.own,marks:untried.length>0,flux:openFlux.length>0},configurable:true}); return plan; };
   return keep({ok:true,expected:more*R.expected,positions:Math.max(...searched.map(run=>Math.max(run.G.positions,run.R.positions))),
     // calculated: the plan's own number, by its averages and guesses; expected is higher where the plan turned out to cost more. weighed:
     // how that was found, {off, margin, tries} (solverWeigh; null: the plan does not go by levels, or there was no time for it).
@@ -3850,12 +3913,16 @@ function* solverPlanWork(asked,opts){
     // cheapestWithinMarks: the plan is proven the cheapest among those with that many marks at most. (Never as long as marks are untried.)
     // marksUntried: the marks that could also go on a wanted modifier, which the search does not try, by name (absent: none can be used). cheapestButForMarks: it is
     // the cheapest of all plans that the search knows of. marksNote: the sentence among the caveats that says so. marksUsed: the plan has a mark in it, so its cost hangs on what a Reforge can bring back.
-    converged:R.converged && !stopped,provenCheapest,least,...(marksLimited?{marksLimited,cheapestWithinMarks:within && !untried.length,...(opts.maxMarks!=null?{marksAsked:true}:{})}:{}),...(untried.length?{marksUntried:untried,marksNote,cheapestButForMarks:within,marksUsed:solverPlanMenu(R).some(a=>a.kind==="mark")}:{}),...(stopped?{stopped:true}:{}),
+    converged:cheapest.R.converged && !stopped,provenCheapest,least,
+    // simple: this plan is not the cheapest that was found, but one that costs a little more and asks less of the player: {more, bases, steps, cheapest: {expected, bases, steps, provenCheapest, ...}}, see solverSimpleWork. more: what it costs more, as
+    // a part of what the cheapest one costs (at most SOLVER_SIMPLE.share). Absent where the plan is the cheapest one itself. (All that a plan says of "cheapest", provenCheapest and the like, is said of the plan it is on.)
+    ...(simplest?{simple:simplest}:{}),
+    ...(marksLimited?{marksLimited,cheapestWithinMarks:within && !untried.length && same,...(opts.maxMarks!=null?{marksAsked:true}:{})}:{}),...(untried.length?{marksUntried:untried,marksNote,cheapestButForMarks:within && same,marksUsed:solverPlanMenu(R).some(a=>a.kind==="mark")}:{}),...(stopped?{stopped:true}:{}),
     // (spent: the search's amount of work was used up, SOLVER_BUDGET or opts.maxWork: what it has is the best plan in hand, and the page says that it gave up after a set amount of work.)
     ...(work.done>=work.most?{spent:true}:{}),
     // fluxes: whether Fluxes were steps of the search ("few": only those that make a wanted resistance, false: left out for size, null: no use, or no price). fluxOpen: what nobody knows of them that could make this craft cheaper, by the
     // codes of FLUX_OPEN (absent: nothing); the plan counts on none of it, and a lower limit allows for all of it. otherwiseCheapest: nothing else stands against it.
-    fluxes:G.fluxed,...(fluxOpen.length?{fluxOpen,otherwiseCheapest:other && !marksLimited && !untried.length}:{}),
+    fluxes:G.fluxed,...(fluxOpen.length?{fluxOpen,otherwiseCheapest:other && !marksLimited && !untried.length && same}:{}),
     // (boneOpen: the plan counts on one modifier per reveal and on no bone without a Necromancy omen, and that alone stands between it and "cheapest". boneOut: wanted modifiers that a bone might
     // give and that this craft does not take from one, boneLeftOut. boneUntyped: no chance was typed, and a bone could give these. boneUnpriced: and no bone for the item has a price either. boneYard: what the chance would be if reveals drew like ordinary rolls, a yardstick that is shown and never used, craft-engine.js.)
     ...(boneOpen?{boneOpen:true}:{}),...(boneOut.length?{boneOut}:{}),...(opts.boneDropped?{boneDropped:true}:boneUntyped(C).length?{boneUntyped:boneUntyped(C),...(bonePriced(C)?{}:{boneUnpriced:true})}:{}),...(boneYard(C).length?{boneYard:boneYard(C)}:{}),
@@ -3931,6 +3998,7 @@ function solverBest(G,priceOf,opts){
 // opts.maxMs: the time for all of it, 20 seconds unless given, 0 for no limit. The tools the plan spends most on come first. left, on
 // the list that is returned: the tools there was no time or no room for, by name; nothing is said about those.
 function solverSensitivity(R,opts){
+  if(R.cheapest) R=R.cheapest;      // (a simple plan, solverSimpleWork: which prices decide is asked of the cheapest one)
   opts=Object.assign({maxMs:20000},opts||{}); const clock=opts.now||Date.now, until=opts.maxMs>0?clock()+opts.maxMs:Infinity, G=solverPlainGraph(R), graphs=R.base && !R.slim?[R]:[];
   // (A search with levels can have done without some tools. At other prices they count all the same.)
   const used=new Set(), entries=({flat,menu})=>{ const has=new Uint8Array(menu.length); for(let i=0;i<flat.places;i++) for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) has[flat.entry(u)]=1; return menu.filter((a,m)=>has[m]); }; for(const a of [...(R.base?entries(R):[]),...(R.base && !R.G.without?[]:entries(G))]) Object.keys(a.ledger).forEach(k=>used.add(k));
@@ -4025,7 +4093,7 @@ function solverForPage(C,opts){ return solverRun(solverForPageWork(C,opts)); }
 function* solverForPageWork(C,opts){
   opts=Object.assign({trials:300,steps:150000,simMs:0,seed:12345},opts||{});
   try{
-    const plan=yield* solvePlanWork(C,{maxMs:opts.maxMs,maxStates:opts.maxStates,maxBytes:opts.maxBytes,guessed:!!opts.guessed,proof:!!opts.proof});
+    const plan=yield* solvePlanWork(C,{maxMs:opts.maxMs,maxStates:opts.maxStates,maxBytes:opts.maxBytes,guessed:!!opts.guessed,proof:!!opts.proof,simple:opts.simple});
     const sim=plan.ok && opts.trials>0?yield* solverSimulateWork(C,plan.solution,opts.trials,opts.seed,{maxMs:opts.simMs,most:opts.steps}):null;
     return {plan,sim,check:plan.ok?solverCheck(plan.expected,sim,()=>solverSpread(plan.solution)):null,html:solverPlanHTML(plan,sim)};
   }catch(e){
