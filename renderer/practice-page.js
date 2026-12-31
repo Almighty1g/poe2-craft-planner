@@ -10,9 +10,11 @@ const pgUnsure=list=>(list||[]).map(x=>`<p class="unsure"><b>⚠ Not confirmed i
 function pgItemHTML(view){
   const tag=t=>` <span class="ip-tag">${t}</span>`;
   const line=m=>`<div class="ip-mod${m.desecrated||m.unrevealed?" ip-des":""}${m.wanted?" ip-mine":""}"><span class="ip-text">${m.wanted?'<span class="ip-tick" title="You want this one">✓</span> ':""}${escapeHTML(m.text)}${m.fractured?tag("fractured"):""}${m.crafted?tag("crafted"):""}${m.desecrated?tag("desecrated"):""}</span>${m.tier?`<span class="ip-tier">${escapeHTML(m.tier)}</span>`:""}</div>`;
-  const rows=["prefix","suffix"].flatMap(side=>view.mods.filter(m=>m.side===side)).map(line).join(""), more=[...(view.runes||[]),...(view.quality?[view.quality.text||`${view.quality.pct}% quality`]:[])];
+  // (Each side with its count: how many a base holds is what makes a Penumbra Ring another craft than a plain one.)
+  const part=side=>{ const on=view.mods.filter(m=>m.side===side), most=view.holds&&view.rarity==="rare"; return `${most||on.length?`<div class="ip-side">${side==="prefix"?"Prefixes":"Suffixes"}${most?` ${on.length} of ${view.holds[side]}`:""}</div>`:""}${on.map(line).join("")}`; };
+  const rows=view.mods.length?part("prefix")+part("suffix"):"", n=(k,one,many)=>`${k} ${k===1?one:many}`, holds=view.holds&&view.rarity!=="rare"?`<div class="ip-level">Holds ${n(view.holds.prefix,"prefix","prefixes")} and ${n(view.holds.suffix,"suffix","suffixes")} as a Rare</div>`:"", more=[...(view.runes||[]),...(view.quality?[`${view.quality.percent}% quality (${view.quality.kind} mods)`]:[])];
   return `<div class="itempreview ip-${view.rarity}"><h4 class="ip-title">${view.finished?"Your finished item":"Your practice item"}</h4>
-    <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div></div>
+    <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}${more.map(x=>`<div class="ip-none">${escapeHTML(typeof x==="string"?x:x.name||"")}</div>`).join("")}</div></div>`;
 }
 function pgSpentHTML(view){
@@ -93,20 +95,30 @@ function practicePageHTML(S){
 // S.ask runs a call of practiceCall: where the plan is (SOLVED.practice), or right here for free practice.
 function setUpPractice(){
   const box=$("#practice"), area=$("#pgarea"), tab=$("#tab-practice"); let S={}, turnRun=0, open=false, picking=false;
-  const bases=$("#pgbase"), level=$("#pglevel"), said=$("#pgsaid");
+  const bases=$("#pgbase"), kinds=$("#pgkind"), level=$("#pglevel"), said=$("#pgsaid");
   const current=()=>$("#tab-"+mode);
   function show(yes){
     if(picking) pick(false); open=yes; document.body.dataset.practice=yes?"yes":"no"; box.hidden=!yes; tab.classList.toggle("active",yes); if(yes) tab.setAttribute("aria-current","true"); else tab.removeAttribute("aria-current");
     const other=current(); if(other){ other.classList.toggle("active",!yes); if(yes) other.removeAttribute("aria-current"); else other.setAttribute("aria-current","true"); }
     if(yes&&!bases.options.length) for(const id of Object.keys(BASES)){ if(typeof rareOnlyBase==="function"&&rareOnlyBase(BASES[id].name)) continue; const o=document.createElement("option"); o.value=id; o.textContent=BASES[id].name; bases.append(o); }
-    offer();
+    showOwnKinds(kinds.value); offer();
+  }
+  // Which base of that class: the ones that hold another number of prefixes and suffixes, or take more quality. (value: the one to keep chosen)
+  function showOwnKinds(value){
+    fillKinds(kinds,BASES[bases.value],value); $("#pgkindrow").hidden=!kinds.options.length; $("#pgstart").textContent=rareOnlyBase(kinds.value)?"Start with a Rare one":"Start with a white one";
+  }
+  // A Rare item of a base that is only found as Rare, with four random mods, as an Orb of Alchemy would make it. without: ids of mods it is not to have.
+  function madeUpRare(base,kind,itemLevel,without){
+    const {C,vals}=practiceCraft({base,itemLevel,baseType:kind});
+    for(let n=0;n<300;n++){ const {P}=practiceDo(C,practiceStart(C,{vals}),{tool:"orb:alch"}), mods=P&&P.item.rarity==="rare"?P.item.mods.map(m=>({id:m.id,side:m.type,ti:m.ti})):[]; if(mods.length&&!mods.some(m=>(without||[]).includes(m.id))) return {rarity:"rare",mods,runes:[]}; }
+    return null;
   }
   // The planned craft can be practised while its plan is on the page.
   const planReady=()=>typeof SOLVED!=="undefined"&&!!SOLVED&&!!SOLVED.plan&&SOLVED.plan.ok&&typeof SOLVED.practice==="function";
   function offer(){ $("#pgplan").hidden=!planReady(); $("#pgback").hidden=!planReady(); }
   // Picking mods for practice: the page's own list and Generate, seen from this tab. When there is a plan, practice begins with it.
   function pick(yes){
-    picking=yes; document.body.dataset.practice=yes?"pick":"yes"; box.hidden=yes; $("#pgpicking").hidden=!yes; $("#go").textContent=yes?"Plan and practice":"Generate plan";
+    picking=yes; document.body.dataset.practice=yes?"pick":"yes"; box.hidden=yes; $("#pgpicking").hidden=!yes; $("#go").textContent=yes?"Plan and practice":"Generate plan"; $("#raremade").hidden=!yes;
     if(yes) lit();
   }
   // (setMode marks its own tab: this one stays the lit one.)
@@ -114,6 +126,7 @@ function setUpPractice(){
   function pickMods(){
     const base=bases.value, kind=BASES[base].jewel?"jewel":"custom", same=mode===kind&&$("#base").value===base;
     if(!same){ setMode(kind); $("#basekind").value=""; $("#base").value=base; $("#base").dispatchEvent(new Event("change",{bubbles:true})); }
+    if($("#basekind").value!==kinds.value){ $("#basekind").value=kinds.value; $("#basekind").dispatchEvent(new Event("change",{bubbles:true})); }
     if(level.value) $("#ilvl").value=level.value; out.style.display="none"; pick(true); $("#modsearch").focus({preventScroll:true}); window.scrollTo({top:0});
   }
   window.practicePlanned=()=>{ if(!open||!picking) return; if(!planReady()){ out.style.display="block"; return; } show(true); planned(); window.scrollTo({top:0}); };
@@ -158,7 +171,7 @@ function setUpPractice(){
     return Object.assign({},turn,{P,times});
   },took);
   function begin(next,opts,words){
-    S=next; S.marking=null; said.textContent=words;
+    S=next; S.marking=null; said.textContent=words; $("#note").hidden=true;
     call(async()=>{ const P=await S.ask("start",opts), [turn,outline]=await Promise.all([S.ask("turn",P),S.planned?S.ask("outline"):null]); return {P,turn,outline}; },got=>{ S.P=got.P; S.turn=got.turn; S.outline=got.outline; picture(got.turn.actions); });
   }
   function planned(){ const solved=SOLVED; $("#pgchoice").hidden=true; begin({planned:true,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
@@ -176,6 +189,7 @@ function setUpPractice(){
   // Its mods become the picks for a new item (the page's own reading of a wish list). They can be looked over and changed before the plan is made.
   function makeIt(){
     const text=$("#pgpaste").value, base=importBase(readItem(text)); if(base.stop){ said.textContent=base.stop; return; }
+    if([...bases.options].some(o=>o.value===base.id)) bases.value=base.id; showOwnKinds(base.kind||"");
     const kind=base.jewel?"jewel":"custom"; if(mode!==kind) setMode(kind); $("#pasteitem").value=text; importAsWish=true; $("#pasteimport").click(); out.style.display="none";
     if(!$("#baseprice").value) $("#pgneeds").hidden=false; pick(true); $("#pgchoice").hidden=true; window.scrollTo({top:0});
   }
@@ -190,9 +204,19 @@ function setUpPractice(){
   $("#pgcopy").addEventListener("click",onCopy);
   $("#pgnopick").addEventListener("click",()=>{ pick(false); offer(); });
   $("#pgpaste").addEventListener("input",e=>{ if(/\n/.test(e.target.value.trim())) pasted(e.target.value); });
+  bases.addEventListener("change",()=>showOwnKinds("")); kinds.addEventListener("change",()=>showOwnKinds(kinds.value));
+  // Picked for a base that only comes as Rare, and none at hand: practice needs no real one.
+  $("#raremade").addEventListener("click",()=>{
+    const goal=captureCraft(), kind=$("#basekind").value, item=madeUpRare(goal.base,kind,Number($("#ilvl").value)||82,goal.picks.map(p=>p.id)); if(!item) return;
+    applyCraft(Object.assign({},goal,{mode:"finish",rarity:"rare",runes:[],startPrice:null,importState:null,picks:[...goal.picks.map(p=>Object.assign({},p,{role:"add",ti:mode==="perfect"?0:p.ti})),...item.mods.map(m=>({id:m.id,role:"junk",ti:m.ti}))]}));
+    $("#rarebox").hidden=true; warn.textContent=""; lit(); sayNote(`This is a made-up ${kind} with ${item.mods.length} random mods, set to “remove”. Type what a cheap one costs, so the plan can start over. Then press ${$("#go").textContent}.`);
+    const price=$("#startprice"); price.scrollIntoView({block:"center"}); price.focus({preventScroll:true});
+  });
   $("#pgstart").addEventListener("click",()=>{
     const n=Number(level.value); if(!Number.isInteger(n)||n<1||n>100){ said.textContent="Type an item level from 1 to 100."; level.focus(); return; }
-    $("#pgpaste").value=""; $("#pgchoice").hidden=true; free(practiceCraft({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice}),`You are practicing on a new ${BASES[bases.value].name}, item level ${n}.`);
+    $("#pgpaste").value=""; $("#pgchoice").hidden=true; const kind=kinds.value, name=kind||BASES[bases.value].name, rare=rareOnlyBase(kind);
+    if(rare){ const item=madeUpRare(bases.value,kind,n); if(!item){ said.textContent="That didn't work. Try another item level."; return; } free(practiceCraft({base:bases.value,itemLevel:n,baseType:kind,item}),`${name}s only come as Rare, so you are practicing on one with random mods, item level ${n}.`); return; }
+    free(practiceCraft(Object.assign({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice},kind?{baseType:kind}:{})),`You are practicing on a new ${name}, item level ${n}.`);
   });
   out.addEventListener("click",e=>{ if(e.target.closest("#practicethis")&&planReady()){ show(true); planned(); window.scrollTo({top:0}); } });
   // Ctrl+V anywhere on this tab: practice on a copy of that item. (Before the other listeners of the page, which plan with it.)

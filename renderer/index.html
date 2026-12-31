@@ -103,7 +103,8 @@
     <div class="pickbar notref">
       <div class="warn" id="warn" role="alert"></div>
       <div id="rarebox" hidden><label class="lbl" for="rareitem">Paste your Rare one here. The mods you picked stay your goal.</label>
-        <textarea id="rareitem" class="search" rows="3" spellcheck="false" autocomplete="off" placeholder="Paste your Rare item (Ctrl+V)"></textarea></div>
+        <textarea id="rareitem" class="search" rows="3" spellcheck="false" autocomplete="off" placeholder="Paste your Rare item (Ctrl+V)"></textarea>
+        <button type="button" class="btn sm ghost" id="raremade" hidden>I don't have one: make one up for practice</button></div>
       <div id="picks"></div>
       <button type="button" class="btn" id="go">Generate plan</button>
     </div>
@@ -120,6 +121,7 @@
     </div>
     <div class="startrow pgstartrow">
       <label>Or choose a base <select id="pgbase"></select></label>
+      <label id="pgkindrow" hidden>Which one <select id="pgkind"></select></label>
       <label>Item level <input id="pglevel" type="number" min="1" max="100" value="82"></label>
       <button type="button" class="btn sm" id="pgpick" title="Pick the mods you want on this base. You then get a step by step guide.">Pick mods</button>
       <button type="button" class="btn sm ghost" id="pgstart" title="Free practice on this base, with no goal">Start with a white one</button>
@@ -193,10 +195,14 @@ function resetImportedState(){
 const kindSel=$("#basekind");
 function kindNow(){ return baseType(BASES[baseSel.value],kindSel.value); }
 function showKinds(){
-  const b=BASES[baseSel.value], names=b?baseTypesOf(b).filter(n=>ownKind(b,baseType(b,n))):[], cur=kindSel.value;
+  $("#kindrow").style.display=fillKinds(kindSel,BASES[baseSel.value],kindSel.value)&&mode!=="ref"?"":"none";
+}
+// The kinds of one class as the choices of a list, each with what it holds. Gives how many there are. (The Practice tab has such a list too.)
+function fillKinds(list,b,cur){
+  const names=b?baseTypesOf(b).filter(n=>ownKind(b,baseType(b,n))):[];
   const count=(n,w)=>`${n} ${w}${n===1?"":"es"}`, words=name=>{ const k=name?baseType(b,name):null, rare=craftLimits(limitsWith(b,false,false,k),"rare"), more=kindQuality(b,k); return `${name||"Any other "+b.name.toLowerCase()}: ${count(rare.prefix,"prefix")}, ${count(rare.suffix,"suffix")}${more?`, up to ${QUALITY_MAX+more}% quality`:""}`; };
-  kindSel.innerHTML=""; for(const name of names.length?["",...names]:[]){ const o=document.createElement("option"); o.value=name; o.textContent=words(name); kindSel.appendChild(o); }
-  kindSel.value=names.includes(cur)?cur:""; $("#kindrow").style.display=names.length&&mode!=="ref"?"":"none";
+  list.innerHTML=""; for(const name of names.length?["",...names]:[]){ const o=document.createElement("option"); o.value=name; o.textContent=words(name); list.appendChild(o); }
+  list.value=names.includes(cur)?cur:""; return names.length;
 }
 // How many of each side the chosen kind of base holds (a Penumbra Ring: 5 and 1), over the two lists.
 function sideHints(){

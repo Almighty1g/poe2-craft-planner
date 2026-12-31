@@ -502,10 +502,11 @@ function practiceFinished(C,st,plan){
   const want=M.reserve?craftDesToAdd(C):null, on=want?st.mods.find(m=>simSatisfies(m,want)):null;
   return !!on && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
 }
+// (holds: how many prefixes and suffixes the item can have as a Rare one.)
 // The session for the page: the item with its lines, what is switched on, what was spent, and whether the item is finished.
 function practiceView(C,P,plan){
   const st=P.item, quality=st.quality&&st.quality.pct>0?st.quality:null, finished=P.reveal?false:practiceFinished(C,st,plan);
-  return {base:C.base.name,baseType:C.baseType||null,itemLevel:C.itemLvl,rarity:st.rarity,mods:st.mods.map(m=>practiceLine(C,m,quality)),runes:(st.runes||[]).map(r=>AUGMENT_RUNES[r]),
+  return {base:C.base.name,baseType:C.baseType||null,itemLevel:C.itemLvl,rarity:st.rarity,holds:(({prefix,suffix})=>({prefix,suffix}))(craftLimits(itemCap(C,st),"rare")),mods:st.mods.map(m=>practiceLine(C,m,quality)),runes:(st.runes||[]).map(r=>AUGMENT_RUNES[r]),
     quality:quality?{kind:quality.tag,percent:quality.pct}:null,omens:P.omens.map(o=>keyName(o).name),reveal:P.reveal?{offers:practiceOffered(C,st,P.reveal),again:P.reveal.again}:null,
     spent:practiceSpent(C,P),steps:P.steps,undone:P.undone,canUndo:P.past.length>0,finished,seed:P.seed,log:P.log};
 }

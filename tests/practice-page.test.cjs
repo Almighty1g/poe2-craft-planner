@@ -17,7 +17,7 @@ test('a planned craft: the approach, the next step, the item, the cost and every
   const plan = E.practicePlan(X.V.planForPage(C0, {trials: 0}).plan), ask = (fn, ...args) => E.practiceCall(plan.C, plan, {fn, args});
   const S = {planned: true, outline: ask('outline')}; let P = ask('start', {seed: 42}); S.turn = ask('turn', P);
   let said = text(PG.practicePageHTML(S)); for (const line of S.outline.lines) assert.ok(said.includes(line.text), line.text);
-  assert.match(said, /^Orbs 4 .* The approach /); assert.match(said, /Next step of the plan Use Greater Orb of Transmutation /); assert.match(said, /Do this step From here the plan needs about /); assert.match(said, /Your practice item Ring Normal · Item level 82 No mods yet/);
+  assert.match(said, /^Orbs 4 .* The approach /); assert.match(said, /Next step of the plan Use Greater Orb of Transmutation /); assert.match(said, /Do this step From here the plan needs about /); assert.match(said, /Your practice item Ring Normal · Item level 82 Holds 3 prefixes and 3 suffixes as a Rare No mods yet/);
   assert.match(PG.practicePageHTML(S), /id="pgundo" disabled/);
   S.turn = ask('turn', P, S.turn.guide.step); P = S.turn.P; said = text(PG.practicePageHTML(S));
   assert.ok(said.includes(S.turn.did.text) && said.includes("That was the plan's own step.")); assert.match(said, /in 1 step\. Nothing real was spent\./); assert.doesNotMatch(PG.practicePageHTML(S), /id="pgundo" disabled/);
@@ -71,4 +71,15 @@ test('names and texts are text, never markup', () => {
   const turn = {view, did: {name: bad, omens: [bad], text: bad, weighed: {text: bad}, assumed: {text: bad}}, guide: {step: {}, text: bad, why: bad, then: [bad], unsure: [bad], price: 1, toGo: 1}, actions: {tools: [{id: bad, name: bad, group: bad, can: true, omens: [bad], unpriced: [], price: 1}, {id: 'x', name: bad, group: bad, can: false, why: bad}], omens: [{key: bad, name: bad, on: true, price: 1}]}};
   const html = PG.practicePageHTML({planned: true, turn, outline: {lines: [{text: bad, share: 0.5}]}, result: [bad], problem: bad}) + PG.pgRevealHTML({offers: [{text: bad, tier: bad}]}, null);
   assert.ok(!html.includes('<img') && !/data-(id|key)="[^"]*"'/.test(html)); assert.ok(html.split('&lt;img').length > 15);
+});
+
+test('the item says how many mods of each side its base holds, and its quality in numbers', () => {
+  const at = (kind, ...tools) => { const {C, vals} = E.practiceCraft({base: id, itemLevel: 82, ...(kind ? {baseType: kind} : {})}); let P = E.practiceStart(C, {seed: 11, vals}); for (const tool of tools) { const done = E.practiceDo(C, P, {tool}); assert.ok(done.P, tool); P = done.P; } return {html: PG.pgItemHTML(E.practiceView(C, P)), P, C}; };
+  for (const [kind, pre, suf] of [[null, 3, 3], ['Penumbra Ring', 5, 1], ['Tenebrous Ring', 1, 5], ['Dusk Ring', 4, 2], ['Gloam Ring', 2, 4]]) {
+    assert.ok(text(at(kind).html).includes(`${kind || 'Ring'} Normal · Item level 82 Holds ${pre} prefix${pre > 1 ? 'es' : ''} and ${suf} suffix${suf > 1 ? 'es' : ''} as a Rare`), kind);
+    const {html, P} = at(kind, 'orb:alch'), n = side => P.item.mods.filter(m => m.type === side).length, said = text(html);
+    assert.ok(said.includes(`Prefixes ${n('prefix')} of ${pre}`) && said.includes(`Suffixes ${n('suffix')} of ${suf}`), said); assert.ok(n('prefix') <= pre && n('suffix') <= suf);
+  }
+  const {C, P} = at('Breach Ring', 'orb:alch'), cat = E.practiceActions(C, P).tools.find(t => t.can && /Catalyst$/.test(t.name)), done = E.practiceDo(C, P, {tool: cat.id});
+  assert.match(text(PG.pgItemHTML(E.practiceView(C, done.P))), /\d+% quality \([a-z ]+ mods\)$/);
 });
