@@ -253,7 +253,7 @@ test('the paste box and a plan with catalysts: it is for a ring that takes that 
   const forKind = (type, min) => { const C = craft(P, ring, type, {want: [P.wantValue(life, min)], more: {basePrice: 1}}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason); assert.ok(plan.quality.used); return asker(P, C, plan); };
   // The ring with Life at its best tier (120 to 139) and nothing else: what is left is the catalysts.
   const made = name => itemText(ring, {rarity: 'rare', mods: [P.sMod(life, 0)]}, 82, R).replace('Sapphire Ring', name);
-  const breach = forKind('Breach Ring', 150), refined = forKind('Refined Breach Ring', 150), ordinary = forKind(null, 135);
+  const breach = forKind('Breach Ring', 150), refined = forKind('Refined Breach Ring', 150), ordinary = forKind(null, 140);
   assert.deepEqual(plain([breach, refined, ordinary].map(p => [p.about.kind, p.about.takes, p.about.quality])), [[null, 'Breach Ring', true], [null, 'Refined Breach Ring', true], [null, null, true]]);
   // Its own kind: the catalysts, as many as bring it to what the base takes.
   for (const [p, name, pct] of [[breach, 'Breach Ring', 40], [refined, 'Refined Breach Ring', 45], [ordinary, 'Sapphire Ring', 20]]) { const r = await p.paste(made(name)); assert.equal(r.problem, undefined, r.problem); assert.equal(r.answer.kind, 'quality'); assert.equal(r.answer.step, `Flesh Catalyst until the item has ${pct}% quality`); }

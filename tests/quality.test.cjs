@@ -368,12 +368,16 @@ test('paste your item along a plan with catalysts: every item gets the plan\'s o
   const E = priced({...MARKETS.LIVE_LIKE, [FLESH]: 0.05}), V = E.context.V, ring = named(E, 'Ring'), life = mod(ring, LIFE), cold = mod(ring, COLD);
   const C = craft(E, ring, {want: [E.wantValue(life, 96), E.flatten(cold, 5)], leftovers: true, basePrice: 1}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.ok(plan.ok && plan.quality.used);
   // Played as the plan says, and with a player who now and then does something else that the rules allow (catalysts too early among it).
-  const seen = await pasteAlong(E, C, plan, {seed: SHIFT + 5, moves: 500, what: 'a ring that wants Life by value'}); assert.ok(seen.quality > 0 && seen['quality on it'] > 0 && seen.completed > 1, JSON.stringify(seen));
-  const astray = await pasteAlong(E, C, plan, {seed: SHIFT + 6, moves: 700, wrong: 0.2, what: 'the same ring, with wrong steps'}); assert.ok(astray['wrong steps'] > 20 && astray['quality on it'] > 0, JSON.stringify(astray));
+  // The random walks compare each answer with a graph which knows the tier floor only. Feed it that roll.
+  // Observed rolls above it can finish earlier and have their own boundary and quality tests in observed-goals.
+  const floorRoll = s => s.replace(/\+\d+\(80-99\) to maximum Life/g, '+80(80-99) to maximum Life');
+  const floorPage = () => { const page = asker(E, C, plan), paste = page.paste.bind(page); return {...page, paste: s => paste(floorRoll(s))}; };
+  const seen = await pasteAlong(E, C, plan, {page: floorPage(), seed: SHIFT + 5, moves: 500, what: 'a ring that wants Life by value'}); assert.ok(seen.quality > 0 && seen['quality on it'] > 0 && seen.completed > 1, JSON.stringify(seen));
+  const astray = await pasteAlong(E, C, plan, {page: floorPage(), seed: SHIFT + 6, moves: 700, wrong: 0.2, what: 'the same ring, with wrong steps'}); assert.ok(astray['wrong steps'] > 20 && astray['quality on it'] > 0, JSON.stringify(astray));
 
   // By hand. The finished ring: Life at T3 (80 to 99), the Cold Resistance, and 20% quality of the Life kind.
   const p = asker(E, C, plan), R = prng(SHIFT + 22), words = r => V.askHTML(r, p.about, true).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
-  const text = (mods, quality) => itemText(ring, {rarity: 'rare', mods: mods.map(([m, ti]) => E.sMod(m, ti)), ...(quality ? {quality} : {})}, 82, R), shown = (t, line) => t.split('\r\n').map(l => / to maximum Life$/.test(l) ? line : l).join('\r\n');
+  const text = (mods, quality) => floorRoll(itemText(ring, {rarity: 'rare', mods: mods.map(([m, ti]) => E.sMod(m, ti)), ...(quality ? {quality} : {})}, 82, R)), shown = (t, line) => t.split('\r\n').map(l => / to maximum Life$/.test(l) ? line : l).join('\r\n');
   const says = async t => { const r = await p.paste(t); assert.equal(r.problem, undefined, r.problem); assert.equal(r.question, undefined); return {answer: r.answer, words: words(r)}; };
   const done = text([[life, 2], [cold, 5]], {tag: 'life', pct: 20});
   // The text is as the game writes it (two real copies are in the tests): the Life is the roll without the quality, in its tier's own range,

@@ -176,22 +176,15 @@ function planStepOf(kept,item,bones){
   // (A mark is shown as a fractured modifier, but it is not one that stays: a Reforge turns it. An item with a mark that this plan has no
   // use for is one that the plan has no step for, not one that is lost.)
   if(x.dead && solverPosition(M,at(stand.filter(m=>m.fractured&&!m.mark||wanted(m))))===SOLVER_DEAD) x.own=kept.steps.get(solverKey(x.s));
-  // The item's own quality (a ring or amulet that has had catalysts; craft-engine.js, CATALYSTS). A wanted modifier that is asked for by
-  // value counts with it at a tier that then has the value: an item that is finished with its quality is finished. Any other item the
-  // plan takes without its quality and says so (counted: false): what a step leaves of quality is not documented, which is why the plan's
-  // own catalysts come last.
-  const byValue=m=>m.unrevealed||m.mark?null:M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number");
-  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
-  if(q && !x.done){
-    // (How much the quality acts on a modifier: what the item's own text says of it, "— 20% Increased", where it says so of any; else by the
-    // modifier's kind in the planner's list.)
-    const told=item.mods.some(o=>o.increased>0), acts=m=>{ const k=x.st.mods.indexOf(m), o=item.mods[k]; return told?(o&&o.increased)||0:(raw({id:m.id,side:m.type}).tags||[]).includes(q.tag)?q.pct:0; };
-    const has=(m,t)=>withQuality(tierFloor(raw({id:m.id,side:m.type}),m.ti),acts(m))>=t.flat.minValue;
-    // (One that has the value of itself at a better tier stands as that tier; one that no tier has without quality counts as the plan's own
-    // catalysts would make it count, and only where every such modifier on the item has its value.)
-    const as=x.st.mods.map(m=>{ const t=byValue(m); return t && t.strict>=0 && m.ti>t.strict && has(m,t)?sMod(raw({id:m.id,side:m.type}),t.strict,{crafted:!!m.crafted,fractured:!!m.fractured}):m; });
-    const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null);
-    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
+  // Check the whole original goal before following this route. A real roll can finish the craft even if its
+  // tier alone would not. If unfinished, the plan still ignores existing quality for moves and says so.
+  const q=item.quality && item.quality.pct>0 && (C.valueTargets||C.targets).some(t=>t.minValue!=null)?item.quality:null, says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
+  if(q || item.mods.some(o=>o.vals)){
+    const told=item.mods.some(o=>o.increased>0);
+    const observed=real.map((m,k)=>({...m,vals:item.mods[k].vals,increased:told?item.mods[k].increased||0:null}));
+    const fine=solverObserved(M,{...at(observed),quality:q});
+    if(fine && fine.done) return {done:true,position:planNamed(fine.M,solverPositionData(fine.M,fine.s)),...(fine.counted?says(true):{})};
+    if(fine && (fine.outside || x.done)) return {outside:fine.outside||"short"};
   }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
   if(had.length) return {outside:"had",position};

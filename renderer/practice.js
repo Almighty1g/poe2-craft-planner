@@ -293,7 +293,7 @@ function practiceAsked(st){
   return Object.assign({rarity:st.rarity,runes:(st.runes||[]).slice(),mods:st.mods.map(m=>m.unrevealed?{side:m.type,unrevealed:true,from:{lord:m.lord||null,minLvl:m.minLvl||0,names:[]}}
     :m.mark?Object.assign({side:m.type,mark:m.mark},m.keeps?{keeps:{id:m.keeps.id,ti:m.keeps.ti}}:{},m.vial?{vial:m.vial}:{})
     :m.unknown?{unknown:true,side:m.type,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,name:m.name}
-    :Object.assign({id:m.id,side:m.type,ti:m.ti,crafted:!!m.crafted,fractured:!!m.fractured},m.des?{des:true}:{}))},st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{});
+    :Object.assign({id:m.id,side:m.type,ti:m.ti,crafted:!!m.crafted,fractured:!!m.fractured},m.vals?{vals:m.vals}:{},m.des?{des:true}:{}))},st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{});
 }
 // The same session from its start again. seed: other luck; without it the same luck as before ("try the same luck again").
 function practiceReset(C,P,opts){
@@ -506,7 +506,8 @@ function practiceOdds(C,P,ask){
 // One modifier: {side, text, tier ("T1", or "" where it has none), level, fractured, crafted, desecrated, mark, unrevealed, wanted}.
 function practiceLine(C,m,quality){
   const raw=m.mark||m.unrevealed||m.unknown?null:C.base.mods.find(x=>x.id===m.id && x.type===m.type), tier=raw&&raw.tiers[m.ti], acts=quality&&raw&&(raw.tags||[]).includes(quality.tag)?quality.pct:0;
-  const wanted=!m.mark && !m.unrevealed && (C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)).some(t=>simSatisfies(m,t));
+  const wanted=!!raw && (C.valueTargets||C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)).some(t=>
+    t.minValue==null?simSatisfies(m,t):simSatisfies(m,{...t,tierIdx:m.ti}) && observedValue(raw,m,quality)>=t.minValue);
   return {side:m.type,text:practiceModText(m,acts,raw&&raw.name),tier:tier&&raw.tiers.length>1?tier.t:"",range:tier?tier.val:"",tiers:raw?raw.tiers.length:0,level:raw?modLevel(C,m):null,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,mark:m.mark||null,unrevealed:!!m.unrevealed,wanted,...(acts?{quality:acts}:{})};
 }
 // What was spent: {cost, unpriced, counts: [{name, count, price, cost}]}, the dearest first. unpriced: what has no price and is not in the cost.
@@ -522,7 +523,7 @@ function practiceModel(C,plan){ if(plan) return plan.M; let M=PRACTICE_GOALS.get
 // goes on where the player does: the item is finished as well once that mod is on it and everything else is as the plan leaves it.)
 function practiceFinished(C,st,plan){
   if(!(C.targets||[]).length && !(C.desTargets||[]).length && !(C.des||[]).length) return null;
-  const M=practiceModel(C,plan), done=item=>{ const s=solverPosition(M,item); return s!==SOLVER_DEAD && solverDone(M,s); }; if(done(st)) return true;
+  const M=practiceModel(C,plan), done=item=>{ const seen=solverObserved(M,item); if(seen) return seen.done; const s=solverPosition(M,item); return s!==SOLVER_DEAD && solverDone(M,s); }; if(done(st)) return true;
   const want=M.reserve?craftDesToAdd(C):null, on=want?st.mods.find(m=>simSatisfies(m,want)):null;
   return !!on && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
 }
@@ -639,6 +640,9 @@ function practicePlan(plan,kept){
 // that nobody named to it. sure: the item is one that the rules gave, so it need not be checked.
 function practiceLook(plan,st,sure){
   const {M,R,C,more}=plan;
+  const seen=solverObserved(M,st);
+  if(seen && seen.done) return {s:seen.s,done:true,toGo:0,i:null};
+  if(seen && seen.outside) return {outside:seen.outside};
   // (Quality on an item: it is finished with the craft's own catalysts on it; any other the plan takes without its quality, as planStepFor does.)
   if(st.quality){ const s=solverPosition(M,st); if(s!==SOLVER_DEAD && solverDone(M,s)) return {s,done:true,toGo:0,i:null}; st=Object.assign({},st); delete st.quality; }
   const odd=M.des?st.mods.filter(m=>m.des && !m.unrevealed && !M.T.some(t=>t.des && t.id===m.id)):[];
@@ -742,6 +746,7 @@ function practiceStepWorth(C,plan,st,x){
 
 // ---------- what the plan says to the item in hand ----------
 const PRACTICE_OUTSIDE={
+  ...PLAN_ROLL_NOTICE,
   illegal:"This is not an item that can exist, so the plan can't say anything about it.",
   runes:"The plan isn't made for an item with these runes in it, so it can't say what is best here.",
   unknown:"The plan never comes to an item like this one, so it can't say what is best here. Take a step back, or start over.",
