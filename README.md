@@ -195,7 +195,7 @@ the cheapest one, word for word. `solver: {simple: false}` (`solvePlan(C, {simpl
 the one item, so it has no step that could leave the item without a sure way on. That can cost ten times as much, or a hundred. So there is a second answer behind it: `solvePlan(C, {gamble: true})` keeps what
 `solverRiskPlan(plan.gamble)` needs, and that gives `{plan}`, the best plan that can ruin the item, `{ask: true}` where nothing says what the item is worth, or `{none: why}` where no risk is worth a question. `plan.risk.chance` is how
 likely the one item ends ruined, and `expected` what is spent on it on average, however it ends (`risk.won`: when it works). The plan gives an item up only where nothing is sure to finish it any more. What the item is worth decides how careful the plan is:
-`startPrice` where it is typed, else a tenth of the sure plan's cost and 100 ex at least. It is never part of a cost. `risk.even` is the worth up to which the risk pays. Steps that can ruin the item have `risk: {now, later}` with their own odds.
+`startPrice` where it is typed, else a tenth of the sure plan's cost and 100 ex at least (a hundredth where nothing comes of that). It is never part of a cost. `risk.even` is the worth up to which the risk pays. Steps that can ruin the item have `risk: {now, later}` with their own odds.
 The model and why it is sound: `docs/review/remaining-mechanics.md`, section 28.
 
 Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always

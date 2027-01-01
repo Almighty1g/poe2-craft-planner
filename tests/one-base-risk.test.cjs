@@ -104,7 +104,8 @@ test('on random small graphs of which every plan is listed it is the best one, a
     const come = new Set([0]), queue = [0]; while (queue.length) { const i = queue.pop(); if (mine[i] && way[i] !== 'give up') for (const [j] of mine[i].to) if (!come.has(j)) { come.add(j); queue.push(j); } }
     // That holds for the items that it never comes to as well. From there on it takes the steps of the sure plan where it would not.
     for (const i of open) if (safe[i] && mine[i].to.some(([j]) => !safe[j])) assert.ok(S.value[i] <= (W + all) * (1 + 1e-8), `${i}: ${S.value[i]} against ${W + all}`);
-    if (W > L * 1.5) { const V = W / 2, [was, by] = least(V), seen = new Set([0]), next = [0]; while (next.length) { const i = next.pop(); if (by[i] && by[i].cost != null) for (const [j] of by[i].to) if (!seen.has(j)) { seen.add(j); next.push(j); } } assert.ok([...seen].some(i => i !== end && safe[i] && by[i].to.some(([j]) => !safe[j]) && along(by, w => w.cost == null ? V : w.cost, i) > (V + was) * (1 - 1e-8)), 'at half of it one is'); }
+    // (The first time it is raised it is raised to a hundredth of what a finished item costs at least.)
+    if (W > L * 1.5 && W > 0.011 * all) { const V = W / 2, [was, by] = least(V), seen = new Set([0]), next = [0]; while (next.length) { const i = next.pop(); if (by[i] && by[i].cost != null) for (const [j] of by[i].to) if (!seen.has(j)) { seen.add(j); next.push(j); } } assert.ok([...seen].some(i => i !== end && safe[i] && by[i].to.some(([j]) => !safe[j]) && along(by, w => w.cost == null ? V : w.cost, i) > (V + was) * (1 - 1e-8)), 'at half of it one is'); }
     if (chance > 1e-9) tally.risky++; if (open.some(i => way[i] !== 'give up' && !safe[i] && i !== 0 && come.has(i))) tally.lucky++; if (W !== L && chance > 0) tally.wary++;
   }
   assert.ok(tally.risky >= 400 && tally.unsure >= 60 && tally.raised >= 30 && tally.lucky >= 100 && tally.wary >= 15 && tally.hope >= 100, JSON.stringify(tally));
@@ -176,12 +177,18 @@ test('the solver core works out the same riskier plan, to the last bit', () => {
 });
 
 test('what the item counts as being worth, and when a riskier plan is worth a question', () => {
-  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, part: 0.1, less: 0.25, turns: 12, work: 1, least: 1e9, look: 50});      // (the numbers below go by these)
+  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, parts: [0.1, 0.01], less: 0.25, turns: 12, first: 0.01, work: 1, least: 1e10, look: 50});      // (the numbers below go by these)
   // What the player has typed for the item itself counts as it is, free too. The price of a new base is the least that the item is worth.
   assert.deepEqual([worth({item: 7, base: 50}, 9000), worth({item: 0, base: null}, null)].map(plain), [{worth: 7, typed: true}, {worth: 0, typed: true}]); assert.deepEqual([worth({item: null, base: 50}, 9000), worth({item: null, base: 5000}, 9000), worth({item: null, base: null}, 200), worth({item: null, base: 20}, null)].map(x => x.worth), [900, 5000, 100, 100]);
   assert.equal(worth({item: null, base: null}, null), null, 'nothing sure and nothing typed: the player is asked');
+  // (The second guess: a hundredth, and no less than the first ever is. What is typed is no guess.)
+  assert.deepEqual([[{item: null, base: 50}, 90000], [{item: null, base: 5000}, 90000], [{item: null, base: null}, 9000], [{item: 7, base: null}, 90000]].map(([t, safe]) => solverWorth({worth: t}, safe, 1).worth), [900, 5000, 100, 7]);
   // Cheaper by a quarter in the long run, and by what the item is worth. Where nothing is sure, any plan is worth the question.
   assert.deepEqual([[1000, 750, 400, 100], [1000, 751, 400, 100], [1000, 700, 650, 400], [150, 100, 80, 100], [null, 1e6, 1e5, 100]].map(([safe, all, spend, w]) => ask({safe, all, spend, worth: w})), [true, false, false, false, true]);
   // On a craft: nothing is said where a risk saves nothing, and the player is asked where nobody knows what the item is worth.
   const P = engineFor('LIVE_LIKE'), one = (want, more) => planned({E: P, C: craft(P, ring(P), {want, oneBase: true, ...more})}).got; assert.deepEqual(plain(one(wants(P, [LIFE, 2]), {basePrice: 5, leftovers: true})), {none: 'same'}); const locked = wants(P, [LIFE, 2, {mustFracture: true}], [FIRE, 2]); assert.deepEqual(plain(one(locked, {})), {ask: true}); assert.equal(one(locked, {basePrice: 5}).plan.risk.safe, null); assert.equal(one(locked, {startPrice: 30}).plan.risk.worth, 30);
+  // A risk that is worth it for a dear item is worth it for a cheap one. (At a low worth the solving would first ruin items on purpose, and has to go on from there: that takes more work.)
+  const {E: B, C} = bench('general-1173'), {gamble} = B.solvePlan(C, {gamble: true}), at = w => { C.worth = {item: w, base: null}; return B.context.solverRiskPlan(gamble, {}); }, all = [0, 1, 30, 300, 1500].map(w => at(w).plan.risk.all); all.forEach((x, k) => assert.ok(k === 0 || x >= all[k - 1] * (1 - 1e-9), `${all}`));
+  // Where the work that it may take is used up before that, it says so, and not that there is nothing to gain.
+  inside(B, 'SOLVER_RISK.work=0; SOLVER_RISK.least=10'); assert.deepEqual(plain(at(0)), {none: 'work'}); inside(B, 'SOLVER_RISK.work=1; SOLVER_RISK.least=1e10'); assert.ok(at(0).plan);
 });
