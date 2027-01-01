@@ -199,7 +199,17 @@ function setUpPractice(){
     $("#note").hidden=true;
     call(()=>S.ask("open",opts),got=>{ S.P=got.P; S.turn=got; picture(got.actions);
       // (The approach can take a moment on a big craft. The bench does not wait for it.)
-      const mine=S; if(S.planned){ S.outline={wait:true}; setTimeout(()=>mine.ask("outline").then(o=>{ mine.outline=o; if(mine===S) draw(); }).catch(()=>{ mine.outline=null; if(mine===S) draw(); }),0); } });
+      if(!S.planned) return;
+      const mine=S; mine.outline={wait:true};
+      // Replace only the placeholder. Redrawing the bench detaches the focused tool and interrupts its tooltip.
+      const showOutline=outline=>{
+        if(mine!==S) return;
+        mine.outline=outline;
+        const placeholder=area.querySelector("#pgoutline");
+        if(placeholder) placeholder.outerHTML=pgOutlineHTML(outline);
+      };
+      setTimeout(()=>{ if(mine===S) mine.ask("outline").then(showOutline,()=>showOutline(null)); },0);
+    });
   }
   const lookOf=(base,name,source)=>{ const x=baseItem(BASES[base],name); return x?{name:x[0],line:x[2]||"",source}:null; };
   function planned(){ const solved=SOLVED, craft=lastPlanned&&lastPlanned.ctx.craft; $("#pgchoice").hidden=true; begin({planned:true,solved,look:craft?lookOf(craft.base,craft.kind):null,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }

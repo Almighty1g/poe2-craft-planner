@@ -406,7 +406,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.equal(await page.locator('#basekind').inputValue(), '', 'a plain ring, not the kind of the last item'); assert.deepEqual(await page.locator('.modcol h3 span').allInnerTexts(), ['(up to 3)', '(up to 3)']);
       await page.locator('#pgnopick').click(); assert.ok(await page.locator('#practice').isVisible()); assert.equal(await page.locator('#go').textContent(), 'Generate plan'); await page.locator('#pgpick').click();
       const cold = ringMod('+#% to Cold Resistance'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check(); await page.locator(`#cb_${cold.id}`).check(); await page.locator(tier(cold.id)).selectOption('6'); await screenshot('practice-pick.png', '#pgpicking');
-      await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.ok(await page.locator('#practice').isVisible()); assert.match(await page.locator('#pgoutline').innerText(), /to Cold Resistance/); assert.equal(await page.locator('.tab.active').innerText(), 'Practice');
+      await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.ok(await page.locator('#practice').isVisible()); await page.locator('#pgoutline ol').waitFor(); assert.match(await page.locator('#pgoutline').innerText(), /to Cold Resistance/); assert.equal(await page.locator('.tab.active').innerText(), 'Practice');
       await screenshot('practice-start.png', '#practice');
       // A planned craft, from its plan.
       await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
@@ -471,7 +471,23 @@ const item = (lines, rarity = 'Rare', level = 82) => [
         await page.locator('#pgoutline ol').waitFor();
         assert.match(await el('pgoutline').innerText(), new RegExp(name + ' Resistance'));
       };
-      await solve('Fire'); await click('practicethis'); await outline('Fire');
+      await solve('Fire');
+      // Hold the asynchronous outline until the player is reading a tooltip.
+      await page.evaluate(() => {
+        const ask = SOLVED.practice, wait = new Promise(resolve => { window.releaseOutline = resolve; });
+        SOLVED.practice = msg => msg.fn === 'outline' ? wait.then(() => ask(msg)) : ask(msg);
+      });
+      await click('practicethis');
+      await page.locator('#pgarea:not([aria-busy]) #pgfollow').waitFor();
+      await page.locator('#pgarea .pgtool').first().hover();
+      await el('pgtip').waitFor();
+      const before = await el('pgtip').innerText();
+      const active = await page.locator('#pgarea .pgtool').first().elementHandle();
+      await page.evaluate(() => { window.releaseOutline(); delete window.releaseOutline; });
+      await outline('Fire');
+      assert.equal(await active.evaluate(button => button.isConnected), true, 'keep the hovered button mounted');
+      assert.equal(await el('pgtip').isVisible(), true, 'outline must not interrupt a tooltip');
+      assert.equal(await el('pgtip').innerText(), before);
       await click('tab-custom'); await click('tab-practice'); await outline('Fire');
       await solve('Cold'); await click('tab-practice');
       assert.equal(await el('pgfollow').count(), 0);
