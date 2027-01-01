@@ -18,8 +18,12 @@ function* planForPageWork(C,options){ const view=yield* solverForPageWork(C,Obje
 // The riskier plan for the one item there is (craft-solver.js, solverRiskPlanWork), worked out when the sure one is there or when there is none: {plan, sim, check} like that one, {ask: true} where the player has to say first what the item is worth, or {none: why}.
 // What it is worked out from goes from the sure plan at once, so that nothing keeps it when this is done.
 function* planRiskWork(plan,options){
-  const {gamble}=plan, o=Object.assign({trials:300,steps:150000,seed:12345},options); delete plan.gamble; if(!gamble) return {none:"room"}; const got=yield* solverRiskPlanWork(gamble); if(!got.plan) return got;
-  planAllNamed(got.plan); if(grantsSkill(gamble.C.base)) got.plan.grantsSkill=true; const sim=o.trials>0?yield* solverSimulateWork(gamble.C,got.plan.solution,o.trials,o.seed,{most:o.steps}):null; return {plan:got.plan,sim,check:solverCheck(got.plan.expected,sim,()=>solverSpread(got.plan.solution))};
+  // (Played out more often than the sure plan: a try is short, and it has to show a chance as well as a cost.)
+  const {gamble}=plan, o=Object.assign({trials:1000,steps:150000,seed:12345},options); delete plan.gamble; if(!gamble) return {none:"room"}; const got=yield* solverRiskPlanWork(gamble); if(!got.plan) return got;
+  planAllNamed(got.plan); if(grantsSkill(gamble.C.base)) got.plan.grantsSkill=true; const sim=o.trials>0?yield* solverSimulateWork(gamble.C,got.plan.solution,o.trials,o.seed,{most:o.steps}):null, g=got.plan.risk.chance; let check=solverCheck(got.plan.expected,sim,()=>solverSpread(got.plan.solution));
+  if(check.agrees && Math.abs(sim.ruined/sim.trials-g)>4*Math.sqrt(g*(1-g)/sim.trials)+0.02) check={agrees:false,verdict:"differs",margin:check.margin,difference:check.difference,note:`Played out, ${sim.ruined} of ${sim.trials} items were ruined. That is more off the chance of ${pvChance(g)} than luck explains. Treat it with care.`};
+  // (From here on it keeps only its own steps, and what comes after it has that much less room: solverProveWork.)
+  const S=got.plan.solution=solverSlim(got.plan.solution); if(plan.proof && S.slim) plan.proof.own+=solverSlimSize(S)+24*S.flat.places; return {plan:got.plan,sim,check};
 }
 // Does every base of this kind grant a skill? (The client's table of them, CLIENT_FACTS.skillBases. Three amulets do as well: only the text of a pasted item tells.)
 const grantsSkill=base=>CLIENT_FACTS.skillBases[/\bWand$/.test(base.name)?"Wands":/\bStaff$/.test(base.name)?"Staves":base.name+"s"]==="all";
@@ -367,6 +371,8 @@ const pvAlsoText=c=>c.any?"anything else":c.extras.join(", or ");
 const pvLost=what=>what.endsWith(SOLVER_WRONG_LOCK)?"the wrong mod is fractured, and that is for good"
   :/^loses /.test(what)?`${what.slice(6)} is gone and can't be put back`:/modifier that has to go$/.test(what)?"a mod you can't keep is fractured, so it stays for good"
   :/^a Bloodforged modifier that was not asked for/.test(what)?"the Bloodmark turns into a Bloodforged mod you didn't ask for, which stays for good":what;
+// How a step of a riskier plan ruins the one item there is, where the step itself says it.
+const PV_RUINS={fracture:"the Fracturing Orb locks the wrong mod",reforge:"a mark turns into a mod you don't want, which is locked"};
 // Positions that show the same wanted modifiers and call for the same step are one card: the player reads
 // "none of your mods > start over" once, not once for every kind of miss. (With Omen of Whittling only where the same mod
 // goes, so that the card can name it.)
@@ -388,7 +394,7 @@ function planCards(plan){
     }
   }
   // (A riskier plan for the one item there is ends on an item that it gives up. That is one card, behind all others, with every way that leads there.)
-  if(ruined.length) cards.set("ruined",{position:{dead:true},step:"",kind:"ruined",ledger:{},price:0,weight:0,toGo:0,results:[],merged:1,items:ruined,lost:[...new Set(plan.steps.flatMap(x=>x.results||[]).filter(r=>r.ruined).flatMap(r=>r.what.split(" / ")).map(pvLost))]});
+  if(ruined.length) cards.set("ruined",{position:{dead:true},step:"",kind:"ruined",ledger:{},price:0,weight:0,toGo:0,results:[],merged:1,items:ruined,lost:[...new Set(plan.steps.flatMap(x=>(x.results||[]).filter(r=>r.ruined).flatMap(r=>PV_RUINS[x.kind]||r.what.split(" / ").map(pvLost))))]});
   const short=pvShort(plan);
   return pvTellApart([...cards.values()],short).map(c=>Object.assign(c,{short,unsure:[...new Set(c.items.flatMap(s=>s.unconfirmed||[]))]}));
 }

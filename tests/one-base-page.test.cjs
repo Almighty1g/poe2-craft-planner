@@ -154,6 +154,23 @@ test('practice with the sure plan asks, too, before the player\'s own step that 
   const a = E.context.V.planStepFor(PL.kept, E.practiceAsked(lost.P.item)); assert.equal(a.ruined, true); assert.equal(a.dead, true); const said = text(E.context.askSays({text: {}, parts: [], had: [], pick: [], answer: a}, {base: '1', targets: [], conditional: false})); assert.match(said, /^Your item is ruined .*Nothing can finish this item any more\. You have only this one, so the plan ends here\.$/);
 });
 
+test('a mark is asked about before it goes on, with the odds of the Reforge that has to come next: there is no way back from it', () => {
+  // (The sure plan: it uses no mark that can go wrong, but the player can.)
+  const {E, X, C: own} = solved('marks'), PL = E.practicePlan(X.solverRun(X.planForPageWork(own, {trials: 0})).plan), C = PL.C, call = (P, fn, ask) => E.practiceCall(C, PL, {fn, args: [P, ask]}), dead = s => s === 'dead'; let asked = 0, none = 0;
+  // What one Reforge makes of the item, by the rules alone: how often an item comes of it that nothing can finish.
+  const lost = st => { let sum = 0; const go = (x, p) => { for (const o of E.craftOutcomes(C, x, {kind: 'reforge', ledger: {}})) { const y = E.craftResultState(x, o); if (y.mods.some(m => m.mark)) go(y, p * o.p); else if (dead(E.solverPosition(PL.M, y))) sum += p * o.p; } }; go(st, 1); return sum; };
+  for (let seed = 1; seed <= 12; seed++) {
+    const P = E.practiceDo(C, E.practiceStart(C, {seed: seed + SHIFT}), {tool: 'orb:alch'}, PL).P, tool = E.practiceActions(C, P).tools.find(t => t.id === 'mark:Auric Gold'); assert.ok(tool.can, tool.why);
+    for (const {mod, can} of tool.mods) { if (!can) continue; const ask = {tool: tool.id, mod}, risk = call(P, 'risk', ask), after = E.practiceDo(C, P, ask, PL).P, chance = lost(after.item); near(risk ? risk.later : 0, chance, 1e-9, 'before the mark'); if (!risk) { none++; continue; } asked++; assert.equal(risk.now, 0); assert.match(risk.text, /^There is no way back after this\. The Reforge that comes next ruins your item (over )?\d+% of the time\.$/); const next = call(after, 'risk', {tool: 'reforge'}); near(next.now, chance, 1e-9, 'before the Reforge'); assert.match(next.text, /of the time this ruins your item for good\.$/); }
+  }
+  assert.ok(asked > 20, `${asked} asked, ${none} without a risk`);
+});
+
+test('where playing it out does not fit the chance, the page says so', () => {
+  const {E, X, C} = solved('the orb'), {plan} = X.solverRun(X.planForPageWork(C, {trials: 0})), real = X.solverSimulateWork; let got; try { X.solverSimulateWork = function* (...a) { const sim = yield* real(...a); return {...sim, ruined: Math.round(0.97 * sim.trials)}; }; got = X.solverRun(X.planRiskWork(plan, {trials: 200})); } finally { X.solverSimulateWork = real; }
+  assert.equal(got.check.verdict, 'differs'); assert.match(text(X.planViewHTML(got, {oneBase: true, basePrice: null, safe: 1000})), /The check doesn't fit: Played out, 194 of 200 items were ruined\. That is more off the chance of \d+% than luck explains\./); assert.ok(E); assert.ok(['agrees', 'within-chance'].includes(solved('the orb').risky.check.verdict));
+});
+
 test('a pasted item gets the step of the plan that was chosen, with the odds of that very item in red', () => {
   const {E, X, V, risky} = solved('from an item'), PL = E.practicePlan(risky.plan), R = prng(12 + SHIFT); let warned = 0, P = E.practiceStart(PL.C, {seed: 8});
   for (let n = 0; n < 1500; n++) {

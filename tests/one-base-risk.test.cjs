@@ -145,7 +145,7 @@ test('the solver core works out the same riskier plan, to the last bit', () => {
 });
 
 test('what the item counts as being worth, and when a riskier plan is worth a question', () => {
-  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, part: 0.1, less: 0.25, turns: 12, work: 1, least: 1e9});      // (the numbers below go by these)
+  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, part: 0.1, less: 0.25, turns: 12, work: 1, least: 1e9, look: 50000});      // (the numbers below go by these)
   // What the player has typed for the item itself counts as it is, free too. The price of a new base is the least that the item is worth.
   assert.deepEqual([worth({item: 7, base: 50}, 9000), worth({item: 0, base: null}, null)].map(plain), [{worth: 7, typed: true}, {worth: 0, typed: true}]); assert.deepEqual([worth({item: null, base: 50}, 9000), worth({item: null, base: 5000}, 9000), worth({item: null, base: null}, 200), worth({item: null, base: 20}, null)].map(x => x.worth), [900, 5000, 100, 100]);
   assert.equal(worth({item: null, base: null}, null), null, 'nothing sure and nothing typed: the player is asked');

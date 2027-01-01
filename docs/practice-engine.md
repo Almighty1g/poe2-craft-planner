@@ -65,6 +65,7 @@ text (`escapeHTML`). Costs are numbers in Exalted Orbs: show them with `costDisp
 | `practiceOmen(C, P, key, on)` | `{P, off}`: an omen switched on or off. `off` names the omens that went off because the rules never use them together with it |
 | `practiceDo(C, P, ask, plan)` | `{P, did}` or `{P, refused: {code, why}}`. A step that is refused uses nothing up |
 | `practiceOdds(C, P, ask)` | what a step can do to this very item, before it is taken: `{adds: [{name, chance}], removes: [{mod, chance}], locks: [{mod, chance}]}`. `adds` is for the mods the craft wants. null for a step that adds several mods at once |
+| `practiceRisk(C, plan, P, ask)` | with one item only: what a step can do to it for good, for this very item, before it is taken. null where it can't ruin it, else `{now, later, open, name, text, locks, removes}`. `text` says it in a sentence |
 | `practiceUndo(P)` | `{P}`: one step back. The item, the omens, what was spent and the luck: the same step again gives the same result |
 | `practiceReset(C, P, {seed})` | the session from its start again. Without `seed`: the same luck again. With one: other luck |
 | `practicePlan(plan, kept)` | a solved plan as practice takes it. The worker and the page make it; a page never needs to |
@@ -72,12 +73,13 @@ text (`escapeHTML`). Costs are numbers in Exalted Orbs: show them with `costDisp
 | `practiceCompare(C, plan, P, ask)` | what another choice costs against the plan |
 | `practiceOutline(plan)` | the plan's general approach, in a few lines |
 | `practiceResult(C, plan, P, opts)` | how the run stands |
-| `practiceCall(C, plan, {fn, args})` | any of the above by name; `turn` is `do` (or nothing), then `view`, `actions` and `guide` in one answer |
+| `practiceCall(C, plan, {fn, args})` | any of the above by name; `turn` is `do` (or nothing), then `view`, `actions` and `guide` in one answer. With one item only a step that can ruin it comes back undone, `{P, risky}` (what `practiceRisk` says), and nothing is used: ask the player, and send the same step with `sure: true` |
 
 **`view.mods[]`**: `{side, text, tier, level, fractured, crafted, desecrated, mark, unrevealed, wanted}`. `text` has the rolled
 numbers in it ("+87 to maximum Life"); `wanted` is true for a mod the craft asks for. `view.spent` is `{cost, unpriced, counts}`:
 `counts[]` is `{name, count, price, cost}`, the dearest first. A tool without a price is named in `unpriced` and is not in `cost`.
-`view.finished` is true, false, or null for a craft without a goal.
+`view.finished` is true, false, or null for a craft without a goal. `view.ruined` is there, and true, when the craft has one item only (`oneBase`)
+and nothing can finish it any more, or the riskier plan gives it up. No other item is ever bought for it: offer a new try (`reset`).
 
 **`actions.tools[]`**: `{id, name, group, kind, omens, takes, price, unpriced, can, why, unsure, count, mods}`.
 - `can` says whether it can be used now. When it can't, `why` is the reason as a short sentence. No code ever reaches the player.
@@ -131,6 +133,7 @@ Nobody knows what the game offers. This is what practice takes, and `did.unsure`
 
 **`practiceGuide`** answers one of:
 - `{done: true, text}`: the item is finished.
+- `{ruined: true, text}`: with one item only, when it is ruined. The plan ends here.
 - `{outside, text}`: the plan has no step for this item. `text` says so in a sentence.
 - `{step, text, price, toGo, why, then, chances, unsure, have, need, goes}`: `step` is an `ask` for `practiceDo`; `text` the step
   ("Use Chaos Orb with Omen of Whittling"); `toGo` what is still to pay from here, on average; `why` what the step is for (where the plan
@@ -140,6 +143,8 @@ Nobody knows what the game offers. This is what practice takes, and `did.unsure`
   the mods that the orb can take.
 - at an open reveal `{pick, step, text, why, each}` or `{again: true, step, ...}`: which offer to take. `each` is what is still to pay
   with each offer (null where the plan has no step for that item).
+
+With a riskier plan for one item only (`plan.risk`, README "One base only") a step that can ruin the item has `risk`, a sentence with its odds for this very item, and `toGo` is what is still spent on it, whether it ends finished or ruined.
 
 It is the same answer as "the next step for a pasted item" (`planStepFor`); a test holds the two against each other.
 
@@ -151,7 +156,8 @@ It is the same answer as "the next step for a pasted item" (`planStepFor`); a te
   that adds several mods at once (Orb of Alchemy, Omen of Greater Exaltation, a Reforge of several marks) or a reveal is taken with the
   plan's own averages. Say "about" for those.
 - `known: false`: it can't be worked out from the plan, and `why` says so (the item can leave what the plan covers, a tool has no
-  price). There is never a number then.
+  price). There is never a number then. Of a riskier plan for one item only nothing is said in money: a step can cost less and be the worse one. `did.weighed` then says how likely the item ends
+  ruined after the player's step, and after the plan's own (`ruin`, `was`).
 
 **`practiceOutline`** answers `{cost, lines, first, last, none}`. `lines[]` is `{part, text, share, uses, at, claim}`, three to seven of
 them, in the order a craft meets them, and the last one says when to stop.
@@ -171,6 +177,7 @@ them, in the order a craft meets them, and the last one says when to stop.
   that cost more than this run. It is null for a run that is not finished, and with `{place: false}`. It can take a moment for a long
   craft, so ask for it once, at the end.
 - `text` is the same in sentences, ready to show.
+- With a riskier plan for one item only there is `ruined` besides, `parts`, `place` and `against` are null, and `text` says how many items end up ruined with that plan.
 
 ## A worked example
 

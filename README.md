@@ -186,6 +186,13 @@ prices, with nothing of the trouble in them. It is not the cheapest plan and say
 saves, and `least` is still the limit for every plan. Where nothing is gained, where the search was cut short, and where a large search had to let its other steps go to save memory, the plan is
 the cheapest one, word for word. `solver: {simple: false}` (`solvePlan(C, {simple: false})`) always gives the cheapest one. Of 217 measured crafts 66 get another plan, for 1.4% more and with 32% fewer bases on average; a search takes a quarter longer, a large one with Omen of Whittling 40 to 85%. Why it is sound, and the numbers: `docs/review/remaining-mechanics.md`, section 27.
 
+**One base only.** `oneBase: true` (an option of `simCtx`, the page's box "I only have this one base") leaves starting over out, whatever price is typed. The plan then has to be sure to finish on
+the one item, so it has no step that could leave the item without a sure way on. That can cost ten times as much, or a hundred. So there is a second answer behind it: `solvePlan(C, {gamble: true})` keeps what
+`solverRiskPlan(plan.gamble)` needs, and that gives `{plan}`, the best plan that can ruin the item, `{ask: true}` where nothing says what the item is worth, or `{none: why}` where no risk is worth a question. `plan.risk.chance` is how
+likely the one item ends ruined, and `expected` what is spent on it on average, however it ends (`risk.won`: when it works). The plan gives an item up only where nothing is sure to finish it any more. What the item is worth decides how careful the plan is:
+`startPrice` where it is typed, else a tenth of the sure plan's cost and 100 ex at least. It is never part of a cost. `risk.even` is the worth up to which the risk pays. Steps that can ruin the item have `risk: {now, later}` with their own odds.
+The model and why it is sound: `docs/review/remaining-mechanics.md`, section 28.
+
 Two settings of the goal, both off by default. The solver follows them; the tested strategies do not (they always
 aim for every wanted modifier and remove everything else), and the answer says so in `goalNote`.
 - `leftovers: true`: modifiers that were not asked for may stay on the finished item. A modifier listed in
@@ -638,6 +645,13 @@ out (`solverProveWork`): the search with levels once more, where the player may 
 planner's averages; the argument is in `docs/review/remaining-mechanics.md`, section 21. It begins when the plan's own graph has gone, in the room that this had, takes from a moment to a minute or
 two, and ends with the plan (a new Generate). Nothing in it goes by the clock. When it is there the page says how much can still be saved at most by it, or that the plan is the cheapest (only where
 the check has found the cost to hold), and that the check has finished. Where it does not come to its end nothing changes. For Upgrading Forgemarks and for Bloodforged goals there is none.
+
+**One base only: two plans.** With the box ticked the sure plan shows first. Behind it the worker looks for a riskier one (`planRiskWork`, before everything else that goes on there, and standing still while somebody
+practises). When there is one that is worth it, a window asks (`showRisky`, `riskAsk`, `riskQuestion`): once, only over the plan that it is about, and not after the craft was changed. Escape and the button with the focus keep
+the safe plan. A line under the cost lets the player change their mind, both ways (`takeRisk`). The answer swaps what the page calls the plan (`SOLVED.plan`, `ask`, `practice`, `about`; the sure one waits in `SOLVED.sure`), so the
+cards, the shopping list, a pasted item, the copied steps and practice go by the plan that was chosen. It is remembered by craft (`riskSaid`) and saved with it (`risky`): the same craft gets the same plan again without a
+question, as long as the risk is no greater, and somebody else's code asks. Where nothing is sure the page says so, and the riskier plan or the question for the item's worth comes with it. Every card with a step that can ruin the
+item has a red warning with that step's odds (`pvRisk`). The worth is the field that else has the price of another item like the first (`showOneBase`).
 
 A craft that is too much even for the smallest search ends without
 a plan (`search-limited`); `planNoneHTML` says so and what the player can do.

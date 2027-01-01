@@ -2840,8 +2840,8 @@ function solverOver(R,i){ const x=R.goOn?R.goOn[i]:NaN; return {...(x===x?{more:
 // Ruining an item must never be what makes a step a good one. An item in W can be so bad that going on with it costs more than L + E. Then the solving would gain by any step that ruins it, and there is such a step: an orb on the wrong item. As the plan goes on with
 // every item in W, whatever that costs, the item is worth at least as much to the player as the worst of these costs more than a new one. So L is doubled until no item in W that the plan comes to is worse than one given up and still put at risk.
 // SOLVER_RISK: worth, part: the item counts as being worth that many Exalted Orbs at least, or this part of what the sure plan costs, where the player has not said what it is worth (solverWorth). less: the riskier plan is worth a question where it costs so
-// much less than the sure one, with every ruined item counted at its worth, and saves as much as the item is worth (solverWorthAsking). turns: how often L is doubled at most. work, least: how much work it may take, as a part of what the search took (seconds in the core).
-const SOLVER_RISK={worth:100,part:0.1,less:0.25,turns:12,work:1,least:1e9};
+// much less than the sure one, with every ruined item counted at its worth, and saves as much as the item is worth (solverWorthAsking). turns: how often L is doubled at most. work, least: how much work it may take, as a part of what the search took (seconds in the core). look: solverLuckWork.
+const SOLVER_RISK={worth:100,part:0.1,less:0.25,turns:12,work:1,least:1e9,look:50000};
 // What the item counts as being worth, in Exalted Orbs: {worth, typed: the player has said it}, or null where nothing says it. C.worth: what the player has typed, {item: for another one like the item, base: for a new base}. safe: what the sure plan costs (null: there
 // is none). (The price of a new base is that of a plain one, which the item is not: with it at hand nobody has "only this one". So it is the least that the item is worth.)
 function solverWorth(C,safe){
@@ -2850,7 +2850,8 @@ function solverWorth(C,safe){
 }
 // Is a riskier plan worth a question? all: what a finished item costs with it when every ruined one costs what the item is worth; spend: what it spends on the one item; safe: what the sure plan costs (null: there is none, then any other is).
 const solverWorthAsking=({safe,all,spend,worth})=>safe==null || all<=(1-SOLVER_RISK.less)*safe && safe-spend>=worth;
-// The cheapest plan that may ruin the item, on the graph of R: the sure plan, or what the search came to where there is none. worth: L. opts: priceOf, work, now, left (a function that gives the time that is left, as an option).
+// The cheapest plan that may ruin the item, on the graph of R: the sure plan, or what the search came to where there is none. worth: L. opts: priceOf, work, now, left (a function that gives the time that is left, as an option), told (gets never: true where
+// nothing leads to a finished item, with any luck).
 // Returns the solution of one try: a finished item and one that the plan gives up are its ends (done; finished, lost: which of the two), V is what a try still spends from an item on, however it ends, and expected what the whole try does. With it:
 //   sure     W                                           ruin     the chance that a try which is at the item ends with it ruined
 //   value    what the solving goes by: E from there, with L + E for an item that is given up. Which of two items is the better one is told by it, and by nothing else
@@ -2865,7 +2866,7 @@ function* solverRiskWork(R,worth,opts){
     room.take(10*N); const from=new Uint32Array(N), count=new Uint16Array(N), was=[flat.from[start],flat.count[start]]; flat.open(start,1); const out=flat.add(menu.length,[start],[1],0,1,1); flat.from[start]=was[0]; flat.count[start]=was[1];
     let any=false; for(let i=0;i<N;i++) if(!sure[i] && !done[i] && !through[i] && i!==start && !(R.seen && !R.seen[i])){ from[i]=out; count[i]=1; any=true; } if(!any) return null;
     const G=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{menu:menu.concat([{kind:"rebuy",ledger:{[SAME_ITEM]:1}}]),gone:R.gone?Uint8Array.from([...R.gone,0]):null,more:{from,count}},R.base?{hidden:(i,m)=>m===menu.length?[[[[start]]]]:R.hidden(i,m)}:{});
-    Object.assign(G,yield* solverSafeWork(flat,done,R.seen?R.seen.slice():null,G.gone,false,G.more)); const {safe}=G; if(!safe[start]) return null;
+    Object.assign(G,yield* solverSafeWork(flat,done,R.seen?R.seen.slice():null,G.gone,false,G.more)); const {safe}=G; if(!safe[start]){ if(opts.told) opts.told.never=true; return null; }
     // It begins with the sure plan on the items in W, and gives all others up.
     let S=null, taken=Uint32Array.from(R.taken,(u,i)=>!safe[i] || done[i]?SOLVER_NONE:count[i]?out:through[i]?flat.from[i]:u);
     const solve=function*(){ if(S) room.give(12*N); S=yield* solverSolveWork(G,price,Object.assign({work:opts.work,now:opts.now,from:{flat,taken},skip},opts.left?opts.left():{})); if(S.stopped) throw SOLVER_STOP; taken=S.taken; };
@@ -2876,7 +2877,7 @@ function* solverRiskWork(R,worth,opts){
       if(!solverRuinPays(S,sure,out,worth).some(([,reached])=>reached)) break; if(over || ++turn>SOLVER_RISK.turns) return null; worth=Math.max(2*worth,1);
     }
     // (The same on items that the plan never comes to, but somebody can ask about: there the steps that lead out of W go. What the plan does on its own items stays as it is.)
-    for(let n=0;n<3 && !S.spent && !S.full;n++){ const list=solverRuinPays(S,sure,out,worth); if(!list.length) break; for(const [i] of list) for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) if(!flat.all(u,sure)) skip.add(u); yield* solve(); }
+    for(let n=0;n<3 && !S.spent && !S.full;n++){ const list=solverRuinPays(S,sure,out,worth); if(!list.length) break; for(const [i] of list) for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) if(!flat.all(u,sure)) skip.add(u); yield* solve(); if(R.base && solverEnds(S).some(i=>S.taken[i]!==out)) return null; }
     const lost=new Uint8Array(N); for(let i=0;i<N;i++) if(safe[i] && S.taken[i]===out) lost[i]=1; undo();
     const T=yield* solverOneTry(R,S,lost,priceOf,opts); return Object.assign(T,{value:S.V,worth,all:S.expected,converged:S.converged && !S.spent && !S.full});
   }finally{ undo(); room.back(mark); }
@@ -3812,7 +3813,7 @@ function* solvePlanWork(C,opts){
   opts=opts||{}; const plan=yield* solverApartWork(solverPlanWork(C,opts)), none=!plan.ok && plan.reason==="search-limited" && plan.detail==="time" && !(opts.maxMs>0);
   if(!(plan.ok?plan.spent && !plan.stopped:none) || C.desChance==null || craftDesWanted(C) || !boneCandidates(C).length) return plan;
   // (The plan in hand keeps only its own steps meanwhile: two whole searches would take twice the memory.)
-  if(plan.ok){ delete plan.proof; plan.solution=solverSlim(plan.solution); }
+  if(plan.ok){ delete plan.proof; delete plan.gamble; plan.solution=solverSlim(plan.solution); }
   let bare; try{ bare=yield* solverApartWork(solverPlanWork(Object.assign({},C,{desChance:null,desFor:null}),Object.assign({},opts,{boneDropped:true}))); }catch(e){ if(e!==SOLVER_STOP) throw e; return plan.ok?Object.assign(plan,{stopped:true}):plan; }
   if(bare.ok && !(plan.ok && plan.expected<=(bare.simple?bare.simple.cheapest.expected:bare.expected))) return bare;      // (a simple plan costs a little more than the cheapest one: that is no reason against it)
   // (Stop while the craft is searched without a bone: that search keeps its end to itself. Where its plan is not the answer, the answer says for it that the search was stopped: the plan
@@ -3955,8 +3956,8 @@ function* solverPlanWork(asked,opts){
   // (Where it takes several Forgemarks on one item and no search with so many had room, nothing is known of the craft.)
   if(!R.certain && G.marksPerItem!=null && G.marksPerItem<solverMarksNeeded(C) && !stopped && opts.maxMarks==null) return Object.assign({ok:false,reason:"search-limited",detail:failed?failed.G.limited==="size"?timed?"time":"positions":failed.G.limited:"memory",positions:R.positions},setting);
   // (gamble: what a riskier plan for the one item is worked out from, solverRiskPlanWork. It is no part of the plan's data. Where nothing is sure: from the largest search that has all of its steps still.)
-  const gamble=(plan,of,safe)=>{ if(asked.oneBase && opts.gamble && !stopped && of && !of.slim) Object.defineProperty(plan,"gamble",{value:{C:of.C,G,R:of,setting,safe,spent:work.done},configurable:true}); return plan; };
-  if(!R.certain) return gamble(Object.assign({ok:false,reason:"no-certain-plan",...(stuck?{detail:stuck}:{}),positions:R.positions,leftOut:G.leftOut,solution:R},setting),(searched.filter(run=>!run.plain.slim).sort((a,b)=>a.way.lost-b.way.lost)[0]||{}).plain,null);
+  const gamble=(plan,of,safe,G)=>{ if(asked.oneBase && opts.gamble && !stopped && of && !of.slim) Object.defineProperty(plan,"gamble",{value:{C:of.C,G,R:of,setting,safe,spent:work.done},configurable:true}); return plan; }, all_=searched.filter(run=>!run.plain.slim).sort((a,b)=>a.way.lost-b.way.lost)[0];
+  if(!R.certain) return gamble(Object.assign({ok:false,reason:"no-certain-plan",...(stuck?{detail:stuck}:{}),positions:R.positions,leftOut:G.leftOut,solution:R},setting),all_&&all_.plain,null,all_&&all_.G);
   // The number of a plan that goes by modifier levels rests on guesses where a note does not say them. So it is held against the rules on
   // full items (solverWeigh). Where the plan surely costs more than it says, the higher number is given out, and all that is still to
   // go on an item and every count of the plan with it. A plan that then costs more than the one without the omen is not used.
@@ -4037,7 +4038,7 @@ function* solverPlanWork(asked,opts){
   if(!stopped && work.done<work.most){ const {short}=room; try{ R.goOn=yield* solverTold(solverGoOnWork(R,{work:{done:0,most:Math.min(work.most-work.done,Math.max(SOLVER_FIX.least,SOLVER_FIX.part*work.done))},now:clock,...left()}),{what:"over"}); }catch(e){ if(e!==SOLVER_STOP) throw e; } room.short=short; }
   const steps=solverBranches(R,opts,passing), counts=passing.counts; solverUnlike(R,steps); if(more>1){ for(const x of steps){ x.toGo*=more; if(x.over && x.over.more) x.over.more*=more; } for(const n in counts) counts[n]*=more; }
   // What a better limit is worked out from when the plan is there (solverProveWork). It is no part of the plan's data.
-  const keep=plan=>{ if(opts.proof && !opts.boneDropped && every && !every.G.slim && !stopped && !proven && !marksLimited && (!untried.length || solverMarksBounded(C,opts)) && !openFlux.includes("level") && (!openFlux.length || every.G.M.flux)) Object.defineProperty(plan,"proof",{value:{G:every.G,R:every.plain,own:every.own,marks:untried.length>0,flux:openFlux.length>0},configurable:true}); return gamble(plan,R,more*R.expected); };
+  const keep=plan=>{ if(opts.proof && !opts.boneDropped && every && !every.G.slim && !stopped && !proven && !marksLimited && (!untried.length || solverMarksBounded(C,opts)) && !openFlux.includes("level") && (!openFlux.length || every.G.M.flux)) Object.defineProperty(plan,"proof",{value:{G:every.G,R:every.plain,own:every.own,marks:untried.length>0,flux:openFlux.length>0},configurable:true}); return gamble(plan,R,more*R.expected,G); };
   return keep({ok:true,expected:more*R.expected,positions:Math.max(...searched.map(run=>Math.max(run.G.positions,run.R.positions))),
     // calculated: the plan's own number, by its averages and guesses; expected is higher where the plan turned out to cost more. weighed:
     // how that was found, {off, margin, tries} (solverWeigh; null: the plan does not go by levels, or there was no time for it).
@@ -4121,9 +4122,9 @@ function* solverPlanWork(asked,opts){
 function solverRiskPlan(from,opts){ return solverRun(solverRiskPlanWork(from,opts)); }
 function* solverRiskPlanWork({C,G,R,setting,safe,spent},opts){
   opts=opts||{}; const count=solverWorth(C,safe), {room}=R, {short}=room, mark=room.used, clock=opts.now||Date.now; if(!count) return {ask:true}; if(R.slim) return {none:"room"};
-  const work={done:0,most:Math.max(SOLVER_RISK.least,SOLVER_RISK.work*(spent||0))}; let S=null;
-  try{ S=yield* solverApartWork(solverRiskWork(R,count.worth,{work,now:clock})); }catch(e){ if(e!==SOLVER_FULL && e!==SOLVER_SPENT) throw e; return {none:e===SOLVER_FULL?"room":"work"}; } finally{ room.back(mark); room.short=short; }
-  if(!S || !(S.ruin[S.start]>1e-9) || !(S.ruin[S.start]<1-1e-9)) return {none:safe==null?"never":"same"};
+  const work={done:0,most:Math.max(SOLVER_RISK.least,SOLVER_RISK.work*(spent||0))}, told={}; let S=null;
+  try{ S=yield* solverApartWork(solverRiskWork(R,count.worth,{work,now:clock,told})); }catch(e){ if(e!==SOLVER_FULL && e!==SOLVER_SPENT) throw e; return {none:e===SOLVER_FULL?"room":"work"}; } finally{ room.back(mark); room.short=short; }
+  if(!S || !(S.ruin[S.start]>1e-9) || !(S.ruin[S.start]<1-1e-9)) return {none:safe!=null?"same":told.never || S?"never":"work"};
   const g=S.ruin[S.start], passing=solverPassing(S), {chain,visits,counts}=passing, length=visits.reduce((n,x)=>n+x,0); let weighed=null, more=1;
   // (Of a plan that goes by levels the number is held against the rules on full items, as that of any such plan.)
   if(S.base && opts.weigh!==false){ weighed=yield* solverWeighWork(S,{now:clock,steps:length}); if(weighed && weighed.off>2*weighed.margin && weighed.off>SOLVER_WEIGH.small) more=1+weighed.off; }
@@ -4131,10 +4132,10 @@ function* solverRiskPlanWork({C,G,R,setting,safe,spent},opts){
   // Where the risk is: for every step of the plan that can ruin the item at once, how much of the whole chance it has (share), and how likely one use of it does (each, on average; least and most over the items it is used on). marks: the marks whose
   // Reforge it is, by name. hopeless: how much of the chance is of items from which nothing leads to a finished one. won: what a try costs that finishes.
   const by=new Map(), marks=new Set(), {flat,menu}=S, way=yield* solverLuckWork(R,S,chain.ids.filter(i=>S.lost[i])); let won=0, hopeless=0;
-  chain.ids.forEach((i,v)=>{ if(S.lost[i] && !way[i]) hopeless+=visits[v]; if(!chain.results[v]) return; const a=menu[S.choice[i].m]; won+=visits[v]*S.cost[S.choice[i].m]*(1-S.ruin[i]); if(a.kind==="mark" && S.sure[i] && !flat.all(S.taken[i],S.sure)) solverTools(a).forEach(n=>marks.add(n));
+  for(let v=0;v<chain.ids.length;v++){ const i=chain.ids[v]; if((v&4095)===4095) yield {what:"solve"}; if(S.lost[i] && !way[i]) hopeless+=visits[v]; if(!chain.results[v]) continue; const a=menu[S.choice[i].m]; won+=visits[v]*S.cost[S.choice[i].m]*(1-S.ruin[i]); if(a.kind==="mark" && S.sure[i] && !flat.all(S.taken[i],S.sure)) solverTools(a).forEach(n=>marks.add(n));
     // (One Reforge turns every mark: what it is used on is the item before the first of them has turned.)
-    const own=a.kind==="reforge" && solverHalfForged(S.stateAt(i))?null:solverRiskOf(S,i); if(!own || !own.now) return; const text=solverStepText(a), x=by.get(text)||{step:text,kind:a.kind,flow:0,uses:0,least:1,most:0};
-    x.flow+=visits[v]*own.now; x.uses+=visits[v]; x.least=Math.min(x.least,own.now); x.most=Math.max(x.most,own.now); by.set(text,x); });
+    if(a.kind!=="reforge" && !chain.succ[v].some(([w])=>S.lost[chain.ids[w]])) continue; const own=a.kind==="reforge" && solverHalfForged(S.stateAt(i))?null:solverRiskOf(S,i); if(!own || !own.now) continue; const text=solverStepText(a), x=by.get(text)||{step:text,kind:a.kind,flow:0,uses:0,least:1,most:0};
+    x.flow+=visits[v]*own.now; x.uses+=visits[v]; x.least=Math.min(x.least,own.now); x.most=Math.max(x.most,own.now); by.set(text,x); }
   const steps=solverBranches(S,opts,passing); solverUnlike(S,steps); if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
   const keys=solverPlanKeys(S), sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=priceSource(keyName(k).name); }); const from_=what=>Object.keys(sources).filter(n=>sources[n]===what), guessed=from_("guess");
   const risk={chance:g,spend,won:more*won/(1-g),safe,worth:count.worth,typed:count.typed,counted:S.worth,all,...(safe==null?{}:{even:((1-g)*safe-spend)/g}),hopeless:Math.min(1,hopeless/g),steps:[...by.values()].map(x=>({step:x.step,kind:x.kind,share:Math.min(1,x.flow/g),each:Math.min(1,x.flow/x.uses),least:x.least,most:x.most,...(x.kind==="reforge" && marks.size?{marks:[...marks].sort()}:{})})).sort((x,y)=>y.share-x.share)};
@@ -4146,18 +4147,19 @@ function* solverRiskPlanWork({C,G,R,setting,safe,spent},opts){
     steps,tools:Object.keys(sources),priceSources:sources,expectedCounts:counts,neededLevel:neededItemLevel(C),oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:[riskNote(risk)].concat(solverCaveats(C,S,G),(C.valueOut||[]).length?[valueOutNote(C.valueOut,G.M.quality)]:[]),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,startOver:solverStartOver(C,S),guessedPrices:guessed,reliable:guessed.length===0,solution:S}};
 }
-// From which of these items, which the plan S gives up, could luck still lead to a finished one? A mark for every place of the graph R (only theirs are of use). (On most crafts from none, and one look at what can come of them says so.)
+// From which of these items, which the plan S gives up, could luck still lead to a finished one? A mark for every place of the graph R (only theirs are of use). (On most crafts from none, and one look at what can come of them says so. Where there is too much to look
+// at, SOLVER_RISK.look, it is not known, and then luck could.)
 function* solverLuckWork(R,S,items){
   const {flat,gone}=R, N=flat.places, way=new Uint8Array(N), seen=new Uint8Array(N), list=items.slice(); for(const i of list) seen[i]=1; let any=false;
   const steps=(i,f)=>{ for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) if(!(gone && gone[flat.entry(u)])) flat.each(u,f); };
-  for(let k=0;k<list.length;k++){ if((k&8191)===8191) yield {what:"solve"}; const i=list[k]; steps(i,j=>{ if(S.finished[j] || S.sure[j]){ way[i]=1; any=true; } else if(!seen[j]){ seen[j]=1; list.push(j); } }); }
+  for(let k=0;k<list.length;k++){ if(list.length>SOLVER_RISK.look){ for(const i of items) way[i]=1; return way; } if((k&1023)===1023) yield {what:"solve"}; const i=list[k]; steps(i,j=>{ if(S.finished[j] || S.sure[j]){ way[i]=1; any=true; } else if(!seen[j]){ seen[j]=1; list.push(j); } }); }
   for(let grew=any;grew;){ grew=false; yield {what:"solve"}; for(let k=list.length-1;k>=0;k--){ const i=list[k]; if(!way[i]) steps(i,j=>{ if(way[j] && !way[i]){ way[i]=1; grew=true; } }); } } return way;
 }
 // An item in the middle of a Reforge: some of its marks have turned and others have not. No player holds one.
 const solverHalfForged=s=>s!==SOLVER_DEAD && solverMarked(s) && (s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0);
 // Said by a riskier plan, among its notes.
 const riskNote=x=>`Riskier plan: it can ruin the item. ${x.hopeless>1-1e-6?"Ruined means that nothing can finish it any more, by the steps the planner knows.":"Ruined means that the plan gives the item up: nothing is sure to finish it any more, though luck still could."} `
-  +`The chance is worked out from every step's own odds, for one item from start to end. The cost is what the plan spends on that one item on average, however it ends${x.won>1.05*x.spend?`; when it works, that is ${costDisp(x.won)} on average`:""}. ${x.safe!=null?`The planner looked for the best plan for an item that is worth ${costDisp(x.worth)} to you${x.typed?", as you typed":". You didn't say what it is worth, so that is a guess"}`:`The plan is made for an item that is worth ${costDisp(x.worth)} to you`}.`;
+  +`The chance is worked out from every step's own odds, for one item from start to end. The cost is what the plan spends on that one item on average, however it ends${x.won>1.05*x.spend?`; when it works, that is ${costDisp(x.won)} on average`:""}. The planner looked for the best plan for an item that is worth ${costDisp(x.worth)} to you${x.typed?", as you typed":". You didn't say what it is worth, so that is a guess"}.`;
 // ---------- prices: what the plan hangs on ----------
 // The cost of keeping to a solved plan when the prices are different (every position keeps its step).
 function solverEvaluate(R,priceOf){
