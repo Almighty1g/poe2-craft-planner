@@ -21,3 +21,8 @@ test('the plan counts on it: the wanted mod that is the lord\'s only one is reve
   let looks = 0; for (let seed = 1; seed <= 30; seed++) { let P = E.practiceStart(C, {seed}), g; for (let n = 0; n < 500; n++) { g = E.practiceGuide(C, PL, P); if (!g.step) break; const lordly = P.item.mods.find(x => x.unrevealed && x.lord); P = E.practiceDo(C, P, g.step, PL).P; if (lordly && P.reveal) { looks++; assert.ok(P.reveal.offers.some(x => x.id === '5852')); } } assert.equal(g.done, true); }
   assert.ok(looks > 0);
 });
+
+test('a bone that was used without that omen: the guide still says to reveal, with the chance that was typed and not as certain', () => {
+  const ring = E.BASES['1'], m = id => E.flatten(ring.mods.find(x => x.id === id), 0), view = V.planForPage(craft(E, ring, {want: [m('5852')], keep: [m('5037')], rarity: 'rare', leftovers: true, desChance: 0.3}), {trials: 0}), PL = E.practicePlan(view.plan), C = PL.C;
+  const P = E.practiceDo(C, E.practiceStart(C, {seed: 1}), {tool: 'bone:Preserved Collarbone', omens: ['sin_necro']}, PL).P; assert.ok(P.item.mods.some(x => x.unrevealed && !x.lord)); const g = E.practiceGuide(C, PL, P); assert.equal(g.step.tool, 'reveal'); assert.deepEqual([...g.chances].map(c => [+c.chance.toFixed(6), /Shock/.test(c.what)]), [[0.7, false], [0.3, true]]);
+});

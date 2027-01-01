@@ -219,6 +219,9 @@ function planStepOf(kept,item,bones){
   // (many: a Reforge of more marks than can be worked out for this very item. The plan's own words would be those of the first mark alone,
   // so nothing is said of what comes: the count of the marks, and no results.)
   const drawn=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id), many=drawn===PV_TOO_MANY, results=many?[]:drawn||own.comes.map(([what,chance])=>({chance,what,to:what?-1:own.id}));
+  // (The search takes an unrevealed modifier to be from the plan's own bone, with the omen of its lord. On an item where that omen was not used the lord's only modifier is not sure to be offered: then the odds are those of this item, craft-engine.js lordAlone.)
+  const bare=step.kind==="reveal"&&M.des&&M.des.cands[0].alone?real.find(m=>m.unrevealed&&!m.lord):null;
+  if(bare && results.length===1){ const q=revealChances(C,at(real)).get(M.T[M.des.cands[0].i].id)||0, hit=step.echoes?1-(1-q)*(1-q):q; if(hit>0 && hit<1){ results[0]=Object.assign({},results[0],{chance:hit}); results.push({chance:1-hit,what:"reveals a desecrated modifier that was not asked for",to:-1}); } }
   return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,...(own.over?{over:own.over}:{}),results:results.sort((x,y)=>y.chance-x.chance),...(many?{marks:mods.filter(m=>m.mark).length}:{}),
     ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
     // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)

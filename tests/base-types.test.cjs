@@ -252,7 +252,7 @@ test('the paste box and a plan with catalysts: it is for a ring that takes that 
   const words = (p, r) => V.askHTML(r, p.about, true).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
   const forKind = (type, min) => { const C = craft(P, ring, type, {want: [P.wantValue(life, min)], more: {basePrice: 1}}), {plan} = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(plan.ok, true, plan.reason); assert.ok(plan.quality.used); return asker(P, C, plan); };
   // The ring with Life at its best tier (120 to 139) and nothing else: what is left is the catalysts.
-  const made = name => itemText(ring, {rarity: 'rare', mods: [P.sMod(life, 0)]}, 82, R).replace('Sapphire Ring', name);
+  const made = name => itemText(ring, {rarity: 'rare', mods: [P.sMod(life, 0)]}, 82, R).replace('Sapphire Ring', name).replace(/\+\d+\(120-139\)/, '+120(120-139)');      // (at its lowest roll: a better one may need no quality)
   const breach = forKind('Breach Ring', 150), refined = forKind('Refined Breach Ring', 150), ordinary = forKind(null, 135);
   assert.deepEqual(plain([breach, refined, ordinary].map(p => [p.about.kind, p.about.takes, p.about.quality])), [[null, 'Breach Ring', true], [null, 'Refined Breach Ring', true], [null, null, true]]);
   // Its own kind: the catalysts, as many as bring it to what the base takes.
