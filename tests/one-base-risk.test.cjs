@@ -67,6 +67,8 @@ test('an item that luck could still finish: the plan goes on with it or gives it
   assert.equal(sure, null, 'nothing is sure here'); assert.deepEqual([low.way[2], high.way[2]], ['give up', 'try']); near(low.chance, 0.5); near(low.spend, 5); near(high.chance, 0.45); near(high.spend, 7.5);
   // At place 2 luck could go on. The planner says of it that nothing is sure to finish it, not that nothing can.
   const luck = S => [...E.context.solverRun(E.context.solverLuckWork(both(E, G, 1).R, S, [2, 3]))]; assert.deepEqual(luck(low.S).slice(2), [1, 0]);
+  // (With more to look at than it may, it is not known. Then it never says that nothing can.)
+  inside(E, 'SOLVER_RISK.look=1'); assert.deepEqual(luck(low.S).slice(2), [1, 1]); inside(E, 'SOLVER_RISK.look=2e6');
   // (danger: outside of the safe items, how likely the item is ruined before it is safe again.)
   near(high.S.danger[2], 0.9); near(high.S.danger[0], 0.45);
 });
@@ -145,7 +147,7 @@ test('the solver core works out the same riskier plan, to the last bit', () => {
 });
 
 test('what the item counts as being worth, and when a riskier plan is worth a question', () => {
-  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, part: 0.1, less: 0.25, turns: 12, work: 1, least: 1e9, look: 50000});      // (the numbers below go by these)
+  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, part: 0.1, less: 0.25, turns: 12, work: 1, least: 1e9, look: 2e6});      // (the numbers below go by these)
   // What the player has typed for the item itself counts as it is, free too. The price of a new base is the least that the item is worth.
   assert.deepEqual([worth({item: 7, base: 50}, 9000), worth({item: 0, base: null}, null)].map(plain), [{worth: 7, typed: true}, {worth: 0, typed: true}]); assert.deepEqual([worth({item: null, base: 50}, 9000), worth({item: null, base: 5000}, 9000), worth({item: null, base: null}, 200), worth({item: null, base: 20}, null)].map(x => x.worth), [900, 5000, 100, 100]);
   assert.equal(worth({item: null, base: null}, null), null, 'nothing sure and nothing typed: the player is asked');
