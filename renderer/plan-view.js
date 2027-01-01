@@ -1,6 +1,29 @@
 /* The planner's answer on the page: the order craft-solver.js worked out, as cards, with its shopping list.
  * Loaded after craft-solver.js. No DOM access: it turns a solved craft into HTML. */
 
+// Some amulets have one of several implicit skills. Keep their shared lines, and show the copied
+// skill only when a single line matches the catalogue. The data file is generated from PoB.
+function baseImplicitHTML(line,source=""){
+  if(!line) return "";
+  const common=[], choices=[];
+  for(const row of line.split("\n")){
+    const match=/^\{variant:[^}]+\}(.*)$/.exec(row);
+    if(match) choices.push(match[1]); else common.push(row);
+  }
+  const lines=rows=>rows.map(escapeHTML).join("<br>");
+  let extra="";
+  if(choices.length){
+    const names=new Set(choices.map(x=>x.replace(/^Grants Skill: Level \(\d+-\d+\) /,"")));
+    const found=source.split(/\r?\n/).map(s=>s.trim().replace(/ \(implicit\)$/i,"")).filter(s=>{
+      const m=/^Grants Skill: Level \d+(?:\(\d+-\d+\))? (.+)$/.exec(s);
+      return m && names.has(m[1]);
+    });
+    if(found.length===1) common.push(found[0]);
+    else extra=`<details class="ip-variants"><summary>One of ${choices.length} possible skills</summary>${lines(choices)}</details>`;
+  }
+  return `<div class="ip-own">${lines(common)}${extra}</div>`;
+}
+
 // A mod that is marked to remove can be in the way of one you want, too. The engine has it in both of its lists then (toRemove and
 // blockers), and on the item it is one mod: blockers[].named says which one it is, and the cards go by its name.
 function planNamed(M,p){

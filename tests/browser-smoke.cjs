@@ -406,7 +406,7 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.equal(await page.locator('#basekind').inputValue(), '', 'a plain ring, not the kind of the last item'); assert.deepEqual(await page.locator('.modcol h3 span').allInnerTexts(), ['(up to 3)', '(up to 3)']);
       await page.locator('#pgnopick').click(); assert.ok(await page.locator('#practice').isVisible()); assert.equal(await page.locator('#go').textContent(), 'Generate plan'); await page.locator('#pgpick').click();
       const cold = ringMod('+#% to Cold Resistance'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check(); await page.locator(`#cb_${cold.id}`).check(); await page.locator(tier(cold.id)).selectOption('6'); await screenshot('practice-pick.png', '#pgpicking');
-      await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.ok(await page.locator('#practice').isVisible()); assert.match(await page.locator('#pgoutline').innerText(), /to Cold Resistance/); assert.equal(await page.locator('.tab.active').innerText(), 'Practice');
+      await page.locator('#go').click(); await page.waitForSelector('#pgfollow', {timeout: 60000}); assert.ok(await page.locator('#practice').isVisible()); await page.locator('#pgoutline ol').waitFor(); assert.match(await page.locator('#pgoutline').innerText(), /to Cold Resistance/); assert.equal(await page.locator('.tab.active').innerText(), 'Practice');
       await screenshot('practice-start.png', '#practice');
       // A planned craft, from its plan.
       await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
@@ -456,6 +456,54 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await into(copied(80, [fire, 3])); await page.locator('#note .linkish').first().click(); assert.deepEqual(await picks(), [cold.id]);
       // Practice: nothing of the last run is there while a new one is made.
       await page.locator('#tab-practice').click(); await page.locator('#pgbase').selectOption('1'); await page.locator('#pgstart').click(); await page.waitForSelector('#practice .itempreview'); const seen = await page.evaluate(() => { document.querySelector('#pgstart').click(); return [document.querySelectorAll('#pgarea .itempreview').length, document.querySelector('#pgarea').innerText]; }); assert.deepEqual(seen, [0, 'Getting your bench ready…']); await page.waitForSelector('#practice .itempreview');
+    });
+    await check('Practice retires the previous worker and distinguishes copied skills from alternatives', async () => {
+      const el = id => page.locator('#' + id), click = id => el(id).click();
+      const solve = async name => {
+        await click('tab-custom'); await click('freshtab');
+        await el('base').selectOption('1'); await el('ilvl').fill('82'); await el('leftovers').check();
+        const mod = ringMod('+#% to ' + name + ' Resistance');
+        await click('cb_' + mod.id); await page.locator(tier(mod.id)).selectOption('6');
+        await click('go'); await page.waitForFunction(() => !activeSimulation && SOLVED?.plan?.ok);
+      };
+      const outline = async name => {
+        await page.locator('#pgarea:not([aria-busy]) #pgfollow').waitFor();
+        await page.locator('#pgoutline ol').waitFor();
+        assert.match(await el('pgoutline').innerText(), new RegExp(name + ' Resistance'));
+      };
+      await solve('Fire');
+      // Hold the asynchronous outline until the player is reading a tooltip.
+      await page.evaluate(() => {
+        const ask = SOLVED.practice, wait = new Promise(resolve => { window.releaseOutline = resolve; });
+        SOLVED.practice = msg => msg.fn === 'outline' ? wait.then(() => ask(msg)) : ask(msg);
+      });
+      await click('practicethis');
+      await page.locator('#pgarea:not([aria-busy]) #pgfollow').waitFor();
+      await page.locator('#pgarea .pgtool').first().hover();
+      await el('pgtip').waitFor();
+      const before = await el('pgtip').innerText();
+      const active = await page.locator('#pgarea .pgtool').first().elementHandle();
+      await page.evaluate(() => { window.releaseOutline(); delete window.releaseOutline; });
+      await outline('Fire');
+      assert.equal(await active.evaluate(button => button.isConnected), true, 'keep the hovered button mounted');
+      assert.equal(await el('pgtip').isVisible(), true, 'outline must not interrupt a tooltip');
+      assert.equal(await el('pgtip').innerText(), before);
+      await click('tab-custom'); await click('tab-practice'); await outline('Fire');
+      await solve('Cold'); await click('tab-practice');
+      assert.equal(await el('pgfollow').count(), 0);
+      assert.doesNotMatch(await el('pgarea').innerText(), /Fire Resistance/);
+      assert.match(await el('pgsaid').innerText(), /plan changed/);
+      await click('pgplan'); await outline('Cold');
+      await el('pgbase').selectOption({label: 'Amulet'}); await el('pgkind').selectOption('Lament Amulet');
+      await el('pglevel').fill('82'); await click('pgstart');
+      await page.locator('#pgarea:not([aria-busy]) .ip-variants').waitFor();
+      assert.equal(await page.locator('#pgarea .ip-variants').getAttribute('open'), null);
+      const card = page.locator('#pgarea .ip-own');
+      assert.match(await card.innerText(), /-1 Prefix Modifier allowed/);
+      assert.match(await card.innerText(), /One of 42 possible skills/);
+      assert.doesNotMatch(await card.textContent(), /\{variant:/);
+      await solve('Fire'); await click('tab-practice');
+      assert.ok(await card.isVisible(), 'free practice survives a different plan');
     });
     await check('the bases of the game by name, on every kind: chosen, read from a pasted item, kept with the tab, shown on the item; the plan is the same for each of them', async () => {
       const opts = sel => page.locator(sel + ' option').allInnerTexts(), all = createEngine().BASES, quiver = Object.keys(all).find(id => all[id].name === 'Quiver');
