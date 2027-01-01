@@ -457,6 +457,38 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       // Practice: nothing of the last run is there while a new one is made.
       await page.locator('#tab-practice').click(); await page.locator('#pgbase').selectOption('1'); await page.locator('#pgstart').click(); await page.waitForSelector('#practice .itempreview'); const seen = await page.evaluate(() => { document.querySelector('#pgstart').click(); return [document.querySelectorAll('#pgarea .itempreview').length, document.querySelector('#pgarea').innerText]; }); assert.deepEqual(seen, [0, 'Getting your bench ready…']); await page.waitForSelector('#practice .itempreview');
     });
+    await check('Practice retires the previous worker and distinguishes copied skills from alternatives', async () => {
+      const el = id => page.locator('#' + id), click = id => el(id).click();
+      const solve = async name => {
+        await click('tab-custom'); await click('freshtab');
+        await el('base').selectOption('1'); await el('ilvl').fill('82'); await el('leftovers').check();
+        const mod = ringMod('+#% to ' + name + ' Resistance');
+        await click('cb_' + mod.id); await page.locator(tier(mod.id)).selectOption('6');
+        await click('go'); await page.waitForFunction(() => !activeSimulation && SOLVED?.plan?.ok);
+      };
+      const outline = async name => {
+        await page.locator('#pgarea:not([aria-busy]) #pgfollow').waitFor();
+        await page.locator('#pgoutline ol').waitFor();
+        assert.match(await el('pgoutline').innerText(), new RegExp(name + ' Resistance'));
+      };
+      await solve('Fire'); await click('practicethis'); await outline('Fire');
+      await click('tab-custom'); await click('tab-practice'); await outline('Fire');
+      await solve('Cold'); await click('tab-practice');
+      assert.equal(await el('pgfollow').count(), 0);
+      assert.doesNotMatch(await el('pgarea').innerText(), /Fire Resistance/);
+      assert.match(await el('pgsaid').innerText(), /plan changed/);
+      await click('pgplan'); await outline('Cold');
+      await el('pgbase').selectOption({label: 'Amulet'}); await el('pgkind').selectOption('Lament Amulet');
+      await el('pglevel').fill('82'); await click('pgstart');
+      await page.locator('#pgarea:not([aria-busy]) .ip-variants').waitFor();
+      assert.equal(await page.locator('#pgarea .ip-variants').getAttribute('open'), null);
+      const card = page.locator('#pgarea .ip-own');
+      assert.match(await card.innerText(), /-1 Prefix Modifier allowed/);
+      assert.match(await card.innerText(), /One of 42 possible skills/);
+      assert.doesNotMatch(await card.textContent(), /\{variant:/);
+      await solve('Fire'); await click('tab-practice');
+      assert.ok(await card.isVisible(), 'free practice survives a different plan');
+    });
     await check('the bases of the game by name, on every kind: chosen, read from a pasted item, kept with the tab, shown on the item; the plan is the same for each of them', async () => {
       const opts = sel => page.locator(sel + ' option').allInnerTexts(), all = createEngine().BASES, quiver = Object.keys(all).find(id => all[id].name === 'Quiver');
       await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); const missing = await page.evaluate(() => Object.keys(BASES).filter(id => !BASES[id].jewel && !baseItems(BASES[id]).length)); assert.deepEqual(missing, []);

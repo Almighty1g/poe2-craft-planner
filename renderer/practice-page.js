@@ -15,7 +15,7 @@ function pgItemHTML(view,look){
   const part=side=>{ const on=view.mods.filter(m=>m.side===side), most=view.holds&&view.rarity==="rare"; return `${most||on.length?`<div class="ip-side">${side==="prefix"?"Prefixes":"Suffixes"}${most?` ${on.length} of ${view.holds[side]}`:""}</div>`:""}${on.map(line).join("")}`; };
   const rows=view.mods.length?part("prefix")+part("suffix"):"", n=(k,one,many)=>`${k} ${k===1?one:many}`, holds=view.holds&&view.rarity!=="rare"?`<div class="ip-level">Holds ${n(view.holds.prefix,"prefix","prefixes")} and ${n(view.holds.suffix,"suffix","suffixes")} as a Rare</div>`:"", more=[...(view.runes||[]),...(view.quality?[`${view.quality.percent}% quality (${view.quality.kind} mods)`]:[])];
   return `<div class="itempreview ip-${view.rarity}"><h4 class="ip-title">${view.finished?"Your finished item":view.stopped?"Ready for the bone":"Your practice item"}</h4>
-    <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||look&&look.name||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>${look&&look.line?`<div class="ip-own">${escapeHTML(look.line).replace(/\n/g,"<br>")}</div>`:""}
+    <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||look&&look.name||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>${look&&look.line?baseImplicitHTML(look.line,look.source):""}
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}${more.map(x=>`<div class="ip-none">${escapeHTML(typeof x==="string"?x:x.name||"")}</div>`).join("")}</div></div>`;
 }
 function pgSpentHTML(view){
@@ -135,7 +135,14 @@ function setUpPractice(){
   }
   // The planned craft can be practised while its plan is on the page.
   const planReady=()=>typeof SOLVED!=="undefined"&&!!SOLVED&&!!SOLVED.plan&&SOLVED.plan.ok&&typeof SOLVED.practice==="function";
-  function offer(){ $("#pgplan").hidden=!planReady(); $("#pgback").hidden=!planReady(); }
+  function offer(){
+    // A guided session owns one specific plan worker. A different successful plan cannot answer its old turns.
+    if(S.planned && S.solved!==SOLVED){
+      ++turnRun; S={}; area.removeAttribute("aria-busy"); area.innerHTML=""; tipHide();
+      if($("#pgchoice").hidden) said.textContent=planReady()?"Your plan changed. Choose “Practice the craft I planned” to start the new one.":"The previous plan is no longer available. Generate a plan or start free practice.";
+    }
+    $("#pgplan").hidden=!planReady(); $("#pgback").hidden=!planReady();
+  }
   // Picking mods for practice: the page's own list and Generate, seen from this tab. When there is a plan, practice begins with it.
   function pick(yes){
     picking=yes; document.body.dataset.practice=yes?"pick":"yes"; box.hidden=yes; $("#pgpicking").hidden=!yes; $("#go").textContent=yes?"Plan and practice":"Generate plan"; $("#raremade").hidden=!yes;
@@ -194,8 +201,8 @@ function setUpPractice(){
       // (The approach can take a moment on a big craft. The bench does not wait for it.)
       const mine=S; if(S.planned){ S.outline={wait:true}; setTimeout(()=>mine.ask("outline").then(o=>{ mine.outline=o; if(mine===S) draw(); }).catch(()=>{ mine.outline=null; if(mine===S) draw(); }),0); } });
   }
-  const lookOf=(base,name)=>{ const x=baseItem(BASES[base],name); return x?{name:x[0],line:x[2]||""}:null; };
-  function planned(){ const solved=SOLVED, craft=lastPlanned&&lastPlanned.ctx.craft; $("#pgchoice").hidden=true; begin({planned:true,look:craft?lookOf(craft.base,craft.kind):null,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
+  const lookOf=(base,name,source)=>{ const x=baseItem(BASES[base],name); return x?{name:x[0],line:x[2]||"",source}:null; };
+  function planned(){ const solved=SOLVED, craft=lastPlanned&&lastPlanned.ctx.craft; $("#pgchoice").hidden=true; begin({planned:true,solved,look:craft?lookOf(craft.base,craft.kind):null,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
   function free(craft,words,look){ const {C,vals}=craft; begin({planned:false,look,ask:async(fn,...args)=>practiceCall(C,null,{fn,args})},{vals},words); }
   // A pasted item is the one to make, or one to go on with: the player says which.
   function pasted(text){
@@ -205,7 +212,7 @@ function setUpPractice(){
   function onCopy(){
     // (Where the text fits several kinds of item, the base chosen above decides.)
     const text=$("#pgpaste").value, read=practiceRead(text,{base:bases.value}); if(!read.ok){ said.textContent=read.problem+(read.bases?" Choose it under “New base”, then try again.":""); return; }
-    free(practiceCraft(Object.assign({basePrice:PRICES.basePrice},read)),["You are practicing on a copy of the item you pasted. Your real item stays as it is.",...(read.notes||[])].join(" "),lookOf(read.base,read.baseType||kindNamed(BASES[read.base],readItem(text)))); $("#pgpaste").value=text; $("#pgchoice").hidden=true;
+    free(practiceCraft(Object.assign({basePrice:PRICES.basePrice},read)),["You are practicing on a copy of the item you pasted. Your real item stays as it is.",...(read.notes||[])].join(" "),lookOf(read.base,read.baseType||kindNamed(BASES[read.base],readItem(text)),text)); $("#pgpaste").value=text; $("#pgchoice").hidden=true;
   }
   // Its mods become the picks for a new item (the page's own reading of a wish list). They can be looked over and changed before the plan is made.
   function makeIt(){
