@@ -53,7 +53,7 @@
       <div class="modside">
         <div class="finder notref"><input id="modsearch" class="search" aria-label="Find a mod" placeholder="Find a mod: life, fire, resist, crit" autocomplete="off" spellcheck="false"></div>
         <p id="nomods" class="legend" role="status" hidden></p>
-        <details id="valuehelp" class="legend" style="display:none"><summary>Want a number and not a tier?</summary><p>Pick the mod and type the number next to it: 96 means “96 or more”. It is the number the finished item shows. <span id="valuehelpq">On a ring or amulet that is with its quality: the plan adds catalysts when they are needed or cheaper. </span>A plan counts on the lowest roll of a tier, so your item can come out higher.</p></details>
+        <details id="valuehelp" class="legend" style="display:none"><summary>Want a number and not a tier?</summary><p>Pick the mod and type the number next to it: 96 means “96 or more”. It is the number the finished item shows. <span id="valuehelpq">On a ring, an amulet or Grasping Mail the number includes catalyst quality. The plan adds catalysts when needed or cheaper. </span>A plan counts on the lowest roll of a tier, so your item can come out higher.</p></details>
         <div class="cols" id="modcols"></div>
         <label id="desrow" class="ilvlrow" style="display:none" title="The game doesn't publish these odds, so this is your own guess. Leave it empty and the plan uses no bone. If a mod you want only comes from a bone, the plan then stops before the bone and its cost leaves the bone out.">🦴 Chance that one reveal offers a mod I want <input id="deschance" type="number" min="0" max="100" step="any" placeholder="your guess"> % <select id="desfor" aria-label="Which bone the chance is for"><option value="">for a Gnawed or Preserved bone</option><option value="ancient">for an Ancient bone</option></select> <span class="legend deshelp">How often one reveal offers the mod you want: one look, without Omen of Abyssal Echoes, with the kind of bone you pick here. The plan counts Abyssal Echoes as a second look at the same chance. If the number is for a Gnawed or Preserved bone, the plan uses the same number for an Ancient bone, which is the careful side. If it is for an Ancient bone, the plan uses only Ancient bones: nothing was typed for the others. If a bone could give several of your mods, type the chance for the one that rolls most often: for a rarer one the plan counts on less, and says so. The plan counts on one mod per reveal, the one the card names. If the reveal offers another mod you want, take it and paste the item.</span> <span id="desyard" class="legend" role="status"></span></label>
         <label id="bloodrow" class="ilvlrow" style="display:none" title="Nobody has published how often a Bloodvial gives each of its mods, so this is your own guess: how often the Reforge turns the Bloodmark into a 🩸 mod you picked (any one of them, if you picked several). Leave it empty and the planner takes every mod of the vial as equally likely.">Chance the Reforge gives a 🩸 mod I picked <input id="bloodchance" type="number" min="0" max="100" step="any" placeholder="1 in n"> %</label>
@@ -324,7 +324,7 @@ function renderMods(){
   updateConflicts();
   warn.textContent="";out.style.display="none";
 }
-$("#atleast").addEventListener("change",showGoal);
+$("#atleast").addEventListener("change",()=>{ showGoal(); showPicks(); });
 baseSel.addEventListener("change",()=>{if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();renderMods();});
 
 // The best a mod can be, next to its name: the numbers of its first tier. (A mod with one tier and no number has none.)
@@ -517,6 +517,7 @@ function readDesChance(){
 function goalProblem(ctx,fits){
   if(ctx.targets.some(t=>!t.isKeeper&&!t.des&&t.minValue!=null)){
     const high=valueProblem(ctx,fits); if(high) return high;
+    ctx=solverValues(ctx);      // Validate the same subset the search will try. Keep the original goal on the page.
     if(fits&&!fits(ctx)) return "A value you typed needs a tier above this item's level. Raise the item level, or type a lower value.";
   }
   const never=ctx.targets.find(t=>!t.isKeeper&&t.minValue==null&&!targetReachable(ctx,t));
@@ -928,7 +929,10 @@ $("#go").addEventListener("click",()=>{
   const essences=$("#esslevel").checked, tooHigh=list=>list.find(m=>m.des?m.ilvl>itemLvl:aboveItemLevel(m,itemLvl,essences));
   // A mod that is asked for by value: the item's level is held against the worst tier that has the value with the craft's quality
   // (valueLoose), when the craft is there. Before that it stands in the other checks at its lowest tier, which every level allows.
-  const levelFits=X=>!X.targets.map(valueLoose(X)).some(m=>!m.isKeeper&&!m.des&&m.minValue!=null&&aboveItemLevel(m,itemLvl,essences));
+  const levelFits=X=>{
+    const route=solverValues(X);
+    return !route.targets.map(valueLoose(route)).some(m=>!m.isKeeper&&!m.des&&m.minValue!=null&&aboveItemLevel(m,itemLvl,essences));
+  };
   const lowTier=m=>{ const raw=m.minValue==null?null:b.mods.find(x=>!x.des&&x.id===m.id&&x.type===m.type); return raw?Object.assign({},m,flatten(raw,raw.tiers.length-1),{name:m.name}):m; };
 
   if(mode==="finish"){

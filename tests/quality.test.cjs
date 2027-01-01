@@ -24,11 +24,11 @@ const lifeRing = (E, min, more = {}) => { const ring = named(E, 'Ring'); return 
 const spellAmulet = (E, breach = true, more = {}) => { const amulet = named(E, 'Amulet'), max = amulet.mods.find(m => (m.groups || []).includes(BREACH));
   return craft(E, amulet, {want: [E.wantValue(mod(amulet, SPELL), 4)].concat(breach ? [Object.assign(E.flatten(max, 0), {must: true})] : []), leftovers: true, basePrice: 5, ...more}); };
 
-test('the thirteen catalysts: one kind of modifier each, on rings and amulets only; the engine\'s table and the checker\'s agree', () => {
+test('the thirteen catalysts: one kind of modifier each, on rings, amulets and Grasping Mail; the engine\'s table and the checker\'s agree', () => {
   const E = engine(), mine = Object.fromEntries(Object.entries(E.CATALYSTS).map(([tag, name]) => [name, tag]));
   assert.equal(Object.keys(mine).length, 13); assert.deepEqual(plain(mine), checker.CATALYSTS);
   for (const base of Object.values(E.BASES)) assert.equal(E.takesCatalysts(base), checker.takesCatalysts(base), base.name);
-  assert.deepEqual(Object.values(E.BASES).filter(b => E.takesCatalysts(b)).map(b => b.name).sort(), ['Amulet', 'Ring']);
+  assert.deepEqual(Object.values(E.BASES).filter(b => E.takesCatalysts(b)).map(b => b.name).sort(), ['Amulet', 'Grasping Mail', 'Ring']);
   // The kinds are the modifiers' own tags: Life is a life modifier, the skill levels of spells are caster ones. A modifier without such
   // a tag gets nothing from any catalyst (the levels of Projectile skills, by the client's table of tags).
   const ring = named(E, 'Ring'), amulet = named(E, 'Amulet'), kinds = Object.keys(E.CATALYSTS), kindsOf = m => m.tags.filter(t => kinds.includes(t));
@@ -425,7 +425,7 @@ test('the page says why there is no plan: catalysts without a price, and a value
   const E = priced({...MARKETS.LIVE_LIKE}), V = E.context.V, ring = named(E, 'Ring'), belt = named(E, 'Belt'), says = C => { const view = V.planForPage(C, {maxMs: 0, simMs: 0, trials: 0}); assert.equal(view.plan.ok, false); const html = V.planNoneHTML(view);
     assert.doesNotMatch(html, /undefined|NaN|\[object/); assert.equal((html.match(/<div/g) || []).length, (html.match(/<\/div>/g) || []).length); return html.replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim(); };
   assert.equal(says(lifeRing(E, 135)), "Your value needs catalysts Only quality makes that mod as large as you asked for on this item, and there's no price for Flesh Catalyst. Type what it costs under My prices and the plan will include it. Type prices");
-  for (const C of [lifeRing(E, 145), craft(E, belt, {want: [E.wantValue(mod(belt, LIFE), 500)], leftovers: true, basePrice: 1})]) assert.match(says(C), /^That value is out of reach No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% \(40% with “\+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring, 60% and 65% on those rings with that mod as well\)\.$/);
+  for (const C of [lifeRing(E, 145), craft(E, belt, {want: [E.wantValue(mod(belt, LIFE), 500)], leftovers: true, basePrice: 1})]) assert.match(says(C), /^That value is out of reach No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings, amulets and Grasping Mail, on mods of their own kind, up to 20% \(40% with “\+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring, 60% and 65% on those rings with that mod as well\)\.$/);
 });
 
 test('an Upgrading Forgemark is no step on a modifier that is asked for by value', () => {

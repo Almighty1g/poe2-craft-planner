@@ -804,7 +804,7 @@ function valueProblem(C,fits){
     const grows=(raw.tags||[]).some(g=>CATALYSTS[g]);
     said.push(`“${t.name}” is out of reach here. No plan can promise more than “${raw.name.replace("#",got.most)}”: that is ${at.t} (${at.val}) at its lowest roll${got.quality?`, with ${got.quality.percent}% quality from ${got.quality.tool}s`:""}.`
       +(better && better.ilvl>C.itemLvl?` ${better.t} needs item level ${better.ilvl}.`:"")
-      +(got.quality?"":!takesCatalysts(C.base)?" Catalysts only work on rings and amulets.":!grows?" No catalyst makes this mod larger.":"")
+      +(got.quality?"":!takesCatalysts(C.base)?" Catalysts require a ring, an amulet or Grasping Mail.":!grows?" No catalyst makes this mod larger.":"")
       +" A roll can come out higher, but a plan can't count on that.");
   }
   if(said.length) return said.join(" ");
@@ -835,7 +835,7 @@ function planNoneHTML(view,recipe){
         :"Type what a fresh base costs, under “A new base costs” in Prices, and the planner starts on a new one."))
       +(tried||plan.noFresh?"":'<p><button class="btn sm ghost typebase" type="button">Type that price</button></p>')+"</div>"; }
   if(plan.detail==="one_bloodforged_modifier_per_item") return box("One Bloodforged mod per item","Your item has a Bloodforged mod already. An item takes one Bloodmark, and none once it has a fractured mod, so it can't get a second one. Drop the one you picked.")+"</div>";
-  if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings and amulets, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring, 60% and 65% on those rings with that mod as well).")+"</div>";
+  if(plan.detail==="value_out_of_reach") return box("That value is out of reach","No tier of the mod is as large as you asked for, and quality doesn't get it there: catalysts work on rings, amulets and Grasping Mail, on mods of their own kind, up to 20% (40% with “+20% to Maximum Quality” on the item or on a Breach Ring, 45% on a Refined Breach Ring, 60% and 65% on those rings with that mod as well).")+"</div>";
   // A mod that has to be fractured (craft-solver.js, solverFractureRefusal), in one sentence each.
   if(plan.fracture){
     const {names,tried,blood,noFresh}=plan.fracture, of=escapeHTML(pvJoin(names.map(n=>`“${n}”`))), many=names.length>1, end="</div>";

@@ -3418,6 +3418,7 @@ const fluxOpenNote=open=>`Not known of the Fluxes: ${open.map(x=>FLUX_OPEN[x]).j
 // Said by a plan that uses catalysts. (a: its step.)
 function qualityNote(C,a){
   const count=a.ledger["cat:"+a.tool];
+  if(C.base.name==="Grasping Mail") return `Grasping Mail allows catalyst quality alongside armour quality. The plan assumes ${a.to}% catalyst quality and rounds the increase to ${a.tag} modifiers down, as on a ring. This scaling has not been verified in game on this base. It counts ${count} ${a.tool}s at 1% each and applies them last. Armour quality does not enter this estimate.`;
   return `Quality: ${a.tool}s add quality to a ring or amulet that makes its ${a.tag} modifiers larger (the game's own text and table; ${a.to}% at most on this item). `
     +`Each 1% of quality makes those values 1% larger, rounded down (the item's own text says how much, and the game shows the larger numbers). `
     +`Not confirmed in game, and how the plan takes it: one catalyst adds 1% (guides say 1 to 2%, more on a low item level), so ${count} are counted and you may need fewer. The plan uses them last: whether another step leaves quality on the item is not documented. `

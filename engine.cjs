@@ -239,7 +239,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   // A value that no tier has without quality: the tested strategies know no catalysts, so they have no plan for it. The solver's answer stands alone.
   const needs = C.targets.filter(t => t.valueNeedsQuality);
   if (needs.length) return JSON.parse(JSON.stringify({ok: false, reason: 'value-needs-quality', base: base.name, ...(kind ? {baseType: kind.name} : {}), itemLevel, league,
-    message: `${needs.map(t => t.name).join(' and ')}: no tier has that value by itself. Only quality (catalysts on a ring or amulet) can make it, and only the order worked out per craft plans with it: see solver.`,
+    message: `${needs.map(t => t.name).join(' and ')}: no tier has that value by itself. Only quality (catalysts on a ring, an amulet or Grasping Mail) can make it, and only the order worked out per craft plans with it: see solver.`,
     targets: mods.map(m => ({id: m.id, name: m.name, type: m.type, tier: m.tierLabel, ...(m.minValue != null ? {minValue: m.minValue} : {}), ...(m.bone ? {bone: true} : {})})),
     solver: solved, solverSha256: E.solverSha256, goal: E.craftGoal(C), engineSha256: E.engineSha256, dataSha256: E.dataSha256, factsSha256: E.factsSha256}));
   // One that has to be fractured: the tested strategies cannot aim for that. The solver's answer stands alone.

@@ -464,7 +464,8 @@ const CATALYSTS = {'Flesh Catalyst': 'life', 'Neural Catalyst': 'mana', 'Carapac
   "Tul's Catalyst": 'cold', "Esh's Catalyst": 'lightning', "Chayula's Catalyst": 'chaos', 'Reaver Catalyst': 'attack', 'Sibilant Catalyst': 'caster',
   'Skittering Catalyst': 'speed', 'Adaptive Catalyst': 'attribute', 'Necrotic Catalyst': 'minion'};
 const MORE_QUALITY = 'LocalMaximumQuality';            // the family of "+20% to Maximum Quality"
-const takesCatalysts = base => !base.jewel && /^(ring|amulet)$/i.test(base.name);
+// Grasping Mail has an explicit base implicit allowing catalysts, independently of its armour quality.
+const takesCatalysts = base => !base.jewel && /^(ring|amulet|grasping mail)$/i.test(base.name);
 // [item] Two rings have a line of their own, "+20% to Maximum Quality" (Breach Ring) and "+25% to Maximum Quality" (Refined Breach
 // Ring). item.type: the name of the item's base where that is one of these. This table is the checker's own.
 // [items] That line and the essence's modifier add up on a Breach Ring: two real ones have "Quality: +60%" with both on them.
@@ -479,7 +480,7 @@ const sureQuality = item => SUM_SEEN.has(item.type || '') ? mostQuality(item) : 
 // asked: the quality the step is to bring the item to (the planner's 20 or 40; 40 or 60, 45 or 65 on the two rings); without it, the most the item takes.
 function catalyse(item, tools, asked) {
   if (tools.length !== 1) return refuse('one-tool', 'A step uses catalysts of one kind.');
-  if (!takesCatalysts(item.base)) return refuse('not-a-ring-or-amulet', `Catalysts add quality to rings and amulets, not to a ${item.base.name}.`);
+  if (!takesCatalysts(item.base)) return refuse('not-a-ring-or-amulet', `A ${item.base.name} cannot take catalyst quality.`);
   const kind = CATALYSTS[tools[0]], has = item.quality && item.quality.kind === kind ? item.quality.percent : 0, most = mostQuality(item), to = asked == null ? most : asked;
   if (to > most) return refuse('more-quality-than-the-item-takes', `This item takes ${most}% quality at most.`);
   if (!(to > has)) return refuse('quality-already-there', 'The item has that much quality of this kind already.');
