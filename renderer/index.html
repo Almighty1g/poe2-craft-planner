@@ -1252,14 +1252,13 @@ function haveHTML(have){
     <div class="ip-head">${names.map((n,i)=>`<div class="${i?"ip-base":"ip-name"}">${escapeHTML(n)}</div>`).join("")}<div class="ip-level">Item level ${have.level}</div></div>
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}</div></div>`;
 }
-function renderPlan(html){ drawAnswer([html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)]); }
-// parts: what goes with the plan (planAnswerHTML). It is kept for when the same answer is drawn again with the other plan for the one item (redrawPlan).
-function drawAnswer(parts){
-  if(SOLVED) SOLVED.parts=parts;
+function renderPlan(html){
+  if(SOLVED) SOLVED.drawn={html,base:lastBase,des:lastDesTargets,mods:lastItemMods};      // (for when the same answer is drawn again with the other plan for the one item: redrawPlan)
   out.innerHTML=`<div class="sharebar">${lastBack?'<button type="button" class="btn sm" id="backplan">Back to my last plan</button>':""}<button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="practicethis" title="Try this plan here first, without spending anything in the game">Practice this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
     `<button type="button" class="btn sm ghost" id="copycode">Copy craft code</button>`+
     `<span class="copymsg" id="copymsg" role="status"></span></div>`+
-    planAnswerHTML(parts[0],parts[1],parts[2],parts[3]+`<div id="haveitem">${haveHTML(haveAtStart())}</div>`);
+    planAnswerHTML(html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),
+      itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)+`<div id="haveitem">${haveHTML(haveAtStart())}</div>`);
   out.style.display="block";
   seeAnswer();
   attachShareHandlers(); setUpCards();
@@ -1514,7 +1513,8 @@ function takeRisk(yes,look=true){
 // The answer on the page once more, for the plan that it has now. look: go to its top. (On another tab it stays out of sight.)
 function redrawPlan(look){
   const {display}=out.style, at=window.scrollY; askRun++; asked=null;
-  if(SOLVED.parts) drawAnswer(SOLVED.parts); else if(SOLVED.plan.ok) renderPlan(""); else out.innerHTML=planAnswerHTML("","","");
+  // (What the answer is about can have changed since by a Generate that came to nothing.)
+  const {drawn}=SOLVED; if(drawn){ lastBase=drawn.base; lastDesTargets=drawn.des; lastItemMods=drawn.mods; } if(SOLVED.plan.ok||drawn) renderPlan(drawn?drawn.html:""); else out.innerHTML=planAnswerHTML("","","");
   if(display==="none") out.style.display="none"; if(!look||display==="none") window.scrollTo({top:at,behavior:"instant"});
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
