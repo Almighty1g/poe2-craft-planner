@@ -23,7 +23,7 @@ function* planRiskWork(plan,options){
   planAllNamed(got.plan); if(grantsSkill(gamble.C.base)) got.plan.grantsSkill=true; const sim=o.trials>0?yield* solverSimulateWork(gamble.C,got.plan.solution,o.trials,o.seed,{most:o.steps}):null, g=got.plan.risk.chance; let check=solverCheck(got.plan.expected,sim,()=>solverSpread(got.plan.solution));
   if(check.agrees && Math.abs(sim.ruined/sim.trials-g)>4*Math.sqrt(g*(1-g)/sim.trials)+0.02) check={agrees:false,verdict:"differs",margin:check.margin,difference:check.difference,note:`Played out, ${sim.ruined} of ${sim.trials} items were ruined. That is more off the chance of ${pvChance(g)} than luck explains. Treat it with care.`};
   // (From here on it keeps only its own steps, and what comes after it has that much less room: solverProveWork.)
-  const S=got.plan.solution=solverSlim(got.plan.solution); if(plan.proof && S.slim) plan.proof.own+=solverSlimSize(S)+24*S.flat.places; return {plan:got.plan,sim,check};
+  const S=got.plan.solution=yield* solverSlimWork(got.plan.solution); if(plan.proof && S.slim) plan.proof.own+=solverSlimSize(S)+24*S.flat.places; return {plan:got.plan,sim,check};
 }
 // Does every base of this kind grant a skill? (The client's table of them, CLIENT_FACTS.skillBases. Three amulets do as well: only the text of a pasted item tells.)
 const grantsSkill=base=>CLIENT_FACTS.skillBases[/\bWand$/.test(base.name)?"Wands":/\bStaff$/.test(base.name)?"Staves":base.name+"s"]==="all";

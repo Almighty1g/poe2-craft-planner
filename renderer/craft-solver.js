@@ -2212,9 +2212,11 @@ function solverChoice(G,taken){
 const solverSlimSize=S=>S.flat.room.used+31*S.flat.places;      // (its own lists by item as well)
 // The solution R without the steps that it does not take. It still says what is done on every item, and what can come of that, in a third to a tenth of the room. (It has no plan without
 // the omen beside it, and at other prices it says nothing: solverPlainGraph lists the craft again then.) small: also where that saves next to nothing.
-function solverSlim(R,small){
+// (In parts: solverSlimWork.)
+function solverSlim(R,small){ return solverRun(solverSlimWork(R,small)); }
+function* solverSlimWork(R,small){
   const {flat}=R, N=flat.places, slim=new SolverFlat(new SolverRoom(Infinity)), taken=new Uint32Array(N).fill(SOLVER_NONE), to=[], p=[]; if(flat.steps<20000 && !small || R.slim) return R;
-  for(let i=0;i<N;i++){ const u=R.taken[i]; if(u===SOLVER_NONE){ slim.open(i,0); continue; } to.length=p.length=0; flat.each(u,(j,q)=>{ to.push(j); p.push(q); }); slim.open(i,1); taken[i]=slim.add(flat.entry(u),to,p,0,to.length,flat.again(u)); }
+  for(let i=0;i<N;i++){ if((i&65535)===65535) yield {what:"solve"}; const u=R.taken[i]; if(u===SOLVER_NONE){ slim.open(i,0); continue; } to.length=p.length=0; flat.each(u,(j,q)=>{ to.push(j); p.push(q); }); slim.open(i,1); taken[i]=slim.add(flat.entry(u),to,p,0,to.length,flat.again(u)); }
   if(R.base) R.M.notes.forget(); slim.close(); const S=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{flat:slim,taken,made:{read:new Map()},slim:true,cheapest:null,skip:null},R.base?{plain:null}:{}); S.choice=solverChoice(S,taken); return S;
 }
 // Solves V(i) = over(i) (price(i) + sum of p V(j)) for the positions ids, with the values of all others given (over(i) is 1 / (1 - the chance to stay), which is in no
@@ -2878,17 +2880,17 @@ function* solverRiskWork(R,worth,opts){
       yield* solve(); if(!S.certain) return null;
       // (A plan with levels has to lead on whatever lies behind a note, solverEnds. Where it does not, the steps in question are left out.)
       const over=S.spent || S.full, open=R.base?(yield* solverEndsWork(S)).filter(i=>S.taken[i]!==out):[]; if(open.length){ if(over || ++bad>SOLVER_ENDS_TRIES) return null; for(const i of open) skip.add(S.taken[i]); continue; }
-      const pays=solverRuinPays(S,sure,out,worth); if(!pays.length || !(seen=solverComesTo(S,out),pays.some(i=>seen[i]))) break; if(over || ++turn>SOLVER_RISK.turns) return null; worth=Math.max(2*worth,1);
+      const pays=solverRuinPays(S,sure,out,worth); yield {what:"solve"}; if(!pays.length || !(seen=solverComesTo(S,out),pays.some(i=>seen[i]))) break; if(over || ++turn>SOLVER_RISK.turns) return null; worth=Math.max(2*worth,1);
     }
     // (The same on items that the plan never comes to, but somebody can ask about. From such an item on the sure plan's steps are taken, until it is one that the plan comes to or is finished: they stay in W, and they come to an end. So nothing is solved for it
     // again, and what the plan does on its own items stays as it is. Items that lead there cost more then, and can be such ones themselves. After a few rounds all that are left take the sure plan's steps.)
     const whole=S.converged && !S.spent && !S.full;
     for(let turn=0;;turn++){
-      let ahead=solverRuinPays(S,sure,out,worth); if(!ahead.length) break; const own=new Uint8Array(N); taken=Uint32Array.from(S.taken); if(turn>2) for(let i=0;i<N;i++) if(sure[i] && !seen[i] && !done[i]) ahead.push(i);
+      let ahead=solverRuinPays(S,sure,out,worth); yield {what:"solve"}; if(!ahead.length) break; const own=new Uint8Array(N); taken=Uint32Array.from(S.taken); if(turn>2) for(let i=0;i<N;i++) if(sure[i] && !seen[i] && !done[i]) ahead.push(i);
       while(ahead.length){ const i=ahead.pop(); if(own[i] || seen[i] || done[i]) continue; own[i]=1; taken[i]=R.taken[i]; flat.each(taken[i],j=>{ if(!own[j] && !seen[j] && !done[j]) ahead.push(j); }); }
       const work={done:0,most:Infinity}, {V}=S; room.give(12*N); S=yield* solverSolveWork(G,price,{work,now:opts.now,from:{flat,taken},passes:0,upper:V}); if(opts.work) opts.work.done+=work.done; if(S.stopped) throw SOLVER_STOP; if(R.base && (yield* solverEndsWork(S)).some(i=>S.taken[i]!==out)) return null;
     }
-    const lost=new Uint8Array(N); for(let i=0;i<N;i++) if(safe[i] && S.taken[i]===out) lost[i]=1; undo();
+    const lost=new Uint8Array(N); for(let i=0;i<N;i++) if(safe[i] && S.taken[i]===out) lost[i]=1; undo(); yield {what:"solve"};
     const T=yield* solverOneTry(R,S,lost,sure,priceOf,opts); return Object.assign(T,{value:S.V,worth,all:S.expected,converged:whole});
   }finally{ undo(); room.back(mark); }
 }
@@ -2900,7 +2902,7 @@ function solverComesTo({flat,start,taken},out){ const seen=new Uint8Array(flat.p
 // The items that these steps never ruin are found first, and are ends where the chances are worked out. Theirs is 0, and the passes over a large group of items go on until every value is exact as a part of itself, which nothing but 0 ever is there:
 // on a helmet of 1.4 million items that took four minutes, for items that the plan never comes to. (What the solving says of such an item is what the try costs from there, for L is not in it. Of the items of which that is so, or nearly, those stay that lead to no others.)
 function* solverOneTry(R,S,lost,sure,priceOf,opts){
-  const {flat,done:finished}=R, {safe}=S, N=flat.places, taken=S.taken.slice(), ends=solverWhere(N,i=>finished[i]||lost[i]), own=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{done:ends,safe,first:null}), nothing=()=>0; for(let i=0;i<N;i++) if(lost[i]) taken[i]=SOLVER_NONE;
+  const {flat,done:finished}=R, {safe}=S, N=flat.places, taken=S.taken.slice(), ends=solverWhere(N,i=>finished[i]||lost[i]), own=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{done:ends,safe,first:null}), nothing=()=>0; for(let i=0;i<N;i++) if(lost[i]) taken[i]=SOLVER_NONE; yield {what:"solve"};
   // (It is counted, but has no limit: it is a part of what the solving took.)
   const along=function*(G,cost,upper){ const work={done:0,most:Infinity}, T=yield* solverSolveWork(G,cost,Object.assign({work,now:opts.now,from:{flat,taken},passes:0},upper?{upper}:{})); if(opts.work) opts.work.done+=work.done; if(T.stopped) throw SOLVER_STOP; return T; };
   const T=yield* along(own,priceOf), never=solverWhere(N,i=>finished[i] || taken[i]!==SOLVER_NONE && !(S.V[i]-T.V[i]>1e-6*S.V[i]));
@@ -4152,7 +4154,7 @@ function* solverRiskPlanWork({C,G,R,setting,safe,spent},opts){
     // (One Reforge turns every mark: what it is used on is the item before the first of them has turned.)
     if(a.kind!=="reforge" && !chain.succ[v].some(([w])=>S.lost[chain.ids[w]])) continue; const own=a.kind==="reforge" && solverHalfForged(S.stateAt(i))?null:solverRiskOf(S,i); if(!own || !own.now) continue; const text=solverStepText(a), x=by.get(text)||{step:text,kind:a.kind,flow:0,uses:0,least:1,most:0};
     x.flow+=visits[v]*own.now; x.uses+=visits[v]; x.least=Math.min(x.least,own.now); x.most=Math.max(x.most,own.now); by.set(text,x); }
-  if(hopeless<g*(1-1e-6)) S.luck=true; const steps=solverBranches(S,opts,passing); solverUnlike(S,steps); if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
+  if(hopeless<g*(1-1e-6)) S.luck=true; yield {what:"solve"}; const steps=solverBranches(S,opts,passing); yield {what:"solve"}; solverUnlike(S,steps); yield {what:"solve"}; const caveats=solverCaveats(C,S,G); yield {what:"solve"}; if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
   const keys=solverPlanKeys(S), sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=priceSource(keyName(k).name); }); const from_=what=>Object.keys(sources).filter(n=>sources[n]===what), guessed=from_("guess");
   const risk={chance:g,spend,won:more*won/(1-g),safe,worth:count.worth,typed:count.typed,counted:S.worth,all,...(safe==null?{}:{even:((1-g)*safe-spend)/g}),hopeless:Math.min(1,hopeless/g),steps:[...by.values()].map(x=>({step:x.step,kind:x.kind,share:Math.min(1,x.flow/g),each:Math.min(1,x.flow/x.uses),least:x.least,most:x.most,...(x.kind==="reforge" && marks.size?{marks:[...marks].sort()}:{})})).sort((x,y)=>y.share-x.share)};
   return {plan:{ok:true,risk,expected:spend,calculated:S.expected,weighed,length,positions:R.positions,converged:S.converged,provenCheapest:false,least:null,...(S.converged?{}:{spent:true}),
@@ -4160,7 +4162,7 @@ function* solverRiskPlanWork({C,G,R,setting,safe,spent},opts){
     fluxes:G.fluxed,marksPerItem:G.marksPerItem,abyss:G.abyss,runes:C.runeSteps&&C.runeSteps.length?C.runeSteps.map(r=>AUGMENT_RUNES[r]):null,quality:G.M.quality?{tag:G.M.quality.tag,tool:G.M.quality.tool,percent:G.M.quality.percent,count:G.M.quality.count,used:solverPlanMenu(S).some(a=>a.kind==="quality")}:null,
     ...((C.valueOut||[]).length?{valueOut:C.valueOut}:{}),...(boneLeftOut(C).length?{boneOut:boneLeftOut(C)}:{}),...(boneUntyped(C).length?{boneUntyped:boneUntyped(C),...(bonePriced(C)?{}:{boneUnpriced:true})}:{}),...(boneYard(C).length?{boneYard:boneYard(C)}:{}),whittling:null,notModelled:[],memory:{most:room.most,used:room.peak,short:room.short},
     leftOut:[...new Set(G.leftOut.concat((C.runesLeft||[]).map(r=>AUGMENT_RUNES[r]).filter(n=>priceSource(n)==="guess")))].sort(),builtinPrices:from_("builtin"),conditional:C.desChance==null && !!craftDesToAdd(C),desecration:solverDesecration(C),
-    steps,tools:Object.keys(sources),priceSources:sources,expectedCounts:counts,neededLevel:neededItemLevel(C),oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:[riskNote(risk)].concat(solverCaveats(C,S,G),(C.valueOut||[]).length?[valueOutNote(C.valueOut,G.M.quality)]:[]),
+    steps,tools:Object.keys(sources),priceSources:sources,expectedCounts:counts,neededLevel:neededItemLevel(C),oddsBasis:weightsKnown(C.base)?"community":"placeholder",caveats:[riskNote(risk)].concat(caveats,(C.valueOut||[]).length?[valueOutNote(C.valueOut,G.M.quality)]:[]),
     goal:setting.goal,goalNote:setting.goalNote,goalNotes:setting.goalNotes,startOver:solverStartOver(C,S),guessedPrices:guessed,reliable:guessed.length===0,solution:S}};
 }
 // From which of these items, which the plan S gives up, could luck still lead to a finished one? A mark for every place of the graph R (only theirs are of use). (On most crafts from none, and one look at what can come of them says so. Where there is too much to look
