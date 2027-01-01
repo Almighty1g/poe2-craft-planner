@@ -229,8 +229,8 @@ function sideHints(){
 }
 kindSel.addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); warn.textContent=""; if(typeof showPicks==="function") showPicks(); });
 // The base dropdown shows jewels only in the Jewels tab, gear bases everywhere else.
-function populateBases(){
-  const jewelMode = mode==="jewel", cur=baseSel.value;
+function populateBases(cur=baseSel.value){
+  const jewelMode = mode==="jewel";
   baseSel.innerHTML="";
   const groups=new Map(), groupOf=n=>jewelMode?"Jewels":/^(Ring|Amulet|Belt)$/.test(n)?"Jewellery":/^(Helmet|Body Armour|Gloves|Boots|Shield|Focus|Quiver|Grasping)/.test(n)?"Armour and off-hand":"Weapons";
   for(const g of jewelMode?["Jewels"]:["Jewellery","Armour and off-hand","Weapons"]){ const el=document.createElement("optgroup"); el.label=g; groups.set(g,el); baseSel.appendChild(el); }
@@ -782,6 +782,7 @@ modcols.addEventListener("change",event=>{
 // item's name. Such a base says so in lines of its own ("+2 Prefix Modifiers allowed"); where the text has them, they have to be the
 // numbers the planner has for that name. A base with such lines that the planner doesn't know is not guessed at.
 function importBase(item){
+  if(item.multiple) return {stop:"There are two items in the box. Leave only one in it, then read it again."};
   const here={id:baseSel.value,jewel:!!BASES[baseSel.value].jewel,kind:kindSel.value||null}; if(!item.itemClass) return here;
   const {ids,sure}=readBases(item), called=item.names[item.names.length-1]||item.itemClass, type=readBaseType(item), known=type?CLIENT_FACTS.baseTypes[type]:null, said=item.allowed;
   if(said && !(known && (known.prefix||0)===(said.prefix||0) && (known.suffix||0)===(said.suffix||0)))
@@ -799,7 +800,6 @@ $("#pasteimport").addEventListener("click",()=>{
   if(readTooLong(txt)){msg.textContent="That text is too long to be one item. Copy one item in the game (Ctrl+C) and paste it again.";return;}
   // What the text is follows from the tab: on Finish My Item it is the item in hand, on every other one the item that is wanted. Nothing moves the
   // player to another tab: where the item belongs on another one that is said, with a button for it.
-  if((txt.match(/^\s*Rarity:/gm)||[]).length>1){ msg.textContent="There are two items in the box. Leave only one in it, then read it again."; return; }
   const made=readItem(txt), base=importBase(made);
   if(base.stop){ msg.textContent=base.stop; return; }
   if(tabNow==="practice"){ const own=base.jewel?"jewel":"custom"; if(mode!==own) setMode(own); }
@@ -845,15 +845,16 @@ function openTab(tab){
 }
 // The player's own click: this item on that tab.
 function pasteOn(tab,text){ openTab(tab); $("#pasteitem").value=text; $("#pasteimport").click(); }
-function setMode(m){
+function setMode(m,restoreBase){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   mode=m;
   document.body.dataset.mode=m; $("#setupgrid").classList.toggle("wide",m==="ref"); $("#pastemsg").textContent="";
   markTab();
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
+  // A saved base can belong to the other list. Select it as the new options are built, before reading the base or rendering its rows.
+  populateBases(restoreBase);
   showDesRow(); showBloodRow();
   showOneBase(); clearStartPrice();   // another tab or item, another price
-  populateBases();
   renderMods();
   if(pricesReady) applyBasePrice();   // a tab change can pick another base without a change event
 }
@@ -935,7 +936,8 @@ $("#go").addEventListener("click",()=>{
   const essences=$("#esslevel").checked, tooHigh=list=>list.find(m=>m.des?m.ilvl>itemLvl:aboveItemLevel(m,itemLvl,essences));
   // A mod that is asked for by value: the item's level is held against the worst tier that has the value with the craft's quality
   // (valueLoose), when the craft is there. Before that it stands in the other checks at its lowest tier, which every level allows.
-  const levelFits=X=>!X.targets.map(valueLoose(X)).some(m=>!m.isKeeper&&!m.des&&m.minValue!=null&&aboveItemLevel(m,itemLvl,essences));
+  // (Not one that the plan leaves out for another kind of catalyst, craftQuality's spare: the goal can do without it.)
+  const levelFits=X=>!X.targets.filter(t=>!((craftQuality(X)||{}).spare||[]).some(x=>x.t===t)).map(valueLoose(X)).some(m=>!m.isKeeper&&!m.des&&m.minValue!=null&&aboveItemLevel(m,itemLvl,essences));
   const lowTier=m=>{ const raw=m.minValue==null?null:b.mods.find(x=>!x.des&&x.id===m.id&&x.type===m.type); return raw?Object.assign({},m,flatten(raw,raw.tiers.length-1),{name:m.name}):m; };
 
   if(mode==="finish"){
@@ -1063,7 +1065,6 @@ function applyCraft(c){
   if(!["custom","perfect","finish","jewel"].includes(nextMode)||!!BASES[c.base].jewel!==(nextMode==="jewel")){
     warn.textContent="Couldn't load that craft (the base and crafting mode do not match).";return false;
   }
-  baseSel.value=c.base;
   $("#ilvl").value=c.ilvl==null?(c.version===2?"":String(DEFAULT_ILVL)):String(c.ilvl);
   $("#esslevel").checked=c.essencesBelowLevel!==false;
   // Older crafts have a box per rune, "socketed": on a found item that is a rune in its socket. Whether the plan may use a rune whenever
@@ -1075,7 +1076,7 @@ function applyCraft(c){
   // (A craft from before the choice of the bone says nothing of it: the default, a Gnawed or Preserved bone.)
   $("#desfor").value=$("#deschance").value!==""&&c.desFor==="ancient"?"ancient":"";
   $("#bloodchance").value=typeof c.bloodChance==="number"&&c.bloodChance>0&&c.bloodChance<=100?String(c.bloodChance):"";
-  setMode(nextMode);          // re-renders rows and clears provenance from the previous item
+  setMode(nextMode,String(c.base));          // re-renders rows and clears provenance from the previous item
   { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=k&&ownKind(BASES[c.base],k)||kindKnown(BASES[c.base],c.kind)?c.kind:""; }      // (a Penumbra Ring, a Breach Ring, or a plain one)
   setOwnRunes(runes);
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
@@ -1210,15 +1211,15 @@ const RARE_PRE=["Dread","Brood","Storm","Gloom","Cinder","Hate","Doom","Soul","B
 const RARE_SUF=["Veil","Edge","Bane","Husk","Whisper","Shroud","Talon","Mark","Knot","Coil","Grasp","Guard","Spire","Cry","Gnarl","Roar","Thirst","Song","Brand","Wing","Shackle","Crest","Pledge","Vow","Sworn","Bite","Glare"];
 function rareName(){ return RARE_PRE[Math.random()*RARE_PRE.length|0]+" "+RARE_SUF[Math.random()*RARE_SUF.length|0]; }
 // The line that a base has of its own, as the game shows it above the modifiers.
-function ownLineHTML(base,name){ const x=baseItem(base,name); return x&&x[2]?`<div class="ip-own">${escapeHTML(x[2]).replace(/\n/g,"<br>")}</div>`:""; }
+function ownLineHTML(base,name){ const x=baseItem(base,name); return x?ownLinesHTML(x[2]):""; }
 // The mods of an item card: the prefixes under their own heading, then the suffixes. (A text without the game's "Prefix Modifier" lines can leave open which one a mod is: that is said, not guessed.)
 function ipSides(rows,line){ return [["prefix","Prefixes"],["suffix","Suffixes"],["","Prefix or suffix not known"]].map(([side,name])=>{ const on=rows.filter(r=>(r.type==="prefix"||r.type==="suffix"?r.type:"")===side); return on.length?`<div class="ip-side">${on.length===1?name.replace(/xes$/,"x"):name}</div>`+on.map(line).join(""):""; }).join(""); }
 function itemPreviewHTML(base, mods, any){
   if(!base || !mods || !mods.length) return "";
   const kind=lastPlanned&&lastPlanned.ctx.craft?lastPlanned.ctx.craft.kind:"";
   const hl=s=>String(s).replace(/(\d+(?:\.\d+)?)/g,'<span class="ip-val">$1</span>');
-  const line=m=>`<div class="ip-mod${m.des?" ip-des":""}"><span class="ip-text">${hl(m.name)}${m.des?` <span class="ip-tag">${m.faction||"desecrated"}</span>`:""}${m.mustFracture?' <span class="ip-tag">fractured</span>':""}</span>${m.tierLabel&&m.minValue==null?`<span class="ip-tier">${m.tierLabel}</span>`:""}</div>`;
-  const rows=(any?`<div class="ip-corrupt">Any ${any} of these:</div>`:"")+ipSides(mods,line);
+  const line=m=>`<div class="ip-mod${m.des?" ip-des":""}"><span class="ip-text">${hl(m.name)}${m.des?` <span class="ip-tag">${m.faction||"desecrated"}</span>`:""}${m.mustFracture?' <span class="ip-tag">fractured</span>':""}${any&&(SOLVED.plan.goal.must||[]).includes(m.name)?' <span class="ip-tag">must have</span>':""}</span>${m.tierLabel&&m.minValue==null?`<span class="ip-tier">${m.tierLabel}</span>`:""}</div>`;
+  const must=any?new Set(SOLVED.plan.goal.must||[]):new Set(), rows=(any?`<div class="ip-corrupt">${must.size?must.size>=any?`The ones marked “must have”. The others are extra:`:`At least ${any} of these, and every one marked “must have”:`:`Any ${any} of these:`}</div>`:"")+ipSides(mods,line);
   const jewelNote = base.jewel ? `<div class="ip-corrupt">+1 more possible via Vaal corruption</div>` : "";
   return `<div class="itempreview"><h4 class="ip-title">What you want</h4>
     <div class="ip-head"><div class="ip-name">${rareName()}</div><div class="ip-base">${escapeHTML(kind||base.name)}</div></div>${ownLineHTML(base,kind)}
@@ -1663,16 +1664,25 @@ out.addEventListener("click",e=>{ const mark=e.target.closest(".tonote"), note=m
 // "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks
 // the plan that is shown. asked: what the last one came to.
 let asked=null, askRun=0;
+// Keep the original item and the opening instruction together. The form can change after solving.
+const askStarts=new WeakMap();
+function askDisplay(start){
+  const now=$("#haveitem"), first=$(".planhead .lead.now");
+  if(first) first.hidden=!start;
+  if(!now) return;
+  if(!askStarts.has(now)) askStarts.set(now,now.innerHTML);
+  now.innerHTML=start?askStarts.get(now):"";
+}
 function askShow(read){
   asked=read; const el=$("#askanswer"), jewel=!!BASES[SOLVED.about.base].jewel; el.innerHTML=askHTML(read,SOLVED.about,!jewel);
   // The picture of the item in hand. (Not of a text that is no item for this craft.)
   { const now=$("#haveitem"), t=read.text; if(now&&t&&(!read.problem||read.offer)&&t.itemLevel!=null&&readBases(t).ids.includes(SOLVED.about.base)) now.innerHTML=haveHTML(haveFromText(t,lastBase)); }
-  // One card at a time: with the step for the item in hand there, the first step of the plan is out of date.
-  { const first=$(".planhead .lead.now"); if(first) first.hidden=!!read.answer; }
   (el.querySelector(".askoption")||$("#askitem")).focus({preventScroll:true}); el.scrollIntoView({block:"nearest"});
 }
 async function askFor(read){
   const run=++askRun, plan=SOLVED; let got;
+  // An invalid, ambiguous or pending item must not revive the first step of the original plan.
+  asked=null; $("#askanswer").innerHTML=""; askDisplay(false);
   try{ got=await askPlan(read,SOLVED.about,plan.ask); }catch(e){ got={title:"This plan is gone",problem:"It can't be asked any more. Generate it again."}; }
   if(run===askRun && plan===SOLVED && $("#askanswer")) askShow(got);
 }
@@ -1682,7 +1692,7 @@ function askPaste(text,typed){
   if(box.style){ box.style.height="auto"; box.style.height=Math.min(box.scrollHeight+2,360)+"px"; if(!typed) box.scrollTop=0; }
   return askFor(askRead(text,SOLVED.about));
 }
-function askClear(){ askRun++; asked=null; $("#askanswer").innerHTML=""; const box=$("#askitem"), first=$(".planhead .lead.now"); if(box.style) box.style.height=""; if(first) first.hidden=false; }
+function askClear(){ askRun++; asked=null; $("#askanswer").innerHTML=""; const box=$("#askitem"); if(box.style) box.style.height=""; askDisplay(true); }
 document.addEventListener("paste",e=>{
   const box=$("#askitem"), here=e.target===box, text=e.clipboardData?e.clipboardData.getData("text"):"";
   if(!box || !SOLVED || !SOLVED.about || out.style.display==="none" || !here && (e.target.closest&&e.target.closest("input,textarea,select") || !/^(Item Class|Rarity):/m.test(text)) || !text.trim()) return;
@@ -1691,7 +1701,7 @@ document.addEventListener("paste",e=>{
 // (Dropped text takes the place of the last item as well.)
 out.addEventListener("drop",e=>{ const text=e.target.id==="askitem"&&e.dataTransfer?e.dataTransfer.getData("text"):""; if(text.trim()&&SOLVED&&SOLVED.about){ e.preventDefault(); askPaste(text); } });
 // (Typed, or a paste that no event tells of. An empty box has no answer under it.)
-out.addEventListener("input",e=>{ if(e.target.id!=="askitem") return; if(!e.target.value.trim()) askClear(); else if(/\n/.test(e.target.value.trim())) askPaste(e.target.value,true); });
+out.addEventListener("input",e=>{ if(e.target.id!=="askitem") return; if(!e.target.value.trim()) askClear(); else askPaste(e.target.value,true); });
 out.addEventListener("click",e=>{
   const pick=e.target.closest(".askoption");
   if(pick && asked){ const {ask,options}=asked.parts[asked.question], o=options[+pick.dataset.n]; if(ask==="bone" && !o.outside) SOLVED.about.bone=true; askFor(askPick(asked,asked.question,+pick.dataset.n)); }      // (one answer on the bone is enough)

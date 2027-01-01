@@ -28,3 +28,26 @@ test('the page says under the cost that the plan is for one base, and does not a
   const view = V.planForPage(craft(E, ring, {want: [f(LIFE, 0), f(FIRE, 0), f(COLD, 0)], leftovers: true, basePrice: 5, oneBase: true}), {trials: 0}), said = o => V.planViewHTML(view, {basePrice: null, ...o});
   assert.match(said({oneBase: true}), /<b>For your one base:<\/b> this plan never starts over/); assert.doesNotMatch(said({oneBase: true}), /typebase|typestart/); assert.match(said({}), /typebase/); assert.doesNotMatch(said({}), /For your one base/);
 });
+
+test('planItem honors oneBase for the current call, including a must-fracture request and a starting item', () => {
+  const {createEngine, planItem} = require('../engine.cjs');
+  const api = createEngine();
+  require('./support/markets.cjs').market(api, 'LIVE_LIKE');
+  const life = {id: '5042', tier: 2}, fire = {id: '5037', tier: 2};
+  const run = changes => planItem(api, {baseId: '1', basePrice: 5, targets: [life, fire], leftovers: true,
+    solver: {trials: 0, maxMs: 0}, search: {screenN: 4, finalN: 10, screenMs: 0, finalMs: 0, minTrials: 1}, ...changes});
+  const check = result => {
+    assert.equal(result.solver.ok, true, result.solver.reason);
+    assert.deepEqual(bought(result.solver), []);
+    assert.ok(!result.solver.steps.some(s => s.kind === 'restart' || s.kind === 'rebuy'));
+    assert.equal(result.basePriceExalted, undefined);
+    assert.equal(result.startPriceExalted, undefined);
+  };
+  assert.ok(bought(run({}).solver).length, 'the control must actually use a replacement');
+  check(run({oneBase: true}));
+  check(run({oneBase: true, start: {rarity: 'rare', keep: [life]}, startPrice: 1, targets: [fire]}));
+  const unsafe = run({oneBase: true, leftovers: false, targets: [{...life, mustFracture: true}, fire]}).solver;
+  assert.deepEqual([unsafe.ok, unsafe.reason, unsafe.detail], [false, 'no-certain-plan', 'one_base']);
+  for (const oneBase of ['true', 1, null]) assert.throws(() => run({oneBase}), /oneBase must be a boolean/);
+  assert.ok(bought(run({oneBase: false}).solver).length, 'the next call can use a replacement again');
+});

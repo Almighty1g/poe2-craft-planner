@@ -232,6 +232,8 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
       for (const [m, ti] of [[life, 4], [cold, 3]]) { await page.locator(`#cb_${m.id}`).check(); await page.locator(tier(m.id)).selectOption(String(ti)); }
       await generated();
+      const originalItem = await page.locator('#haveitem').innerText(), opening = page.locator('.planhead .lead.now');
+      assert.ok(await opening.isVisible());
       // A fresh base: the same step as on the first card.
       const first = (await page.locator('.planview .step:not(.asked)').first().innerText()).replace(/\s+/g, ' '), fresh = await pasted(copied(82)); assert.ok(first.includes(/^Use (.+?) [\d.,]+ ex/.exec(fresh)[1]), `${first} | ${fresh}`);
       const next = await pasted(copied(82, [life, 2], [fire, 6])); assert.match(next, /^(Use|Start over) .* Read from your item: Rare item\. Yours: \+\d+ to maximum Life \(T3, level \d+\)\. Also on it: \+\d+% to Fire Resistance \(T7, level \d+\)\./);
@@ -243,6 +245,17 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.equal(await page.evaluate(() => { const box = document.createElement('div'); box.innerHTML = haveHTML({rarity: 'rare', level: 80, names: [], rows: [{type: 'suffix', text: 'S1'}, {type: '', text: 'U'}, {type: 'prefix', text: 'P1'}, {type: 'suffix', text: 'S2'}]}); return [...box.querySelectorAll('.ip-side, .ip-text')].map(x => x.textContent.trim()).join('|'); }), 'Prefix|P1|Suffixes|S1|S2|Prefix or suffix not known|U');
       await screenshot('item-in-hand.png', '.planside');
       assert.match(await pasted(copied(82, [life, 1], [cold, 0], [fire, 6])), /^Finished Your item has everything you asked for\. Stop here\./);
+      assert.equal(await opening.isVisible(), false);
+      await page.locator('#askitem').fill('');
+      assert.equal(await page.locator('#haveitem').innerText(), originalItem);
+      assert.ok(await opening.isVisible());
+      const complete = copied(82, [life, 1], [cold, 0], [fire, 6]);
+      for (const invalid of [complete + '\n--------\nCorrupted', copied(82, [life, 1]) + '\n' + copied(82, [cold, 0])]) {
+        assert.match(await pasted(complete), /^Finished/);
+        assert.match(await pasteUnderPlan(invalid), /corrupted|More than one item/i);
+        assert.equal(await opening.isVisible(), false);
+        assert.equal(await page.locator('#haveitem').innerText(), '');
+      }
       // Pasted next to the box, and of another item level: said so, and offered as a plan of its own.
       assert.match(await pasted(copied(70, [life, 2], [fire, 6]), 'body'), /^Your item is fine, but it needs its own plan This plan was made for item level 82, and yours is 70\./);
       await page.locator('.askfinish').click();
@@ -517,6 +530,49 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator(flag(life, 'mustFracture')).focus(); await page.keyboard.press('Space'); assert.deepEqual(await page.evaluate(() => selected().map(m => !!m.mustFracture)), [true]); assert.match(await page.locator('#picks').innerText(), /🔒 fractured/);
       await page.setViewportSize({width: 390, height: 900}); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.locator(flag(life, 'mustFracture')).scrollIntoViewIfNeeded(); await page.screenshot({path: path.join(output, 'must-fracture-390.png')}); await page.setViewportSize({width: 1440, height: 1100});
       await page.locator(`${tier(life)}`).selectOption('7'); await page.locator('#go').click(); await page.locator('.planview, .planoutcome').first().waitFor({timeout: 60000}); assert.match(await page.locator('#out').innerText(), /(to be )?fractured/); await page.screenshot({path: path.join(output, 'must-fracture-plan.png')});
+    });
+    await check('a mod that has to be on the item says so on the card; an old guide is not left on the Practice tab; the skills a base can come with are folded', async () => {
+      const fire = ringMod('+#% to Fire Resistance'), cold = ringMod('+#% to Cold Resistance'), life = ringMod('+# to maximum Life'), fresh = async mods => { await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check(); for (const m of mods) { await page.locator(`#cb_${m.id}`).check(); await page.locator(tier(m.id)).selectOption('6'); } };
+      const card = async () => (await page.locator('.itempreview').first().locator('.ip-body').innerText()).replace(/\s+/g, ' ');
+      await fresh([fire, cold]); await page.locator('#atleast').selectOption('1'); await generated(); assert.match(await card(), /^Any 1 of these:/); assert.doesNotMatch(await card(), /must have/);
+      await page.locator(`.modflag[data-flag="must"][data-id="${fire.id}"]`).check(); await generated(); assert.match(await card(), /^The ones marked “must have”\. The others are extra:/); assert.match(await card(), /Fire Resistance must have/); assert.doesNotMatch(await card(), /Cold Resistance must have/);
+      // Practice on one plan, then another plan: the first one's steps are gone, and the new one can be started.
+      await page.locator('#practicethis').click(); await page.waitForSelector('#pgfollow'); await fresh([life]); await generated(); await page.locator('#tab-practice').click(); assert.equal(await page.locator('#pgfollow').count(), 0); assert.match(await page.locator('#pgsaid').innerText(), /You made a new plan/); await page.locator('#pgplan').click(); await page.waitForSelector('#pgfollow'); await page.waitForFunction(() => /maximum Life/.test(document.querySelector('#practice').innerText)); assert.doesNotMatch(await page.locator('#practice').innerText(), /This plan is gone/);
+      await page.locator('#tab-custom').click(); await page.locator('#tab-practice').click(); assert.equal(await page.locator('#pgfollow').count(), 1, 'a plan that is still there stays');
+      const amulet = await page.evaluate(() => Object.keys(BASES).find(k => BASES[k].name === 'Amulet')); await page.locator('#pgbase').selectOption(amulet); await page.locator('#pgkind').selectOption('Lament Amulet'); await page.locator('#pgstart').click(); await page.waitForSelector('#practice .ip-own details'); const own = await page.locator('#practice .ip-own').innerText(); assert.match(own, /-1 Prefix Modifier allowed/); assert.match(own, /Comes with one of 42 skills/); assert.doesNotMatch(await page.locator('#practice').innerHTML(), /\{variant/);
+    });
+    await check('restoring a non-default base across the gear and jewel lists keeps its modifiers', async () => {
+      const open = id => page.locator('#tab-' + id).click();
+      const fresh = async id => { await open(id); await page.locator('#freshtab').click(); };
+      const state = () => page.evaluate(() => {
+        const {base, kind, ilvl, picks} = captureCraft();
+        return {base, kind, ilvl, picks};
+      });
+      await fresh('custom');
+      await page.locator('#base').selectOption({label: 'Amulet'});
+      await page.locator('#basekind').selectOption('Penumbra Amulet');
+      await page.locator('#ilvl').fill('79');
+      await page.locator('#cb_5696').check();
+      const gear = await state();
+      await fresh('jewel');
+      await page.locator('#base').selectOption({label: 'Sapphire'});
+      await page.locator('#modcols input[type=checkbox]:not(.modflag)').first().check();
+      const jewel = await state();
+      assert.equal(gear.picks.length, 1);
+      assert.equal(jewel.picks.length, 1);
+      for (const [tab, expected] of [['custom', gear], ['jewel', jewel]]) {
+        await open(tab);
+        assert.deepEqual(await state(), expected);
+      }
+      // Imported flags and exact base selection must survive the same round trip.
+      await fresh('finish');
+      await page.locator('#pasteitem').fill(REAL.amulet);
+      await page.locator('#pasteimport').click();
+      const imported = await state();
+      assert.ok(imported.picks.some(p => p.fractured));
+      await open('jewel');
+      await open('finish');
+      assert.deepEqual(await state(), imported);
     });
     console.log(`Browser smoke complete: ${completed.length} scenarios passed.`);
   } catch (error) {

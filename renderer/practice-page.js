@@ -15,7 +15,7 @@ function pgItemHTML(view,look){
   const part=side=>{ const on=view.mods.filter(m=>m.side===side), most=view.holds&&view.rarity==="rare"; return `${most||on.length?`<div class="ip-side">${side==="prefix"?"Prefixes":"Suffixes"}${most?` ${on.length} of ${view.holds[side]}`:""}</div>`:""}${on.map(line).join("")}`; };
   const rows=view.mods.length?part("prefix")+part("suffix"):"", n=(k,one,many)=>`${k} ${k===1?one:many}`, holds=view.holds&&view.rarity!=="rare"?`<div class="ip-level">Holds ${n(view.holds.prefix,"prefix","prefixes")} and ${n(view.holds.suffix,"suffix","suffixes")} as a Rare</div>`:"", more=[...(view.runes||[]),...(view.quality?[`${view.quality.percent}% quality (${view.quality.kind} mods)`]:[])];
   return `<div class="itempreview ip-${view.rarity}"><h4 class="ip-title">${view.finished?"Your finished item":view.ruined?"Your ruined item":view.stopped?"Ready for the bone":"Your practice item"}</h4>
-    <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||look&&look.name||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>${look&&look.line?`<div class="ip-own">${escapeHTML(look.line).replace(/\n/g,"<br>")}</div>`:""}
+    <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||look&&look.name||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>${look?ownLinesHTML(look.line):""}
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}${more.map(x=>`<div class="ip-none">${escapeHTML(typeof x==="string"?x:x.name||"")}</div>`).join("")}</div></div>`;
 }
 function pgSpentHTML(view){
@@ -203,7 +203,7 @@ function setUpPractice(){
       const mine=S; if(S.planned){ S.outline={wait:true}; setTimeout(()=>mine.ask("outline").then(o=>{ mine.outline=o; if(mine===S) draw(); }).catch(()=>{ mine.outline=null; if(mine===S) draw(); }),0); } });
   }
   const lookOf=(base,name)=>{ const x=baseItem(BASES[base],name); return x?{name:x[0],line:x[2]||""}:null; };
-  function planned(){ const solved=SOLVED, {practice,plan}=solved, craft=lastPlanned&&lastPlanned.ctx.craft; $("#pgchoice").hidden=true; begin({planned:true,risk:!!plan.risk,look:craft?lookOf(craft.base,craft.kind):null,ask:(fn,...args)=>solved!==SOLVED?Promise.reject(Error("gone")):solved.practice!==practice?Promise.reject(Error("other")):practice({fn,args})},{},`You are practicing the craft you planned${plan.risk?", with the riskier plan":""}. Nothing here touches your real items or currency.`); }
+  function planned(){ const solved=SOLVED, {practice,plan}=solved, craft=lastPlanned&&lastPlanned.ctx.craft; $("#pgchoice").hidden=true; begin({planned:true,solved,risk:!!plan.risk,look:craft?lookOf(craft.base,craft.kind):null,ask:(fn,...args)=>solved!==SOLVED?Promise.reject(Error("gone")):solved.practice!==practice?Promise.reject(Error("other")):practice({fn,args})},{},`You are practicing the craft you planned${plan.risk?", with the riskier plan":""}. Nothing here touches your real items or currency.`); }
   function free(craft,words,look){ const {C,vals}=craft; begin({planned:false,look,ask:async(fn,...args)=>practiceCall(C,null,{fn,args})},{vals},words); }
   // A pasted item is the one to make, or one to go on with: the player says which.
   function pasted(text){
@@ -224,7 +224,9 @@ function setUpPractice(){
   }
 
   // (openTab, on the page, opens and closes this tab like every other one. home: its own tab clicked again, from the list of mods.)
-  window.practiceTab={open(){ show(true); if(!S.turn&&!said.textContent) said.textContent="Paste the item you want to make, or pick a base and its mods."; },close(){ show(false); tipHide(); },home(){ if(picking) pick(false); offer(); }};
+  // (The plan that was practiced is gone once another one is made: its steps can't be asked for any more, so they are not left on the page.)
+  function retire(){ if(!S.planned||S.solved===(typeof SOLVED==="undefined"?null:SOLVED)) return; S={}; turnRun++; area.innerHTML=""; area.removeAttribute("aria-busy"); tipHide(); said.textContent=planReady()?"You made a new plan. Press “Practice the craft I planned” to start with it.":"The plan you were practicing is gone. Generate one again, or start with a new base."; }
+  window.practiceTab={open(){ show(true); retire(); if(!S.turn&&!said.textContent) said.textContent="Paste the item you want to make, or pick a base and its mods."; },close(){ show(false); tipHide(); },home(){ if(picking) pick(false); offer(); }};
   // The plan is on the tab it was made on: for one that was made here, under the list of mods.
   $("#pgback").addEventListener("click",()=>{ if(planTab==="practice"){ pick(true); out.style.display="block"; } else openTab(planTab); if(typeof seeAnswer==="function") seeAnswer(); if(typeof riskAsk==="function") riskAsk(); });
   $("#pgplan").addEventListener("click",planned);

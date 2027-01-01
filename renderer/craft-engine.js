@@ -894,7 +894,11 @@ function craftQuality(C){
     const helps=g=>asked.filter(x=>looseOf(x,g)>strictOf(x)).length, needs=g=>asked.filter(x=>strictOf(x)<0 && looseOf(x,g)>=0).length;
     const kinds=Object.keys(CATALYSTS), ranked=kinds.filter(g=>helps(g)>0).sort((a,b)=>needs(b)-needs(a) || helps(b)-helps(a) || kinds.indexOf(a)-kinds.indexOf(b));
     // (lost: what a plan with catalysts of kind g can never count. fits: the goal can do without all of that, and each of them is one that another kind would make.)
-    const lost=g=>asked.filter(x=>strictOf(x)<0 && looseOf(x,g)<0), fits=g=>{ const out=lost(g); return out.every(x=>kinds.some(h=>looseOf(x,h)>=0)) && !out.some(x=>isMust(x.t)) && goal.wanted-out.length>=goal.atLeast; };
+    // (off: with catalysts of kind g no tier that can come on this item has the value, though one of a higher item level has. Such a pick can be left out as well, where the goal can do without it: then another kind may make the other picks. An essence can bring a
+    // tier above the item's level, and a modifier that is on the item already is there.)
+    const comes=(x,i)=>C.itemLvl==null || x.t.isKeeper || x.raw.tiers[i].ilvl<=C.itemLvl || essenceFits(Object.assign({},x.t,flatten(x.raw,i)),C.itemLvl,C.essencesBelowLevel);
+    const off=(x,g)=>{ const best=Math.max(strictOf(x),looseOf(x,g)); for(let i=0;i<=best;i++) if(comes(x,i)) return false; return true; };
+    const lost=g=>asked.filter(x=>off(x,g)), fits=g=>{ const out=lost(g); return out.every(x=>kinds.some(h=>looseOf(x,h)>=0)) && !out.some(x=>isMust(x.t)) && goal.wanted-out.length>=goal.atLeast; };
     tag=C.qualityTag&&CATALYSTS[C.qualityTag]?C.qualityTag:ranked.find(fits)||ranked[0]||null;
     if(tag && fits(tag)) spare=lost(tag).map(x=>({t:x.t,tool:CATALYSTS[kinds.find(h=>looseOf(x,h)>=0)]}));
   }
@@ -1069,6 +1073,11 @@ function boneShare(C,t){ return boneShares(C).get(t.id+"|"+t.type)||{share:1,tim
 // The search (craft-solver.js, the reveal in solverOutcomesOf), the played-out plan (craftDraw), practice and its odds (practice.js, practiceOffers) all go by this one function. Before,
 // each of four modifiers at a typed 100% was "certain" to the plan, and practice offered each in three reveals of four.
 const REVEAL_OFFERS=3;
+// A lich omen guarantees a modifier of its lord among the offers. Is the wanted modifier t the only one that its lord has on that side of this base, at the item's level? Then a reveal after that omen offers it every time, whatever chance was typed for the
+// others. (Before, two looks could both go without that lord. Where others of that lord are kept off by what is on the item, or by an Ancient bone's level, the typed chance stays: lower than it may be, never higher.)
+function lordAlone(C,t){
+  return !!(t && t.des && t.faction) && !C.base.mods.some(m=>m.des && m.faction===t.faction && m.type===t.type && m.tiers.some((x,i)=>x.ilvl<=C.itemLvl && !(m.id===t.id && i<=simTier(t))));
+}
 function revealChances(C,st){
   const out=new Map(), hidden=st.mods.find(m=>m.unrevealed); if(!hidden || C.desChance==null) return out;
   const rest={rarity:st.rarity,mods:st.mods.filter(m=>m!==hidden)}, cap=itemCap(C,st); let total=0;
@@ -1077,6 +1086,8 @@ function revealChances(C,st){
       || !legalAdd(rest,sMod(t,simTier(t),{des:true}),cap)) continue;
     const q=C.desChance*boneShare(C,t).share; out.set(t.id,q); total+=q; }
   if(total>REVEAL_OFFERS) for(const [id,q] of out) out.set(id,q*REVEAL_OFFERS/total);
+  // (A lich omen guarantees one of its lord: lordAlone.)
+  if(hidden.lord && total>0 && total<1 && [...out.keys()].some(id=>lordAlone(C,boneCandidates(C).find(t=>t.id===id)))) for(const [id,q] of out) out.set(id,q/total);
   return out;
 }
 // Where three offers cannot hold every wanted modifier of a side at the chance the plan would count on: [{side, names, chance: of the easiest one, when every one of them can come}], for the

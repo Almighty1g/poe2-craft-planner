@@ -293,7 +293,7 @@ function practiceAsked(st){
   return Object.assign({rarity:st.rarity,runes:(st.runes||[]).slice(),mods:st.mods.map(m=>m.unrevealed?{side:m.type,unrevealed:true,from:{lord:m.lord||null,minLvl:m.minLvl||0,names:[]}}
     :m.mark?Object.assign({side:m.type,mark:m.mark},m.keeps?{keeps:{id:m.keeps.id,ti:m.keeps.ti}}:{},m.vial?{vial:m.vial}:{})
     :m.unknown?{unknown:true,side:m.type,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,name:m.name}
-    :Object.assign({id:m.id,side:m.type,ti:m.ti,crafted:!!m.crafted,fractured:!!m.fractured},m.des?{des:true}:{}))},st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{});
+    :Object.assign({id:m.id,side:m.type,ti:m.ti,crafted:!!m.crafted,fractured:!!m.fractured},m.des?{des:true}:{},m.vals?{vals:m.vals.slice()}:{}))},st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{});
 }
 // The same session from its start again. seed: other luck; without it the same luck as before ("try the same luck again").
 function practiceReset(C,P,opts){
@@ -441,6 +441,7 @@ function practiceOffers(C,st,R){
   // same way where they do not. So what is said of a reveal before it (practiceOdds) is what the draw then goes by. (Before, the cut was made in the draw alone: four wanted mods
   // at a typed 100% were each said to be certain, and each was offered in three reveals of four.)
   const all=hoped(), total=all.reduce((n,h)=>n+h.p,0); if(total>REVEAL_OFFERS) for(const h of all) h.p=h.p*REVEAL_OFFERS/total;
+  else if(!typed && hidden.lord && total>0 && total<1 && wanted.some(t=>t.type===side && t.faction===hidden.lord && lordAlone(C,t) && all.some(h=>(h.mod||h.x).id===t.id))) for(const h of all) h.p/=total;      // (the omen's word, as in revealChances)
   if(!R) return {hoped:all.map(h=>({p:h.p,mod:h.mod||as(h.x,h.good[h.good.length-1].i)})),basis:typed?"typed":"weights"};      // (only the chances are asked for)
   const sure=all.map(h=>({p:h.p,mod:h.mod||as(h.x,practiceByWeight(h.good,g=>h.x.des?1:g.t.weight,R).i)})), offers=[];
   // (One draw on a line that holds them end to end: each is among the offers with its own chance exactly, three of them at most, and one with a chance of 1 every time.)
@@ -448,7 +449,7 @@ function practiceOffers(C,st,R){
   // 2. The other places.
   const left=pool.filter(e=>!isWanted(e.x)).map(e=>Object.assign({},e,{tiers:e.tiers.filter(({i})=>fits(as(e.x,i)))})).filter(e=>e.tiers.length);
   const take=list=>{ const e=practiceByWeight(list,o=>o.w,R); left.splice(left.indexOf(e),1); offers.push(as(e.x,practiceByWeight(e.tiers,g=>e.x.des?1:g.t.weight,R).i)); };
-  if(hidden.lord && !offers.some(m=>m.faction===hidden.lord) && offers.length<3){ const own=left.filter(e=>e.lord===hidden.lord); if(own.length) take(own); }
+  if(hidden.lord && !offers.some(m=>m.faction===hidden.lord) && offers.length<3){ const own=left.filter(e=>e.lord===hidden.lord); if(own.length) take(own); else { const h=all.filter(h=>(h.mod||h.x).faction===hidden.lord)[0]; if(h) offers.push(h.mod||as(h.x,h.good[0].i)); } }      // (only a wanted one of that lord is left: the omen's word holds)
   while(offers.length<3 && left.length) take(left);
   // (Nothing at all that could come: the engine's own stand-in, so that the reveal always has an end.)
   if(!offers.length) offers.push(desOther(side));
@@ -507,7 +508,7 @@ function practiceOdds(C,P,ask){
 // One modifier: {side, text, tier ("T1", or "" where it has none), level, fractured, crafted, desecrated, mark, unrevealed, wanted}.
 function practiceLine(C,m,quality){
   const raw=m.mark||m.unrevealed||m.unknown?null:C.base.mods.find(x=>x.id===m.id && x.type===m.type), tier=raw&&raw.tiers[m.ti], acts=quality&&raw&&(raw.tags||[]).includes(quality.tag)?quality.pct:0;
-  const wanted=!m.mark && !m.unrevealed && (C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)).some(t=>simSatisfies(m,t));
+  const wanted=!m.mark && !m.unrevealed && (C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)).some(t=>simSatisfies(m,t) || typeof t.minValue==="number" && !t.des && m.vals && m.vals.length===1 && withQuality(m.vals[0],acts)>=t.minValue && simSatisfies(Object.assign({},m,{ti:simTier(t)}),t));      // (a roll that has the number counts in a lower tier too, solverRolled)
   return {side:m.type,text:practiceModText(m,acts,raw&&raw.name),tier:tier&&raw.tiers.length>1?tier.t:"",range:tier?tier.val:"",tiers:raw?raw.tiers.length:0,level:raw?modLevel(C,m):null,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,mark:m.mark||null,unrevealed:!!m.unrevealed,wanted,...(acts?{quality:acts}:{})};
 }
 // What was spent: {cost, unpriced, counts: [{name, count, price, cost}]}, the dearest first. unpriced: what has no price and is not in the cost.
@@ -523,9 +524,15 @@ function practiceModel(C,plan){ if(plan) return plan.M; let M=PRACTICE_GOALS.get
 // goes on where the player does: the item is finished as well once that mod is on it and everything else is as the plan leaves it.)
 function practiceFinished(C,st,plan){
   if(!(C.targets||[]).length && !(C.desTargets||[]).length && !(C.des||[]).length) return null;
-  const M=practiceModel(C,plan), done=item=>{ const s=solverPosition(M,item); return s!==SOLVER_DEAD && solverDone(M,s); }; if(done(st)) return true;
+  const M=practiceModel(C,plan), done=item=>{ const s=solverPosition(M,Object.assign({},item,{mods:item.mods.map(m=>solverRolled(M,m,m.vals))})); return s!==SOLVER_DEAD && (solverDone(M,s) || solverRolledDone(M,item,item.mods.map(m=>m.vals))); }; if(done(st)) return true;
+  if(plan && plan.C.whole && !M.reserve && planWhole(plan.kept,practiceAsked(st))) return true;
   const want=M.reserve?craftDesToAdd(C):null, on=want?st.mods.find(m=>simSatisfies(m,want)):null;
-  return !!on && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
+  return !!on && !solverLacksQuality(M,st) && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
+}
+// A plan that stops before the bone, on an item that has everything but the quality that one of its mods needs for its number: {tool, percent}, the catalysts that are left. (They are the last step, so they come after the bone.)
+function practiceCatalysts(C,st,plan){
+  if(!plan || !plan.conditional || !plan.M.quality || !solverLacksQuality(plan.M,st)) return null; const on=practiceBoned(C,st); if(!on) return null;
+  const s=solverPosition(plan.M,Object.assign({},st,{mods:st.mods.filter(m=>m!==on).map(m=>solverRolled(plan.M,m,m.vals))})); return s!==SOLVER_DEAD && solverDone(plan.M,s)?{tool:CATALYSTS[plan.M.quality.tag],percent:plan.M.quality.percent}:null;
 }
 // The desecrated mod that the craft wants and has no chance for, where it is on the item: the plan stops before the bone, and was made for an item without it.
 function practiceBoned(C,st){ const want=C.desChance==null?craftDesToAdd(C):null; return want?st.mods.find(m=>!m.unrevealed && simSatisfies(m,want))||null:null; }
@@ -660,9 +667,9 @@ function practiceLook(plan,st,sure){
   const stand=odd.length?Object.assign({},st,{mods:st.mods.map(m=>odd.includes(m)?desOther(m.type):m)}):st;
   if(!sure && simStateError(stand,itemCap(C,stand))) return {outside:"illegal"};
   const at=s=>{ const i=R.index.of(s); return i==null||R.done[i]||R.through[i]||!R.choice[i]?null:i; };
-  const look=item=>{ const s=solverPosition(M,item), dead=s===SOLVER_DEAD, done=!dead&&solverDone(M,s); return {item,s,dead,done,i:dead||done?null:at(s)}; };
+  const look=item=>{ const s=solverPosition(M,Object.assign({},item,{mods:item.mods.map(m=>solverRolled(M,m,m.vals))})), dead=s===SOLVER_DEAD, done=!dead&&(solverDone(M,s) || solverRolledDone(M,item,item.mods.map(m=>m.vals))); return {item,s,dead,done,i:dead||done?null:at(s)}; };
   let x=look(st); const exact=!odd.length||x.i!=null||x.done; if(!exact) x=look(stand);
-  if(x.done) return {s:x.s,done:true,toGo:0,value:0,i:null};
+  if(x.done || C.whole && planWhole(plan.kept,practiceAsked(st))) return {s:x.s,done:true,toGo:0,value:0,i:null};
   // (The solver also calls an item dead that has a modifier which the plan never meets. Lost is only one that is dead with everything unwanted taken off that an
   // orb can still take off: for that one the plan has its step, giving the item up.)
   if(x.dead && solverPosition(M,Object.assign({},stand,{mods:stand.mods.filter(m=>m.fractured&&!m.mark||M.T.some(t=>simSatisfies(m,t.flat)))}))===SOLVER_DEAD) x.i=at(x.s);
@@ -747,7 +754,7 @@ function practiceTally(C,plan,P,ev){
 }
 // With a riskier plan: how likely the item ends ruined when this step is done now and the plan is followed from there, by the plan's count. null: a result is an item that the plan has no step for, or there are too many to list.
 function practiceRuinAfter(plan,st,a){
-  const {C,M,R}=plan; if(a.kind==="alch" || a.kind==="exalt" && a.two || a.kind==="reforge" && st.mods.filter(m=>m.mark).length>1 || a.kind==="reveal") return null; let sum=0;
+  const {C,M,R}=plan; st=Object.assign({},st,{mods:st.mods.map(m=>solverRolled(M,m,m.vals))}); if(a.kind==="alch" || a.kind==="exalt" && a.two || a.kind==="reforge" && st.mods.filter(m=>m.mark).length>1 || a.kind==="reveal") return null; let sum=0;
   for(const o of craftOutcomes(C,st,a)){ const s=solverPosition(M,craftResultState(st,o)); if(s!==SOLVER_DEAD && solverDone(M,s)) continue; const i=R.index.of(s); if(i==null && s!==SOLVER_DEAD || i!=null && !R.safe[i]) return null; sum+=o.p*(i==null?1:R.ruin[i]); } return sum;
 }
 // The reveal by the plan's count: with the chance h that the wanted modifier is offered (two looks with the omen) what is to pay with it, else with one that was not asked for.
@@ -787,9 +794,10 @@ function practiceGuide(C,plan,P){
   const full="Finished. Your item has everything you asked for. Stop here."; if(plan.conditional && st.mods.some(m=>m.des && !m.unrevealed) && practiceFinished(C,st,plan)) return {done:true,toGo:0,text:full};
   // (A plan that stops before the bone was made for an item without the wanted desecrated mod. With that mod on the item and something else still to do it has no step: to the plan the
   // mod is one that nobody asked for, and where it knows such items, its step is to take it off.)
+  { const last=practiceCatalysts(C,st,plan); if(last) return {outside:"catalysts",text:`Only the catalysts are left. Use ${last.tool} until the item has ${last.percent}% quality. They go on last, and this plan stops before the bone, so they aren't in its cost.`}; }
   if(plan.conditional && practiceBoned(C,st)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone};
   const a=planStepFor(plan.kept,practiceAsked(st));
-  if(a.done) return {done:true,toGo:0,text:plan.conditional && !st.mods.some(m=>m.des)?"The part this plan covers is finished: every ordinary mod you want is on. What is left is your desecrated mod. The plan stops before it, because no reveal chance was typed."
+  if(a.done) return {done:true,toGo:0,text:plan.conditional && !st.mods.some(m=>m.des)?"The part this plan covers is finished: every ordinary mod you want is on. What is left is your desecrated mod. The plan stops before it, because no reveal chance was typed."+(a.catalysts?` Don't use catalysts yet. They go on last: after the bone, use ${a.catalysts.tool} until the item has ${a.catalysts.percent}% quality.`:"")
     :full};
   if(a.ruined) return {ruined:true,text:`${a.dead?"A mod you need is gone for good, or one you can't keep is locked. Nothing can finish this item any more.":"The plan gives this item up: nothing is sure to finish it any more."} You have only this one, so in the game the craft ends here.`};
   if(a.outside && plan.conditional && st.mods.some(m=>m.des)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone};
@@ -1152,6 +1160,7 @@ function practiceCraft(spec){
 // Only the game's own text is taken, which says of every mod what it is; no item with something on it that a look in the game settles first.
 function practiceRead(source,opts){
   const text=readItem(source), no=(problem,more)=>Object.assign({ok:false,problem},more||{}), again="Point at the item in the game, press Ctrl+C and paste again.";
+  if(text.multiple) return no("More than one item. Paste just one item to practice on a copy.");
   if(text.tooLong) return no("That text is too long to be one item.");
   if(!text.rarity || !text.itemClass&&!text.mods.length) return no(`That doesn't look like an item copied from the game. ${again}`);
   if(!["normal","magic","rare"].includes(text.rarity)) return no(`This item is ${practiceBig(text.rarity)}. Practice is for Normal, Magic and Rare items.`);

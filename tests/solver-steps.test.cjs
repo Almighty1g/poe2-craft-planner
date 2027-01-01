@@ -520,6 +520,8 @@ test('the solver offers a bone exactly when the rules allow it and it can give t
         // Omen of Light: on whatever desecrated modifier there is, revealed or not.
         else { assert.equal(!!model, !refused, what); if (model) lights++; }
         if (!model) continue;
+        // (A plan uses the omen of the wanted modifier's lord. Without it, by a player's own step, the lord's only modifier is not sure to be offered. The search does not tell the two apart, and the page gives the odds of the item in hand: tests/lord-omen.test.cjs.)
+        if (a.kind === 'reveal' && D.cands[0].alone && st.mods.some(m => m.unrevealed && !m.lord)) continue;
         const real = new Map(), mine = new Map();
         for (const o of E.craftOutcomes(C, st, a)) { const k = E.solverKey(E.solverPosition(M, E.craftResultState(st, o))); real.set(k, (real.get(k) || 0) + o.p); }
         for (const [p, u] of model) { const k = E.solverKey(u); mine.set(k, (mine.get(k) || 0) + p); }

@@ -158,7 +158,17 @@ function planDraw(M,s,step,st,seen,goes,id){
 // (item.had: in a plan that stops before the bone, the wanted desecrated modifier where the item has it already, [{id, side, ti}], beside mods. The plan was made for an item without one: what it
 // says of the item without that modifier is not what holds for the item. A step that removes or swaps a modifier can take it, and it holds a slot. So the answer is done, where the rest of the
 // item is finished and all of it is one item, or outside: "had". Never a step.)
-function planStepFor(kept,item){ const bones=[], said=planStepOf(kept,item,bones); return bones.length>1?Object.assign(said,{bones}):said; }
+function planStepFor(kept,item){
+  const bones=[], said=planStepOf(kept,item,bones), other=said.done?null:planWhole(kept,item); if(other) return other;
+  return bones.length>1?Object.assign(said,{bones}):said;
+}
+// A plan can leave out picks that need another kind of catalyst than its own ("at least 1 of my picks", solverValues). That is a way to get there, and no change of what the player wants: an item that has enough of all the picks with another kind of
+// quality is finished too. The answer then, else null.
+function planWhole(kept,item){
+  const {whole,valueOut}=kept.C; if(!whole || !valueOut) return null;
+  if(!kept.others) kept.others=[...new Set(valueOut.map(x=>x.tool))].map(tool=>{ const tag=Object.keys(CATALYSTS).find(g=>CATALYSTS[g]===tool), C=solverValues(Object.assign({},whole,{qualityTag:tag,qualityPlan:undefined,menu:null})); return {C,M:solverModel(C),menu:[],cost:[],bones:[],boneNames:[],locks:new Set(),steps:new Map()}; });
+  for(const k of kept.others){ const said=planStepOf(k,item,[]); if(said.done) return said; } return null;
+}
 function planStepOf(kept,item,bones){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
   // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
@@ -179,7 +189,10 @@ function planStepOf(kept,item,bones){
   const had=(item.had||[]).map(x=>sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,des:true}));
   if(simStateError({rarity:item.rarity,mods:stand.concat(had)},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
   // The item as it is, which the plan knows when the craft began with such a modifier; else with the plan's unknown one in its place.
-  const look=(mods,more)=>{ const st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
+  // (grown: with the item's own quality. That counts only on an item that is finished with it: what another step leaves of it nobody knows.)
+  // (The rolls that the item's text gives count for a mod that is asked for by value, solverRolled. increased: what the text says that quality adds to it; else by the mod's kind.)
+  const told=item.mods.some(o=>o.increased>0), adds=(m,k)=>{ const o=item.mods[k]; return !item.quality||!(item.quality.pct>0)?0:told?(o&&o.increased)||0:!m.unknown&&!m.unrevealed&&!m.mark&&(raw({id:m.id,side:m.type}).tags||[]).includes(item.quality.tag)?item.quality.pct:0; };
+  const look=(list,more,grown)=>{ const mods=list.map((m,k)=>solverRolled(M,m,(item.mods[k]||{}).vals,grown?adds(m,k):0)), st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
   let x=look(real); const exact=!odd.length||!!x.own||x.done; if(!exact) x=look(stand);
   // The solver also calls an item dead when it has a modifier in a wanted one's place that the plan never meets. Lost is only one that is
   // dead with everything unwanted taken off that an orb can still take off.
@@ -191,19 +204,18 @@ function planStepOf(kept,item,bones){
   // plan takes without its quality and says so (counted: false): what a step leaves of quality is not documented, which is why the plan's
   // own catalysts come last.
   const byValue=m=>m.unrevealed||m.mark?null:M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number");
-  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
-  if(q && !x.done){
+  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, rolls=item.mods.some(o=>o.vals&&o.vals.length===1) && M.T.some(t=>typeof t.flat.minValue==="number"), says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
+  if((q || rolls) && !x.done){
     // (How much the quality acts on a modifier: what the item's own text says of it, "— 20% Increased", where it says so of any; else by the
     // modifier's kind in the planner's list.)
-    const told=item.mods.some(o=>o.increased>0), acts=m=>{ const k=x.st.mods.indexOf(m), o=item.mods[k]; return told?(o&&o.increased)||0:(raw({id:m.id,side:m.type}).tags||[]).includes(q.tag)?q.pct:0; };
-    const has=(m,t)=>withQuality(tierFloor(raw({id:m.id,side:m.type}),m.ti),acts(m))>=t.flat.minValue;
+    const has=(m,t)=>{ const k=x.st.mods.indexOf(m), v=(item.mods[k]||{}).vals; return withQuality(v&&v.length===1?v[0]:tierFloor(raw({id:m.id,side:m.type}),m.ti),adds(m,k))>=t.flat.minValue; };
     // (One that has the value of itself at a better tier stands as that tier; one that no tier has without quality counts as the plan's own
     // catalysts would make it count, and only where every such modifier on the item has its value.)
     const as=x.st.mods.map(m=>{ const t=byValue(m); return t && t.strict>=0 && m.ti>t.strict && has(m,t)?sMod(raw({id:m.id,side:m.type}),t.strict,{crafted:!!m.crafted,fractured:!!m.fractured}):m; });
-    const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null);
-    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
+    const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null,true);
+    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...(q?says(true):{})};
   }
-  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
+  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position,...(M.reserve&&s.nq&&!s.q&&M.quality?{catalysts:{tool:CATALYSTS[M.quality.tag],percent:M.quality.percent}}:{})};      // (catalysts: what is still to go on the item after the bone)
   // (With one item only an item that nothing can finish any more is the end of the craft, and so is one that a riskier plan gives up although luck could still finish it. dead: it is none of these.)
   if(own && own.ruined || C.oneBase && x.dead && solverPosition(M,at(stand.filter(m=>m.fractured&&!m.mark||wanted(m))))===SOLVER_DEAD) return {ruined:true,dead:x.dead||!kept.R.luck,position};
   if(had.length) return {outside:"had",position};
@@ -214,11 +226,14 @@ function planStepOf(kept,item,bones){
   if(!own || step.kind==="mark"&&!on) return stranger>=0?{outside:"stranger",by:stranger,position}:{outside:"unknown",position};
   const off=exact||x.dead?[]:odd.map(by=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([real[by]],t)))})).filter(o=>o.blocks.length);
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
-  const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
+  const levels=mods.map((m,k)=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m.ti!==real[k].ti&&m.id===real[k].id?real[k]:m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
   const goes="omen:whittle" in step.ledger?mods.map((m,k)=>k).filter(k=>levels[k]===low && !mods[k].fractured):null;
   // (many: a Reforge of more marks than can be worked out for this very item. The plan's own words would be those of the first mark alone,
   // so nothing is said of what comes: the count of the marks, and no results.)
   const risk=kept.R.lost?planRisk(kept.R,st,on?Object.assign({},step,{modId:on.id}):step):null, drawn=planDraw(M,s,step,at(exact?mods:real),exact?mods:stand,goes,own.id), many=drawn===PV_TOO_MANY, results=many?[]:drawn||own.comes.map(([what,chance])=>({chance,what,to:what?-1:own.id}));
+  // (The search takes an unrevealed modifier to be from the plan's own bone, with the omen of its lord. On an item where that omen was not used the lord's only modifier is not sure to be offered: then the odds are those of this item, craft-engine.js lordAlone.)
+  const bare=step.kind==="reveal"&&M.des&&M.des.cands[0].alone?real.find(m=>m.unrevealed&&!m.lord):null;
+  if(bare && results.length===1){ const q=revealChances(C,at(real)).get(M.T[M.des.cands[0].i].id)||0, hit=step.echoes?1-(1-q)*(1-q):q; if(hit>0 && hit<1){ results[0]=Object.assign({},results[0],{chance:hit}); results.push({chance:1-hit,what:"reveals a desecrated modifier that was not asked for",to:-1}); } }
   return {id:own.id,position,step:solverStepText(step),kind:step.kind,ledger:Object.assign({},step.ledger),price:kept.cost[own.m],toGo:own.toGo,...(own.over?{over:own.over}:{}),...(risk?{risk}:{}),results:results.sort((x,y)=>y.chance-x.chance),...(many?{marks:mods.filter(m=>m.mark).length}:{}),
     ...(open.length?{unconfirmed:open}:{}),...(on?{on:mods.indexOf(on)}:{}),...(goes?{goes,levels}:{}),
     // (fewer: the step is the catalysts themselves, and the item has some of that kind, true, or of another kind, false: those go.)
@@ -228,7 +243,8 @@ function planStepOf(kept,item,bones){
 // open: how likely it is that nothing is sure to finish it any more after this, where the plan can't say how that ends}. null: none of it. R: the solution of a plan for one item, the sure one or a riskier one; a: the step, the plan's own or any other.
 // (A step that adds several modifiers, or a Reforge of several marks, has too many results to list. It is taken as the search takes it, one after another, by the averages of the plan.)
 function planRisk(R,st,a){
-  const {C,M,lost}=R, sure=R.sure||R.safe, s=solverPosition(M,st), here=s===SOLVER_DEAD?null:R.index.of(s), was=here==null || !!sure[here], out={now:0,later:0,open:0}; if(!C.oneBase || s!==SOLVER_DEAD && solverDone(M,s) || s===SOLVER_DEAD) return null;
+  // (A mod counts by its own roll, as everywhere for a real item: solverRolled.)
+  st=Object.assign({},st,{mods:st.mods.map(m=>solverRolled(R.M,m,m.vals))}); const {C,M,lost}=R, sure=R.sure||R.safe, s=solverPosition(M,st), here=s===SOLVER_DEAD?null:R.index.of(s), was=here==null || !!sure[here], out={now:0,later:0,open:0}; if(!C.oneBase || s!==SOLVER_DEAD && solverDone(M,s) || s===SOLVER_DEAD) return null;
   const add=(u,p)=>{ if(u!==SOLVER_DEAD && solverDone(M,u)) return; const i=R.index.of(u); if(u===SOLVER_DEAD || i!=null && lost && lost[i]) out.now+=p; else if(i!=null && !sure[i] && was){ if(lost) out.later+=p*R.danger[i]; else out.open+=p; } };
   // (A mark ruins nothing itself, but nothing else can be done then than to reforge. So it is what the Reforge can do to this item.)
   if(a.kind==="mark"){
@@ -630,7 +646,7 @@ function planShoppingHTML(plan,basePrice,startPrice){
       rows.push(`<label class="shopitem"><input type="checkbox"><span class="qty">×${qty.toLocaleString()}</span><span>${escapeHTML(name)}</span><span class="price${cls}" title="${why}">≈ ${costDisp(unit*qty)}${mark}</span></label>`);
     }
     const found=(plan.steps[0].position||{}).rarity!=="normal", lots=[];      // the craft starts from an item, not from a fresh base
-    const lot=(n,what,price,first)=>lots.push(`About <b>${(Math.ceil(n-1e-9)+(first?1:0)).toLocaleString()}</b> ${what}${first?", counting the first. After the first":""}: ≈ ${costDisp(price*n)} at your price of ${costDisp(price)} each.`);
+    const lot=(n,what,price,first)=>lots.push(`About <b>${Math.max(1,Math.round(n+(first?1:0))).toLocaleString()}</b> ${what}${first?", counting the first. After the first":""}: ≈ ${costDisp(price*n)} at your price of ${costDisp(price)} each.`);
     if(again>0) lot(again,"items like the one you start with",startPrice,true);
     if(bases>0) lot(bases,found?"fresh bases":"bases in all",basePrice,!found);
     const box=lots.length?`<div class="shoplist"><h4>Bases</h4>${lots.map(x=>`<p style="margin:0">${x}</p>`).join("")}</div>`:"";
@@ -717,6 +733,11 @@ function planOpen(plan){
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
   return {why,most:planMost(plan),stopped:plan.stopped?"You stopped the search before it was done. This is the best plan it had found.":""};
 }
+// The lines of its own that a base has in the game (base-items.js), for an item card. Where a base comes with one of several skills the list marks each with {variant:N}: no item has them all, so they are folded away and named as what they are.
+function ownLinesHTML(text){
+  const all=String(text||"").split("\n").filter(Boolean), one=all.filter(l=>/^\{variant:/.test(l)).map(l=>escapeHTML(l.replace(/^(\{[^}]*\})+/,""))), own=all.filter(l=>!/^\{variant:/.test(l)).map(escapeHTML); if(!all.length) return "";
+  return `<div class="ip-own">${own.join("<br>")}${one.length?`<details><summary>Comes with one of ${one.length} skills</summary>${one.join("<br>")}</details>`:""}${/Catalysts can be applied/.test(text)?"<br>(The planner and Practice can't use catalysts on this base yet.)":""}</div>`;
+}
 // How much can still be saved at most, in a sentence.
 // (Of the cost shown, or of what the plan costs by the averages of the limit, whichever is more: that is its own number, calculated, or sameCost where that one goes by other averages. A plan with a mark
 // in it costs something else where the Reforge does: no share then.)
@@ -784,7 +805,7 @@ function planViewHTML(view,options){
   if(plan.builtinPrices.length) money.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
   const thin=sim&&sim.completed?thinPrices(sim.counts):[];
   if(thin.length) money.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
-  if(plan.conditional) money.push(`<b>⚠ The bone for ${escapeHTML(pvBoneFor(plan))} isn't in this cost.</b> The planner has no chance for the reveal.${escapeHTML(pvOnlyBones(plan))} Type yours under the list of mods, at “${PV_CHANCE_FIELD}”, and the plan includes the bone. <button class="btn sm ghost typechance" type="button">Type the chance</button>`);
+  if(plan.conditional) money.push(`<b>⚠ The bone for ${escapeHTML(pvBoneFor(plan))} isn't in this cost.</b> The planner has no chance for the reveal.${escapeHTML(pvOnlyBones(plan))}${plan.quality&&plan.quality.tool?` It may also take up to ${plan.quality.count} × ${escapeHTML(plan.quality.tool)} after the bone. They aren't in the cost either.`:""} Type yours under the list of mods, at “${PV_CHANCE_FIELD}”, and the plan includes the bone. <button class="btn sm ghost typechance" type="button">Type the chance</button>`);
   // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Where tools were skipped for want of a price, it is the cheapest
   // with those that have one, and says so. Else the page says that it isn't proven, with what a better plan could save at most; the reasons are folded. All of it holds by the planner's averages.
   const left=planLeft(plan,o.runes), {title,claim}=planClaim(plan,left);
@@ -874,7 +895,7 @@ function valueProblem(C,fits){
     const grows=(raw.tags||[]).some(g=>CATALYSTS[g]);
     said.push(`“${t.name}” is out of reach here. No plan can promise more than “${raw.name.replace("#",got.most)}”: that is ${at.t} (${at.val}) at its lowest roll${got.quality?`, with ${got.quality.percent}% quality from ${got.quality.tool}s`:""}.`
       +(better && better.ilvl>C.itemLvl?` ${better.t} needs item level ${better.ilvl}.`:"")
-      +(got.quality?"":!takesCatalysts(C.base)?" Catalysts only work on rings and amulets.":!grows?" No catalyst makes this mod larger.":"")
+      +(got.quality?"":!takesCatalysts(C.base)?C.base.name==="Grasping Mail"?" This base takes catalysts in the game, but the planner can't count on them yet.":" Catalysts only work on rings and amulets.":!grows?" No catalyst makes this mod larger.":"")
       +" A roll can come out higher, but a plan can't count on that.");
   }
   if(said.length) return said.join(" ");

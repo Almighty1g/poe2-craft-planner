@@ -21,6 +21,7 @@ function askSameLevel(base,a,b){ return !craftLevelSteps(base).some(l=>l>Math.mi
 // where the orb takes the wanted desecrated modifier half of the time.)
 function askRead(source,about){
   const text=readItem(source), stop=(title,problem,offer)=>({title,problem,offer:!!offer,text,source}), base=BASES[about.base], parts=[], other="This item doesn't fit the plan";
+  if(text.multiple) return stop("More than one item","Paste just one item to get its next step.");
   if(text.tooLong) return {title:"That text is too long",problem:`It is too long to be one item. ${ASK_COPY}`,offer:false,text,source:""};
   if(!text.rarity || !text.itemClass&&!text.mods.length) return stop("That isn't an item",`It doesn't look like text copied from the game (in English). ${ASK_COPY}`);
   if(!["normal","magic","rare"].includes(text.rarity)) return stop(other,`It is ${askCap(text.rarity)}. A plan is for Normal, Magic and Rare items.`);
@@ -64,7 +65,7 @@ function askRead(source,about){
       // (old: the text has the numbers that the tier had before patch 1.0.1. other: it has numbers that the planner's list does not have at all.)
       const odd=found.some(x=>x.old)?{old:true}:text.told&&!found.some(x=>x.exact)?{other:true}:{};
       // (des: an ordinary mod that the game's text calls a desecrated one: it came from a bone. craft-engine.js, flattenBone.)
-      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd});
+      const as=(m,ti,vals=text.told?practiceReadVals(entry,m,ti):null)=>({id:m.id,side:m.type,ti,...(vals?{vals}:{}),crafted,fractured,...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd});
       put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
     }
   }
@@ -191,7 +192,9 @@ function askSays(read,about,more=""){
     :"It never comes to an item like this one, so it can't say what is best here."),"")+more);
   // (ruined: with one item only, where the plan can do nothing more for it, planStepFor.)
   if(a.ruined) return askCard("Your item is ruined",line(a.dead?"A mod you need is gone for good, or one you can't keep is fractured. Nothing can finish this item any more.":"The plan gives this item up: nothing is sure to finish it any more.","")+line("You have only this one, so the plan ends here.")+more,"asked-ruined");
-  if(a.done){ const left=about.conditional&&!read.had.length; return askCard(left?"The part this plan covers is finished":"Finished",line(left?"Every ordinary mod you want is on it. What is left is your desecrated mod: this plan stops before it, because no reveal chance was typed.":"Your item has everything you asked for. Stop here.","")+more,"asked-done"); }
+  // (Catalysts are the last step: with a plan that stops before the bone they are left for after it.)
+  if(a.done && a.catalysts && read.had.length) return askCard("Only the catalysts are left",line(`Use ${a.catalysts.tool} until the item has ${a.catalysts.percent}% quality. Then it has everything you asked for.`,"")+more);
+  if(a.done){ const left=about.conditional&&!read.had.length; return askCard(left?"The part this plan covers is finished":"Finished",line(left?"Every ordinary mod you want is on it. What is left is your desecrated mod: this plan stops before it, because no reveal chance was typed."+(a.catalysts?` Don't use catalysts yet. They go on last: after the bone, use ${a.catalysts.tool} until the item has ${a.catalysts.percent}% quality.`:""):"Your item has everything you asked for. Stop here.","")+more,"asked-done"); }
   // (a.marks: a Reforge of several marks where what comes of them all could not be worked out for this very item: said, with no number.)
   const card=planCards({steps:[Object.assign({chance:1,results:[]},a)]})[0], results=a.marks?esc(`One Reforge turns all ${a.marks} marks on your item. The planner can't work out what comes of them all together on this very item, so it gives no chances here. Reforge it, then copy the item and paste it again.`)
     :PV_AGAIN[card.kind]||card.results.length===1&&pvReason(card)?"":`Then: ${pvResults(card).map(t=>esc(t.replace(/back to this card$/,"an item like this one again"))).join(" · ")}`;
