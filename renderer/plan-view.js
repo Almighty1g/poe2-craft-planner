@@ -179,9 +179,10 @@ function planStepOf(kept,item,bones){
   const had=(item.had||[]).map(x=>sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,des:true}));
   if(simStateError({rarity:item.rarity,mods:stand.concat(had)},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
   // The item as it is, which the plan knows when the craft began with such a modifier; else with the plan's unknown one in its place.
+  // (grown: with the item's own quality. That counts only on an item that is finished with it: what another step leaves of it nobody knows.)
   // (The rolls that the item's text gives count for a mod that is asked for by value, solverRolled. increased: what the text says that quality adds to it; else by the mod's kind.)
   const told=item.mods.some(o=>o.increased>0), adds=(m,k)=>{ const o=item.mods[k]; return !item.quality||!(item.quality.pct>0)?0:told?(o&&o.increased)||0:!m.unknown&&!m.unrevealed&&!m.mark&&(raw({id:m.id,side:m.type}).tags||[]).includes(item.quality.tag)?item.quality.pct:0; };
-  const look=(list,more,plainly)=>{ const mods=list.map((m,k)=>solverRolled(M,m,(item.mods[k]||{}).vals,plainly?0:adds(m,k))), st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
+  const look=(list,more,grown)=>{ const mods=list.map((m,k)=>solverRolled(M,m,(item.mods[k]||{}).vals,grown?adds(m,k):0)), st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
   let x=look(real); const exact=!odd.length||!!x.own||x.done; if(!exact) x=look(stand);
   // The solver also calls an item dead when it has a modifier in a wanted one's place that the plan never meets. Lost is only one that is
   // dead with everything unwanted taken off that an orb can still take off.
@@ -201,10 +202,10 @@ function planStepOf(kept,item,bones){
     // (One that has the value of itself at a better tier stands as that tier; one that no tier has without quality counts as the plan's own
     // catalysts would make it count, and only where every such modifier on the item has its value.)
     const as=x.st.mods.map(m=>{ const t=byValue(m); return t && t.strict>=0 && m.ti>t.strict && has(m,t)?sMod(raw({id:m.id,side:m.type}),t.strict,{crafted:!!m.crafted,fractured:!!m.fractured}):m; });
-    const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null);
+    const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null,true);
     if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...(q?says(true):{})};
   }
-  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position,...(q&&!look(exact?real:stand,null,true).done?says(true):{})};      // (counted: it is the quality that finishes the item)
+  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
   if(had.length) return {outside:"had",position};
   // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
   // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
