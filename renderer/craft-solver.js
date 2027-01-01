@@ -1243,7 +1243,21 @@ function solverContext(C,opts){
 // valueOut: what was left out, [{name, tool: the catalyst that would make it}]; the plan says so, and is not called the cheapest: a craft that goes for that one instead could cost less.
 function solverValues(C){
   const q=C.valueOut?null:craftQuality(C); if(!q || !q.spare) return C; const out=new Set(q.spare.map(x=>x.t));
-  return Object.assign({},C,{targets:C.targets.filter(t=>!out.has(t)),qualityTag:q.tag,qualityPlan:undefined,menu:null,valueOut:q.spare.map(x=>({name:x.t.name,tool:x.tool}))});
+  return Object.assign({},C,{targets:C.targets.filter(t=>!out.has(t)),qualityTag:q.tag,qualityPlan:undefined,menu:null,whole:C,valueOut:q.spare.map(x=>({name:x.t.name,tool:x.tool}))});
+}
+// Is an item in hand finished without the catalysts that the plan counts on, because its rolls have the numbers by themselves? (vals: the rolls of each modifier of the item.)
+function solverRolledDone(M,item,vals){
+  if(!M.quality || item.quality || !vals.some(v=>v&&v.length===1)) return false; const mods=item.mods.map((m,k)=>solverRolled(M,m,vals[k]));
+  const needs=m=>m.unrevealed||m.mark||m.unknown?null:M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number" && m.ti>t.strict && m.ti<=t.tier);
+  if(!mods.every((m,k)=>{ const t=needs(m); return !t || !!vals[k] && vals[k].length===1 && vals[k][0]>=t.flat.minValue; })) return false;
+  const s=solverPosition(M,Object.assign({},item,{mods,quality:{tag:M.quality.tag,pct:M.quality.percent}})); return s!==SOLVER_DEAD && solverDone(M,s);
+}
+// A modifier on an item in hand whose roll is known (vals), as the tier that it counts as for the one that is asked for by value. The search knows a tier by its lowest roll, because that is all that can be counted on of one that is still to come. An item in
+// hand has a number: "+96 or more" is on it at +96, although that tier starts at 80, and it is not on a copy from before a patch that still shows less than the tier has now. acts: what quality adds to it, in percent.
+function solverRolled(M,m,vals,acts){
+  if(!vals || vals.length!==1 || m.unrevealed || m.mark || m.unknown) return m; const t=M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number"); if(!t || !(t.strict>=0)) return m;
+  const has=withQuality(vals[0],acts||0)>=t.flat.minValue, raw=M.C.base.mods.find(x=>x.id===m.id && x.type===m.type && !x.des), ti=has&&m.ti>t.strict?t.strict:!has&&m.ti<=t.strict&&raw&&raw.tiers[t.strict+1]?t.strict+1:m.ti;
+  return ti===m.ti?m:Object.assign({},m,{ti,tierIdx:ti});
 }
 // A step of an item as an object, made when somebody asks for it: menu entry m leads to item to[k] with chance p[k]. why: every result in words,
 // worked out only when somebody asks for it (say). u: the number of the step in the flat arrays.

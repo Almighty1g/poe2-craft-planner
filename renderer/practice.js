@@ -293,7 +293,7 @@ function practiceAsked(st){
   return Object.assign({rarity:st.rarity,runes:(st.runes||[]).slice(),mods:st.mods.map(m=>m.unrevealed?{side:m.type,unrevealed:true,from:{lord:m.lord||null,minLvl:m.minLvl||0,names:[]}}
     :m.mark?Object.assign({side:m.type,mark:m.mark},m.keeps?{keeps:{id:m.keeps.id,ti:m.keeps.ti}}:{},m.vial?{vial:m.vial}:{})
     :m.unknown?{unknown:true,side:m.type,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,name:m.name}
-    :Object.assign({id:m.id,side:m.type,ti:m.ti,crafted:!!m.crafted,fractured:!!m.fractured},m.des?{des:true}:{}))},st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{});
+    :Object.assign({id:m.id,side:m.type,ti:m.ti,crafted:!!m.crafted,fractured:!!m.fractured},m.des?{des:true}:{},m.vals?{vals:m.vals.slice()}:{}))},st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{});
 }
 // The same session from its start again. seed: other luck; without it the same luck as before ("try the same luck again").
 function practiceReset(C,P,opts){
@@ -506,7 +506,7 @@ function practiceOdds(C,P,ask){
 // One modifier: {side, text, tier ("T1", or "" where it has none), level, fractured, crafted, desecrated, mark, unrevealed, wanted}.
 function practiceLine(C,m,quality){
   const raw=m.mark||m.unrevealed||m.unknown?null:C.base.mods.find(x=>x.id===m.id && x.type===m.type), tier=raw&&raw.tiers[m.ti], acts=quality&&raw&&(raw.tags||[]).includes(quality.tag)?quality.pct:0;
-  const wanted=!m.mark && !m.unrevealed && (C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)).some(t=>simSatisfies(m,t));
+  const wanted=!m.mark && !m.unrevealed && (C.targets||[]).concat(C.desTargets||[],(C.des||[]).map(d=>d.state||d)).some(t=>simSatisfies(m,t) || typeof t.minValue==="number" && !t.des && m.vals && m.vals.length===1 && withQuality(m.vals[0],acts)>=t.minValue && simSatisfies(Object.assign({},m,{ti:simTier(t)}),t));      // (a roll that has the number counts in a lower tier too, solverRolled)
   return {side:m.type,text:practiceModText(m,acts,raw&&raw.name),tier:tier&&raw.tiers.length>1?tier.t:"",range:tier?tier.val:"",tiers:raw?raw.tiers.length:0,level:raw?modLevel(C,m):null,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,mark:m.mark||null,unrevealed:!!m.unrevealed,wanted,...(acts?{quality:acts}:{})};
 }
 // What was spent: {cost, unpriced, counts: [{name, count, price, cost}]}, the dearest first. unpriced: what has no price and is not in the cost.
@@ -522,7 +522,8 @@ function practiceModel(C,plan){ if(plan) return plan.M; let M=PRACTICE_GOALS.get
 // goes on where the player does: the item is finished as well once that mod is on it and everything else is as the plan leaves it.)
 function practiceFinished(C,st,plan){
   if(!(C.targets||[]).length && !(C.desTargets||[]).length && !(C.des||[]).length) return null;
-  const M=practiceModel(C,plan), done=item=>{ const s=solverPosition(M,item); return s!==SOLVER_DEAD && solverDone(M,s); }; if(done(st)) return true;
+  const M=practiceModel(C,plan), done=item=>{ const s=solverPosition(M,Object.assign({},item,{mods:item.mods.map(m=>solverRolled(M,m,m.vals))})); return s!==SOLVER_DEAD && (solverDone(M,s) || solverRolledDone(M,item,item.mods.map(m=>m.vals))); }; if(done(st)) return true;
+  if(plan && plan.C.whole && !M.reserve && planWhole(plan.kept,practiceAsked(st))) return true;
   const want=M.reserve?craftDesToAdd(C):null, on=want?st.mods.find(m=>simSatisfies(m,want)):null;
   return !!on && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
 }
@@ -645,9 +646,9 @@ function practiceLook(plan,st,sure){
   const stand=odd.length?Object.assign({},st,{mods:st.mods.map(m=>odd.includes(m)?desOther(m.type):m)}):st;
   if(!sure && simStateError(stand,itemCap(C,stand))) return {outside:"illegal"};
   const at=s=>{ const i=R.index.of(s); return i==null||R.done[i]||R.through[i]||!R.choice[i]?null:i; };
-  const look=item=>{ const s=solverPosition(M,item), dead=s===SOLVER_DEAD, done=!dead&&solverDone(M,s); return {item,s,dead,done,i:dead||done?null:at(s)}; };
+  const look=item=>{ const s=solverPosition(M,Object.assign({},item,{mods:item.mods.map(m=>solverRolled(M,m,m.vals))})), dead=s===SOLVER_DEAD, done=!dead&&(solverDone(M,s) || solverRolledDone(M,item,item.mods.map(m=>m.vals))); return {item,s,dead,done,i:dead||done?null:at(s)}; };
   let x=look(st); const exact=!odd.length||x.i!=null||x.done; if(!exact) x=look(stand);
-  if(x.done) return {s:x.s,done:true,toGo:0,i:null};
+  if(x.done || C.whole && planWhole(plan.kept,practiceAsked(st))) return {s:x.s,done:true,toGo:0,i:null};
   // (The solver also calls an item dead that has a modifier which the plan never meets. Lost is only one that is dead with everything unwanted taken off that an
   // orb can still take off: for that one the plan has its step, giving the item up.)
   if(x.dead && solverPosition(M,Object.assign({},stand,{mods:stand.mods.filter(m=>m.fractured&&!m.mark||M.T.some(t=>simSatisfies(m,t.flat)))}))===SOLVER_DEAD) x.i=at(x.s);

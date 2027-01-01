@@ -148,7 +148,17 @@ function planDraw(M,s,step,st,seen,goes,id){
 // (item.had: in a plan that stops before the bone, the wanted desecrated modifier where the item has it already, [{id, side, ti}], beside mods. The plan was made for an item without one: what it
 // says of the item without that modifier is not what holds for the item. A step that removes or swaps a modifier can take it, and it holds a slot. So the answer is done, where the rest of the
 // item is finished and all of it is one item, or outside: "had". Never a step.)
-function planStepFor(kept,item){ const bones=[], said=planStepOf(kept,item,bones); return bones.length>1?Object.assign(said,{bones}):said; }
+function planStepFor(kept,item){
+  const bones=[], said=planStepOf(kept,item,bones), other=said.done?null:planWhole(kept,item); if(other) return other;
+  return bones.length>1?Object.assign(said,{bones}):said;
+}
+// A plan can leave out picks that need another kind of catalyst than its own ("at least 1 of my picks", solverValues). That is a way to get there, and no change of what the player wants: an item that has enough of all the picks with another kind of
+// quality is finished too. The answer then, else null.
+function planWhole(kept,item){
+  const {whole,valueOut}=kept.C; if(!whole || !valueOut) return null;
+  if(!kept.others) kept.others=[...new Set(valueOut.map(x=>x.tool))].map(tool=>{ const tag=Object.keys(CATALYSTS).find(g=>CATALYSTS[g]===tool), C=solverValues(Object.assign({},whole,{qualityTag:tag,qualityPlan:undefined,menu:null})); return {C,M:solverModel(C),menu:[],cost:[],bones:[],boneNames:[],locks:new Set(),steps:new Map()}; });
+  for(const k of kept.others){ const said=planStepOf(k,item,[]); if(said.done) return said; } return null;
+}
 function planStepOf(kept,item,bones){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
   // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
@@ -169,7 +179,9 @@ function planStepOf(kept,item,bones){
   const had=(item.had||[]).map(x=>sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,des:true}));
   if(simStateError({rarity:item.rarity,mods:stand.concat(had)},C.runeSteps?itemCap(C,at(stand)):C.cap)) return {outside:"illegal"};
   // The item as it is, which the plan knows when the craft began with such a modifier; else with the plan's unknown one in its place.
-  const look=(mods,more)=>{ const st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
+  // (The rolls that the item's text gives count for a mod that is asked for by value, solverRolled. increased: what the text says that quality adds to it; else by the mod's kind.)
+  const told=item.mods.some(o=>o.increased>0), adds=(m,k)=>{ const o=item.mods[k]; return !item.quality||!(item.quality.pct>0)?0:told?(o&&o.increased)||0:!m.unknown&&!m.unrevealed&&!m.mark&&(raw({id:m.id,side:m.type}).tags||[]).includes(item.quality.tag)?item.quality.pct:0; };
+  const look=(list,more,plainly)=>{ const mods=list.map((m,k)=>solverRolled(M,m,(item.mods[k]||{}).vals,plainly?0:adds(m,k))), st=Object.assign(at(mods),more||{}), s=solverPosition(M,st), dead=s===SOLVER_DEAD; return {st,s,dead,done:!dead&&solverDone(M,s),own:dead?null:kept.steps.get(solverKey(s))}; };
   let x=look(real); const exact=!odd.length||!!x.own||x.done; if(!exact) x=look(stand);
   // The solver also calls an item dead when it has a modifier in a wanted one's place that the plan never meets. Lost is only one that is
   // dead with everything unwanted taken off that an orb can still take off.
@@ -181,19 +193,18 @@ function planStepOf(kept,item,bones){
   // plan takes without its quality and says so (counted: false): what a step leaves of quality is not documented, which is why the plan's
   // own catalysts come last.
   const byValue=m=>m.unrevealed||m.mark?null:M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number");
-  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
-  if(q && !x.done){
+  const q=item.quality && item.quality.pct>0 && M.T.some(t=>typeof t.flat.minValue==="number")?item.quality:null, rolls=item.mods.some(o=>o.vals&&o.vals.length===1) && M.T.some(t=>typeof t.flat.minValue==="number"), says=counted=>({quality:{tag:q.tag,pct:q.pct,name:q.name,counted}});
+  if((q || rolls) && !x.done){
     // (How much the quality acts on a modifier: what the item's own text says of it, "— 20% Increased", where it says so of any; else by the
     // modifier's kind in the planner's list.)
-    const told=item.mods.some(o=>o.increased>0), acts=m=>{ const k=x.st.mods.indexOf(m), o=item.mods[k]; return told?(o&&o.increased)||0:(raw({id:m.id,side:m.type}).tags||[]).includes(q.tag)?q.pct:0; };
-    const has=(m,t)=>withQuality(tierFloor(raw({id:m.id,side:m.type}),m.ti),acts(m))>=t.flat.minValue;
+    const has=(m,t)=>{ const k=x.st.mods.indexOf(m), v=(item.mods[k]||{}).vals; return withQuality(v&&v.length===1?v[0]:tierFloor(raw({id:m.id,side:m.type}),m.ti),adds(m,k))>=t.flat.minValue; };
     // (One that has the value of itself at a better tier stands as that tier; one that no tier has without quality counts as the plan's own
     // catalysts would make it count, and only where every such modifier on the item has its value.)
     const as=x.st.mods.map(m=>{ const t=byValue(m); return t && t.strict>=0 && m.ti>t.strict && has(m,t)?sMod(raw({id:m.id,side:m.type}),t.strict,{crafted:!!m.crafted,fractured:!!m.fractured}):m; });
     const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null);
-    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
+    if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...(q?says(true):{})};
   }
-  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
+  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position,...(q&&!look(exact?real:stand,null,true).done?says(true):{})};      // (counted: it is the quality that finishes the item)
   if(had.length) return {outside:"had",position};
   // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
   // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
@@ -202,7 +213,7 @@ function planStepOf(kept,item,bones){
   if(!own || step.kind==="mark"&&!on) return stranger>=0?{outside:"stranger",by:stranger,position}:{outside:"unknown",position};
   const off=exact||x.dead?[]:odd.map(by=>({by,blocks:position.missing.concat(position.blocked).filter(n=>M.T.some(t=>!t.des && t.name===n && sharesGroup([real[by]],t)))})).filter(o=>o.blocks.length);
   if(off.length && !PV_AGAIN[step.kind] && !("omen:ab_light" in step.ledger)) return {outside:"blocks",position,...off[0]};      // (starting over or taking it away is right all the same)
-  const levels=mods.map(m=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
+  const levels=mods.map((m,k)=>m.unrevealed||m.unknown||m.mark?null:modLevel(C,m.ti!==real[k].ti&&m.id===real[k].id?real[k]:m)), low=Math.min(...levels.filter((l,k)=>l!=null && !mods[k].fractured)), open=solverUnconfirmed(M,s,step,kept.locks);
   const goes="omen:whittle" in step.ledger?mods.map((m,k)=>k).filter(k=>levels[k]===low && !mods[k].fractured):null;
   // (many: a Reforge of more marks than can be worked out for this very item. The plan's own words would be those of the first mark alone,
   // so nothing is said of what comes: the count of the marks, and no results.)

@@ -65,7 +65,7 @@ function askRead(source,about){
       // (old: the text has the numbers that the tier had before patch 1.0.1. other: it has numbers that the planner's list does not have at all.)
       const odd=found.some(x=>x.old)?{old:true}:text.told&&!found.some(x=>x.exact)?{other:true}:{};
       // (des: an ordinary mod that the game's text calls a desecrated one: it came from a bone. craft-engine.js, flattenBone.)
-      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd});
+      const as=(m,ti,vals=text.told?practiceReadVals(entry,m,ti):null)=>({id:m.id,side:m.type,ti,...(vals?{vals}:{}),crafted,fractured,...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd});
       put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
     }
   }

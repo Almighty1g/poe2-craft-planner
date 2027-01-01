@@ -51,8 +51,10 @@ function judge(E, plan) {
 }
 
 // Pastes one item and compares. on: what to say when it is wrong. Returns the kind of the answer, for the count.
+// (Every mod at the lowest roll of its tier, which is what the search takes a tier for. What a better roll does is in tests/rolled-values.test.cjs.)
+const lowest = text => text.replace(/\d+(?:\.\d+)?\((\d+(?:\.\d+)?)-/g, '$1($1-');
 async function pasteOne(E, page, J, {item, real: pasted, bone, R, on, count = () => {}}) {
-  const {V, about} = page, {C, S} = J, source = itemText(C.base, pasted, C.itemLvl, R), say = `${on}: ${source}\n`; let read = await page.paste(source);
+  const {V, about} = page, {C, S} = J, source = lowest(itemText(C.base, pasted, C.itemLvl, R)), say = `${on}: ${source}\n`; let read = await page.paste(source);
   // (Which of the plan's own bones an unrevealed modifier is from: the item of the craft has it, the text has not.)
   const veiled = item.mods.find(m => m.unrevealed), ownBone = b => !!veiled && b.lord === (veiled.lord || null) && b.minLvl === (veiled.minLvl || 0);
   while (read.question != null) {      // the player knows what the text does not tell
