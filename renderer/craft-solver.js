@@ -2869,25 +2869,30 @@ function* solverRiskWork(R,worth,opts){
     const G=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{menu:menu.concat([{kind:"rebuy",ledger:{[SAME_ITEM]:1}}]),gone:R.gone?Uint8Array.from([...R.gone,0]):null,more:{from,count}},R.base?{hidden:(i,m)=>m===menu.length?[[[[start]]]]:R.hidden(i,m)}:{});
     Object.assign(G,yield* solverSafeWork(flat,done,R.seen?R.seen.slice():null,G.gone,false,G.more)); const {safe}=G; if(!safe[start]){ if(opts.told) opts.told.never=true; return null; }
     // It begins with the sure plan on the items in W, and gives all others up.
-    let S=null, taken=Uint32Array.from(R.taken,(u,i)=>!safe[i] || done[i]?SOLVER_NONE:count[i]?out:through[i]?flat.from[i]:u);
+    let S=null, seen=null, taken=Uint32Array.from(R.taken,(u,i)=>!safe[i] || done[i]?SOLVER_NONE:count[i]?out:through[i]?flat.from[i]:u);
     const solve=function*(){ if(S) room.give(12*N); S=yield* solverSolveWork(G,price,Object.assign({work:opts.work,now:opts.now,from:{flat,taken},skip},opts.left?opts.left():{})); if(S.stopped) throw SOLVER_STOP; taken=S.taken; };
     for(let turn=0,bad=0;;){
       yield* solve(); if(!S.certain) return null;
       // (A plan with levels has to lead on whatever lies behind a note, solverEnds. Where it does not, the steps in question are left out.)
       const over=S.spent || S.full, open=R.base?solverEnds(S).filter(i=>S.taken[i]!==out):[]; if(open.length){ if(over || ++bad>SOLVER_ENDS_TRIES) return null; for(const i of open) skip.add(S.taken[i]); continue; }
-      if(!solverRuinPays(S,sure,out,worth).some(([,reached])=>reached)) break; if(over || ++turn>SOLVER_RISK.turns) return null; worth=Math.max(2*worth,1);
+      const pays=solverRuinPays(S,sure,out,worth); if(!pays.length || !(seen=solverComesTo(S,out),pays.some(i=>seen[i]))) break; if(over || ++turn>SOLVER_RISK.turns) return null; worth=Math.max(2*worth,1);
     }
-    // (The same on items that the plan never comes to, but somebody can ask about: there the steps that lead out of W go. What the plan does on its own items stays as it is.)
-    for(let n=0;n<3 && !S.spent && !S.full;n++){ const list=solverRuinPays(S,sure,out,worth); if(!list.length) break; for(const [i] of list) for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) if(!flat.all(u,sure)) skip.add(u); yield* solve(); if(R.base && solverEnds(S).some(i=>S.taken[i]!==out)) return null; }
+    // (The same on items that the plan never comes to, but somebody can ask about. From such an item on the sure plan's steps are taken, until it is one that the plan comes to or is finished: they stay in W, and they come to an end. So nothing is solved for it
+    // again, and what the plan does on its own items stays as it is. Items that lead there cost more then, and can be such ones themselves. After a few rounds all that are left take the sure plan's steps.)
+    const whole=S.converged && !S.spent && !S.full;
+    for(let turn=0;;turn++){
+      let ahead=solverRuinPays(S,sure,out,worth); if(!ahead.length) break; const own=new Uint8Array(N); taken=Uint32Array.from(S.taken); if(turn>2) for(let i=0;i<N;i++) if(sure[i] && !seen[i] && !done[i]) ahead.push(i);
+      while(ahead.length){ const i=ahead.pop(); if(own[i] || seen[i] || done[i]) continue; own[i]=1; taken[i]=R.taken[i]; flat.each(taken[i],j=>{ if(!own[j] && !seen[j] && !done[j]) ahead.push(j); }); }
+      const work={done:0,most:Infinity}, {V}=S; room.give(12*N); S=yield* solverSolveWork(G,price,{work,now:opts.now,from:{flat,taken},passes:0,upper:V}); if(opts.work) opts.work.done+=work.done; if(S.stopped) throw SOLVER_STOP; if(R.base && solverEnds(S).some(i=>S.taken[i]!==out)) return null;
+    }
     const lost=new Uint8Array(N); for(let i=0;i<N;i++) if(safe[i] && S.taken[i]===out) lost[i]=1; undo();
-    const T=yield* solverOneTry(R,S,lost,sure,priceOf,opts); return Object.assign(T,{value:S.V,worth,all:S.expected,converged:S.converged && !S.spent && !S.full});
+    const T=yield* solverOneTry(R,S,lost,sure,priceOf,opts); return Object.assign(T,{value:S.V,worth,all:S.expected,converged:whole});
   }finally{ undo(); room.back(mark); }
 }
-// The items in W that are worse than one given up and that the plan S puts at risk all the same: [[the item, whether the plan comes to it], ...].
-function solverRuinPays(S,sure,out,worth){
-  const {flat,start,taken,V}=S, N=flat.places, most=(V[start]+worth)*(1+1e-9), list=[]; for(let i=0;i<N;i++) if(sure[i] && V[i]>most && V[i]<Infinity && taken[i]!==SOLVER_NONE && !flat.all(taken[i],sure)) list.push(i); if(!list.length) return [];
-  const seen=new Uint8Array(N), queue=[start]; seen[start]=1; while(queue.length){ const u=taken[queue.pop()]; if(u!==SOLVER_NONE && u!==out) flat.each(u,j=>{ if(!seen[j]){ seen[j]=1; queue.push(j); } }); } return list.map(i=>[i,seen[i]===1]);
-}
+// The items in W that are worse than one given up and that the plan S puts at risk all the same.
+function solverRuinPays(S,sure,out,worth){ const {flat,start,taken,V}=S, most=(V[start]+worth)*(1+1e-9), list=[]; for(let i=0;i<flat.places;i++) if(sure[i] && V[i]>most && V[i]<Infinity && taken[i]!==SOLVER_NONE && !flat.all(taken[i],sure)) list.push(i); return list; }
+// The items that the plan S comes to, a mark for every place. out: the step that gives an item up.
+function solverComesTo({flat,start,taken},out){ const seen=new Uint8Array(flat.places), queue=[start]; seen[start]=1; while(queue.length){ const u=taken[queue.pop()]; if(u!==SOLVER_NONE && u!==out) flat.each(u,j=>{ if(!seen[j]){ seen[j]=1; queue.push(j); } }); } return seen; }
 // One try with the steps of S on the graph of R: from an item until it is finished or given up (lost).
 // The items that these steps never ruin are found first, and are ends where the chances are worked out. Theirs is 0, and the passes over a large group of items go on until every value is exact as a part of itself, which nothing but 0 ever is there:
 // on a helmet of 1.4 million items that took four minutes, for items that the plan never comes to. (What the solving says of such an item is what the try costs from there, for L is not in it. Of the items of which that is so, or nearly, those stay that lead to no others.)

@@ -100,7 +100,8 @@ test('on random small graphs of which every plan is listed it is the best one, a
     open.forEach(i => { if (S.safe[i]) near(S.value[i], S.V[i] + S.ruin[i] * (W + all), `at ${i}`, 1e-7); });
     // On a safe item no step that can lose it is taken because it may: at the worth that it goes by, going on costs no more than losing it. (And the worth is no higher than that takes.)
     const come = new Set([0]), queue = [0]; while (queue.length) { const i = queue.pop(); if (mine[i] && way[i] !== 'give up') for (const [j] of mine[i].to) if (!come.has(j)) { come.add(j); queue.push(j); } }
-    for (const i of come) if (i !== end && safe[i] && mine[i].to.some(([j]) => !safe[j])) assert.ok(S.value[i] <= (W + all) * (1 + 1e-8), `${i}: ${S.value[i]} against ${W + all}`);
+    // That holds for the items that it never comes to as well. From there on it takes the steps of the sure plan where it would not.
+    for (const i of open) if (safe[i] && mine[i].to.some(([j]) => !safe[j])) assert.ok(S.value[i] <= (W + all) * (1 + 1e-8), `${i}: ${S.value[i]} against ${W + all}`);
     if (W > L * 1.5) { const V = W / 2, [was, by] = least(V), seen = new Set([0]), next = [0]; while (next.length) { const i = next.pop(); if (by[i] && by[i].cost != null) for (const [j] of by[i].to) if (!seen.has(j)) { seen.add(j); next.push(j); } } assert.ok([...seen].some(i => i !== end && safe[i] && by[i].to.some(([j]) => !safe[j]) && along(by, w => w.cost == null ? V : w.cost, i) > (V + was) * (1 - 1e-8)), 'at half of it one is'); }
     if (chance > 1e-9) tally.risky++; if (open.some(i => way[i] !== 'give up' && !safe[i] && i !== 0 && come.has(i))) tally.lucky++; if (W !== L && chance > 0) tally.wary++;
   }
