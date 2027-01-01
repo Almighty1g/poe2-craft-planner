@@ -2172,7 +2172,7 @@ The player has one item, so one try. g and c are what the page says, and L is in
 
 L says how careful the plan is: at a high one it takes only the good risks. Who ticks the box can type what the item is worth to them. Else:
 
-- with a sure plan: a tenth of what that costs, 100 ex at least, and no less than a typed price of a new base. (That price is of a plain one. Who has it for sale has more than one base, so it is the least that this one is worth, and not what it is worth.) The sure plan's whole cost was the first thought. It is too careful: a ruined item then counts as the sure plan's cost and more, so no risk of a half or more is ever taken, and the one that players know, a Fracturing Orb that locks the right one of four modifiers, never comes up, however much it saves.
+- with a sure plan: a tenth of what that costs, 100 ex at least, and no less than a typed price of a new base. (That price is of a plain one. Who has it for sale has more than one base, so it is the least that this one is worth, and not what it is worth.) The sure plan's whole cost was the first thought. It is too careful: a ruined item then counts as the sure plan's cost and more, so no risk of a half or more is ever taken, and the one that players know, a Fracturing Orb that locks the right one of four modifiers, never comes up, however much it saves. Where no risk is worth a question at a tenth, a hundredth is tried (not below the 100 ex or that price): a tenth of a very dear craft can be far more than any base is worth.
 - without one: the typed price of a new base, 100 ex at least. Where there is none the page asks.
 
 The question comes where the riskier plan saves a quarter or more in the long run, with every ruined item counted at its worth, and saves as much on this one item as that is worth. Without a sure plan any risk is worth the question. The window says what both plans cost, what the riskier one costs when it works, the chance, where the risk is with the odds of one use, and **up to which worth it pays**: ((1 - g) S - c) / g, with S the sure plan's cost. At that worth a finished item costs the same either way. That number needs no guess of L, and it is what a player can judge.
@@ -2220,7 +2220,7 @@ The crafts of `tests/bench/crafts.cjs` (208 of the 217), each without and with o
 
 ### 28.6 Where to push
 
-- A tenth, 100 ex and a quarter are judgements (`SOLVER_RISK`). The worth decides which risk is offered, and nobody but the player knows it. One plan is offered, the best for that worth, and not a list from careful to bold.
+- A tenth, a hundredth, 100 ex and a quarter are judgements (`SOLVER_RISK`). The worth decides which risk is offered, and nobody but the player knows it. One plan is offered, the best for that worth, and not a list from careful to bold.
 - "Nothing is sure" holds by the steps that the planner has. A search without Omen of Whittling can call an item ruined that the omen would save. The chance is too high then, not too low.
 - That a Fracturing Orb locks each modifier that it can with the same chance, and what a Forgemark turns into, are assumptions of the planner (every plan that uses them says so). Here the chance rests on them, and not only the cost.
 - The simplest of the plans that cost about the same (section 27) is not looked for. On 50 riskier plans it would have changed two, and hardly: they are short.

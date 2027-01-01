@@ -177,10 +177,12 @@ test('the solver core works out the same riskier plan, to the last bit', () => {
 });
 
 test('what the item counts as being worth, and when a riskier plan is worth a question', () => {
-  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, part: 0.1, less: 0.25, turns: 12, first: 0.01, work: 1, least: 1e10, look: 50});      // (the numbers below go by these)
+  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, parts: [0.1, 0.01], less: 0.25, turns: 12, first: 0.01, work: 1, least: 1e10, look: 50});      // (the numbers below go by these)
   // What the player has typed for the item itself counts as it is, free too. The price of a new base is the least that the item is worth.
   assert.deepEqual([worth({item: 7, base: 50}, 9000), worth({item: 0, base: null}, null)].map(plain), [{worth: 7, typed: true}, {worth: 0, typed: true}]); assert.deepEqual([worth({item: null, base: 50}, 9000), worth({item: null, base: 5000}, 9000), worth({item: null, base: null}, 200), worth({item: null, base: 20}, null)].map(x => x.worth), [900, 5000, 100, 100]);
   assert.equal(worth({item: null, base: null}, null), null, 'nothing sure and nothing typed: the player is asked');
+  // (The second guess: a hundredth, and no less than the first ever is. What is typed is no guess.)
+  assert.deepEqual([[{item: null, base: 50}, 90000], [{item: null, base: 5000}, 90000], [{item: null, base: null}, 9000], [{item: 7, base: null}, 90000]].map(([t, safe]) => solverWorth({worth: t}, safe, 1).worth), [900, 5000, 100, 7]);
   // Cheaper by a quarter in the long run, and by what the item is worth. Where nothing is sure, any plan is worth the question.
   assert.deepEqual([[1000, 750, 400, 100], [1000, 751, 400, 100], [1000, 700, 650, 400], [150, 100, 80, 100], [null, 1e6, 1e5, 100]].map(([safe, all, spend, w]) => ask({safe, all, spend, worth: w})), [true, false, false, false, true]);
   // On a craft: nothing is said where a risk saves nothing, and the player is asked where nobody knows what the item is worth.

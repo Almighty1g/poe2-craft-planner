@@ -2842,14 +2842,14 @@ function solverOver(R,i){ const x=R.goOn?R.goOn[i]:NaN; return {...(x===x?{more:
 // What "ruined" says: the plan gives the item up. Nothing is sure to finish it then. On most crafts nothing can finish it at all; where luck still could (hopeless, solverRiskPlanWork), g is more than the chance that the item is lost for good, never less.
 // Ruining an item must never be what makes a step a good one. An item in W can be so bad that going on with it costs more than L + E. Then the solving would gain by any step that ruins it, and there is such a step: an orb on the wrong item. As the plan goes on with
 // every item in W, whatever that costs, the item is worth at least as much to the player as the worst of these costs more than a new one. So L is doubled until no item in W that the plan comes to is worse than one given up and still put at risk.
-// SOLVER_RISK: worth, part: the item counts as being worth that many Exalted Orbs at least, or this part of what the sure plan costs, where the player has not said what it is worth (solverWorth). less: the riskier plan is worth a question where it costs so
+// SOLVER_RISK: worth, parts: the item counts as being worth that many Exalted Orbs at least, or this part of what the sure plan costs, where the player has not said what it is worth (solverWorth; the second part where no risk is worth a question at the first). less: the riskier plan is worth a question where it costs so
 // much less than the sure one, with every ruined item counted at its worth, and saves as much as the item is worth (solverWorthAsking). turns: how often L is doubled at most; first: to this part of E at least, for what is smaller than that changes next to nothing (F is L + E). work, least: how much work it may take, as a part of what the search took (seconds in the core). look: solverLuckWork.
-const SOLVER_RISK={worth:100,part:0.1,less:0.25,turns:12,first:0.01,work:1,least:1e10,look:50};
+const SOLVER_RISK={worth:100,parts:[0.1,0.01],less:0.25,turns:12,first:0.01,work:1,least:1e10,look:50};
 // What the item counts as being worth, in Exalted Orbs: {worth, typed: the player has said it}, or null where nothing says it. C.worth: what the player has typed, {item: for another one like the item, base: for a new base}. safe: what the sure plan costs (null: there
-// is none). (The price of a new base is that of a plain one, which the item is not: with it at hand nobody has "only this one". So it is the least that the item is worth.)
-function solverWorth(C,safe){
+// is none). guess: which of SOLVER_RISK.parts. (The price of a new base is that of a plain one, which the item is not: with it at hand nobody has "only this one". So it is the least that the item is worth.)
+function solverWorth(C,safe,guess=0){
   const {item,base}=C.worth||{}, known=x=>typeof x==="number" && x>=0; if(known(item)) return {worth:item,typed:true}; if(!(safe>0) && !known(base)) return null;
-  return {worth:Math.max(SOLVER_RISK.worth,safe>0?SOLVER_RISK.part*safe:0,known(base)?base:0),typed:false};
+  return {worth:Math.max(SOLVER_RISK.worth,safe>0?SOLVER_RISK.parts[guess]*safe:0,known(base)?base:0),typed:false};
 }
 // Is a riskier plan worth a question? all: what a finished item costs with it when every ruined one costs what the item is worth; spend: what it spends on the one item; safe: what the sure plan costs (null: there is none, then any other is).
 const solverWorthAsking=({safe,all,spend,worth})=>safe==null || all<=(1-SOLVER_RISK.less)*safe && safe-spend>=worth;
@@ -4141,9 +4141,14 @@ function* solverPlanWork(asked,opts){
 // either; "room", "work" where the search had no more of it.
 // (When whoever drives it ends it, SOLVER_STOP goes on.)
 function solverRiskPlan(from,opts){ return solverRun(solverRiskPlanWork(from,opts)); }
-function* solverRiskPlanWork({C,G,R,setting,safe,spent},opts){
-  opts=opts||{}; const count=solverWorth(C,safe), {room}=R, {short}=room, mark=room.used, clock=opts.now||Date.now; if(!count) return {ask:true}; if(R.slim) return {none:"room"};
-  const work={done:0,most:Math.max(SOLVER_RISK.least,SOLVER_RISK.work*(spent||0))}, told={}; let S=null;
+// (A tenth of a very dear craft can be far more than the item is worth, and then no risk is worth a question. So where the worth is only a guess and nothing comes of it, a hundredth is tried. The question says up to which worth the risk pays.)
+function* solverRiskPlanWork(from,opts){
+  opts=opts||{}; const {C,R,safe,spent}=from, work={done:0,most:Math.max(SOLVER_RISK.least,SOLVER_RISK.work*(spent||0))}; let got=null, last=Infinity;
+  for(let k=0;k<SOLVER_RISK.parts.length;k++){ const count=solverWorth(C,safe,k); if(!count) return {ask:true}; if(R.slim) return {none:"room"}; if(!(count.worth<last)) break; last=count.worth; got=yield* solverRiskAtWork(from,count,work,opts); if(got.plan || got.none!=="same") break; } return got;
+}
+// The same at one worth of the item (count: solverWorth). work: how much all of it may take.
+function* solverRiskAtWork({C,G,R,setting,safe},count,work,opts){
+  const {room}=R, {short}=room, mark=room.used, clock=opts.now||Date.now, told={}; let S=null;
   try{ S=yield* solverApartWork(solverRiskWork(R,count.worth,{work,now:clock,told})); }catch(e){ if(e!==SOLVER_FULL && e!==SOLVER_SPENT) throw e; return {none:e===SOLVER_FULL?"room":"work"}; } finally{ room.back(mark); room.short=short; }
   if(!S && told.work) return {none:"work"}; if(!S || !(S.ruin[S.start]>1e-9) || !(S.ruin[S.start]<1-1e-9)) return {none:safe!=null?"same":told.never || S?"never":"work"};
   const g=S.ruin[S.start], passing=yield* solverPassingWork(S), {chain,visits,counts}=passing, length=visits.reduce((n,x)=>n+x,0); let weighed=null, more=1;
