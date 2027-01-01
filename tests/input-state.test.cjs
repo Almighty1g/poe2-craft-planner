@@ -82,7 +82,7 @@ function loadUI() {
       throw new Error(`Unimplemented selector list: ${selector}`);
     }
   };
-  ctx.setMode = next => { ctx.mode = next; rebuild(); vm.runInContext('resetImportedState()', ctx); };
+  ctx.setMode = (next, base) => { ctx.mode = next; if (base != null) element('#base').value = base; rebuild(); vm.runInContext('resetImportedState()', ctx); };
   ctx.renderMods = () => { rebuild(); vm.runInContext('resetImportedState()', ctx); };
   rebuild();
   vm.runInContext([
