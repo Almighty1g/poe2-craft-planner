@@ -397,7 +397,8 @@ test('on the page: a paste into the box, or next to it, is answered; the item st
   paste(item(82, {id: life.id, type: 'prefix', ti: 4})); await settle(); assert.match(says(), /^Your item is fine, but it needs its own plan/); focus.length = 0; await click('.askfinish'); assert.match(focus[0], /Item Level: 82/);
   // Two at once: the last one counts, even when the first is answered later. And nothing is shown of a plan that is gone.
   let slow; const view = shown({ask: items => items[0].mods.length === 2 && items[0].mods.some(m => m.mark) ? ask(items) : new Promise(done => { slow = async () => done(await ask(items)); })}); paste(start); paste(marked); await settle(); assert.match(says(), /^One question first/); await slow(); await settle(); assert.match(says(), /^One question first/);
-  paste(start); await settle(); shown(); await slow(); await settle(); assert.match(says(), /^One question first/); assert.ok(view);
+  // A new item retires the previous answer immediately. Its late reply cannot repopulate a replacement plan.
+  paste(start); await settle(); assert.equal(says(), ''); shown(); await slow(); await settle(); assert.equal(says(), ''); assert.ok(view);
   shown({ask: async () => { throw Error('the plan is gone'); }}); paste(start); await settle(); assert.match(says(), /^This plan is gone It can't be asked any more\. Generate it again\./);
   // Without a plan on the page a paste is left alone.
   V.set(null, null); assert.equal(paste(start), false); shown({about: null}); assert.equal(paste(start), false); shown(); out.style.display = 'none'; assert.equal(paste(start), false); assert.ok(tried.length > 0);

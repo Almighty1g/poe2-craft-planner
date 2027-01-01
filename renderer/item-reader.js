@@ -31,6 +31,9 @@ function readTooLong(text){ return String(text==null?"":text).length>READ_MOST; 
 function readItem(text){
   const tooLong=readTooLong(text); if(tooLong) text="";
   const raw=String(text).replace(/[\u200b\ufeff]/g,"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean), has=re=>raw.some(l=>re.test(l)), told=has(/^\{.*\b(?:Prefix|Suffix) Modifier\b.*\}$/);
+  // A single paste can contain more than one full copy. Never join one item's header to another item's modifiers.
+  if(raw.filter(l=>/^Rarity:/i.test(l)).length>1 || raw.filter(l=>/^Item Class:/i.test(l)).length>1)
+    return {...readItem(""),multiple:true};
   const head=re=>{ const l=raw.find(l=>re.test(l)); return l?l.replace(re,"").trim():null; }, ruled=l=>/^[-─]+$/.test(l), level=head(/^Item Level:\s*(?=\d)/i), top=raw.findIndex(ruled), first=raw.findIndex(l=>/^Rarity:/i.test(l));
   // Full item headers come before the item level. A fragment without them is taken as modifier lines.
   const at=raw.findIndex(l=>/^Item Level:\s*\d/i.test(l)), from=at>=0?at+1:first>=0?first+3:0, mods=[], runes=[], allowed={}; let open=null;

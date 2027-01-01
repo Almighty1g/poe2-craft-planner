@@ -232,6 +232,8 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.locator('#tab-custom').click(); await page.locator('#freshtab').click(); await page.locator('#base').selectOption('1'); await page.locator('#modsearch').fill(''); await page.locator('#ilvl').fill('82'); await page.locator('#baseprice').fill('5'); await page.locator('#leftovers').check();
       for (const [m, ti] of [[life, 4], [cold, 3]]) { await page.locator(`#cb_${m.id}`).check(); await page.locator(tier(m.id)).selectOption(String(ti)); }
       await generated();
+      const originalItem = await page.locator('#haveitem').innerText(), opening = page.locator('.planhead .lead.now');
+      assert.ok(await opening.isVisible());
       // A fresh base: the same step as on the first card.
       const first = (await page.locator('.planview .step:not(.asked)').first().innerText()).replace(/\s+/g, ' '), fresh = await pasted(copied(82)); assert.ok(first.includes(/^Use (.+?) [\d.,]+ ex/.exec(fresh)[1]), `${first} | ${fresh}`);
       const next = await pasted(copied(82, [life, 2], [fire, 6])); assert.match(next, /^(Use|Start over) .* Read from your item: Rare item\. Yours: \+\d+ to maximum Life \(T3, level \d+\)\. Also on it: \+\d+% to Fire Resistance \(T7, level \d+\)\./);
@@ -243,6 +245,17 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       assert.equal(await page.evaluate(() => { const box = document.createElement('div'); box.innerHTML = haveHTML({rarity: 'rare', level: 80, names: [], rows: [{type: 'suffix', text: 'S1'}, {type: '', text: 'U'}, {type: 'prefix', text: 'P1'}, {type: 'suffix', text: 'S2'}]}); return [...box.querySelectorAll('.ip-side, .ip-text')].map(x => x.textContent.trim()).join('|'); }), 'Prefix|P1|Suffixes|S1|S2|Prefix or suffix not known|U');
       await screenshot('item-in-hand.png', '.planside');
       assert.match(await pasted(copied(82, [life, 1], [cold, 0], [fire, 6])), /^Finished Your item has everything you asked for\. Stop here\./);
+      assert.equal(await opening.isVisible(), false);
+      await page.locator('#askitem').fill('');
+      assert.equal(await page.locator('#haveitem').innerText(), originalItem);
+      assert.ok(await opening.isVisible());
+      const complete = copied(82, [life, 1], [cold, 0], [fire, 6]);
+      for (const invalid of [complete + '\n--------\nCorrupted', copied(82, [life, 1]) + '\n' + copied(82, [cold, 0])]) {
+        assert.match(await pasted(complete), /^Finished/);
+        assert.match(await pasteUnderPlan(invalid), /corrupted|More than one item/i);
+        assert.equal(await opening.isVisible(), false);
+        assert.equal(await page.locator('#haveitem').innerText(), '');
+      }
       // Pasted next to the box, and of another item level: said so, and offered as a plan of its own.
       assert.match(await pasted(copied(70, [life, 2], [fire, 6]), 'body'), /^Your item is fine, but it needs its own plan This plan was made for item level 82, and yours is 70\./);
       await page.locator('.askfinish').click();

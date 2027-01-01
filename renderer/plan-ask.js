@@ -21,6 +21,7 @@ function askSameLevel(base,a,b){ return !craftLevelSteps(base).some(l=>l>Math.mi
 // where the orb takes the wanted desecrated modifier half of the time.)
 function askRead(source,about){
   const text=readItem(source), stop=(title,problem,offer)=>({title,problem,offer:!!offer,text,source}), base=BASES[about.base], parts=[], other="This item doesn't fit the plan";
+  if(text.multiple) return stop("More than one item","Paste just one item to get its next step.");
   if(text.tooLong) return {title:"That text is too long",problem:`It is too long to be one item. ${ASK_COPY}`,offer:false,text,source:""};
   if(!text.rarity || !text.itemClass&&!text.mods.length) return stop("That isn't an item",`It doesn't look like text copied from the game (in English). ${ASK_COPY}`);
   if(!["normal","magic","rare"].includes(text.rarity)) return stop(other,`It is ${askCap(text.rarity)}. A plan is for Normal, Magic and Rare items.`);

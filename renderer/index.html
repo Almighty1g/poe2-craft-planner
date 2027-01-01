@@ -781,6 +781,7 @@ modcols.addEventListener("change",event=>{
 // item's name. Such a base says so in lines of its own ("+2 Prefix Modifiers allowed"); where the text has them, they have to be the
 // numbers the planner has for that name. A base with such lines that the planner doesn't know is not guessed at.
 function importBase(item){
+  if(item.multiple) return {stop:"There are two items in the box. Leave only one in it, then read it again."};
   const here={id:baseSel.value,jewel:!!BASES[baseSel.value].jewel,kind:kindSel.value||null}; if(!item.itemClass) return here;
   const {ids,sure}=readBases(item), called=item.names[item.names.length-1]||item.itemClass, type=readBaseType(item), known=type?CLIENT_FACTS.baseTypes[type]:null, said=item.allowed;
   if(said && !(known && (known.prefix||0)===(said.prefix||0) && (known.suffix||0)===(said.suffix||0)))
@@ -798,7 +799,6 @@ $("#pasteimport").addEventListener("click",()=>{
   if(readTooLong(txt)){msg.textContent="That text is too long to be one item. Copy one item in the game (Ctrl+C) and paste it again.";return;}
   // What the text is follows from the tab: on Finish My Item it is the item in hand, on every other one the item that is wanted. Nothing moves the
   // player to another tab: where the item belongs on another one that is said, with a button for it.
-  if((txt.match(/^\s*Rarity:/gm)||[]).length>1){ msg.textContent="There are two items in the box. Leave only one in it, then read it again."; return; }
   const made=readItem(txt), base=importBase(made);
   if(base.stop){ msg.textContent=base.stop; return; }
   if(tabNow==="practice"){ const own=base.jewel?"jewel":"custom"; if(mode!==own) setMode(own); }
@@ -1588,16 +1588,25 @@ out.addEventListener("click",e=>{ const mark=e.target.closest(".tonote"), note=m
 // "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks
 // the plan that is shown. asked: what the last one came to.
 let asked=null, askRun=0;
+// Keep the original item and the opening instruction together. The form can change after solving.
+const askStarts=new WeakMap();
+function askDisplay(start){
+  const now=$("#haveitem"), first=$(".planhead .lead.now");
+  if(first) first.hidden=!start;
+  if(!now) return;
+  if(!askStarts.has(now)) askStarts.set(now,now.innerHTML);
+  now.innerHTML=start?askStarts.get(now):"";
+}
 function askShow(read){
   asked=read; const el=$("#askanswer"), jewel=!!BASES[SOLVED.about.base].jewel; el.innerHTML=askHTML(read,SOLVED.about,!jewel);
   // The picture of the item in hand. (Not of a text that is no item for this craft.)
   { const now=$("#haveitem"), t=read.text; if(now&&t&&(!read.problem||read.offer)&&t.itemLevel!=null&&readBases(t).ids.includes(SOLVED.about.base)) now.innerHTML=haveHTML(haveFromText(t,lastBase)); }
-  // One card at a time: with the step for the item in hand there, the first step of the plan is out of date.
-  { const first=$(".planhead .lead.now"); if(first) first.hidden=!!read.answer; }
   (el.querySelector(".askoption")||$("#askitem")).focus({preventScroll:true}); el.scrollIntoView({block:"nearest"});
 }
 async function askFor(read){
   const run=++askRun, plan=SOLVED; let got;
+  // An invalid, ambiguous or pending item must not revive the first step of the original plan.
+  asked=null; $("#askanswer").innerHTML=""; askDisplay(false);
   try{ got=await askPlan(read,SOLVED.about,plan.ask); }catch(e){ got={title:"This plan is gone",problem:"It can't be asked any more. Generate it again."}; }
   if(run===askRun && plan===SOLVED && $("#askanswer")) askShow(got);
 }
@@ -1607,7 +1616,7 @@ function askPaste(text,typed){
   if(box.style){ box.style.height="auto"; box.style.height=Math.min(box.scrollHeight+2,360)+"px"; if(!typed) box.scrollTop=0; }
   return askFor(askRead(text,SOLVED.about));
 }
-function askClear(){ askRun++; asked=null; $("#askanswer").innerHTML=""; const box=$("#askitem"), first=$(".planhead .lead.now"); if(box.style) box.style.height=""; if(first) first.hidden=false; }
+function askClear(){ askRun++; asked=null; $("#askanswer").innerHTML=""; const box=$("#askitem"); if(box.style) box.style.height=""; askDisplay(true); }
 document.addEventListener("paste",e=>{
   const box=$("#askitem"), here=e.target===box, text=e.clipboardData?e.clipboardData.getData("text"):"";
   if(!box || !SOLVED || !SOLVED.about || out.style.display==="none" || !here && (e.target.closest&&e.target.closest("input,textarea,select") || !/^(Item Class|Rarity):/m.test(text)) || !text.trim()) return;
@@ -1616,7 +1625,7 @@ document.addEventListener("paste",e=>{
 // (Dropped text takes the place of the last item as well.)
 out.addEventListener("drop",e=>{ const text=e.target.id==="askitem"&&e.dataTransfer?e.dataTransfer.getData("text"):""; if(text.trim()&&SOLVED&&SOLVED.about){ e.preventDefault(); askPaste(text); } });
 // (Typed, or a paste that no event tells of. An empty box has no answer under it.)
-out.addEventListener("input",e=>{ if(e.target.id!=="askitem") return; if(!e.target.value.trim()) askClear(); else if(/\n/.test(e.target.value.trim())) askPaste(e.target.value,true); });
+out.addEventListener("input",e=>{ if(e.target.id!=="askitem") return; if(!e.target.value.trim()) askClear(); else askPaste(e.target.value,true); });
 out.addEventListener("click",e=>{
   const pick=e.target.closest(".askoption");
   if(pick && asked){ const {ask,options}=asked.parts[asked.question], o=options[+pick.dataset.n]; if(ask==="bone" && !o.outside) SOLVED.about.bone=true; askFor(askPick(asked,asked.question,+pick.dataset.n)); }      // (one answer on the bone is enough)

@@ -1114,6 +1114,7 @@ function practiceCraft(spec){
 // Only the game's own text is taken, which says of every mod what it is; no item with something on it that a look in the game settles first.
 function practiceRead(source,opts){
   const text=readItem(source), no=(problem,more)=>Object.assign({ok:false,problem},more||{}), again="Point at the item in the game, press Ctrl+C and paste again.";
+  if(text.multiple) return no("More than one item. Paste just one item to practice on a copy.");
   if(text.tooLong) return no("That text is too long to be one item.");
   if(!text.rarity || !text.itemClass&&!text.mods.length) return no(`That doesn't look like an item copied from the game. ${again}`);
   if(!["normal","magic","rare"].includes(text.rarity)) return no(`This item is ${practiceBig(text.rarity)}. Practice is for Normal, Magic and Rare items.`);
