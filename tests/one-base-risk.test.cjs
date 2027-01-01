@@ -108,6 +108,22 @@ test('on random small graphs of which every plan is listed it is the best one, a
   assert.ok(tally.risky >= 400 && tally.unsure >= 60 && tally.raised >= 30 && tally.lucky >= 100 && tally.wary >= 15, JSON.stringify(tally));
 });
 
+test('on random graphs of 40 items every number of it is what its own steps say, no other step would be cheaper, and nothing is ruined on purpose', () => {
+  const R = prng(911 + SHIFT), E = createEngine({core: true}), tally = {risky: 0, raised: 0, far: 0};
+  for (let g = 0; g < 500; g++) {
+    const n = 40, end = n - 2, dead = n - 1, names = ['a', 'b', 'c', 'd'], prices = {...Object.fromEntries(names.map(k => [k, 1 + 60 * R() ** 3])), s: 200 + 3000 * R()};
+    const to = (i, k) => { const w = new Map(); for (let x = Math.floor(R() * 3); x >= 0; x--) { const r = R(), j = r < 0.12 ? end : r < (k === 'a' ? 0.12 : 0.3) ? dead : Math.floor(R() * end); if (j !== i) w.set(j, (w.get(j) || 0) + 1); } if (!w.size) w.set((i + 1) % end, 1); const sum = [...w.values()].reduce((x, y) => x + y); return [...w].map(([j, x]) => [j, x / sum]); };
+    const places = Array.from({length: n}, (_, i) => i === end ? 'end' : i === dead ? [] : names.slice(0, 1 + Math.floor(R() * 4)).map(k => [k, to(i, k)])); places[1].push(['s', [[end, 1]]]);
+    const L = 1 + 50 * R(), G = graph(E, places, prices), {risky: got} = both(E, G, L); if (!got) continue; const {S, way, worth, all} = got, F = worth + all, step = i => places[i].find(x => x[0] === way[i])[1]; if (got.chance > 1e-9) tally.risky++; if (worth !== L) tally.raised++;
+    // What is spent from every item on, how likely it ends ruined, and that before it is a safe one again: by elimination, from the steps alone.
+    const on = [...places.keys()].filter(i => S.safe[i] && way[i] && way[i] !== 'give up'), by = (list, given) => solved(list.map(i => step(i).filter(([j]) => list.includes(j)).map(([j, p]) => [list.indexOf(j), p])), list.map(given)), lose = i => step(i).reduce((sum, [j, p]) => sum + (S.lost[j] ? p : 0), 0);
+    const spend = by(on, i => prices[way[i]]), ruin = by(on, lose), open = on.filter(i => !S.sure[i]), danger = by(open, lose); on.forEach((i, k) => { near(S.V[i], spend[k], `spent from ${i}`); near(S.ruin[i], ruin[k], `ruined from ${i}`); near(S.value[i], spend[k] + ruin[k] * F, `value of ${i}`); }); open.forEach((i, k) => near(S.danger[i], danger[k], `danger at ${i}`));
+    const value = j => j === end ? 0 : S.lost[j] ? F : S.safe[j] ? S.value[j] : Infinity, come = new Set([0]), queue = [0]; while (queue.length) { const i = queue.pop(); if (on.includes(i)) for (const [j] of step(i)) if (!come.has(j)) { come.add(j); queue.push(j); } }
+    for (const i of on){ if (S.sure[i] && step(i).some(([j]) => j !== end && !S.sure[j])) assert.ok(S.value[i] <= F * (1 + 1e-8), `${i} is put at risk though it is worse than a ruined one`); if (!come.has(i)){ tally.far++; continue; } for (const [k, list] of places[i]) assert.ok(prices[k] + list.reduce((sum, [j, p]) => sum + p * value(j), 0) >= S.value[i] * (1 - 1e-7), `${k} is cheaper on ${i}`); if (!S.sure[i] && i) assert.ok(S.value[i] <= F * (1 + 1e-7)); }
+  }
+  assert.ok(tally.risky >= 80 && tally.raised >= 10 && tally.far >= 2000, JSON.stringify(tally));
+});
+
 test('a large group of items that are never ruined takes no longer than the rest: their chance is 0, and is not worked out', () => {
   // The orb ruins the item, or leaves it in a group of 2,000 that lead back to each other for some 2,500 steps and are all sure to end well. (To work out a chance of 0 as exactly as any other number took 50 times the work here, and four minutes on a real helmet.)
   for (const core of [false, true]) {
