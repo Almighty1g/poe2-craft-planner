@@ -3187,8 +3187,8 @@ function solverLoopVisits(chain,group,local){
 // links of v that stay in the group, by passes (solverPasses). order: the group in the order in which a craft comes to its items (or the
 // other way round), so that one pass carries a value a long way. links: from[v] to from[v+1] are those of v in to and p; inside(v, u); place: room for a number for every item.
 function* solverGroupPassesWork(order,given,links,self){
-  const m=order.length, at=links.place, from=new Int32Array(m+1); order.forEach((v,x)=>{ at[v]=x; }); let long=0; for(const v of order) for(let e=links.from[v];e<links.from[v+1];e++) if(links.inside(v,links.to[e])) long++;
-  const U=new Int32Array(long), P=new Float64Array(long); let k=0; for(let x=0;x<m;x++){ const v=order[x]; for(let e=links.from[v],end=links.from[v+1];e<end;e++) if(links.inside(v,links.to[e])){ U[k]=at[links.to[e]]; P[k++]=links.p[e]; } from[x+1]=k; }
+  const m=order.length, at=links.place, from=new Int32Array(m+1); order.forEach((v,x)=>{ at[v]=x; }); let long=0; for(let x=0;x<m;x++){ const v=order[x]; if((x&4095)===4095) yield {what:"solve"}; for(let e=links.from[v];e<links.from[v+1];e++) if(links.inside(v,links.to[e])) long++; }
+  const U=new Int32Array(long), P=new Float64Array(long); let k=0; for(let x=0;x<m;x++){ const v=order[x]; if((x&4095)===4095) yield {what:"solve"}; for(let e=links.from[v],end=links.from[v+1];e<end;e++) if(links.inside(v,links.to[e])){ U[k]=at[links.to[e]]; P[k++]=links.p[e]; } from[x+1]=k; }
   const start=Float64Array.from(order,given), scale=Float64Array.from(order,v=>1/(1-Math.min(self[v],1-1e-15))), y=new Float64Array(m);
   if(yield* solverPassesWork(y,Int32Array.from(order,(v,x)=>x),from,U,P,start,scale,1e-10)) return y;
   // (Should they not get there: plain passes, thousands if need be.)
@@ -3216,7 +3216,9 @@ function* solverPassingWork(R){
   const chain=yield* solverPlanChainWork(R), loops=yield* solverLoopsWork(chain.succ), n=chain.succ.length; yield {what:"solve"};
   const groupOf=new Int32Array(n), local=new Int32Array(n); loops.forEach((group,k)=>group.forEach((v,x)=>{ groupOf[v]=k; local[v]=x; }));
   const inside=[]; let looked=0; for(const group of loops){ inside.push(solverLoopVisits(chain,group,local)); looked+=group.length>400?0:group.length**3; if(looked>4e6){ looked=0; yield {what:"solve"}; } }
-  const self=Float64Array.from(chain.succ,(list,v)=>{ let sum=0; if(v!==0) for(const [j,p] of list) if(j===v) sum+=p; return sum; });
+  // (A number for each item of a list, in parts where it is a long one.)
+  const eachOf=function*(list,f){ const out=new Float64Array(list.length); for(let x=0;x<list.length;x++){ if((x&4095)===4095) yield {what:"solve"}; out[x]=f(list[x],x); } return out; };
+  const self=yield* eachOf(chain.succ,(list,v)=>{ let sum=0; if(v!==0) for(const [j,p] of list) if(j===v) sum+=p; return sum; });
   const toGo=v=>R.V[chain.ids[v]];
   // (Who leads on to an item, but for the start and the item itself, and where an item leads: flat lists, those of item v from from[v] to from[v+1].)
   const each=function*(f){ for(let u=0;u<n;u++){ if((u&4095)===4095) yield {what:"solve"}; for(const x of chain.succ[u]) if(x[0]!==0 && x[0]!==u) f(u,x[0],x[1]); } };
@@ -3226,7 +3228,7 @@ function* solverPassingWork(R){
   const perAttempt=new Float64Array(n);
   for(let k=loops.length-1;k>=0;k--){
     const group=loops[k], m=group.length, B=inside[k];
-    const entering=group.map(v=>{ let sum=v===0?1:0; for(let e=into.from[v];e<into.from[v+1];e++) if(groupOf[into.to[e]]!==k) sum+=into.p[e]*perAttempt[into.to[e]]; return sum; });
+    const come=v=>{ let sum=v===0?1:0; for(let e=into.from[v];e<into.from[v+1];e++) if(groupOf[into.to[e]]!==k) sum+=into.p[e]*perAttempt[into.to[e]]; return sum; }, entering=m>4096?yield* eachOf(group,come):group.map(come);
     if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=entering[w]*B[w*m+x]; perAttempt[group[x]]=sum; }
     else { const order=group.slice().sort((a,b)=>toGo(b)-toGo(a) || a-b), y=yield* solverGroupPassesWork(order,v=>entering[local[v]],into,self); order.forEach((v,x)=>{ perAttempt[v]=y[x]; }); }
   }
@@ -3235,7 +3237,7 @@ function* solverPassingWork(R){
   for(let k=0;k<loops.length;k++){
     const group=loops[k], m=group.length, B=inside[k];
     if(m===1 && !chain.results[group[0]]){ finishes[group[0]]=R.done[chain.ids[group[0]]]?1:0; continue; }
-    const leaving=group.map(v=>{ let sum=0; for(const [j,p] of chain.succ[v]) if(j!==0 && groupOf[j]!==k) sum+=p*finishes[j]; return sum; });
+    const go=v=>{ let sum=0; for(const [j,p] of chain.succ[v]) if(j!==0 && groupOf[j]!==k) sum+=p*finishes[j]; return sum; }, leaving=m>4096?yield* eachOf(group,go):group.map(go);
     if(B) for(let x=0;x<m;x++){ let sum=0; for(let w=0;w<m;w++) sum+=B[x*m+w]*leaving[w]; finishes[group[x]]=sum; }
     else { const order=group.slice().sort((a,b)=>toGo(a)-toGo(b) || a-b), y=yield* solverGroupPassesWork(order,v=>leaving[local[v]],out,self); order.forEach((v,x)=>{ finishes[v]=y[x]; }); }
   }
