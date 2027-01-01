@@ -54,6 +54,11 @@ To plan from a half-finished item instead of a Normal base (what the Finish My I
 `start: {rarity: 'rare', keep: [{id, tier}], remove: [{id, tier}]}`; `crafted: true` and `fractured: true`
 mark such modifiers. An item the planner cannot work on comes back as `{ok: false, reason: 'invalid-item', message}`.
 
+Pass `oneBase: true` to `planItem` when the starting item cannot be replaced. This disables both fresh bases and
+copies of the starting item for that call, even if `basePrice` or `startPrice` is supplied. If the solver cannot
+ensure completion on that item, check `solver.reason` and `solver.detail` for `no-certain-plan` and `one_base`.
+Omit the option or pass `false` to keep the usual behavior.
+
 Other inputs and answers of `planItem`: `baseType: 'Penumbra Ring'` (a base that holds another number of prefixes and
 suffixes than its class, see below), `serlesTriumph: true` (one more suffix) and `astridsCreativity: true` (a second
 crafted modifier) for the two augment runes, `runeSteps` and `start.runes` for what the solver does with them (see
