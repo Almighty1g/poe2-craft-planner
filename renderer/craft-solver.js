@@ -55,7 +55,7 @@ function solverModel(C,opts){
   // to a lord and the item takes that omen. It is the chance that a reveal offers the easiest of them on its side; the plan counts on each one's own share of it, chance in
   // cands (craft-engine.js, boneShare), for the one that the reveal goes for. des.chance stays the typed number: a lower limit goes by that for every one.)
   // (Not one that rolls or comes from an essence as one entry, solverSmallest: such a search does not say how it came.)
-  const cands=boneCandidates(C).map(c=>({i:T.findIndex(t=>!!t.des===!!c.des && t.id===c.id && t.side===c.type),side:c.type,level:desWantedLevel(C,c),chance:C.desChance*boneShare(C,c).share,lord:c.des&&c.faction&&desOmenFor(base,c).omen?c.faction:null}))
+  const cands=boneCandidates(C).map(c=>({i:T.findIndex(t=>!!t.des===!!c.des && t.id===c.id && t.side===c.type),side:c.type,level:desWantedLevel(C,c),chance:C.desChance*boneShare(C,c).share,lord:c.des&&c.faction&&desOmenFor(base,c).omen?c.faction:null,alone:lordAlone(C,c) && !C.start.mods.some(m=>m.unrevealed && !m.lord)}))
     .filter(c=>c.i>=0 && !T[c.i].either && T[c.i].strict===T[c.i].tier).slice(0,30);
   // (crowded: on some side they add up to more than the three offers of a reveal can hold. Then the chance of each is cut on an item where that many can come: the reveal in solverOutcomesOf.)
   const des=!cands.length?null:{chance:C.desChance,cands,at:T.map((t,i)=>cands.findIndex(c=>c.i===i)),only:cands.length===1 && T[cands[0].i].des?cands[0].i:-1,lord:cands[0].lord,...(cands.length===1?{i:cands[0].i,side:cands[0].side}:{}),      // (i, side: of the only one, where there is one)
@@ -825,11 +825,12 @@ const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i)
 function solverDone(M,s){
   if(s===SOLVER_DEAD || s.pend!==0 || s.u || s.am || solverMarked(s)) return false;
   // A desecrated modifier that is still to come needs a Rare item with a slot open on its side.
-  if(M.reserve && (s.r!=="rare" || solverCount(M,s,M.reserve)>=craftLimits(solverCap(M,s),"rare")[M.reserve])) return false;
-  // (A wanted modifier at a tier that needs the quality counts once the catalysts have been used.)
+  // (And an item holds one desecrated modifier: with another one on it, a wanted one that came from a bone too, that modifier can't be added.)
+  if(M.reserve && (s.dz || s.jd.prefix+s.jd.suffix || s.r!=="rare" || solverCount(M,s,M.reserve)>=craftLimits(solverCap(M,s),"rare")[M.reserve])) return false;
+  // (A wanted modifier at a tier that needs the quality counts once the catalysts have been used. Where the bone is still to come it counts as it is: catalysts are the last step, so they come after the bone, and are no step of this plan.)
   // (One that has to be fractured counts once it is.)
   if(M.locks) for(let i=0;i<M.n;i++) if(M.T[i].mustLock && !s.f[i]) return false;
-  let on=0; for(let i=0;i<M.n;i++){ if(s.t[i] && (s.q || !(s.nq>>i&1))) on++; else if(M.T[i].must) return false; }
+  let on=0; for(let i=0;i<M.n;i++){ if(s.t[i] && (s.q || M.reserve || !(s.nq>>i&1))) on++; else if(M.T[i].must) return false; }
   if(on<M.need) return false;
   if(s.jc.prefix+s.jc.suffix+s.jd.prefix+s.jd.suffix) return false;
   for(let k=0;k<s.b.length;k++) if(s.b[k] && (!M.leftovers || M.btypes[k].go)) return false;
@@ -967,6 +968,7 @@ function solverOutcomesOf(M,s,a){
     // (A reveal has three offers. Where the chances of those that can come here add up to more than three, each is cut by the same factor, as the rules do on the item itself:
     // craft-engine.js, revealChances. Before, four wanted modifiers at a typed 100% were each certain, and the plan had no step for the reveal that offers three of them.)
     let q=D.cands[k].chance; if(D.crowded){ let total=0; for(let j=0;j<D.cands.length;j++) if(can(j)) total+=D.cands[j].chance; if(total>REVEAL_OFFERS) q=q*REVEAL_OFFERS/total; }
+    if(D.cands[k].lord && D.cands[k].alone) q=1;      // (after the omen of its lord, and that lord has no other one here: craft-engine.js, lordAlone)
     const hit=!can(k)?0:a.echoes?1-(1-q)*(1-q):q, out=[];
     if(hit>0) out.push([hit,solverRevealed(M,s,i),"reveals "+M.T[i].name]);
     if(hit<1){ const w=solverClone(s); w.u=0; w.jd[x]++; out.push([1-hit,w,"reveals a desecrated modifier that was not asked for"]); }
@@ -1130,7 +1132,7 @@ function solverOutcomesOf(M,s,a){
     case "quality": {
       // The catalysts: the last step, on an item that is finished but for the quality. (What another step leaves of the quality is
       // not documented, so nothing comes after them.)
-      if(!s.nq || s.q || !M.quality) return null; const u=solverClone(s); u.q=1;
+      if(!s.nq || s.q || !M.quality || M.reserve) return null; const u=solverClone(s); u.q=1;
       return solverDone(M,u)?[[1,u,"the quality that "+M.T.filter((t,i)=>s.nq>>i&1).map(t=>t.name).join(" and ")+" need"+(s.nq&(s.nq-1)?"":"s")]]:null;
     }
     case "socket": {
@@ -1244,6 +1246,12 @@ function solverContext(C,opts){
 function solverValues(C){
   const q=C.valueOut?null:craftQuality(C); if(!q || !q.spare) return C; const out=new Set(q.spare.map(x=>x.t));
   return Object.assign({},C,{targets:C.targets.filter(t=>!out.has(t)),qualityTag:q.tag,qualityPlan:undefined,menu:null,whole:C,valueOut:q.spare.map(x=>({name:x.t.name,tool:x.tool}))});
+}
+// Does a modifier of an item in hand still need the plan's catalysts for the number that is asked for? (A plan that stops before the bone leaves them for after it, solverDone.)
+function solverLacksQuality(M,item){
+  const q=item.quality&&item.quality.pct>0?item.quality:null, tagged=m=>((M.C.base.mods.find(x=>x.id===m.id && x.type===m.type)||{}).tags||[]).includes(q.tag);
+  return !!M.quality && item.mods.some(m=>{ if(m.unrevealed||m.mark||m.unknown) return false; const t=M.T.find(t=>!t.des && t.id===m.id && t.side===m.type && typeof t.flat.minValue==="number"); if(!t || solverRolled(M,m,m.vals).ti<=t.strict || m.ti>t.tier) return false;
+    const raw=M.C.base.mods.find(x=>x.id===m.id && x.type===m.type && !x.des); return withQuality(m.vals&&m.vals.length===1?m.vals[0]:tierFloor(raw,m.ti),q&&tagged(m)?q.pct:0)<t.flat.minValue; });
 }
 // Is an item in hand finished without the catalysts that the plan counts on, because its rolls have the numbers by themselves? (vals: the rolls of each modifier of the item.)
 function solverRolledDone(M,item,vals){

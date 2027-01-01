@@ -440,6 +440,7 @@ function practiceOffers(C,st,R){
   // same way where they do not. So what is said of a reveal before it (practiceOdds) is what the draw then goes by. (Before, the cut was made in the draw alone: four wanted mods
   // at a typed 100% were each said to be certain, and each was offered in three reveals of four.)
   const all=hoped(), total=all.reduce((n,h)=>n+h.p,0); if(total>REVEAL_OFFERS) for(const h of all) h.p=h.p*REVEAL_OFFERS/total;
+  else if(!typed && hidden.lord && total>0 && total<1 && wanted.some(t=>t.type===side && t.faction===hidden.lord && lordAlone(C,t) && all.some(h=>(h.mod||h.x).id===t.id))) for(const h of all) h.p/=total;      // (the omen's word, as in revealChances)
   if(!R) return {hoped:all.map(h=>({p:h.p,mod:h.mod||as(h.x,h.good[h.good.length-1].i)})),basis:typed?"typed":"weights"};      // (only the chances are asked for)
   const sure=all.map(h=>({p:h.p,mod:h.mod||as(h.x,practiceByWeight(h.good,g=>h.x.des?1:g.t.weight,R).i)})), offers=[];
   // (One draw on a line that holds them end to end: each is among the offers with its own chance exactly, three of them at most, and one with a chance of 1 every time.)
@@ -447,7 +448,7 @@ function practiceOffers(C,st,R){
   // 2. The other places.
   const left=pool.filter(e=>!isWanted(e.x)).map(e=>Object.assign({},e,{tiers:e.tiers.filter(({i})=>fits(as(e.x,i)))})).filter(e=>e.tiers.length);
   const take=list=>{ const e=practiceByWeight(list,o=>o.w,R); left.splice(left.indexOf(e),1); offers.push(as(e.x,practiceByWeight(e.tiers,g=>e.x.des?1:g.t.weight,R).i)); };
-  if(hidden.lord && !offers.some(m=>m.faction===hidden.lord) && offers.length<3){ const own=left.filter(e=>e.lord===hidden.lord); if(own.length) take(own); }
+  if(hidden.lord && !offers.some(m=>m.faction===hidden.lord) && offers.length<3){ const own=left.filter(e=>e.lord===hidden.lord); if(own.length) take(own); else { const h=all.filter(h=>(h.mod||h.x).faction===hidden.lord)[0]; if(h) offers.push(h.mod||as(h.x,h.good[0].i)); } }      // (only a wanted one of that lord is left: the omen's word holds)
   while(offers.length<3 && left.length) take(left);
   // (Nothing at all that could come: the engine's own stand-in, so that the reveal always has an end.)
   if(!offers.length) offers.push(desOther(side));
@@ -525,7 +526,12 @@ function practiceFinished(C,st,plan){
   const M=practiceModel(C,plan), done=item=>{ const s=solverPosition(M,Object.assign({},item,{mods:item.mods.map(m=>solverRolled(M,m,m.vals))})); return s!==SOLVER_DEAD && (solverDone(M,s) || solverRolledDone(M,item,item.mods.map(m=>m.vals))); }; if(done(st)) return true;
   if(plan && plan.C.whole && !M.reserve && planWhole(plan.kept,practiceAsked(st))) return true;
   const want=M.reserve?craftDesToAdd(C):null, on=want?st.mods.find(m=>simSatisfies(m,want)):null;
-  return !!on && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
+  return !!on && !solverLacksQuality(M,st) && done(Object.assign({},st,{mods:st.mods.filter(m=>m!==on)}));
+}
+// A plan that stops before the bone, on an item that has everything but the quality that one of its mods needs for its number: {tool, percent}, the catalysts that are left. (They are the last step, so they come after the bone.)
+function practiceCatalysts(C,st,plan){
+  if(!plan || !plan.conditional || !plan.M.quality || !solverLacksQuality(plan.M,st)) return null; const on=practiceBoned(C,st); if(!on) return null;
+  const s=solverPosition(plan.M,Object.assign({},st,{mods:st.mods.filter(m=>m!==on).map(m=>solverRolled(plan.M,m,m.vals))})); return s!==SOLVER_DEAD && solverDone(plan.M,s)?{tool:CATALYSTS[plan.M.quality.tag],percent:plan.M.quality.percent}:null;
 }
 // The desecrated mod that the craft wants and has no chance for, where it is on the item: the plan stops before the bone, and was made for an item without it.
 function practiceBoned(C,st){ const want=C.desChance==null?craftDesToAdd(C):null; return want?st.mods.find(m=>!m.unrevealed && simSatisfies(m,want))||null:null; }
@@ -764,9 +770,10 @@ function practiceGuide(C,plan,P){
   const full="Finished. Your item has everything you asked for. Stop here."; if(plan.conditional && st.mods.some(m=>m.des && !m.unrevealed) && practiceFinished(C,st,plan)) return {done:true,toGo:0,text:full};
   // (A plan that stops before the bone was made for an item without the wanted desecrated mod. With that mod on the item and something else still to do it has no step: to the plan the
   // mod is one that nobody asked for, and where it knows such items, its step is to take it off.)
+  { const last=practiceCatalysts(C,st,plan); if(last) return {outside:"catalysts",text:`Only the catalysts are left. Use ${last.tool} until the item has ${last.percent}% quality. They go on last, and this plan stops before the bone, so they aren't in its cost.`}; }
   if(plan.conditional && practiceBoned(C,st)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone};
   const a=planStepFor(plan.kept,practiceAsked(st));
-  if(a.done) return {done:true,toGo:0,text:plan.conditional && !st.mods.some(m=>m.des)?"The part this plan covers is finished: every ordinary mod you want is on. What is left is your desecrated mod. The plan stops before it, because no reveal chance was typed."
+  if(a.done) return {done:true,toGo:0,text:plan.conditional && !st.mods.some(m=>m.des)?"The part this plan covers is finished: every ordinary mod you want is on. What is left is your desecrated mod. The plan stops before it, because no reveal chance was typed."+(a.catalysts?` Don't use catalysts yet. They go on last: after the bone, use ${a.catalysts.tool} until the item has ${a.catalysts.percent}% quality.`:"")
     :full};
   if(a.outside && plan.conditional && st.mods.some(m=>m.des)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone};
   if(a.outside) return {outside:a.outside,text:a.outside==="blocks"?`${named(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`:PRACTICE_OUTSIDE[a.outside]||PRACTICE_OUTSIDE.unknown};

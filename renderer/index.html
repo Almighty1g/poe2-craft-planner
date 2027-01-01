@@ -929,7 +929,8 @@ $("#go").addEventListener("click",()=>{
   const essences=$("#esslevel").checked, tooHigh=list=>list.find(m=>m.des?m.ilvl>itemLvl:aboveItemLevel(m,itemLvl,essences));
   // A mod that is asked for by value: the item's level is held against the worst tier that has the value with the craft's quality
   // (valueLoose), when the craft is there. Before that it stands in the other checks at its lowest tier, which every level allows.
-  const levelFits=X=>!X.targets.map(valueLoose(X)).some(m=>!m.isKeeper&&!m.des&&m.minValue!=null&&aboveItemLevel(m,itemLvl,essences));
+  // (Not one that the plan leaves out for another kind of catalyst, craftQuality's spare: the goal can do without it.)
+  const levelFits=X=>!X.targets.filter(t=>!((craftQuality(X)||{}).spare||[]).some(x=>x.t===t)).map(valueLoose(X)).some(m=>!m.isKeeper&&!m.des&&m.minValue!=null&&aboveItemLevel(m,itemLvl,essences));
   const lowTier=m=>{ const raw=m.minValue==null?null:b.mods.find(x=>!x.des&&x.id===m.id&&x.type===m.type); return raw?Object.assign({},m,flatten(raw,raw.tiers.length-1),{name:m.name}):m; };
 
   if(mode==="finish"){

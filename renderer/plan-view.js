@@ -205,7 +205,7 @@ function planStepOf(kept,item,bones){
     const all=x.st.mods.every(m=>{ const t=byValue(m); return !t || m.ti<=t.strict || has(m,t); }), fine=look(as,all&&M.quality?{quality:{tag:M.quality.tag,pct:M.quality.percent}}:null,true);
     if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...(q?says(true):{})};
   }
-  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
+  const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position,...(M.reserve&&s.nq&&!s.q&&M.quality?{catalysts:{tool:CATALYSTS[M.quality.tag],percent:M.quality.percent}}:{})};      // (catalysts: what is still to go on the item after the bone)
   if(had.length) return {outside:"had",position};
   // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
   // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
@@ -727,7 +727,7 @@ function planViewHTML(view,options){
   if(plan.builtinPrices.length) money.push(`<b>⚠ Old prices:</b> ${escapeHTML(pvJoin(plan.builtinPrices))} from the built-in list of ${FALLBACK_DATE}. Press Get prices.`);
   const thin=sim&&sim.completed?thinPrices(sim.counts):[];
   if(thin.length) money.push(`<b>⚠ Few trades:</b> ${escapeHTML(pvJoin(thin.slice(0,4).map(x=>`${x.name} (about ${x.traded} sold)`)))}. Prices like that can be way off. Check the in-game Currency Exchange, then type what you see under My prices.`);
-  if(plan.conditional) money.push(`<b>⚠ The bone for ${escapeHTML(pvBoneFor(plan))} isn't in this cost.</b> The planner has no chance for the reveal.${escapeHTML(pvOnlyBones(plan))} Type yours under the list of mods, at “${PV_CHANCE_FIELD}”, and the plan includes the bone. <button class="btn sm ghost typechance" type="button">Type the chance</button>`);
+  if(plan.conditional) money.push(`<b>⚠ The bone for ${escapeHTML(pvBoneFor(plan))} isn't in this cost.</b> The planner has no chance for the reveal.${escapeHTML(pvOnlyBones(plan))}${plan.quality&&plan.quality.tool?` It may also take up to ${plan.quality.count} × ${escapeHTML(plan.quality.tool)} after the bone. They aren't in the cost either.`:""} Type yours under the list of mods, at “${PV_CHANCE_FIELD}”, and the plan includes the bone. <button class="btn sm ghost typechance" type="button">Type the chance</button>`);
   // The heading claims the cheapest plan only where the engine has proven it, with odds and prices that are known. Where tools were skipped for want of a price, it is the cheapest
   // with those that have one, and says so. Else the page says that it isn't proven, with what a better plan could save at most; the reasons are folded. All of it holds by the planner's averages.
   const left=planLeft(plan,o.runes), {title,claim}=planClaim(plan,left);
