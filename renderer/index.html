@@ -1215,10 +1215,13 @@ function itemPreviewHTML(base, mods, any){
 // have: {rarity, level, names (the game's), rows [{type, text, tier, mine, fractured, crafted, des}]}
 const haveMine=(id,type,ti)=>lastItemMods.some(t=>t.id===id&&t.type===type&&ti<=simTier(t));
 function haveFromText(item,base){
+  const told=item.mods.some(e=>e.increased>0);
   const rows=item.mods.map(e=>{
     const found=e.unrevealed||e.mark?[]:readMatches(base,e,item.told,item.quality), sides=[...new Set(found.map(f=>f.m.type))], one=found.length===1&&found[0].tiers.length?found[0]:null;
+    const mine=(m,ti)=>lastItemMods.some(t=>t.id===m.id && t.type===m.type && (t.minValue==null?ti<=simTier(t):
+      observedValue(m,{ti,vals:item.told?askRoll(e):null,increased:told?e.increased||0:null},item.quality)>=t.minValue));
     return {type:e.side||(sides.length===1?sides[0]:""),text:e.text.replace(/(\d)\([^)]*\)/g,"$1"),tier:one&&one.tiers.length===1?one.m.tiers[one.tiers[0]].t:"",
-      mine:found.length>0&&found.every(f=>f.tiers.length&&f.tiers.every(ti=>haveMine(f.m.id,f.m.type,ti))),fractured:!!e.fractured,crafted:!!e.crafted,des:!!e.desecrated||!!e.unrevealed};
+      mine:found.length>0&&found.every(f=>f.tiers.length&&f.tiers.every(ti=>mine(f.m,ti))),fractured:!!e.fractured,crafted:!!e.crafted,des:!!e.desecrated||!!e.unrevealed};
   });
   return {rarity:item.rarity,level:item.itemLevel,names:item.names,rows};
 }

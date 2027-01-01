@@ -8,6 +8,11 @@ const askRunes=runes=>pvJoin(runes.map(r=>AUGMENT_RUNES[r])), askSaid=t=>`“${t
 // Two item levels are the same to a plan when no modifier of the base, no orb, mark or bone starts or stops at a level in between. (So a
 // plan for level 82 is good for all that are higher.)
 function askSameLevel(base,a,b){ return !craftLevelSteps(base).some(l=>l>Math.min(a,b) && l<=Math.max(a,b)); }
+// A numeric target has one value. Keep the unscaled roll only when the copy actually gives it.
+function askRoll(entry){
+  const n=readWords(entry.text).nums;
+  return n.length===1 && Number.isFinite(n[0].v) && n[0].lo<=n[0].v && n[0].v<=n[0].hi?[n[0].v]:null;
+}
 // ---------- what the text can mean for this plan ----------
 // about: what the plan is for, {base: its id, itemLvl, targets: [{id, type, ti, des, name}], conditional, bones: there is a bone in it,
 // bone: the player has said that unrevealed modifiers come from that one}.
@@ -64,7 +69,7 @@ function askRead(source,about){
       // (old: the text has the numbers that the tier had before patch 1.0.1. other: it has numbers that the planner's list does not have at all.)
       const odd=found.some(x=>x.old)?{old:true}:text.told&&!found.some(x=>x.exact)?{other:true}:{};
       // (des: an ordinary mod that the game's text calls a desecrated one: it came from a bone. craft-engine.js, flattenBone.)
-      const as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd});
+      const vals=askRoll(entry), as=(m,ti)=>({id:m.id,side:m.type,ti,crafted,fractured,...(vals?{vals}:{}),...(entry.desecrated&&!m.des?{des:true}:{}),...(entry.increased?{increased:entry.increased}:{}),...odd});
       put("mod",found.flatMap(({m,tiers})=>(tiers.length?tiers:m.tiers.map((x,i)=>i)).map(ti=>as(m,ti))));
     }
   }
@@ -75,7 +80,7 @@ function askRead(source,about){
 }
 // What a plan is for, as far as reading an item goes (ctx: the craft it was made for).
 function askAbout(ctx,plan){
-  // (A pick that the plan leaves out, because it needs another kind of catalyst than the plan's, is none of the mods it goes by: craft-solver.js, solverValues.)
+  // Keep the search targets for the route, and the original numeric targets for recognising the item in hand.
   const left=new Set(((craftQuality(ctx)||{}).spare||[]).map(x=>x.t)), all=ctx.targets.filter(t=>!left.has(t)).concat((ctx.desTargets||[]).filter(t=>!ctx.targets.some(x=>x.id===t.id && x.type===t.type)));
   // (A mod that is asked for by value is the player's own at the worst tier that has the value with the quality, where the plan counts on catalysts.)
   const quality=plan.quality?craftQuality(ctx):null, tier=t=>{ const x=quality&&!t.des?quality.tiers.get(t.id+"|"+t.type):null; return Math.max(simTier(t),x?x.loose:-1); };
@@ -83,7 +88,7 @@ function askAbout(ctx,plan){
   // (takes: the craft's base where it takes more quality than its class, by name; quality: the plan counts on catalysts.)
   // (needs, fits: the item levels at which this craft can be done at all, as the search itself says: craft-solver.js, solverLevelNeeds. 0: any.)
   const level=solverLevelNeeds(ctx,{});
-  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,takes:kindQuality(ctx.base,ctx.kind)?ctx.kind.name:null,quality:!!(quality&&quality.tag),itemLvl:ctx.itemLvl,needs:level?level.level:0,fits:level?level.below:[],conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name,...(t.mustFracture?{lock:true}:{})}))};
+  return {base:ctx.recipe.base,kind:ctx.kind&&(ctx.kind.prefix||ctx.kind.suffix)?ctx.kind.name:null,takes:kindQuality(ctx.base,ctx.kind)?ctx.kind.name:null,quality:!!(quality&&quality.tag),itemLvl:ctx.itemLvl,needs:level?level.level:0,fits:level?level.below:[],values:ctx.targets.filter(t=>t.minValue!=null).map(t=>({id:t.id,type:t.type,min:t.minValue})),conditional:!!plan.conditional,bones:!!(plan.desecration&&plan.desecration.inPlan),targets:all.map(t=>({id:t.id,type:t.type,ti:tier(t),des:!!t.des,name:t.val||t.name,...(t.mustFracture?{lock:true}:{})}))};
 }
 // Every item that the open readings can make. pick: the place of the reading taken in each part. own: the answer that a reading brings.
 function askItems(read){
@@ -149,8 +154,14 @@ function askTold(base,{entry,options},about){
 }
 // The item as it was read, for the player to see: what counts for the goal, and what else is on it.
 function askSeen(read,about){
-  const base=BASES[about.base], yours=[], others=[]; for(const p of read.parts.concat(read.had)) if(p.entry)
-    (p.options.every(o=>o.id && about.targets.some(t=>t.id===o.id && t.type===o.side && o.ti<=t.ti))?yours:others).push(askTold(base,p,about));
+  const base=BASES[about.base], yours=[], others=[], told=read.text.mods.some(e=>e.increased>0);
+  const mine=o=>{
+    if(!o.id) return false;
+    const same=t=>t.id===o.id && t.type===o.side, goal=(about.values||[]).find(same);
+    if(goal && observedValue(askMod(base,o),{...o,increased:told?o.increased||0:null},read.text.quality)>=goal.min) return true;
+    return !(goal && o.old) && about.targets.some(t=>same(t) && o.ti<=t.ti);
+  };
+  for(const p of read.parts.concat(read.had)) if(p.entry) (p.options.every(mine)?yours:others).push(askTold(base,p,about));
   const {rarity,runes}=read.text; return `${askCap(rarity)} item${runes.length?` with ${askRunes(runes)}`:""}. ${yours.length?`Yours: ${yours.join("; ")}. `:rarity==="normal"?"":"None of your mods is on it. "}${others.length?`Also on it: ${others.join("; ")}.`:rarity==="normal"?"":"Nothing else is on it."}`;
 }
 // The modifiers of the item with their readings, in the order in which planStepFor names them; and the words for one of them.
@@ -178,6 +189,7 @@ const askLine=(text,cls="why")=>text?`<p${cls&&` class="${cls}"`}>${text}</p>`:"
 // What the plan says to the item as it was read (more: what goes under it).
 function askSays(read,about,more=""){
   const {answer:a}=read, line=askLine, esc=escapeHTML, q=a.quality, has=q?`${q.pct}% quality (${q.name||q.tag} Modifiers)`:"";
+  if(PLAN_ROLL_NOTICE[a.outside]) return askCard("Check the rolled value",line(esc(PLAN_ROLL_NOTICE[a.outside]))+more);
   // The quality that is on the item (planStepFor): counted where the item is finished with it, else left out, and said either way.
   if(q) more=(q.counted?line(esc(`This counts the ${has} on your item.`))
     :line(esc(q.fewer?`Your item has ${has} on it already, so it takes fewer catalysts than the price here counts.`:q.fewer===false?`Your item has ${has} on it. These catalysts put their own kind in its place.`
@@ -201,5 +213,5 @@ function askHTML(read,about,finish){
   const has=k=>read.text&&read.text.mods.some(m=>m[k]), offer=!finish?"":has("mark")?line("The planner can't plan from an item with a Forgemark on it."):has("unrevealed")?line("To plan from this item, reveal its desecrated mod first."):`<p><button class="btn sm askfinish" type="button">Plan from this item</button> <span class="legend">You get a new plan for this item, for the same mods. You can go back to this one.</span></p>`;
   if(read.problem) return box(esc(read.title),line(esc(read.problem),"")+(read.offer?offer:""));
   if(read.question!=null){ const q=askQuestion(read,about); return box("One question first",line(esc(q.text),"")+`<p class="askoptions">${q.labels.map((l,i)=>`<button class="btn sm ghost askoption" type="button" data-n="${i}">${esc(l)}</button>`).join(" ")}</p>`); }
-  return askSays(read,about,(read.answer.outside&&read.answer.outside!=="reveal"?offer:"")+line(`<b>Read from your item:</b> ${esc(askSeen(read,about))}`,"legend"));
+  return askSays(read,about,(read.answer.outside&&!PLAN_ROLL_NOTICE[read.answer.outside]&&read.answer.outside!=="reveal"?offer:"")+line(`<b>Read from your item:</b> ${esc(askSeen(read,about))}`,"legend"));
 }

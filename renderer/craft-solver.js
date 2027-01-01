@@ -836,6 +836,48 @@ function solverDone(M,s){
   return M.leftovers || s.j.prefix+s.j.suffix===0;
 }
 
+// A search must budget for the bottom of a tier. A player looking at an actual item knows the roll. Only the stop
+// check may use that extra information: never change the graph, its odds, or a modifier's real tier and level.
+// vals has the unscaled roll for a one-number mod. Without a roll (including a fixed stat), use the tier floor.
+function observedValue(raw,m,q){
+  const rolled=m.vals && m.vals.length===1 && Number.isFinite(m.vals[0])?m.vals[0]:tierFloor(raw,m.ti);
+  // If the copy explicitly identifies the affected lines, it also tells which lines are unaffected (0).
+  const pct=!q?0:m.increased!=null?m.increased:(raw.tags||[]).includes(q.tag)?q.pct:0;
+  return pct>0?withQuality(rolled,pct):rolled;
+}
+const PLAN_ROLL_NOTICE={
+  observed:"This roll meets your minimum, but the item still needs work. This plan could remove that roll. Keep it and check the remaining requirements before continuing.",
+  short:"The tier normally meets your minimum, but the actual roll falls short. This plan cannot safely guide the next step."
+};
+// A route can omit optional goals requiring another catalyst. Restore the original targets once for completion
+// checks, including their must flags. solverPosition and solverDone still enforce removals, fracture, slots and extras.
+const OBSERVED_GOALS=new WeakMap();
+function solverObserved(M,st){
+  if(!M.C.valueTargets && !M.T.some(t=>t.flat.minValue!=null)) return null;
+  const route=M;
+  if(M.C.valueTargets){
+    if(!OBSERVED_GOALS.has(M)) OBSERVED_GOALS.set(M,solverModel({...M.C,targets:M.C.valueTargets,qualityPlan:undefined,menu:null}));
+    M=OBSERVED_GOALS.get(M);
+  }
+  let counted=false, outside=null;
+  const T=M.T.map(t=>{
+    if(t.des || t.flat.minValue==null) return t;
+    const m=st.mods.find(x=>!x.mark && !x.unrevealed && x.id===t.id && x.type===t.side);
+    if(!m) return t;
+    const raw=M.base.mods.find(x=>x.id===t.id && x.type===t.side);
+    const hit=observedValue(raw,m,st.quality)>=t.flat.minValue && simSatisfies(m,{...t.flat,tierIdx:m.ti}), tier=hit?m.ti:-1;
+    // With more work to do, never follow a route that would handle an already good roll as junk or
+    // rely on a legacy roll that falls short of the current tier floor.
+    const own=route.T.find(x=>simSatisfies(m,x.flat));
+    if(hit && !own) outside="observed";
+    if(!hit && own && m.ti<=own.strict) outside="short";
+    if(hit && observedValue(raw,m,null)<t.flat.minValue) counted=true;
+    return {...t,tier,strict:tier,flat:{...t.flat,tierIdx:tier}};
+  });
+  const check={...M,T,quality:null,lines:null,flux:null}, s=solverPosition(check,st);
+  return {M:check,s,done:solverDone(check,s),counted,outside};
+}
+
 // ---------- what a step can do to a position: [[chance, position, what happened], ...] or null when it cannot be used ----------
 // (With M.track every result has a fourth entry, the change to the unwanted modifiers, or null when there is none: o: one of
 // that kind goes (best: the player picks it), i: one of that kind comes, drawn as key says (solverLines); z: they are those of
@@ -1243,7 +1285,7 @@ function solverContext(C,opts){
 // valueOut: what was left out, [{name, tool: the catalyst that would make it}]; the plan says so, and is not called the cheapest: a craft that goes for that one instead could cost less.
 function solverValues(C){
   const q=C.valueOut?null:craftQuality(C); if(!q || !q.spare) return C; const out=new Set(q.spare.map(x=>x.t));
-  return Object.assign({},C,{targets:C.targets.filter(t=>!out.has(t)),qualityTag:q.tag,qualityPlan:undefined,menu:null,valueOut:q.spare.map(x=>({name:x.t.name,tool:x.tool}))});
+  return Object.assign({},C,{valueTargets:C.targets,targets:C.targets.filter(t=>!out.has(t)),qualityTag:q.tag,qualityPlan:undefined,menu:null,valueOut:q.spare.map(x=>({name:x.t.name,tool:x.tool}))});
 }
 // A step of an item as an object, made when somebody asks for it: menu entry m leads to item to[k] with chance p[k]. why: every result in words,
 // worked out only when somebody asks for it (say). u: the number of the step in the flat arrays.
