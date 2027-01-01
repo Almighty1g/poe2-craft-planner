@@ -2841,7 +2841,7 @@ function solverOver(R,i){ const x=R.goOn?R.goOn[i]:NaN; return {...(x===x?{more:
 // every item in W, whatever that costs, the item is worth at least as much to the player as the worst of these costs more than a new one. So L is doubled until no item in W that the plan comes to is worse than one given up and still put at risk.
 // SOLVER_RISK: worth, part: the item counts as being worth that many Exalted Orbs at least, or this part of what the sure plan costs, where the player has not said what it is worth (solverWorth). less: the riskier plan is worth a question where it costs so
 // much less than the sure one, with every ruined item counted at its worth, and saves as much as the item is worth (solverWorthAsking). turns: how often L is doubled at most. work, least: how much work it may take, as a part of what the search took (seconds in the core). look: solverLuckWork.
-const SOLVER_RISK={worth:100,part:0.1,less:0.25,turns:12,work:1,least:1e9,look:50000};
+const SOLVER_RISK={worth:100,part:0.1,less:0.25,turns:12,work:1,least:1e9,look:2e6};
 // What the item counts as being worth, in Exalted Orbs: {worth, typed: the player has said it}, or null where nothing says it. C.worth: what the player has typed, {item: for another one like the item, base: for a new base}. safe: what the sure plan costs (null: there
 // is none). (The price of a new base is that of a plain one, which the item is not: with it at hand nobody has "only this one". So it is the least that the item is worth.)
 function solverWorth(C,safe){
@@ -4154,7 +4154,7 @@ function* solverLuckWork(R,S,items){
   const {flat,gone}=R, N=flat.places, way=new Uint8Array(N), seen=new Uint8Array(N), list=items.slice(); for(const i of list) seen[i]=1; let any=false;
   const steps=(i,f)=>{ for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) if(!(gone && gone[flat.entry(u)])) flat.each(u,f); };
   for(let k=0;k<list.length;k++){ if(list.length>SOLVER_RISK.look){ for(const i of items) way[i]=1; return way; } if((k&1023)===1023) yield {what:"solve"}; const i=list[k]; steps(i,j=>{ if(S.finished[j] || S.sure[j]){ way[i]=1; any=true; } else if(!seen[j]){ seen[j]=1; list.push(j); } }); }
-  for(let grew=any;grew;){ grew=false; yield {what:"solve"}; for(let k=list.length-1;k>=0;k--){ const i=list[k]; if(!way[i]) steps(i,j=>{ if(way[j] && !way[i]){ way[i]=1; grew=true; } }); } } return way;
+  for(let grew=any;grew;){ grew=false; for(let k=list.length-1;k>=0;k--){ if((k&1023)===1023) yield {what:"solve"}; const i=list[k]; if(!way[i]) steps(i,j=>{ if(way[j] && !way[i]){ way[i]=1; grew=true; } }); } } return way;
 }
 // An item in the middle of a Reforge: some of its marks have turned and others have not. No player holds one.
 const solverHalfForged=s=>s!==SOLVER_DEAD && solverMarked(s) && (s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0);
