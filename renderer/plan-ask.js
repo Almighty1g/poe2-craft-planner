@@ -44,6 +44,7 @@ function askRead(source,about){
     :stop("Your item is fine, but it needs its own plan",`This plan was made for item level ${about.itemLvl}, and yours is ${text.itemLevel}. ${about.needs&&text.itemLevel>=about.needs?`Your mods need ${about.needs} or higher, so that is high enough. `:""}Other mods can come at that level, so the odds are a bit different.`,true);
   // (The bare lines of an older copy, or of a site, do not tell a modifier with two lines from two modifiers.)
   if(!text.told && text.mods.some(m=>!m.unrevealed && !m.mark)) return stop("That text has no tiers in it",`The game's own text says of every mod which one it is. ${ASK_COPY}`);
+  if(canSocketAugment(base)) text.socketInfo=socketLayout(base,readSocketBase(base,text),text.sockets);
   if(!sure) parts.push({ask:"base",name,options:[{},{outside:"unknown"}]});
   for(const entry of text.mods){
     const sides=entry.side?[entry.side]:["prefix","suffix"], put=(ask,options)=>parts.push({ask,entry,options}), {crafted,fractured}=entry;
@@ -89,7 +90,7 @@ function askAbout(ctx,plan){
 function askItems(read){
   const picks=read.parts.reduce((list,p)=>list.flatMap(l=>p.options.map((_,i)=>[...l,i])),[[]]);
   const had=(read.had||[]).map(p=>p.options[0]);      // (the wanted desecrated modifier that is on the item already: every reading of it is that one)
-  return picks.map(pick=>{ const took=pick.map((i,k)=>read.parts[k].options[i]), own=took.find(o=>o.outside); return {pick,own:own&&{outside:own.outside},item:{rarity:read.text.rarity,runes:read.text.runes,mods:took.filter(o=>o.side),...(had.length?{had}:{}),...(read.text.quality?{quality:read.text.quality}:{})}}; });
+  return picks.map(pick=>{ const took=pick.map((i,k)=>read.parts[k].options[i]), own=took.find(o=>o.outside); return {pick,own:own&&{outside:own.outside},item:{rarity:read.text.rarity,runes:read.text.runes,...(read.text.socketInfo?{socketInfo:read.text.socketInfo}:{}),mods:took.filter(o=>o.side),...(had.length?{had}:{}),...(read.text.quality?{quality:read.text.quality}:{})}}; });
 }
 // Asks the plan. ask: a list of items -> a promise of its answers (planStepFor's). Adds answer and pick where the player would be told the
 // same whatever the open readings are, else question: the part to ask about, the one that settles the most. (A reading that no item can
@@ -182,6 +183,7 @@ function askSays(read,about,more=""){
   if(q) more=(q.counted?line(esc(`This counts the ${has} on your item.`))
     :line(esc(q.fewer?`Your item has ${has} on it already, so it takes fewer catalysts than the price here counts.`:q.fewer===false?`Your item has ${has} on it. These catalysts put their own kind in its place.`
       :`Your item has ${has} on it already. The plan doesn't count it, and its cost is with all the catalysts: what a step leaves of the quality on an item is not documented.`)))+more;
+  if(a.outside==="sockets") return askCard("Your item has different sockets",line("The plan cannot assume those sockets are free or add another one safely. Make a plan from this copy first.")+more);
   if(a.outside==="reveal") return askCard("Reveal the desecrated mod first",line("That costs nothing at the Well of Souls, and before it nobody can say what the mod is. Then copy the item again and paste it here.","")+more);
   if(a.outside) return askCard("This plan has no step for your item",line(esc(a.outside==="runes"?`It isn't made for an item with ${askRunes(read.text.runes)} in it, so it can't say what is best here.`
     :a.outside==="blocks"?`${askNamed(read)(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`

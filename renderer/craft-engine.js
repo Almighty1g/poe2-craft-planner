@@ -535,7 +535,34 @@ function canSocketAugment(base){ return !!base&&!base.jewel&&!NO_AUGMENT_SOCKET.
 // How many Augment Sockets Artificer's Orbs can give an item: two on body armour and two-handed weapons, one on every
 // other weapon or armour (four guides agree; the game's texts give no number).
 const TWO_SOCKETS=/^(Body Armour|Grasping Mail|Two Hand|Bow|Crossbow|Warstaff|Talisman)\b|\bStaff\b/;
-function augmentSockets(base){ return !canSocketAugment(base)?0:TWO_SOCKETS.test(base.name)?2:1; }
+// The socket exceptions in base-items.js. Pass the name through the worker recipe, not an arbitrary capacity.
+const SOCKET_BASES={
+  "Kalguuran Forgehammer":{type:"One Hand Mace",max:3,builtIn:3},
+  "Kalguuran Shortsword":{type:"One Hand Sword",max:2,builtIn:0},
+  "Runic Shortsword":{type:"One Hand Sword",max:2,builtIn:0}
+};
+function socketBase(base,name){ const x=typeof name==="string" && SOCKET_BASES[name]; return x && base && x.type===base.name?name:null; }
+function augmentSockets(base,name){ return !canSocketAugment(base)?0:socketBase(base,name)?SOCKET_BASES[name].max:TWO_SOCKETS.test(base.name)?2:1; }
+// Only the known, bound runes grant extra modifiers. Other augments are never silently replaced.
+// Several identical augments can share a single line, so reserve all existing slots when a line is unknown.
+function socketLayout(base,name,seen){
+  const max=augmentSockets(base,name), builtIn=socketBase(base,name)?SOCKET_BASES[name].builtIn:0;
+  const present=Math.max(builtIn,seen&&Number.isInteger(seen.present)?Math.min(max,seen.present):0);
+  const other=seen&&seen.unknown?Math.max(0,(present||max)-(seen.bound||0)):0;
+  return {max,present,other};
+}
+const socketRoom=(C,copied)=>copied&&C.startSockets||C.freshSockets;
+const socketOpen=(room,bound)=>bound+room.other<room.present;
+// The craft can add a socket on the starting item or, if a restart is available, on a fresh one.
+function canAddSocket(C){
+  const room=socketRoom(C,!startsOver(C));
+  return room.present<room.max;
+}
+function runeRoom(C){
+  // A fresh base has its own built-in sockets. Buying the starting item again keeps its other augments.
+  return C.startSockets && !startsOver(C)?C.startSockets.max-C.startSockets.other:C.freshSockets.max;
+}
+const socketWarning="The copy includes another augment. Its socket is reserved. Where several augments may share one line, the planner treats the existing sockets as occupied.";
 // ---------- bases that hold another number of modifiers ----------
 // Some bases say so in a modifier of their own: a Penumbra Ring has "+2 Prefix Modifiers allowed" and "-2 Suffix Modifiers
 // allowed", a Breach Ring "+20% to Maximum Quality". CLIENT_FACTS.baseTypes has them by the name of the base, from the client's
@@ -625,6 +652,12 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
   if(targets.some(t=>t.mustFracture)) targets=targets.map(t=>!t.mustFracture?t:Object.assign({},t,{must:true},t.fractured?{fractured:false}:{}));
   const typedBlood=opts&&opts.bloodChance, bloodChance=typeof typedBlood==="number"&&typedBlood>0&&typedBlood<=1?typedBlood:null;
   const C={base,baseType:kind?kind.name:null,kind,itemLvl,cap,extraSuffix,extraCrafted,basePrice:oneBase?null:basePrice,startPrice:oneBase?null:startPrice,...(oneBase?{oneBase}:{}),leftovers,atLeast,desChance,desFor:desChance!=null && opts && opts.desFor==="ancient"?"ancient":null,bloodChance,essencesBelowLevel,start,targets:targets||[],des:des||[],mode,league,table,p,runes,startRunes};
+  C.socketBase=socketBase(base,opts&&opts.socketBase);
+  C.freshSockets=socketLayout(base,C.socketBase);
+  if(opts && opts.sockets){
+    const seen=socketLayout(base,C.socketBase,opts.sockets);
+    if(seen.other || seen.present>Math.max(C.freshSockets.present,startRunes.length)) C.startSockets=seen;
+  }
   return C;
 }
 // ---------- the runes as steps ----------
@@ -634,8 +667,8 @@ function simCtx(base,itemLvl,start,targets,des,mode,opts){
 // Sanctified item (patch notes 0.5.4). An Artificer's Orb adds the socket.
 //
 // A craft whose runes are steps (C.runeSteps: which of them it may socket) keeps on each item what is in its sockets
-// (st.runes), and the item's limits follow from that. A fresh base has neither rune. The planner counts one Artificer's
-// Orb with each rune: whether an item has a free socket already it cannot see.
+// (st.runes), and the item's limits follow from that. A fresh base has neither rune. The planner counts an Artificer's
+// Orb only when there is no empty socket already. copiedSockets follows the starting item and any copy of it.
 const runeKeysOf=list=>["serles","astrids"].filter(r=>(list||[]).includes(r));
 function runeLimits(C,runes){
   const key=runeKeysOf(runes).join("+"), all=C.runeCaps||(C.runeCaps={});
@@ -648,7 +681,7 @@ function itemCap(C,st){ return C.runeSteps?runeLimits(C,st&&st.runes):C.cap; }
 const runesIn=(C,runes)=>runeKeysOf([...(runes||[]),...(C.runesFixed||[])]);
 // Every set of runes an item of this craft can end up with, smallest first.
 function runeSets(C){
-  const own=startRunesOf(C), every=runeKeysOf(C.runeSteps.concat(own)), room=Math.max(runesIn(C,own).length,augmentSockets(C.base));
+  const own=startRunesOf(C), every=runeKeysOf(C.runeSteps.concat(own)), room=Math.max(runesIn(C,own).length,runeRoom(C));
   return [[],...every.map(r=>[r]),every].filter((x,i,list)=>runesIn(C,x).length<=room && list.findIndex(y=>y.join()===x.join())===i);
 }
 // The same craft with the runes as steps, or the craft itself when no rune is one. Which runes: those the craft asks for
@@ -659,7 +692,7 @@ function runeSets(C){
 // does not get is named (runesLeft).
 function runeContext(C,usable){
   if(C.runeSteps || !canSocketAugment(C.base)) return C;
-  const asked=[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean), can=C.runes===false?[]:runeKeysOf(Object.keys(AUGMENT_RUNES).filter(usable)), sockets=augmentSockets(C.base), own=startRunesOf(C);
+  const asked=[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean), can=C.runes===false?[]:runeKeysOf(Object.keys(AUGMENT_RUNES).filter(usable)), sockets=runeRoom(C), own=startRunesOf(C);
   let steps=C.runes===true?can:asked.filter(r=>can.includes(r)), fixed=asked.filter(r=>!can.includes(r));
   // Can the goal be an item that holds some of these runes next to the fixed ones, as many as fit into its sockets? (Whatever is
   // in the starting item: a fresh base has none.)
@@ -1354,11 +1387,13 @@ function craftSpec(C,st,a,keep){
       return held?{refusal:"flux_type_already_there"}:pool.length?{rarity:st.rarity,convert:pool}:{refusal:"nothing_to_convert"};
     }
     case "socket": {
-      // An Artificer's Orb and a rune: the rune's limit is the item's from now on, and the socket is taken for good. No
+      // A rune, with an Artificer's Orb only if needed. The rune's limit is the item's from now on, and the socket is taken for good. No
       // text names a rarity; the glossary's example for the suffix has a Magic and a Rare item.
       if(!C.runeSteps || !C.runeSteps.includes(a.rune)) return {refusal:"unknown_policy_action"};
       if(st.runes.includes(a.rune)) return {refusal:"rune_already_socketed"};            // "Limited to 1"
-      if(runesIn(C,st.runes).length>=augmentSockets(C.base)) return {refusal:"no_room_for_a_socket"};
+      const room=socketRoom(C,st.copiedSockets), held=runesIn(C,st.runes).length;
+      if(held+room.other>=room.max) return {refusal:"no_room_for_a_socket"};
+      if(!!a.existing!==socketOpen(room,held)) return {refusal:"wrong_socket_step"};
       return {rarity:st.rarity,socket:a.rune};
     }
     case "fracture": {
@@ -1516,7 +1551,8 @@ const CRAFT_REFUSAL_TEXT={
   reveal_needs_a_chance:"The planner reveals only when the craft names the desecrated modifier it wants and the chance that a reveal offers it.",
   unknown_modifier_level:"Omen of Whittling removes the modifier with the lowest level, and the level of one modifier on this item is not known: a desecrated one that is not revealed or was not asked for, or one that the planner does not know.",
   rune_already_socketed:"This rune is in the item already, and an item takes one of it.",
-  no_room_for_a_socket:"Artificer's Orbs give body armour and two-handed weapons two Augment Sockets and every other weapon or armour one.",
+  no_room_for_a_socket:"The item has no room for another socket.",
+  wrong_socket_step:"Use an empty socket before adding another one.",
   no_start_price:"Buying the starting item again needs its price.",
   illegal_start_item:"The starting item is not one that can exist, so there is no other one like it to buy."};
 // Every result the action can have on this item, each with its exact chance. The chances add up to 1.
@@ -1552,10 +1588,15 @@ function craftResultRunes(st,result){
   if(!st.runes) return null;
   return result.reset?[]:result.again?[...(result.again.runes||[])]:result.socketed?st.runes.concat([result.socketed]):st.runes.slice();
 }
+function restoreSockets(item,result){
+  if(result.again && result.again.copiedSockets) item.copiedSockets=true;
+  else delete item.copiedSockets;
+}
 // The item after a result. The item passed in is not changed.
 function craftResultState(st,result){
   const next=Object.assign({},st,{rarity:result.rarity,mods:craftResultMods(st,result)});
   if(st.runes) next.runes=craftResultRunes(st,result);
+  if(result.reset || result.again) restoreSockets(next,result);
   if(result.quality) next.quality={tag:result.quality.tag,pct:result.quality.pct};
   if(result.reset||result.again) delete next.quality;
   if(result.reset) next.corrupted=next.sanctified=next.mirrored=false;
@@ -1646,8 +1687,12 @@ function craftMenu(C){
   // The Bloodvials that have a Bloodforged modifier for this base (bloodVials): each puts a Bloodmark on a suffix.
   bloodVials(C.base).forEach(vial=>menu.push({kind:"mark",grade:BLOOD,tool:vial,ledger:{["mark:"+vial]:1}}));
   if(Object.keys(marks).length || bloodVials(C.base).length) menu.push({kind:"reforge",ledger:{}});
-  // A rune in a new socket, in a craft whose runes are steps.
-  (C.runeSteps||[]).forEach(rune=>menu.push({kind:"socket",rune,ledger:{"orb:artificer":1,["rune:"+AUGMENT_RUNES[rune]]:1}}));
+  // The ledger belongs to the action. Exactly one of the two socket actions can apply on any given item.
+  for(const rune of C.runeSteps||[]){
+    const ledger={["rune:"+AUGMENT_RUNES[rune]]:1}, room=C.freshSockets;
+    if(socketOpen(room,0) || C.startSockets && socketOpen(C.startSockets,0)) menu.push({kind:"socket",rune,existing:true,ledger});
+    if(room.max>room.present) menu.push({kind:"socket",rune,ledger:{"orb:artificer":1,...ledger}});
+  }
   if(startsOver(C)) menu.push({kind:"restart",ledger:{[NEW_BASE]:1}});      // (not on a base that only comes as Rare: rareOnlyBase)
   if(C.startPrice!=null) menu.push({kind:"rebuy",ledger:{[SAME_ITEM]:1}});
   return C.menu=menu;
@@ -1666,7 +1711,7 @@ function startRunesOf(C){
 }
 // The item a craft starts from, as its own copy.
 function craftStart(C){
-  return simSnapshot({...(C.runeSteps?{runes:startRunesOf(C)}:{}),rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
+  return simSnapshot({...(C.runeSteps?{runes:startRunesOf(C),...(C.runeSteps.length && C.startSockets?{copiedSockets:true}:{})}:{}),rarity:C.start.rarity,mods:C.start.mods.map(m=>sMod(m,simTier(m))),corrupted:C.start.corrupted,sanctified:C.start.sanctified,mirrored:C.start.mirrored});
 }
 // Can this target be rolled: a tier at least as good as the wanted one, within the item's level, with a spawn weight?
 function targetRollable(C,t){
@@ -1995,7 +2040,7 @@ function policyAction(C,policy,st,rt){
   return {stageId:"validate",kind:"terminal",status:"failed",reason:"incomplete_policy"};
 }
 
-function simSnapshot(st){ return Object.assign(st.runes?{runes:st.runes.slice()}:{},{rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{},
+function simSnapshot(st){ return Object.assign(st.copiedSockets?{copiedSockets:true}:{},st.runes?{runes:st.runes.slice()}:{},{rarity:st.rarity,corrupted:!!st.corrupted,sanctified:!!st.sanctified,mirrored:!!st.mirrored,mods:st.mods.map(m=>Object.assign({},m,{groups:[...(m.groups||[])]}))},st.pending>0?Object.assign({pending:st.pending},st.owed?{owed:Object.assign({},st.owed)}:{}):{},
   st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{}); }
 function simStopReason(opts){
   if(opts.signal && opts.signal.aborted) return "cancelled";
@@ -2032,6 +2077,7 @@ function* simTrialSteps(C,S,R,opts){
     if(simStateError({rarity:result.rarity,mods},runes?runeLimits(C,runes):C.cap)) return finish("failed","illegal_result_state");
     for(const [k,q] of Object.entries(a.ledger||{})){ counts[k]=(counts[k]||0)+q; cost+=q*C.p(k); }
     st.rarity=result.rarity; st.mods=mods; if(runes) st.runes=runes;
+    if(result.reset || result.again) restoreSockets(st,result);
     if(result.quality) st.quality={tag:result.quality.tag,pct:result.quality.pct}; else if(result.reset||result.again) delete st.quality;
     if(result.pending!=null){ st.pending=result.pending; st.owed=result.pending>0?result.owed||null:null; }
     if(result.reset){ st.corrupted=st.sanctified=st.mirrored=false; st.pending=0; st.owed=null; rt.replUsed=false; }

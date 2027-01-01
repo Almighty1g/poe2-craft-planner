@@ -214,7 +214,7 @@ function fillKinds(list,b,cur){
   list.value=names.includes(cur)?cur:""; return names.length;
 }
 // The bases of the game that belong to one of the planner's (base-items.js): [[name, the level it needs, its own line]]. What the chosen one is called and says is for show; the plan goes by
-// the kind of base, and by a name only where that base holds another number of modifiers or takes more quality (ownKind).
+// the kind of base and any exceptional modifier limits, quality (ownKind) or sockets (socketBase).
 const baseItems=b=>b&&typeof BASE_ITEMS!=="undefined"&&BASE_ITEMS[b.name]||[];
 const baseItem=(b,name)=>name&&baseItems(b).find(x=>x[0]===name)||null;
 const kindKnown=(b,name)=>!!b&&typeof name==="string"&&(ownKind(b,baseType(b,name))||!!baseItem(b,name));
@@ -526,6 +526,7 @@ function goalProblem(ctx,fits){
   const judged=C=>solverGoalContext(C,{guessed:true});
   const code=craftGoalError(judged(runeContext(ctx,()=>true))), rune=canSocketAugment(ctx.base);
   if(!code) return null;
+  if(ctx.startSockets && ctx.startSockets.other && !startsOver(ctx) && !craftGoalError(judged(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true,ctx.kind)})))) return "The augments already on this item leave too few sockets for the runes your picks need. The planner won't assume you can replace an augment.";
   if(rune&&!craftGoalError(judged(Object.assign({},ctx,{cap:limitsWith(ctx.base,true,true,ctx.kind)})))) return "Your picks need both Serle's Triumph and Astrid's Creativity, and this item only has room for one rune. Drop one of your picks.";
   // Without a number the checks before this one speak, but for what only this one knows.
   if(ctx.atLeast==null && !["more_crafted_only_modifiers_than_one_item_holds","abyssal_mark_next_to_a_desecrated_modifier"].includes(code)) return null;
@@ -575,7 +576,10 @@ function kindOption(){ return kindSel.value&&kindNow()?{baseType:kindSel.value}:
 function runeOptions(suffixes){
   if(!canSocketAugment(BASES[baseSel.value])) return {};
   const priced=[AUGMENT_RUNES.serles,ORBS.artificer.n].every(n=>priceSource(n)!=="guess");
-  return {extraSuffix:suffixes>3&&priced,startRunes:mode==="finish"?ownRunes():[],...($("#anyrune").checked?{runeSteps:true}:{})};
+  const sockets=mode==="finish"?importMeta.sockets:null, named=socketBase(BASES[baseSel.value],kindSel.value);
+  const room=socketLayout(BASES[baseSel.value],named,sockets), startRunes=mode==="finish"?ownRunes():[];
+  const canAdd=room.max>room.other+startRunes.length;
+  return {extraSuffix:suffixes>3&&priced&&(canAdd||startRunes.includes("serles")),startRunes,...(named?{socketBase:named}:{}),...(sockets?{sockets}:{}),...($("#anyrune").checked?{runeSteps:true}:{})};
 }
 function showGoal(){
   const some=$("#atleast").value!=="";
@@ -702,7 +706,7 @@ function importItemText(text){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   const b=BASES[baseSel.value], item=readItem(text), {itemLevel:il,rarity}=item, joins=readJoins(b,item,limitsWith(b,item.runes.includes("serles"),item.runes.includes("astrids"),kindNow()));
   resetImportedState();
-  importMeta={source:"paste",itemLevel:il,rarity,corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,...(item.unmodifiable?{unmodifiable:true}:{}),...(item.skillLevel>0?{skillLevel:item.skillLevel}:{}),
+  importMeta={source:"paste",itemLevel:il,rarity,...(item.sockets?{sockets:item.sockets}:{}),corrupted:item.corrupted,sanctified:item.sanctified,mirrored:item.mirrored,unidentified:item.unidentified,...(item.unmodifiable?{unmodifiable:true}:{}),...(item.skillLevel>0?{skillLevel:item.skillLevel}:{}),
     // (unrevealed, marks: an Unrevealed Desecrated mod or a Forgemark on the item. Nobody can say what it will be, so the item is not planned from before it is.)
     unrevealed:item.mods.filter(m=>m.unrevealed).length,marks:item.mods.filter(m=>m.mark).length,quality:joins.quality||null};
   if(il!=null) $("#ilvl").value=String(il); else if(mode==="finish") $("#ilvl").value="";
@@ -719,6 +723,7 @@ function importItemText(text){
     const line=at.map(i=>item.mods[i].text).join(" / "); if(options.length===1){ for(const list of options[0]) matched+=importEntry(readJoined(list.map(i=>item.mods[i])),false); said.push(`“${line}” was read as ${readWay(options[0].map(list=>list.map(i=>item.mods[i].text)))}, the only way that fits this item.`); return; }
     importIssues.push({key:importIssues.length,line,flags:Object.fromEntries(["crafted","fractured","desecrated"].filter(f=>entry[f]).map(f=>[f,true])),side:null,candidates:[],resolution:null,group,ways:joins.ways,options:options.map(o=>o.map(list=>list.map(i=>item.mods[i].text)))});
   });
+  if(mode==="finish" && item.sockets && item.sockets.unknown) said.push(socketWarning);
   // A text without the game's lines in braces, as a trade site or an old copy has it: what it can't show is said.
   if(!item.told && item.mods.some(m=>!m.unrevealed&&!m.mark)) said.push("⚠ This text doesn't say which mod each line is. It can't show a number that two mods make together, a mod whose lines are not next to each other, or a line that comes from the base or a rune. Check the picks, or point at the item in the game, press Ctrl+C and paste again.");
   setOwnRunes(item.runes);
@@ -1071,6 +1076,7 @@ function applyCraft(c){
   const stored=c.importState||{}, meta=stored.meta||{};
   importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
     rarity:typeof meta.rarity==="string"?meta.rarity:null,corrupted:meta.corrupted===true,sanctified:meta.sanctified===true,mirrored:meta.mirrored===true,unidentified:meta.unidentified===true,...(meta.unmodifiable===true?{unmodifiable:true}:{}),...(meta.skillLevel>0?{skillLevel:Math.floor(meta.skillLevel)}:{}),
+    ...(meta.sockets && Number.isInteger(meta.sockets.present)?{sockets:{present:Math.max(0,meta.sockets.present),unknown:meta.sockets.unknown===true,bound:Number.isInteger(meta.sockets.bound)?Math.max(0,Math.min(2,meta.sockets.bound)):0}}:{}),
     unrevealed:Number.isInteger(meta.unrevealed)?meta.unrevealed:0,marks:Number.isInteger(meta.marks)?meta.marks:0,
     quality:meta.quality&&typeof meta.quality.tag==="string"&&Number.isInteger(meta.quality.pct)?{tag:meta.quality.tag,pct:meta.quality.pct,name:String(meta.quality.name||meta.quality.tag).replace(/[^A-Za-z ]/g,""),...(["with","without","either"].includes(meta.quality.how)?{how:meta.quality.how}:{})}:null};
   const side=x=>x==="prefix"||x==="suffix", line=x=>String(x||"a mod that the planner doesn't know").slice(0,300);
@@ -1450,7 +1456,7 @@ if(typeof document!=="undefined") ["input","change"].forEach(event=>document.add
 }));
 
 // A plan that is on the page after its picks were changed is said to be for the old ones.
-const planAsked=c=>JSON.stringify([c.base,ownKind(BASES[c.base],baseType(BASES[c.base],c.kind))?c.kind:"",c.mode,c.ilvl,c.rarity,!!c.oneBase,c.leftovers,c.atLeast,c.essencesBelowLevel,c.anyRune,c.runes,c.desChance,c.bloodChance||null,c.picks]);
+const planAsked=c=>JSON.stringify([c.base,ownKind(BASES[c.base],baseType(BASES[c.base],c.kind))?c.kind:"",c.mode,c.ilvl,c.rarity,!!c.oneBase,c.leftovers,c.atLeast,c.essencesBelowLevel,c.anyRune,c.runes,socketBase(BASES[c.base],c.kind),c.importState&&c.importState.meta&&c.importState.meta.sockets,c.desChance,c.bloodChance||null,c.picks]);
 function showStale(){ const line=$("#stale"); if(!line) return; const shown=out.style.display!=="none"&&!activeSimulation&&lastPlanned&&SOLVED&&out.querySelector(".planview"); line.hidden=!(shown&&mode!=="ref"&&planAsked(captureCraft())!==planAsked(lastPlanned.ctx.craft)); }
 if(typeof document!=="undefined"){ for(const event of ["input","change","click"]) document.addEventListener(event,()=>setTimeout(showStale,0)); if(typeof MutationObserver==="function") new MutationObserver(showStale).observe(out,{attributes:true,attributeFilter:["style"],childList:true}); }
 

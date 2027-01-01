@@ -190,7 +190,7 @@ function solverModel(C,opts){
     // (lines, notes: only in a search with levels, solverLines; track: the steps note which unwanted modifier leaves or comes.)
     lines:null,notes:null,track:false,pool:{others,find,roots},kindMods,
     quality:catalysts?quality:null,flux:F,
-    des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?augmentSockets(base):0,runesFixed:C.runeSteps?solverRuneBits(C.runesFixed):0};
+    des,reserve:pending?pending.type:null,capOf,sockets:C.runeSteps?runeRoom(C):0,runesFixed:C.runeSteps?solverRuneBits(C.runesFixed):0};
   // The wanted Bloodforged modifier and the vials that can bring it (craft-engine.js, Bloodvials): for each vial its modifiers on
   // this base. hit: one of those asked for. needed: the craft cannot be finished without it.
   // A modifier of the vial cannot come while one of its group is on the item. off: the other wanted modifiers of its group. The kinds
@@ -673,7 +673,7 @@ function solverBlockerKind(M,m,mask){
 
 // The runes in an item's sockets as bits (1: Serle's Triumph, 2: Astrid's Creativity), and the limits they give.
 const SOLVER_RUNES=["serles","astrids"], solverRuneBits=list=>(list||[]).reduce((n,r)=>n|1<<SOLVER_RUNES.indexOf(r),0);
-const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>s.rn>>i&1);
+const solverCap=(M,s)=>M.capOf[s.rn&3], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>s.rn>>i&1);
 // ---------- a position ----------
 // {r: "normal"|"magic"|"rare", pend: how many modifiers the last orb still owes, os and ol: on which side ("any",
 //  "prefix", "suffix") and from which minimum level they are drawn (an Orb of Alchemy: anywhere, any level),
@@ -687,7 +687,7 @@ const solverCap=(M,s)=>M.capOf[s.rn], solverRunes=s=>SOLVER_RUNES.filter((r,i)=>
 //  hd: 1 while there is one that cannot (on the other side, or of another lord): it is the one that jd counts,
 //  am: the side of the Mark of the Abyssal Lord on the item ("" when there is none); it is a crafted modifier,
 //  note: what is known of the levels of its unwanted modifiers (only in a search with levels, see solverNotes),
-//  rn: the runes in the item's sockets, one bit each (only in a craft whose runes are steps; 0 otherwise),
+//  rn: bits 1 and 2 for the bound runes, 4 for the copied item’s socket layout (clear on a fresh base),
 //  mk: {prefix, suffix} the Forgemarks on each side, by grade [plain, Greater, Perfect],
 //  bm: the Bloodmark on the item, always in place of a suffix: 0 for none, else the place of its vial in M.blood.vials plus one,
 //  up: the wanted modifiers with an Upgrading Forgemark on them (on the tier just below the wanted one, or on one that
@@ -736,7 +736,7 @@ function solverKey(s){
 // an Upgrading Forgemark on one that it has no use for. With a list (odd) such modifiers are put on that instead, and the answer is for
 // the item without them: then dead is only an item that is lost.
 function solverPosition(M,st,odd){
-  const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0; s.rn=solverRuneBits(st.runes); s.q=M.quality&&st.quality&&st.quality.tag===M.quality.tag&&st.quality.pct>=M.quality.percent?1:0;      // (the quality that the craft's catalysts bring, no other)
+  const s=solverFresh(M); s.r=st.rarity; s.pend=st.pending||0; s.rn=solverRuneBits(st.runes)|(st.copiedSockets?4:0); s.q=M.quality&&st.quality&&st.quality.tag===M.quality.tag&&st.quality.pct>=M.quality.percent?1:0;      // (the quality that the craft's catalysts bring, no other)
   if(s.pend && st.owed){ s.os=st.owed.side; s.ol=st.owed.minLvl; }
   const found=M.lines?[]:null, held={prefix:0,suffix:0};             // (found: the plain unwanted modifiers, with their levels. held: the fractured crafted ones that stay, so far)
   for(const m of st.mods){
@@ -1134,10 +1134,11 @@ function solverOutcomesOf(M,s,a){
       return solverDone(M,u)?[[1,u,"the quality that "+M.T.filter((t,i)=>s.nq>>i&1).map(t=>t.name).join(" and ")+" need"+(s.nq&(s.nq-1)?"":"s")]]:null;
     }
     case "socket": {
-      // A rune in a new socket: each once, as many as the item has room for. The item's limits are wider from then on.
+      // A rune in an empty or new socket: each once, as many as the item has room for. The item's limits are wider from then on.
       // (One that the craft takes to be in every item fills a socket as well.)
-      const bit=1<<SOLVER_RUNES.indexOf(a.rune), full=s.rn|M.runesFixed; if(full&bit || (full&1)+(full>>1)>=M.sockets) return null;
-      const u=solverClone(s); u.rn|=bit; return [[1,u,AUGMENT_RUNES[a.rune]+" in a new socket"]];
+      const bit=1<<SOLVER_RUNES.indexOf(a.rune), full=(s.rn&3)|M.runesFixed, held=(full&1)+(full>>1), room=socketRoom(M.C,s.rn&4);
+      if(full&bit || held+room.other>=room.max || !!a.existing!==socketOpen(room,held)) return null;
+      const u=solverClone(s); u.rn|=bit; return [[1,u,AUGMENT_RUNES[a.rune]+(a.existing?" in an empty socket":" in a new socket")]];
     }
     case "fracture": {
       if(s.r!=="rare" || s.f.some(x=>x) || s.jf.prefix+s.jf.suffix>0) return null;
@@ -1234,9 +1235,10 @@ function* solverApartWork(work){
 function solverGraph(C,opts){ return solverRun(solverGraphWork(C,opts)); }
 function* solverGraphWork(C,opts){ return yield* solverApartWork(solverListWork(solverContext(C,opts),opts||{})); }
 // The craft as the search takes it: with the runes as steps where they are (runeContext). What the search needs of a
-// rune to use it: a price for it and for the Artificer's Orb (or opts.guessed), and a league that has them.
+// rune to use it: a price for it and, if needed, the Artificer's Orb (or opts.guessed), and a league that has them.
 function solverContext(C,opts){
-  return solverApart(()=>runeContext(solverValues(C),rune=>["orb:artificer","rune:"+AUGMENT_RUNES[rune]].every(k=>toolAvailable(k,C.league||"challenge") && (opts&&opts.guessed || priceSource(keyName(k).name)!=="guess"))));
+  const add=canAddSocket(C)?["orb:artificer"]:[];
+  return solverApart(()=>runeContext(solverValues(C),rune=>[...add,"rune:"+AUGMENT_RUNES[rune]].every(k=>toolAvailable(k,C.league||"challenge") && (opts&&opts.guessed || priceSource(keyName(k).name)!=="guess"))));
 }
 // A wanted modifier that is asked for by value, that only another kind of catalyst than this craft's would make large enough, and that the goal can do without (craft-engine.js, craftQuality:
 // spare): an item takes one kind of catalyst, so no plan with this kind can ever count it. The search goes on without it, for the same "at least N" of the others, with this kind of catalyst.
@@ -2882,7 +2884,7 @@ function solverDescribe(M,s){
   if(s.u) parts.push("an Unrevealed Desecrated modifier");
   if(s.hd) parts.push(`an Unrevealed Desecrated ${solverHidden(M,s)} that cannot be the wanted modifier`);
   if(s.am) parts.push(`the Mark of the Abyssal Lord (a ${s.am})`);
-  if(s.rn) parts.push(solverRunes(s).map(r=>AUGMENT_RUNES[r]).join(" and ")+" in a socket");
+  if(s.rn&3) parts.push(solverRunes(s).map(r=>AUGMENT_RUNES[r]).join(" and ")+" in a socket");
   const levels=solverNoteText(M,s); if(levels) parts.push(levels);
   for(const x of M.sides){ const n=solverMarks(s,x); if(n) parts.push(`${n} Forgemark${n>1?"s":""} in place of ${x}es`); }
   if(s.bm) parts.push("a Bloodmark in place of a suffix");
@@ -2955,7 +2957,8 @@ function solverPositionData(M,s){
     // The Mark of the Abyssal Lord: the side it is on (present only when it is on the item).
     ...(s.am?{abyssalMark:s.am}:{}),
     // The runes in its sockets (present only in a craft whose runes are steps, when there is one).
-    ...(s.rn?{runes:solverRunes(s).map(r=>AUGMENT_RUNES[r])}:{}),
+    ...(s.rn&3?{runes:solverRunes(s).map(r=>AUGMENT_RUNES[r])}:{}),
+    ...(s.rn&4?{startingSockets:true}:{}),
     // The wanted modifiers that are on the item at a tier which has the value asked for only with the quality of the craft's
     // catalysts (present only when there is one), and quality: true once the catalysts have been used.
     ...(s.nq?{needsQuality:M.T.filter((t,i)=>s.nq>>i&1).map(t=>t.name)}:{}),...(s.q?{quality:true}:{}),
@@ -2987,7 +2990,7 @@ function solverStepText(a){
   if(a.kind==="restart") return "start over on a fresh base";
   if(a.kind==="rebuy") return "start over on another item like the starting one";
   if(a.kind==="reforge") return "reforge at the Reforging Bench";
-  if(a.kind==="socket") return AUGMENT_RUNES[a.rune]+" in a new socket (Artificer's Orb)";
+  if(a.kind==="socket") return AUGMENT_RUNES[a.rune]+(a.existing?" in an empty socket":" in a new socket (Artificer's Orb)");
   if(a.kind==="quality") return `${a.tool} until the item has ${a.to}% quality`;
   if(a.kind==="mark") return solverTools(a).join(" + ")+" on "+(a.what||"a modifier of your choice");
   const names=solverTools(a), omens=names.filter(n=>/^Omen /.test(n)), rest=names.filter(n=>!/^Omen /.test(n));
@@ -3264,7 +3267,7 @@ function solverUnconfirmed(M,s,a,locks){
   // (The Reforge turns one mark after another: this step is about the first of those on the item.)
   const lifted=!live?-1:a.kind==="mark"&&solverLifts(a)?(a.cls.up!=null?a.cls.up:a.cls.lock):a.kind==="reforge"&&s.up?solverNextUpgrade(M,s):-1;
   const past=lifted>=0 && (M.T[lifted].flat.ilvl>C.itemLvl || (a.kind==="mark"?a.cls.lock!=null:!!locks && locks.has(lifted)));
-  return [forge && lifted<0?"forgemark":null,blood?"bloodmark":null,past?"upgrade_level":null,a.kind==="flux"?"flux_table":null,essenceAboveLevel(C,a)?"essence_level":null,essenceOnQualityBase(C,a)?"breach_on_breach":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && (s.rn|M.runesFixed)?"two_runes":null,a.kind==="quality"?"catalyst_quality":null,
+  return [forge && lifted<0?"forgemark":null,blood?"bloodmark":null,past?"upgrade_level":null,a.kind==="flux"?"flux_table":null,essenceAboveLevel(C,a)?"essence_level":null,essenceOnQualityBase(C,a)?"breach_on_breach":null,solverOnMark(a)?"abyss_mark":null,live && a.kind==="socket" && ((s.rn&3)|M.runesFixed)?"two_runes":null,a.kind==="quality"?"catalyst_quality":null,
     live && solverWaits(s,a)?"before_reveal":null,
     live && solverWhittles(a) && Object.values(solverWhittleRests(M,s)).some(Boolean)?"whittle_level":null,
     live && a.emotion && solverCount(M,s,side)>=craftLimits(solverCap(M,s),"rare")[side]?"emotion_side":null,
@@ -3426,7 +3429,8 @@ function qualityNote(C,a){
 // Said by a plan that sockets a rune.
 function runeNote(C,runes){
   const what={serles:"Serle's Triumph (one more suffix)",astrids:"Astrid's Creativity (a second crafted modifier)"};
-  return `${runes.map(r=>what[r]).join(" and ")}: a rune fills an Augment Socket for good. It cannot be removed or replaced, and no other augment can use that socket. The plan counts an Artificer's Orb for the socket; leave the orb out if your item has a free one. A fresh base has neither.`
+  return `${runes.map(r=>what[r]).join(" and ")}: a rune fills an Augment Socket for good. It cannot be removed or replaced, and no other augment can use that socket. `
+    +(C.socketBase || C.startSockets?"An Artificer's Orb is counted only when a new socket is needed.":"The plan counts an Artificer's Orb for the socket. If the socket count was not provided, leave the orb out if your item has a free one. A fresh base has neither.")
     +(runes.includes("serles")?" Players report that a character can wear only one item with Serle's Triumph.":"")+(/^Sceptre/.test(C.base.name)?" The text of the Artificer's Orb does not name sceptres; a wiki says that it works on them.":"");
 }
 // Said by a plan that uses Essence of the Abyss, or a bone on an item with its Mark (lich: with a lich omen).
@@ -3499,12 +3503,13 @@ function solverCaveats(C,R,G=R){
   const strangers=solverStrangers(C); if(strangers.length) out.push(unknownNoteOf(strangers));
   if(R.M.T.some(t=>t.w101) && menu.some(a=>SOLVER_ROLLS.includes(a.kind))) out.push(patchWeightNote(R.M));
   const sockets=menu.filter(a=>a.kind==="socket"), free=C.runeSteps?C.runesFixed||[]:[C.extraSuffix?"serles":null,C.extraCrafted?"astrids":null].filter(Boolean);
-  if(sockets.length) out.push(runeNote(C,sockets.map(a=>a.rune)));
+  if(sockets.length) out.push(runeNote(C,[...new Set(sockets.map(a=>a.rune))]));
+  if(C.startSockets && C.startSockets.other) out.push(socketWarning);
   // (A rune the craft asks for that is no step of the plan: it has no price, or runes were not to be steps.)
   if(free.length) out.push(`The plan takes ${free.map(r=>AUGMENT_RUNES[r]).join(" and ")} to be in every item from the start, a fresh base too, and leaves the cost out.`);
   for(const r of C.runesLeft||[]) out.push(`${AUGMENT_RUNES[r]} is left out of the plan: this item has a socket for one rune only${priceSource(AUGMENT_RUNES[r])==="guess"?", and it has no price":""}.`);
   // (Both in one item, whether the plan sockets them, the item had them, or the craft takes one to be there.)
-  const fixed=solverRuneBits(free); if(fixed===3 || solverHolds(R,s=>s!==SOLVER_DEAD && (s.rn|fixed)===3)) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
+  const fixed=solverRuneBits(free); if(fixed===3 || solverHolds(R,s=>s!==SOLVER_DEAD && ((s.rn&3)|fixed)===3)) out.push("Serle's Triumph and Astrid's Creativity in the same item: not confirmed.");
   out.push("Modifiers that are neither wanted nor in a wanted modifier's way are counted, not named. For the part of the pool they take out of a roll the plan uses the average, so its cost can differ a little from the same plan played out on full items. That no plan is cheaper, or none below some cost, holds by this average too: a player who sees which modifiers are on an item can at times do a little better.");
   return out;
 }
