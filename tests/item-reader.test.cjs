@@ -5,6 +5,24 @@ const {plain, page} = require('./support/page-kit.cjs'), {prng} = require('./sup
 const SHIFT = Number(process.env.POE2_CHECK_SEED || 0) * 1000003;
 const E = page(), V = E.context.V, named = name => Object.values(E.BASES).find(b => b.name === name), names = ids => ids.map(id => E.BASES[id].name);
 
+test('a paste with multiple item headers never produces a combined item, next step or Practice copy', () => {
+  const a = REAL.ring, b = REAL.amulet;
+  for (const source of [a + '\n' + b, a + '\r\n' + a, a + '\n  \ufeffrarity: Rare\n+100 to maximum Mana']) {
+    const item = V.readItem(source);
+    assert.equal(item.multiple, true);
+    assert.equal(item.rarity, null);
+    assert.equal(item.mods.length, 0);
+    const read = V.askRead(source, {base: '1', targets: []});
+    assert.equal(read.offer, false);
+    assert.match(read.problem, /just one item/);
+    const copy = E.practiceRead(source);
+    assert.equal(copy.ok, false);
+    assert.match(copy.problem, /just one item/);
+  }
+  assert.ok(E.practiceRead(a).ok);
+  assert.ok(V.readItem('+10 to maximum Life').mods.length);
+});
+
 test('real items: what is on them, on which side, of what kind', () => {
   const wand = V.readItem(REAL.wand), of = m => [m.side, m.tier, m.crafted, m.fractured, m.desecrated, m.lines.length];
   assert.deepEqual([wand.itemClass, wand.rarity, wand.itemLevel, wand.told, wand.corrupted], ['Wands', 'rare', 84, true, false]); assert.deepEqual(plain(wand.runes), ['astrids']);
