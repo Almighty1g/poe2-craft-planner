@@ -72,6 +72,7 @@ const noSuchMod = (E, base, id) => { const other = E.changedMod(base, id); retur
 //   An item the planner cannot work on comes back as {ok: false, reason: 'invalid-item', message}.
 // prices: {name: Exalted Orbs} for this call only, by in-game name ("Orb of Annulment": 124). They count as the
 //   caller's own prices; a name that is not given falls back as usual (built-in estimate, then a guess).
+// oneBase: true keeps this item for the whole craft. The solver cannot restart or buy a replacement.
 // basePrice: what a fresh base of the same kind costs, in Exalted Orbs. Without it the planner never starts over.
 // startPrice: what another item like the starting one (start) costs, in Exalted Orbs: a bought Magic base with a
 //   chosen modifier, a base with a fractured modifier. With it the solver can give an item up for another such
@@ -121,7 +122,7 @@ function planItem(E, args) {
     return planWith(E, args);
   } finally { Object.assign(P, saved); if (saved.basePrice === undefined) delete P.basePrice; }
 }
-function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, desChance = null, bloodChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, qualityTag = null, solver = {}}) {
+function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLevel = 82, mode, seed = 12345, search = {}, league = 'challenge', serlesTriumph = false, astridsCreativity = false, start = null, basePrice = null, startPrice = null, oneBase = false, desChance = null, bloodChance = null, leftovers = false, atLeast = null, essencesBelowLevel = true, qualityTag = null, solver = {}}) {
   if (league !== 'challenge' && league !== 'standard') throw Error('Bad league: ' + league);
   const base = E.BASES[baseId];
   if (!base) throw Error('Unknown base: ' + baseId);
@@ -189,6 +190,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   if (typeof serlesTriumph !== 'boolean') throw Error('serlesTriumph must be a boolean');
   if (typeof astridsCreativity !== 'boolean') throw Error('astridsCreativity must be a boolean');
   if ((serlesTriumph || astridsCreativity) && !E.canSocketAugment(base)) return {ok: false, reason: 'no-augment-socket'};
+  if (typeof oneBase !== 'boolean') throw Error('oneBase must be a boolean');
   if (typeof leftovers !== 'boolean') throw Error('leftovers must be a boolean');
   if (typeof essencesBelowLevel !== 'boolean') throw Error('essencesBelowLevel must be a boolean');
   // The two augment runes as steps of the solver's plan: true (either, wherever that is cheaper), false (never), or by
@@ -204,7 +206,7 @@ function planWith(E, {baseId, baseType = null, targets, runeSteps = null, itemLe
   // is the caller's own chance that the Reforge gives one of those asked for (above 0, up to 1). Without it every modifier of the
   // vial is taken as equally likely. The vial needs a price: no price list has one (see README, Bloodvials).
   if (bloodChance != null && !(typeof bloodChance === 'number' && bloodChance > 0 && bloodChance <= 1)) throw Error('bloodChance must be a number above 0 and up to 1');
-  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, desChance, ...(bloodChance != null ? {bloodChance} : {}), leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {}), ...(kind ? {baseType: kind.name} : {})};
+  const runes = {extraSuffix: serlesTriumph, extraCrafted: astridsCreativity, basePrice, startPrice, oneBase, desChance, ...(bloodChance != null ? {bloodChance} : {}), leftovers, atLeast, essencesBelowLevel, runeSteps, startRunes, ...(unknown.length ? {others: unknown} : {}), ...(kind ? {baseType: kind.name} : {})};
   if (start) {
     // The same checks the app makes before it plans a half-finished item.
     const flags = {corrupted: !!start.corrupted, sanctified: !!start.sanctified, mirrored: !!start.mirrored, unmodifiable: !!start.unmodifiable};
