@@ -204,8 +204,8 @@ function planStepOf(kept,item,bones){
     if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
   }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
-  // (With one item only an item that nothing can finish any more is the end of the craft, and so is one that a riskier plan gives up. dead: which of the two.)
-  if(own && own.ruined || C.oneBase && x.dead && solverPosition(M,at(stand.filter(m=>m.fractured&&!m.mark||wanted(m))))===SOLVER_DEAD) return {ruined:true,dead:x.dead,position};
+  // (With one item only an item that nothing can finish any more is the end of the craft, and so is one that a riskier plan gives up although luck could still finish it. dead: it is none of these.)
+  if(own && own.ruined || C.oneBase && x.dead && solverPosition(M,at(stand.filter(m=>m.fractured&&!m.mark||wanted(m))))===SOLVER_DEAD) return {ruined:true,dead:x.dead||!kept.R.luck,position};
   if(had.length) return {outside:"had",position};
   // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
   // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
@@ -472,12 +472,12 @@ function riskQuestion(plan,safe,saved){
   const {risk}=plan, only=pvOnly(plan), line=x=>`<p>${x}</p>`, even=safe==null?0:((1-risk.chance)*safe-plan.expected)/risk.chance;      // (even: at that worth a finished item costs the same either way, with every ruined one bought again)
   return {title:safe==null?`No plan is sure to work on one ${only}. Take a risk?`:`A cheaper plan, but it can ruin your only ${only}`,yes:"Take the risk",no:safe==null?"Don't take it":"Keep the safe plan",
     html:(saved?line("This craft was saved with the riskier plan."):"")+(safe==null?"":line(`<b>Safe plan:</b> about ${costDisp(safe)}. It is sure to end with your item.`))+line(`<b>Riskier plan:</b> ${pvRiskCost(plan)}.${escapeHTML(pvPlus(plan))}`)
-      +`<p class="ruins"><b>${pvChance(risk.chance)} chance that it ruins your only ${only}.</b> ${pvRuined(risk)}</p>`+line("<b>Where the risk is</b>")+`<ul>${pvRiskWhere(risk).map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul>`
+      +`<p class="ruins"><b>${pvBig(pvChance(risk.chance))} chance that it ruins your only ${only}.</b> ${pvRuined(risk)}</p>`+line("<b>Where the risk is</b>")+`<ul>${pvRiskWhere(risk).map(x=>`<li>${escapeHTML(x)}</li>`).join("")}</ul>`
       +(even>0?line(`The risk pays off if this ${only} is worth less than about ${costDisp(even)} to you.`):"")};
 }
 // The line under the cost of the sure plan (or under the answer that there is none) while a riskier one is at hand, and the one under the cost of the riskier plan: the player can change their mind either way.
-const riskierHTML=(plan,safe)=>`<p class="legend planwarn" id="planriskier"><b>There is a ${safe==null?"":"cheaper "}plan that takes a risk:</b> ${pvRiskCost(plan)}, with a ${pvChance(plan.risk.chance)} chance that it ruins your only ${pvOnly(plan)}. <button type="button" class="btn sm ghost" id="seerisk">Look at it</button></p>`;
-const riskyHTML=(plan,safe)=>`<p class="ruins" id="planrisk"><b><span id="planchance">${pvChance(plan.risk.chance)}</span> chance that this plan ruins your only ${pvOnly(plan)}.</b> ${pvRuined(plan.risk)} ${escapeHTML(pvRiskWhere(plan.risk).join(" "))}</p>`
+const riskierHTML=(plan,safe)=>`<p class="legend planwarn" id="planriskier"><b>There is a ${safe==null?"":"cheaper "}plan that takes a risk:</b> ${pvRiskCost(plan)}. ${pvBig(pvChance(plan.risk.chance))} of the time it ruins your only ${pvOnly(plan)}. <button type="button" class="btn sm ghost" id="seerisk">Look at it</button></p>`;
+const riskyHTML=(plan,safe)=>`<p class="ruins" id="planrisk"><b><span id="planchance">${pvBig(pvChance(plan.risk.chance))}</span> chance that this plan ruins your only ${pvOnly(plan)}.</b> ${pvRuined(plan.risk)} ${escapeHTML(pvRiskWhere(plan.risk).join(" "))}</p>`
   +`<p class="legend planwarn" id="plansafer">${safe==null?"No plan is sure to work here.":`The safe plan costs about <span id="safecost">${costDisp(safe)}</span> and can't ruin it.`} <button type="button" class="btn sm ghost" id="takesafe">${safe==null?"Don't take the risk":"Use the safe plan"}</button></p>`;
 // Why a step is there, where its name does not say it: what the omen, the Mark, a rune or a Forgemark does here.
 function pvReason(c){
@@ -808,8 +808,8 @@ function planViewHTML(view,options){
   else if(des) warn.push(`<b>🦴 Desecration:</b> ${escapeHTML(!des.inPlan?des.note+(plan.conditional?"":pvOnlyBones(plan)):`your desecrated mod is in this plan, at the chance you typed${pvForBone(des)}: ${+(100*des.chance).toFixed(2)}% that one reveal offers it. That number is yours, not the game's.`
     +pvOnlyBones(plan)+(des.tryWith&&[OMENS.sin_necro.n,OMENS.dex_necro.n].some(has)?` Each try costs ${costDisp(des.perTry)} (${des.tryWith}).`:"")+(des.undoWith&&has(OMENS.ab_light.n)?` Clearing a miss costs ${costDisp(des.undo)} (${des.undoWith}).`:""))}`);
   const levels=cards.some(c=>pvUses(c,"omen:whittle")||/mod level/.test(pvAlsoText(c)))?'<p class="legend planwarn"><b>Mod levels:</b> some cards go by the level of a mod. The tier lists above show it as “ilvl”.</p>':"";
-  if(plan.risk) ;      // (what it says of the one item stands in red under the cost: riskyHTML)
-  else if(o.oneBase) money.unshift("<b>For your one base:</b> this plan never starts over and has no step that can ruin the item for good. It pays to fix bad rolls, so it can cost a lot more than a plan that may throw bases away.");
+  // (What a riskier plan says of the one item stands in red under the cost: riskyHTML.)
+  if(o.oneBase){ if(!plan.risk) money.unshift("<b>For your one base:</b> this plan never starts over and has no step that can ruin the item for good. It pays to fix bad rolls, so it can cost a lot more than a plan that may throw bases away."); }
   else if(o.finish&&!bought&&plan.expected>=PV_DEAR) money.unshift('<b>⚠ This cost may be far too high: no price is typed for another item like this one.</b> So the plan never gives a bad one up and pays to fix it. With that price it can cost much less. <button type="button" class="btn sm ghost typestart">Type that price</button>');
   else if(o.finish){ if(!bought) tips.push('<b>Tip:</b> if you can buy another item like this one, type what it costs. Buying again is often much cheaper than fixing a bad item. <button type="button" class="btn sm ghost typestart">Type that price</button>'); }
   // On a dear craft this can halve the cost, or better, so there it stands right under the cost and not as a tip.

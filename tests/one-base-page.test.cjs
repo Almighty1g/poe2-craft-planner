@@ -50,7 +50,7 @@ test('the riskier plan on the page: its cost and its chance, a red warning on ev
   }
   // The sure plan keeps its own sentence, and has one line more while a riskier one is at hand.
   const S = solved('the orb'), own = S.X.planViewHTML(S.view, {oneBase: true, basePrice: null, safe: S.safe}), with_ = S.X.planViewHTML(S.view, {oneBase: true, basePrice: null, safe: S.safe, riskier: S.risky.plan}); assert.match(own, /<b>For your one base:<\/b> this plan never starts over and has no step that can ruin the item for good\./); assert.doesNotMatch(own, /riskier|class="ruins"|seerisk/);
-  const line = inside(S.E, 'riskierHTML')(S.risky.plan, S.safe); assert.equal(with_.replace(line, ''), own); assert.match(text(line), /^There is a cheaper plan that takes a risk: about .* with a \d+% chance that it ruins your only base\. Look at it$/);
+  const line = inside(S.E, 'riskierHTML')(S.risky.plan, S.safe); assert.equal(with_.replace(line, ''), own); assert.match(text(line), /^There is a cheaper plan that takes a risk: about .* \d+% of the time it ruins your only base\. Look at it$/);
 });
 
 test('what the item is worth is no money spent, and nothing is ever bought again', () => {
@@ -62,7 +62,7 @@ test('what the item is worth is no money spent, and nothing is ever bought again
 
 test('no sure plan: the page says so, looks for a riskier one, and asks what the item is worth where nobody has said it', () => {
   const S = solved('nothing is sure'), {X, view, E} = S, none = more => text(X.planNoneHTML({...view, ...more}, false)); assert.equal(view.plan.ok, false);
-  assert.match(none({risk: {}}), /The planner is looking for a plan that takes a risk…/); assert.match(none({risky: S.risky}), /There is a plan that takes a risk: about .* chance that it ruins your only base\. Look at it/); assert.match(none({risky: {none: 'never'}}), /It found none that can get there\./); assert.match(none({risky: {none: 'room'}}), /no memory left/); assert.doesNotMatch(none({}), /risk/);
+  assert.match(none({risk: {}}), /The planner is looking for a plan that takes a risk…/); assert.match(none({risky: S.risky}), /There is a plan that takes a risk: about .* \d+% of the time it ruins your only base\. Look at it/); assert.match(none({risky: {none: 'never'}}), /It found none that can get there\./); assert.match(none({risky: {none: 'room'}}), /no memory left/); assert.doesNotMatch(none({}), /risk/);
   assert.match(none({risky: {ask: true}}), /Take a risk: type what this one is worth to you, and generate again\. .*Type what it is worth/); assert.match(X.planNoneHTML({...view, risky: {ask: true}}, false), /class="btn sm ghost typeworth"/);
   // Without a word on its worth there is nothing to go by.
   const ring = baseNamed(E, 'Ring'), C = craft(E, ring, {want: at(E, ring, [LIFE, 2, {mustFracture: true}], [FIRE, 2]), oneBase: true}), plan = X.solverRun(X.planForPageWork(C, {trials: 0})).plan; assert.deepEqual(plain(X.solverRun(X.planRiskWork(plan))), {ask: true}); assert.equal(plan.gamble, undefined, 'it goes at once');
