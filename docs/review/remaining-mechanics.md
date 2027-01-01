@@ -2195,11 +2195,11 @@ For the riskier plan practice does not weigh a choice in money. A step can cost 
 
 ### 28.5 Measured
 
-The crafts of `tests/bench/crafts.cjs`, each without and with one base only, against `7089e32`: 208 of the 217. (The others are the largest. One of them, `general-1119`, needs more than 2 GB of memory for the sure plan for one base, and did before.)
+The crafts of `tests/bench/crafts.cjs`, each without and with one base only, against `7089e32`: 210 of the 217. (The others are the largest. One of them, `general-1119`, needs more than 2 GB of memory for the sure plan for one base, and did before.)
 
-**The sure plan is what it was.** On all 208 the plan is the same to the last number, without one base only and with it. Without it nothing is kept for a riskier plan, and the searches take as long as before (257 seconds for all of them, 257 before; with one base only 352 and 351).
+**The sure plan is what it was.** On all 210 the plan is the same to the last number, without one base only and with it. Without it nothing is kept for a riskier plan, and the searches take as long as before (310 seconds for all of them, 309 before; with one base only 389 and 388).
 
-**The riskier plan.** With one base only 87 are offered one. On the others no risk saves a quarter. It costs 3 to 47% of the sure plan, 15% on half of them or less. It ruins the item 10 to 90% of the time, 50% on half of them or less. The risk is a Fracturing Orb on 49, a Reforge on 24, and both on 14. On 11 the worth had to be raised so that ruining the item is no gain. Some of them:
+**The riskier plan.** With one base only 88 are offered one. On the others no risk saves a quarter. It costs 3 to 47% of the sure plan, 15% on half of them or less. It ruins the item 10 to 90% of the time, 50% on half of them or less. The risk is a Fracturing Orb on 50, a Reforge on 24, and both on 14. On 11 the worth had to be raised so that ruining the item is no gain. Some of them:
 
 | Craft | Begins as | Sure plan | Riskier plan | When it works | Ruined | Where | Pays below a worth of |
 |---|---|---|---|---|---|---|---|
@@ -2216,7 +2216,9 @@ The crafts of `tests/bench/crafts.cjs`, each without and with one base only, aga
 | Chaos Wand (`general-1004`) | a Rare item | 1,638 ex | 58.3 ex | 65.8 ex | 12% | Reforge | 11,523 ex |
 | One Hand Mace (`general-1199`) | a Rare item | 237 ex | 14 ex | 17 ex | 21% | Reforge | 813 ex |
 
-**Time.** All of it comes behind the sure plan, in the worker. Half of the crafts take 0.04 seconds or less, nine of ten 2.1 or less, and the longest 10 (`general-1073`: 2.0 million items, a search of 21 seconds). It is cut into pieces and stands still while somebody practices, so that a click need not wait for it: in the page, on a ring with four T1 modifiers (a search of 2.8 seconds), the first click on Practice was answered in 4 to 24 ms, 0 to 3 seconds after the sure plan.
+**Played out.** 34 of these plans were played out by the rules on full items, 4,000 tries each. The share of ruined items and the cost are off by what chance does: the mean square of the distance, in standard errors, is 1.11 and 1.23 (1 is what it should be), and the farthest is 2.4.
+
+**Time.** All of it comes behind the sure plan, in the worker. Half of the crafts take 0.04 seconds or less, nine of ten 2.3 or less, and the longest 10 (`general-1073`: 2.0 million items, a search of 21 seconds). It is cut into pieces and stands still while somebody practices, so that a click need not wait for it: in the page, on a ring with four T1 modifiers (a search of 2.8 seconds), the first click on Practice was answered in 4 to 24 ms, 0 to 3 seconds after the sure plan.
 
 ### 28.6 Where to push
 
