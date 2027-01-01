@@ -189,11 +189,13 @@ function askSays(read,about,more=""){
     // (had: a plan that stops before the bone, and the wanted desecrated mod is on the item already with something still to do. No step of this plan reckons with that mod.)
     :a.outside==="had"?"Your item already has the desecrated mod you want, and something else is still to do. This plan was made for an item without that mod, so its steps could take it off. It can't say what is safe here."
     :"It never comes to an item like this one, so it can't say what is best here."),"")+more);
+  // (ruined: with one item only, where the plan can do nothing more for it, planStepFor.)
+  if(a.ruined) return askCard("Your item is ruined",line(a.dead?"A mod you need is gone for good, or one you can't keep is fractured. Nothing can finish this item any more.":"The plan gives this item up: nothing is sure to finish it any more.","")+line("You have only this one, so the plan ends here.")+more,"asked-ruined");
   if(a.done){ const left=about.conditional&&!read.had.length; return askCard(left?"The part this plan covers is finished":"Finished",line(left?"Every ordinary mod you want is on it. What is left is your desecrated mod: this plan stops before it, because no reveal chance was typed.":"Your item has everything you asked for. Stop here.","")+more,"asked-done"); }
   // (a.marks: a Reforge of several marks where what comes of them all could not be worked out for this very item: said, with no number.)
   const card=planCards({steps:[Object.assign({chance:1,results:[]},a)]})[0], results=a.marks?esc(`One Reforge turns all ${a.marks} marks on your item. The planner can't work out what comes of them all together on this very item, so it gives no chances here. Reforge it, then copy the item and paste it again.`)
     :PV_AGAIN[card.kind]||card.results.length===1&&pvReason(card)?"":`Then: ${pvResults(card).map(t=>esc(t.replace(/back to this card$/,"an item like this one again"))).join(" · ")}`;
-  return askCard(`${esc(pvStep(card))} <span class="price">${costDisp(card.price)}</span>`,line(esc(askWhy(read,about,card)))+line(results)+pvUnsure(card).map(t=>line(`<b>⚠ Not confirmed in game:</b> ${esc(t)}`,"unsure")).join("")+more);
+  return askCard(`${esc(pvStep(card))} <span class="price">${costDisp(card.price)}</span>`,pvRiskHTML(card)+line(esc(askWhy(read,about,card)))+line(results)+pvUnsure(card).map(t=>line(`<b>⚠ Not confirmed in game:</b> ${esc(t)}`,"unsure")).join("")+more);
 }
 // finish: the page can plan from an item (not from a jewel).
 function askHTML(read,about,finish){

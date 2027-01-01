@@ -1017,11 +1017,11 @@ const LS="poe2_saved_crafts";
 const loadSaved=()=>{try{return JSON.parse(localStorage.getItem(LS)||"{}");}catch(e){return {};}};
 const storeSaved=o=>localStorage.setItem(LS,JSON.stringify(o));
 
-// What the player has said to the riskier plan of a craft: {key: the craft (planAsked), yes, chance: how likely that plan ruined the item, saved: it was in a saved craft, other: in somebody else's code}. So the same question does not come twice: a plan that is worked out
+// What the player has said to the riskier plan of a craft, by the craft (planAsked): {yes, chance: how likely that plan ruined the item, saved: it was in a saved craft, other: in somebody else's code}. So the same question does not come twice: a plan that is worked out
 // again for the same craft is the one that was chosen, as long as its risk is no greater. (Said no: as long as it is not clearly smaller.)
-let riskSaid=null;
+const riskSaid=new Map();
 // What a craft with one item only is saved with besides: what it is worth to the player (showOneBase), and risky: the player has taken the riskier plan for this very craft, with this chance that it ruins the item. Who loads the craft gets that plan again, or is asked again (riskAnswer).
-function oneBaseSaved(bare){ return Object.assign({startPrice:startEntry()},!bare&&riskSaid&&riskSaid.yes&&riskSaid.key===planAsked(captureCraft(true))?{risky:riskSaid.chance}:{}); }
+function oneBaseSaved(bare){ const said=bare?null:riskSaid.get(planAsked(captureCraft(true))); return Object.assign({startPrice:startEntry()},said&&said.yes?{risky:said.chance}:{}); }
 function captureCraft(bare){
   const picks=[];
   if(mode==="finish"){
@@ -1130,7 +1130,7 @@ function applyCraft(c){
   });
   boneTold=boneNotice(viaBone); if(boneTold) importMeta.note=boneTold;
   showValueHints(); updateConflicts(); renderImportReview(); if(typeof liftPicked==="function") liftPicked();
-  if(typeof riskSaid!=="undefined"&&c.oneBase===true&&typeof c.risky==="number"&&c.risky>0&&c.risky<1) riskSaid={key:planAsked(captureCraft()),yes:true,chance:c.risky,saved:true};
+  if(typeof riskSaid!=="undefined"&&c.oneBase===true&&typeof c.risky==="number"&&c.risky>0&&c.risky<1) riskSaid.set(planAsked(captureCraft(true)),{yes:true,chance:c.risky,saved:true});
   return true;
 }
 
@@ -1163,7 +1163,7 @@ $("#importbtn").addEventListener("click",()=>{
   if(code.length>CODE_MOST){ warn.textContent="That text is too long to be a craft code. Copy the code again and paste only that."; return; }      // (not read at all)
   try{
     const c=JSON.parse(decodeURIComponent(escape(atob(code))));
-    if(applyCraft(c)){ if(typeof riskSaid!=="undefined"&&riskSaid) riskSaid.other=riskSaid.saved; $("#importbox").value=""; $("#go").click(); }      // (other: somebody else can have said yes to the risk. Then the player is asked.)
+    if(applyCraft(c)){ const said=c.oneBase===true&&c.risky?riskSaid.get(planAsked(captureCraft(true))):null; if(said) said.other=true; $("#importbox").value=""; $("#go").click(); }      // (other: somebody else can have said yes to the risk. Then the player is asked.)
   }catch(e){ warn.textContent="That craft code didn't read — make sure it copied in full."; }
 });
 refreshSavedList();
@@ -1486,13 +1486,13 @@ function askFirst({title,html,yes,no}){
 function askLast(){ if(askFirstEnd) askFirstEnd(null); }
 // Has the player answered this question already, for the same craft? "yes" or "no", null: ask. (riskSaid)
 function riskAnswer(risky,craft){
-  if(!riskSaid||riskSaid.key!==planAsked(craft)) return null; const {chance}=risky.plan.risk; return riskSaid.yes?!riskSaid.other&&chance<=riskSaid.chance+0.005?"yes":null:chance>=riskSaid.chance-0.05?"no":null;
+  const said=riskSaid.get(planAsked(craft)), {chance}=risky.plan.risk; return !said?null:said.yes?!said.other&&chance<=said.chance+0.005?"yes":null:chance>=said.chance-0.05?"no":null;
 }
 // The riskier plan is there, or it is known that there is none (solved.risk). It is drawn as a line under the sure plan's cost, and asked about once: when the plan is before the player's eyes and the craft is still the one that it is for.
 async function showRisky(solved){
   let got; try{ got=await solved.risk; }catch(e){ got={none:"gone"}; } if(solved!==SOLVED) return; solved.risky=got;
   if(!got.plan){ if(!solved.plan.ok){ if(solved.close) solved.close(); redrawPlan(false); } return; }      // (nothing is sure, and there is no risk to take either, or the player has to say first what the item is worth)
-  got.about=got.ask&&lastPlanned.ctx.recipe?askAbout(lastPlanned.ctx,got.plan):null; const said=riskAnswer(got,lastPlanned.ctx.craft); if(said==="yes") return takeRisk(true,false);
+  got.about=got.ask&&lastPlanned.ctx.recipe?askAbout(lastPlanned.ctx,got.plan):null; const said=riskAnswer(got,lastPlanned.ctx.craft); if(said==="yes"){ takeRisk(true,false); return sayNote("This is the riskier plan that you took before."); }
   solved.due=!said; const at=solved.plan.ok&&out.querySelector?out.querySelector(".planhead .leadname"):null, news=$("#plannews");
   if(at) changeInPlace(news?news.textContent:"",()=>at.insertAdjacentHTML("afterend",riskierHTML(got.plan,safeCost(solved)))); else if(!solved.plan.ok) redrawPlan(false); riskAsk();
 }
@@ -1502,11 +1502,11 @@ function riskAsk(){
   const solved=SOLVED; if(!solved||!solved.due||!solved.risky||!solved.risky.plan||!planSeen()||$("#pricebook").style.display!=="none") return; solved.due=false; if(planFresh()) seeRisk();
 }
 async function seeRisk(){
-  const solved=SOLVED; if(!solved||!solved.risky||!solved.risky.plan) return; const craft=lastPlanned.ctx.craft, saved=!!riskSaid&&riskSaid.yes&&riskSaid.saved===true&&riskSaid.key===planAsked(craft), answer=await askFirst(riskQuestion(solved.risky.plan,safeCost(solved),saved)); if(answer!=null && solved===SOLVED) takeRisk(answer);
+  const solved=SOLVED; if(!solved||!solved.risky||!solved.risky.plan) return; const said=riskSaid.get(planAsked(lastPlanned.ctx.craft)), saved=!!said&&said.yes&&said.saved===true, answer=await askFirst(riskQuestion(solved.risky.plan,safeCost(solved),saved)); if(answer!=null && solved===SOLVED) takeRisk(answer);
 }
 // The one of the two plans that the player wants: everything that goes by the plan goes by that one from here on (the cards, the shopping list, a pasted item, practice, the copied steps, the saved craft).
 function takeRisk(yes,look=true){
-  const solved=SOLVED, risky=solved&&solved.risky; if(!risky||!risky.plan) return; const {craft}=lastPlanned.ctx; riskSaid={key:planAsked(craft),yes,chance:risky.plan.risk.chance}; if(yes) craft.risky=riskSaid.chance; else delete craft.risky; if(!!solved.taken===yes) return;
+  const solved=SOLVED, risky=solved&&solved.risky; if(!risky||!risky.plan) return; const {craft}=lastPlanned.ctx; riskSaid.set(planAsked(craft),{yes,chance:risky.plan.risk.chance}); if(yes) craft.risky=risky.plan.risk.chance; else delete craft.risky; if(!!solved.taken===yes) return;
   if(!solved.sure) solved.sure={plan:solved.plan,sim:solved.sim,check:solved.check,ask:solved.ask,practice:solved.practice,about:solved.about};
   const {plan,sim,check,ask,practice,about}=yes?risky:solved.sure; Object.assign(solved,{plan,sim,check,ask,practice,about,taken:yes,due:false}); redrawPlan(look); if(!yes&&plan.ok&&solved.checked) showLater(solved);
 }
@@ -1706,6 +1706,7 @@ function askFinish(source,from){
   // (Which base of its class the item is, a Penumbra Ring or a plain one, is the item's to say and not the old plan's.)
   { const own=importBase(item); kindSel.value=own.stop?"":own.kind||""; }
   importItemText(source); const wanted=goal.picks.filter(p=>p.role!=="junk").map(p=>({id:p.id,ti:p.role==="up"?p.want:p.ti,must:p.must===true,lock:p.mustFracture===true,bone:p.bone===true&&(goal.mode!=="finish"||p.role==="add"||p.role==="up"),min:Number.isInteger(p.min)&&p.min>0?p.min:null}));
+  if(goal.oneBase===true&&goal.startPrice){ $("#startprice").value=String(goal.startPrice.amount); $("#startunit").value=goal.startPrice.unit; }      // (the one base there is: it is worth to the player what it was)
   const flag=(id,name)=>modcols.querySelector(`input.modflag[data-id="${id}"][data-flag="${name}"]`);
   // (A fractured one that is no part of the goal can't go. It stays, and is no pick: it does not count for "I need N of my picks".)
   modcols.querySelectorAll("select.rolesel").forEach(rs=>{ if(rs.value==="keep" && !wanted.some(w=>w.id===rs.dataset.id)){ if(flag(rs.dataset.id,"fractured").checked) stayIds.add(rs.dataset.id); else rs.value="junk"; } });

@@ -4115,14 +4115,15 @@ function* solverPlanWork(asked,opts){
 
 // ---------- the riskier plan, as data ----------
 // The riskier plan for the one item there is (solverRiskWork), like the plan of solverPlanWork and next to it. from: what the search has kept for it (plan.gamble): {C, G, R, setting, safe: what the sure plan costs or null, spent: the work the search took}.
-// Returns {plan}, {ask: true} where nobody has said what the item is worth and there is no sure plan to go by, or {none: why}: "same" where nothing is to be gained by a risk, or not enough to ask about it; "room", "work" where the search had no more of it.
+// Returns {plan}, {ask: true} where nobody has said what the item is worth and there is no sure plan to go by, or {none: why}: "same" where nothing is to be gained by a risk, or not enough to ask about it; "never" where nothing is sure and no risk leads to a finished item
+// either; "room", "work" where the search had no more of it.
 // (When whoever drives it ends it, SOLVER_STOP goes on.)
 function solverRiskPlan(from,opts){ return solverRun(solverRiskPlanWork(from,opts)); }
 function* solverRiskPlanWork({C,G,R,setting,safe,spent},opts){
   opts=opts||{}; const count=solverWorth(C,safe), {room}=R, {short}=room, mark=room.used, clock=opts.now||Date.now; if(!count) return {ask:true}; if(R.slim) return {none:"room"};
   const work={done:0,most:Math.max(SOLVER_RISK.least,SOLVER_RISK.work*(spent||0))}; let S=null;
   try{ S=yield* solverApartWork(solverRiskWork(R,count.worth,{work,now:clock})); }catch(e){ if(e!==SOLVER_FULL && e!==SOLVER_SPENT) throw e; return {none:e===SOLVER_FULL?"room":"work"}; } finally{ room.back(mark); room.short=short; }
-  if(!S || !(S.ruin[S.start]>1e-9) || !(S.ruin[S.start]<1-1e-9)) return {none:"same"};
+  if(!S || !(S.ruin[S.start]>1e-9) || !(S.ruin[S.start]<1-1e-9)) return {none:safe==null?"never":"same"};
   const g=S.ruin[S.start], passing=solverPassing(S), {chain,visits,counts}=passing, length=visits.reduce((n,x)=>n+x,0); let weighed=null, more=1;
   // (Of a plan that goes by levels the number is held against the rules on full items, as that of any such plan.)
   if(S.base && opts.weigh!==false){ weighed=yield* solverWeighWork(S,{now:clock,steps:length}); if(weighed && weighed.off>2*weighed.margin && weighed.off>SOLVER_WEIGH.small) more=1+weighed.off; }
