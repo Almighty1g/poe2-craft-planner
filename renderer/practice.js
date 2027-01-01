@@ -40,7 +40,7 @@ const PRACTICE_WHY={
   bloodmark_needs_a_suffix:"A Bloodvial goes on a suffix.",
   second_bloodmark:"An item takes only one Bloodmark.",
   bloodmark_has_no_modifier:"None of this vial's mods can come onto this item: each is of a kind that is already on it.",
-  catalyst_not_for_item:"Catalysts work on rings and amulets only.",
+  catalyst_not_for_item:"Catalysts require a ring, an amulet or Grasping Mail.",
   quality_already_there:"The item already has that much quality of this kind.",
   quality_above_maximum:"The item can't take that much quality.",
   quality_is_last:"The item has quality on it. Nobody knows what another step does to quality, so practice stops here.",
@@ -117,6 +117,7 @@ const PRACTICE_UNSURE={
   before_reveal:"that this works before the desecrated mod is revealed, and that it can take that mod too. So far there is one player's report.",
   whittle_level:"that a crafted or desecrated mod counts with its own level, and that the omen skips a fractured one.",
   patch_weight:"how often a mod you want comes now: patch 1.0.1 changed that, and its notes give only a percentage.",
+  mail_quality:"the exact catalyst scaling on Grasping Mail. Practice models its catalyst quality separately using the rules for a ring.",
   catalyst_quality:"how many catalysts it takes. Practice counts one for each 1% of quality; guides say a catalyst adds 1 to 2%.",
   greater_exaltation:"that both mods follow the side omen and the orb's minimum level, and come one after the other.",
   equal_removal:"which mod the essence takes off. Practice takes each one it can remove as equally likely.",
@@ -251,6 +252,7 @@ function practiceOpen(C,st,a){
   if(essenceOnQualityBase(C,a)) out.push("breach_on_breach");
   if(a.abyss || a.kind==="desecrate" && a.side==="mark") out.push("abyss_mark");
   if(a.kind==="socket" && ((st.runes||[]).length || (C.runesFixed||[]).length)) out.push("two_runes");
+  if(a.kind==="quality" && C.base.name==="Grasping Mail") out.push("mail_quality");
   if(a.kind==="quality") out.push("catalyst_quality");
   if(st.mods.some(m=>m.unrevealed) && !["reveal","restart","rebuy","reforge"].includes(a.kind)) out.push("before_reveal");
   if(a.kind==="chaos" && a.removal==="whittle" && st.mods.some(m=>m.fractured || (m.crafted||m.des) && !m.fractured)) out.push("whittle_level");

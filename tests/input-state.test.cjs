@@ -881,7 +881,7 @@ test('the most a plan can promise is where the search itself draws the line: at 
   // No catalysts on a belt, and none for a mod of no catalyst's kind.
   const BELT = Object.keys(engine.BASES).find(k => engine.BASES[k].name === 'Belt'), beltLife = engine.BASES[BELT].mods.find(m => m.name === LIFE && !m.des), top = engine.tierFloor(beltLife, 0);
   const belt = valueRing({[LIFE]: {min: String(top + 1)}}, {base: BELT}); assert.equal(belt.h.calls.length, 0);
-  assert.equal(belt.warn, `“+${top + 1} or more to maximum Life” is out of reach here. No plan can promise more than “+${top} to maximum Life”: that is T1 (${beltLife.tiers[0].val}) at its lowest roll. Catalysts only work on rings and amulets. A roll can come out higher, but a plan can't count on that.`);
+  assert.equal(belt.warn, `“+${top + 1} or more to maximum Life” is out of reach here. No plan can promise more than “+${top} to maximum Life”: that is T1 (${beltLife.tiers[0].val}) at its lowest roll. Catalysts require a ring, an amulet or Grasping Mail. A roll can come out higher, but a plan can't count on that.`);
   assert.equal(valueRing({[LIFE]: {min: String(top)}}, {base: BELT}).warn, '');
   const kinds = Object.keys(inPage(loadUI(), 'CATALYSTS')), plainMod = ring.mods.find(m => engine.valueAskable(m) && !m.essOnly && !m.tags.some(g => kinds.includes(g)));
   if (plainMod) { const f = engine.tierFloor(plainMod, 0), no = valueRing({[plainMod.id]: {min: String(f + 1)}}); assert.match(no.warn, / at its lowest roll\. No catalyst makes this mod larger\. /); assert.equal(valueRing({[plainMod.id]: {min: String(f)}}).warn, ''); }

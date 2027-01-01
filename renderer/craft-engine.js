@@ -308,8 +308,10 @@ function neededItemLevel(C,strict){
   const q=C.base && want.some(t=>!t.des && typeof t.minValue==="number")?qualityInReach(C):null;
   const loose=t=>{ const x=q&&!t.des?q.tiers.get(t.id+"|"+t.type):null, raw=x && x.loose>x.strict?rawOf(t):null; return raw&&raw.tiers[x.loose]?Object.assign({},t,flatten(raw,x.loose),{name:t.name}):t; };
   const level=t=>{ if(t.des) return t.ilvl; const m=loose(t); return (strict||only(m)) && essenceFits(m,100,C.essencesBelowLevel)?(C.essencesBelowLevel===false?m.essLevel:1):m.ilvl; };
-  const most=Math.max(1,...want.map(level).filter(Number.isFinite));
-  return most>1?{level:most,names:want.filter(t=>level(t)===most).map(t=>t.name),plannedFor:C.itemLvl}:null;
+  // A catalyst route can leave an optional pick out. It cannot set the level of the remaining picks.
+  const included=q&&q.spare?want.filter(t=>!q.spare.some(s=>s.t===t)):want;
+  const most=Math.max(1,...included.map(level).filter(Number.isFinite));
+  return most>1?{level:most,names:included.filter(t=>level(t)===most).map(t=>t.name),plannedFor:C.itemLvl}:null;
 }
 // The craft's catalysts where they can be a step of a plan: they have a price (guessed: or count as if they had) and the craft's league has them. Else null. (craftQuality)
 function qualityInReach(C,guessed){ const q=craftQuality(C); return q && q.tag && toolAvailable("cat:"+q.tool,C.league||"challenge") && (guessed || priceSource(q.tool)!=="guess")?q:null; }
@@ -813,7 +815,9 @@ const CATALYSTS={life:"Flesh Catalyst",mana:"Neural Catalyst",defences:"Carapace
   fire:"Xoph's Catalyst",cold:"Tul's Catalyst",lightning:"Esh's Catalyst",chaos:"Chayula's Catalyst",attack:"Reaver Catalyst",
   caster:"Sibilant Catalyst",speed:"Skittering Catalyst",attribute:"Adaptive Catalyst",minion:"Necrotic Catalyst"};
 const QUALITY_MAX=20, QUALITY_PER_CATALYST=1, MAX_QUALITY_GROUP="LocalMaximumQuality";
-function takesCatalysts(base){ return !!base && !base.jewel && /\b(ring|amulet)\b/i.test(base.name); }
+// Grasping Mail explicitly accepts catalyst quality in addition to armour quality (base-items.js and
+// https://poe2db.tw/us/Grasping_Mail). Only catalyst quality on tagged modifiers enters this model.
+function takesCatalysts(base){ return !!base && !base.jewel && (base.name==="Grasping Mail" || /\b(ring|amulet)\b/i.test(base.name)); }
 // A base that takes more quality by a line of its own: a Breach Ring has "+20% to Maximum Quality", a Refined Breach Ring "+25% to
 // Maximum Quality" (CLIENT_FACTS.baseTypes, quality; kind: baseType). How much more, where catalysts work. (A Greatbow and a Warbow
 // have such a line too; the planner plans no quality on weapons.)
@@ -894,7 +898,16 @@ function craftQuality(C){
     const kinds=Object.keys(CATALYSTS), ranked=kinds.filter(g=>helps(g)>0).sort((a,b)=>needs(b)-needs(a) || helps(b)-helps(a) || kinds.indexOf(a)-kinds.indexOf(b));
     // (lost: what a plan with catalysts of kind g can never count. fits: the goal can do without all of that, and each of them is one that another kind would make.)
     const lost=g=>asked.filter(x=>strictOf(x)<0 && looseOf(x,g)<0), fits=g=>{ const out=lost(g); return out.every(x=>kinds.some(h=>looseOf(x,h)>=0)) && !out.some(x=>isMust(x.t)) && goal.wanted-out.length>=goal.atLeast; };
-    tag=C.qualityTag&&CATALYSTS[C.qualityTag]?C.qualityTag:ranked.find(fits)||ranked[0]||null;
+    // A tier may exist in the table but be unreachable on this base. Prefer a feasible route before
+    // breaking ties by catalyst order. Use the same rolls, essences and Upgrading Forgemarks as the solver.
+    // Keep the original ranking if none fits, so an impossible request still gets a specific explanation.
+    const possible=ranked.filter(fits);
+    const reachable=g=>asked.every(x=>{
+      const tier=Math.max(strictOf(x),looseOf(x,g));
+      return tier<0 || x.t.isKeeper || targetReachable(C,flatten(x.raw,tier));
+    });
+    tag=C.qualityTag&&CATALYSTS[C.qualityTag]?C.qualityTag:
+      (possible.length>1 && C.itemLvl>0 && possible.find(reachable)) || possible[0] || ranked[0] || null;
     if(tag && fits(tag)) spare=lost(tag).map(x=>({t:x.t,tool:CATALYSTS[kinds.find(h=>looseOf(x,h)>=0)]}));
   }
   const tiers=new Map(asked.map(x=>[x.t.id+"|"+x.t.type,{strict:strictOf(x),loose:tag?Math.max(strictOf(x),looseOf(x,tag)):strictOf(x)}]));
@@ -1488,7 +1501,7 @@ const CRAFT_REFUSAL_TEXT={
   bloodmark_needs_a_suffix:"A Bloodvial applies its Bloodmark in place of a suffix.",
   second_bloodmark:"An item may only have a single Bloodmark.",
   bloodmark_has_no_modifier:"None of the vial's Bloodforged modifiers can be on this item: each is of the kind of a modifier that is on it.",
-  catalyst_not_for_item:"Catalysts add quality to rings and amulets, each kind with its own catalyst.",
+  catalyst_not_for_item:"Catalysts require a ring, an amulet or Grasping Mail.",
   quality_already_there:"The item already has that much quality of this kind.",
   quality_above_maximum:"The item does not take that much quality: 20% at most, 40% with \"+20% to Maximum Quality\" on it, and what a Breach Ring's own line adds.",
   quality_is_last:"The planner applies quality last: whether another step leaves it on the item is not documented.",
