@@ -2889,11 +2889,16 @@ function solverRuinPays(S,sure,out,worth){
   const seen=new Uint8Array(N), queue=[start]; seen[start]=1; while(queue.length){ const u=taken[queue.pop()]; if(u!==SOLVER_NONE && u!==out) flat.each(u,j=>{ if(!seen[j]){ seen[j]=1; queue.push(j); } }); } return list.map(i=>[i,seen[i]===1]);
 }
 // One try with the steps of S on the graph of R: from an item until it is finished or given up (lost).
+// The items that these steps never ruin are found first, and are ends where the chances are worked out. Theirs is 0, and the passes over a large group of items go on until every value is exact as a part of itself, which nothing but 0 ever is there:
+// on a helmet of 1.4 million items that took four minutes, for items that the plan never comes to. (What the solving says of such an item is what the try costs from there, for L is not in it. Of the items of which that is so, or nearly, those stay that lead to no others.)
 function* solverOneTry(R,S,lost,sure,priceOf,opts){
   const {flat,done:finished}=R, {safe}=S, N=flat.places, taken=Uint32Array.from(S.taken,(u,i)=>lost[i]?SOLVER_NONE:u), ends=Uint8Array.from(finished,(x,i)=>x||lost[i]?1:0), own=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{done:ends,safe,first:null}), nothing=()=>0;
-  const along=function*(G,cost,upper){ const T=yield* solverSolveWork(G,cost,Object.assign({work:opts.work?{done:0,most:Infinity}:undefined,now:opts.now,from:{flat,taken},passes:0},upper?{upper}:{})); if(T.stopped) throw SOLVER_STOP; return T; };
-  const T=yield* along(own,priceOf), ruin=yield* along(own,nothing,Float64Array.from(lost)), danger=yield* along(Object.assign(Object.create(Object.getPrototypeOf(own)),own,{done:Uint8Array.from(ends,(x,i)=>x||sure[i]?1:0)}),nothing,Float64Array.from(lost));
-  return Object.assign(T,{taken,choice:solverChoice(own,taken),finished,lost,sure,ruin:ruin.V,danger:danger.V});
+  // (It is counted, but has no limit: it is a part of what the solving took.)
+  const along=function*(G,cost,upper){ const work={done:0,most:Infinity}, T=yield* solverSolveWork(G,cost,Object.assign({work,now:opts.now,from:{flat,taken},passes:0},upper?{upper}:{})); if(opts.work) opts.work.done+=work.done; if(T.stopped) throw SOLVER_STOP; return T; };
+  const T=yield* along(own,priceOf), never=Uint8Array.from(S.V,(v,i)=>finished[i] || taken[i]!==SOLVER_NONE && !(v-T.V[i]>1e-6*v)?1:0);
+  for(let less=true;less;){ less=false; for(let i=0;i<N;i++){ if((i&65535)===65535) yield {what:"solve"}; if(never[i] && !finished[i] && !flat.all(taken[i],never)){ never[i]=0; less=true; } } }
+  const chance=function*(stop){ return (yield* along(Object.assign(Object.create(Object.getPrototypeOf(own)),own,{done:Uint8Array.from(ends,(x,i)=>x||never[i]||stop&&stop[i]?1:0)}),nothing,Float64Array.from(lost))).V; }, ruin=yield* chance(null), danger=yield* chance(sure);
+  return Object.assign(T,{taken,choice:solverChoice(own,taken),finished,lost,sure,ruin,danger});
 }
 // What the step of a riskier plan S on item i can do to it: {now: how likely it is that this one use ruins the item, later: that the item is none of W any more after it and is ruined before it is again, luck: S.luck}. null: nothing. (One Reforge turns every mark; the
 // search takes them one after another.)

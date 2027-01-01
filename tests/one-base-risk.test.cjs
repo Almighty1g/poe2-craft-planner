@@ -107,6 +107,16 @@ test('on random small graphs of which every plan is listed it is the best one, a
   assert.ok(tally.risky >= 400 && tally.unsure >= 60 && tally.raised >= 30 && tally.lucky >= 100 && tally.wary >= 15, JSON.stringify(tally));
 });
 
+test('a large group of items that are never ruined takes no longer than the rest: their chance is 0, and is not worked out', () => {
+  // The orb ruins the item, or leaves it in a group of 2,000 that lead back to each other for some 2,500 steps and are all sure to end well. (To work out a chance of 0 as exactly as any other number took 50 times the work here, and four minutes on a real helmet.)
+  for (const core of [false, true]) {
+    const E = createEngine({core}), r = prng(3), m = 2000, places = [[['orb', [[3, 0.5], [2, 0.5]]], ['sure', [[1, 1]]]], 'end', []];
+    for (let k = 0; k < m; k++) { const to = new Map([[3 + (k + 1) % m, 0.6]]), out = k % 50 === 0 ? 0.01 : 0; for (let x = 0; x < 3; x++) { const j = 3 + Math.floor(r() * m); to.set(j, (to.get(j) || 0) + (0.4 - out) / 3); } if (out) to.set(1, out); places.push([['mend', [...to]]]); }
+    const G = graph(E, places, {orb: 5, sure: 1e5, mend: 1}), R = E.solverSolve(G, null, {}), work = {done: 0, most: Infinity}, S = E.context.solverRisk(R, 10, {work});
+    assert.equal(S.ruin[0], 0.5); assert.ok(S.ruin.every((x, i) => x === (i === 0 ? 0.5 : i === 2 ? 1 : 0))); near(S.expected, 5 + S.V[3] / 2); assert.ok(S.V[3] > 2000); assert.ok(work.done < 3 * R.work, `${work.done} against ${R.work} for the sure plan`);
+  }
+});
+
 // ---------- 2. whole crafts ----------
 // The two plans of a craft: {E, C, plan, got: what solverRiskPlan answers}.
 const planned = ({E, C}, opts) => { const plan = E.solvePlan(C, {gamble: true, ...opts}); return {E, C, plan, got: E.context.solverRiskPlan(plan.gamble, {})}; };
