@@ -488,6 +488,39 @@ const item = (lines, rarity = 'Rare', level = 82) => [
       await page.setViewportSize({width: 390, height: 900}); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.locator(flag(life, 'mustFracture')).scrollIntoViewIfNeeded(); await page.screenshot({path: path.join(output, 'must-fracture-390.png')}); await page.setViewportSize({width: 1440, height: 1100});
       await page.locator(`${tier(life)}`).selectOption('7'); await page.locator('#go').click(); await page.locator('.planview, .planoutcome').first().waitFor({timeout: 60000}); assert.match(await page.locator('#out').innerText(), /(to be )?fractured/); await page.screenshot({path: path.join(output, 'must-fracture-plan.png')});
     });
+    await check('restoring a non-default base across the gear and jewel lists keeps its modifiers', async () => {
+      const open = id => page.locator('#tab-' + id).click();
+      const fresh = async id => { await open(id); await page.locator('#freshtab').click(); };
+      const state = () => page.evaluate(() => {
+        const {base, kind, ilvl, picks} = captureCraft();
+        return {base, kind, ilvl, picks};
+      });
+      await fresh('custom');
+      await page.locator('#base').selectOption({label: 'Amulet'});
+      await page.locator('#basekind').selectOption('Penumbra Amulet');
+      await page.locator('#ilvl').fill('79');
+      await page.locator('#cb_5696').check();
+      const gear = await state();
+      await fresh('jewel');
+      await page.locator('#base').selectOption({label: 'Sapphire'});
+      await page.locator('#modcols input[type=checkbox]:not(.modflag)').first().check();
+      const jewel = await state();
+      assert.equal(gear.picks.length, 1);
+      assert.equal(jewel.picks.length, 1);
+      for (const [tab, expected] of [['custom', gear], ['jewel', jewel]]) {
+        await open(tab);
+        assert.deepEqual(await state(), expected);
+      }
+      // Imported flags and exact base selection must survive the same round trip.
+      await fresh('finish');
+      await page.locator('#pasteitem').fill(REAL.amulet);
+      await page.locator('#pasteimport').click();
+      const imported = await state();
+      assert.ok(imported.picks.some(p => p.fractured));
+      await open('jewel');
+      await open('finish');
+      assert.deepEqual(await state(), imported);
+    });
     console.log(`Browser smoke complete: ${completed.length} scenarios passed.`);
   } catch (error) {
     console.error(`Browser smoke failed after ${completed.length} completed scenarios:`, error);

@@ -228,8 +228,8 @@ function sideHints(){
 }
 kindSel.addEventListener("change",()=>{ if(typeof cancelPendingSimulation==="function") cancelPendingSimulation(); warn.textContent=""; if(typeof showPicks==="function") showPicks(); });
 // The base dropdown shows jewels only in the Jewels tab, gear bases everywhere else.
-function populateBases(){
-  const jewelMode = mode==="jewel", cur=baseSel.value;
+function populateBases(cur=baseSel.value){
+  const jewelMode = mode==="jewel";
   baseSel.innerHTML="";
   const groups=new Map(), groupOf=n=>jewelMode?"Jewels":/^(Ring|Amulet|Belt)$/.test(n)?"Jewellery":/^(Helmet|Body Armour|Gloves|Boots|Shield|Focus|Quiver|Grasping)/.test(n)?"Armour and off-hand":"Weapons";
   for(const g of jewelMode?["Jewels"]:["Jewellery","Armour and off-hand","Weapons"]){ const el=document.createElement("optgroup"); el.label=g; groups.set(g,el); baseSel.appendChild(el); }
@@ -844,15 +844,16 @@ function openTab(tab){
 }
 // The player's own click: this item on that tab.
 function pasteOn(tab,text){ openTab(tab); $("#pasteitem").value=text; $("#pasteimport").click(); }
-function setMode(m){
+function setMode(m,restoreBase){
   if(typeof cancelPendingSimulation==="function") cancelPendingSimulation();
   mode=m;
   document.body.dataset.mode=m; $("#setupgrid").classList.toggle("wide",m==="ref"); $("#pastemsg").textContent="";
   markTab();
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
+  // A saved base can belong to the other list. Select it as the new options are built, before reading the base or rendering its rows.
+  populateBases(restoreBase);
   showDesRow(); showBloodRow();
   $("#startrow").style.display = m==="finish" ? "" : "none"; clearStartPrice();   // another tab or item, another price
-  populateBases();
   renderMods();
   if(pricesReady) applyBasePrice();   // a tab change can pick another base without a change event
 }
@@ -1050,7 +1051,6 @@ function applyCraft(c){
   if(!["custom","perfect","finish","jewel"].includes(nextMode)||!!BASES[c.base].jewel!==(nextMode==="jewel")){
     warn.textContent="Couldn't load that craft (the base and crafting mode do not match).";return false;
   }
-  baseSel.value=c.base;
   $("#ilvl").value=c.ilvl==null?(c.version===2?"":String(DEFAULT_ILVL)):String(c.ilvl);
   $("#esslevel").checked=c.essencesBelowLevel!==false;
   // Older crafts have a box per rune, "socketed": on a found item that is a rune in its socket. Whether the plan may use a rune whenever
@@ -1062,7 +1062,7 @@ function applyCraft(c){
   // (A craft from before the choice of the bone says nothing of it: the default, a Gnawed or Preserved bone.)
   $("#desfor").value=$("#deschance").value!==""&&c.desFor==="ancient"?"ancient":"";
   $("#bloodchance").value=typeof c.bloodChance==="number"&&c.bloodChance>0&&c.bloodChance<=100?String(c.bloodChance):"";
-  setMode(nextMode);          // re-renders rows and clears provenance from the previous item
+  setMode(nextMode,String(c.base));          // re-renders rows and clears provenance from the previous item
   { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=k&&ownKind(BASES[c.base],k)||kindKnown(BASES[c.base],c.kind)?c.kind:""; }      // (a Penumbra Ring, a Breach Ring, or a plain one)
   setOwnRunes(runes);
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
