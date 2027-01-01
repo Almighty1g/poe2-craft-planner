@@ -1480,7 +1480,7 @@ function askFirst({title,html,yes,no}){
   $("#askfirsttitle").textContent=title; $("#askfirsttext").innerHTML=html; $("#askyes").textContent=yes; $("#askno").textContent=no;
   return new Promise(give=>{
     const end=answer=>{ if(!askFirstEnd) return; askFirstEnd=null; if(box.open) box.close(); give(answer); }; askFirstEnd=end;
-    $("#askyes").onclick=()=>end(true); $("#askno").onclick=()=>end(false); box.oncancel=e=>{ e.preventDefault(); end(false); }; box.onclose=()=>end(false); box.showModal(); $("#askno").focus();
+    $("#askyes").onclick=()=>end(true); $("#askno").onclick=()=>end(false); box.oncancel=e=>{ e.preventDefault(); end(false); }; box.onclose=()=>{ if(!box.open) end(false); }; box.showModal(); $("#askno").focus();
   });
 }
 function askLast(){ if(askFirstEnd) askFirstEnd(null); }
@@ -1492,7 +1492,7 @@ function riskAnswer(risky,craft){
 async function showRisky(solved){
   let got; try{ got=await solved.risk; }catch(e){ got={none:"gone"}; } if(solved!==SOLVED) return; solved.risky=got;
   if(!got.plan){ if(!solved.plan.ok){ if(solved.close) solved.close(); redrawPlan(false); } return; }      // (nothing is sure, and there is no risk to take either, or the player has to say first what the item is worth)
-  got.about=got.ask&&lastPlanned.ctx.recipe?askAbout(lastPlanned.ctx,got.plan):null; const said=riskAnswer(got,lastPlanned.ctx.craft); if(said==="yes"){ takeRisk(true,false); return sayNote("This is the riskier plan that you took before."); }
+  got.about=got.ask&&lastPlanned.ctx.recipe?askAbout(lastPlanned.ctx,got.plan):null; const said=riskAnswer(got,lastPlanned.ctx.craft); if(said==="yes"){ takeRisk(true,false); if(planSeen()) sayNote("This is the riskier plan that you took before."); return; }
   solved.due=!said; const at=solved.plan.ok&&out.querySelector?out.querySelector(".planhead .leadname"):null, news=$("#plannews");
   if(at) changeInPlace(news?news.textContent:"",()=>at.insertAdjacentHTML("afterend",riskierHTML(got.plan,safeCost(solved)))); else if(!solved.plan.ok) redrawPlan(false); riskAsk();
 }
@@ -1508,7 +1508,7 @@ async function seeRisk(){
 function takeRisk(yes,look=true){
   const solved=SOLVED, risky=solved&&solved.risky; if(!risky||!risky.plan) return; const {craft}=lastPlanned.ctx; riskSaid.set(planAsked(craft),{yes,chance:risky.plan.risk.chance}); if(yes) craft.risky=risky.plan.risk.chance; else delete craft.risky; if(!!solved.taken===yes) return;
   if(!solved.sure) solved.sure={plan:solved.plan,sim:solved.sim,check:solved.check,ask:solved.ask,practice:solved.practice,about:solved.about};
-  const {plan,sim,check,ask,practice,about}=yes?risky:solved.sure; Object.assign(solved,{plan,sim,check,ask,practice,about,taken:yes,due:false}); redrawPlan(look); if(!yes&&plan.ok&&solved.checked) showLater(solved);
+  const {plan,sim,check,ask,practice,about}=yes?risky:solved.sure; Object.assign(solved,{plan,sim,check,ask,practice,about,taken:yes,due:false}); redrawPlan(look); const back=look?$(yes?"#takesafe":"#seerisk"):null; if(back&&back.focus) back.focus({preventScroll:true}); if(!yes&&plan.ok&&solved.checked) showLater(solved);
 }
 // The answer on the page once more, for the plan that it has now. look: go to its top. (On another tab it stays out of sight.)
 function redrawPlan(look){

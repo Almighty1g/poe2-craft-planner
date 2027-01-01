@@ -2829,7 +2829,7 @@ function solverOver(R,i){ const x=R.goOn?R.goOn[i]:NaN; return {...(x===x?{more:
 // ---------- a riskier plan for the one item there is ----------
 // With one item only (C.oneBase) the plan above never starts over, so it has to be sure to finish on that item. It has no step that can leave the item without a sure way on: no Fracturing Orb that can lock the wrong modifier, no Forgemark
 // whose Reforge can bring one that has to go. That can cost ten or a hundred times as much. So the same graph is solved once more with those steps in it, for a plan that costs less and can ruin the item, and the player is asked.
-// The model. W: the items from which the plan above is sure to finish (R.safe). On an item outside of W, and on none in W, the plan may give the item up. The solving takes that for buying the starting item again at a price L, what the item is worth to the
+// The model. W: the items from which the plan above is sure to finish (R.safe), at a cost that the arithmetic can tell. On an item outside of W, and on none in W, the plan may give the item up. The solving takes that for buying the starting item again at a price L, what the item is worth to the
 // player, and starts from it anew. So a craft is a run of tries, each like the first: a try begins with the starting item and ends finished or given up. With N the number of items that a finished craft gives up on average, E what the solving says that it costs,
 // and g the chance that a try ends with the item given up,
 //   N = g / (1 - g), so g = N / (1 + N): the tries up to the first that finishes are the throws of a coin;
@@ -2856,10 +2856,11 @@ const solverWorthAsking=({safe,all,spend,worth})=>safe==null || all<=(1-SOLVER_R
 //   sure     W                                           ruin     the chance that a try which is at the item ends with it ruined
 //   value    what the solving goes by: E from there, with L + E for an item that is given up. Which of two items is the better one is told by it, and by nothing else
 //   danger   outside of W: the chance that the item is ruined before it is one of W again or finished
+//   luck     luck could still finish some of the items that the plan gives up (set by solverRiskPlanWork)
 //   worth    L, all: E. null: the plan can't gain anything by a risk, nothing leads to a finished item, or there was no room or not enough work.
 function solverRisk(R,worth,opts){ return solverRun(solverRiskWork(R,worth,opts)); }
 function* solverRiskWork(R,worth,opts){
-  opts=opts||{}; if(R.slim) return null; const {flat,menu,done,through,room,start}=R, N=flat.places, sure=R.safe, priceOf=opts.priceOf||R.C.p, price=k=>k===SAME_ITEM?worth:priceOf(k), mark=room.used, skip=new Set(R.skip||[]);
+  opts=opts||{}; if(R.slim) return null; const {flat,menu,done,through,room,start}=R, N=flat.places, sure=Uint8Array.from(R.safe,(x,i)=>x && (done[i] || R.V[i]<Infinity)?1:0), priceOf=opts.priceOf||R.C.p, price=k=>k===SAME_ITEM?worth:priceOf(k), mark=room.used, skip=new Set(R.skip||[]);
   // (Giving up is one step more, the same for all of these items. It comes behind those of the graph, in the same arrays, and is taken away again.)
   const {steps,results,held}=flat, blocks=flat.blocks.length, lists=flat.to.length, undo=()=>{ flat.steps=steps; flat.results=results; flat.held=held; flat.blocks.length=blocks; flat.to.length=lists; flat.close(); };
   try{
@@ -2879,7 +2880,7 @@ function* solverRiskWork(R,worth,opts){
     // (The same on items that the plan never comes to, but somebody can ask about: there the steps that lead out of W go. What the plan does on its own items stays as it is.)
     for(let n=0;n<3 && !S.spent && !S.full;n++){ const list=solverRuinPays(S,sure,out,worth); if(!list.length) break; for(const [i] of list) for(let u=flat.from[i],end=u+flat.count[i];u<end;u++) if(!flat.all(u,sure)) skip.add(u); yield* solve(); if(R.base && solverEnds(S).some(i=>S.taken[i]!==out)) return null; }
     const lost=new Uint8Array(N); for(let i=0;i<N;i++) if(safe[i] && S.taken[i]===out) lost[i]=1; undo();
-    const T=yield* solverOneTry(R,S,lost,priceOf,opts); return Object.assign(T,{value:S.V,worth,all:S.expected,converged:S.converged && !S.spent && !S.full});
+    const T=yield* solverOneTry(R,S,lost,sure,priceOf,opts); return Object.assign(T,{value:S.V,worth,all:S.expected,converged:S.converged && !S.spent && !S.full});
   }finally{ undo(); room.back(mark); }
 }
 // The items in W that are worse than one given up and that the plan S puts at risk all the same: [[the item, whether the plan comes to it], ...].
@@ -2888,17 +2889,17 @@ function solverRuinPays(S,sure,out,worth){
   const seen=new Uint8Array(N), queue=[start]; seen[start]=1; while(queue.length){ const u=taken[queue.pop()]; if(u!==SOLVER_NONE && u!==out) flat.each(u,j=>{ if(!seen[j]){ seen[j]=1; queue.push(j); } }); } return list.map(i=>[i,seen[i]===1]);
 }
 // One try with the steps of S on the graph of R: from an item until it is finished or given up (lost).
-function* solverOneTry(R,S,lost,priceOf,opts){
-  const {flat,done:finished,safe:sure}=R, {safe}=S, N=flat.places, taken=Uint32Array.from(S.taken,(u,i)=>lost[i]?SOLVER_NONE:u), ends=Uint8Array.from(finished,(x,i)=>x||lost[i]?1:0), own=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{done:ends,safe,first:null}), nothing=()=>0;
+function* solverOneTry(R,S,lost,sure,priceOf,opts){
+  const {flat,done:finished}=R, {safe}=S, N=flat.places, taken=Uint32Array.from(S.taken,(u,i)=>lost[i]?SOLVER_NONE:u), ends=Uint8Array.from(finished,(x,i)=>x||lost[i]?1:0), own=Object.assign(Object.create(Object.getPrototypeOf(R)),R,{done:ends,safe,first:null}), nothing=()=>0;
   const along=function*(G,cost,upper){ const T=yield* solverSolveWork(G,cost,Object.assign({work:opts.work?{done:0,most:Infinity}:undefined,now:opts.now,from:{flat,taken},passes:0},upper?{upper}:{})); if(T.stopped) throw SOLVER_STOP; return T; };
   const T=yield* along(own,priceOf), ruin=yield* along(own,nothing,Float64Array.from(lost)), danger=yield* along(Object.assign(Object.create(Object.getPrototypeOf(own)),own,{done:Uint8Array.from(ends,(x,i)=>x||sure[i]?1:0)}),nothing,Float64Array.from(lost));
   return Object.assign(T,{taken,choice:solverChoice(own,taken),finished,lost,sure,ruin:ruin.V,danger:danger.V});
 }
-// What the step of a riskier plan S on item i can do to it: {now: how likely it is that this one use ruins the item, later: that the item is none of W any more after it and is ruined before it is again}. null: nothing. (One Reforge turns every mark; the
+// What the step of a riskier plan S on item i can do to it: {now: how likely it is that this one use ruins the item, later: that the item is none of W any more after it and is ruined before it is again, luck: S.luck}. null: nothing. (One Reforge turns every mark; the
 // search takes them one after another.)
 function solverRiskOf(S,i){
   if(!S.lost || S.done[i] || S.taken[i]===SOLVER_NONE) return null; const forged=j=>!S.done[j] && S.taken[j]!==SOLVER_NONE && S.menu[S.flat.entry(S.taken[j])].kind==="reforge", all=forged(i), ruined=(j,first)=>{ let sum=0; for(const [k,p] of solverLeads(S,j)) if(S.lost[k]) sum+=p; else if(first?all && forged(k):forged(k)) sum+=p*ruined(k,false); return sum; };
-  const now=ruined(i,true); let later=0; if(S.sure[i]) for(const [j,p] of solverLeads(S,i)) if(!S.done[j] && !S.sure[j]) later+=p*S.danger[j]; return now+later>1e-12?{now,later}:null;
+  const now=ruined(i,true); let later=0; if(S.sure[i]) for(const [j,p] of solverLeads(S,i)) if(!S.done[j] && !S.sure[j]) later+=p*S.danger[j]; return now+later>1e-12?{now,later,...(S.luck?{luck:true}:{})}:null;
 }
 // ---------- using the solution ----------
 // The step the solution takes on a real item: an action for the trial loop, or a terminal answer.
@@ -4132,11 +4133,11 @@ function* solverRiskPlanWork({C,G,R,setting,safe,spent},opts){
   // Where the risk is: for every step of the plan that can ruin the item at once, how much of the whole chance it has (share), and how likely one use of it does (each, on average; least and most over the items it is used on). marks: the marks whose
   // Reforge it is, by name. hopeless: how much of the chance is of items from which nothing leads to a finished one. won: what a try costs that finishes.
   const by=new Map(), marks=new Set(), {flat,menu}=S, way=yield* solverLuckWork(R,S,chain.ids.filter(i=>S.lost[i])); let won=0, hopeless=0;
-  for(let v=0;v<chain.ids.length;v++){ const i=chain.ids[v]; if((v&4095)===4095) yield {what:"solve"}; if(S.lost[i] && !way[i]) hopeless+=visits[v]; if(!chain.results[v]) continue; const a=menu[S.choice[i].m]; won+=visits[v]*S.cost[S.choice[i].m]*(1-S.ruin[i]); if(a.kind==="mark" && S.sure[i] && !flat.all(S.taken[i],S.sure)) solverTools(a).forEach(n=>marks.add(n));
+  for(let v=0;v<chain.ids.length;v++){ const i=chain.ids[v]; if((v&4095)===4095) yield {what:"solve"}; if(S.lost[i] && !way[i]) hopeless+=visits[v]; if(!chain.results[v]) continue; const a=menu[S.choice[i].m]; won+=visits[v]*S.cost[S.choice[i].m]*(1-S.ruin[i]); if(a.kind==="mark" && !flat.all(S.taken[i],S.sure)) solverTools(a).forEach(n=>marks.add(n));
     // (One Reforge turns every mark: what it is used on is the item before the first of them has turned.)
     if(a.kind!=="reforge" && !chain.succ[v].some(([w])=>S.lost[chain.ids[w]])) continue; const own=a.kind==="reforge" && solverHalfForged(S.stateAt(i))?null:solverRiskOf(S,i); if(!own || !own.now) continue; const text=solverStepText(a), x=by.get(text)||{step:text,kind:a.kind,flow:0,uses:0,least:1,most:0};
     x.flow+=visits[v]*own.now; x.uses+=visits[v]; x.least=Math.min(x.least,own.now); x.most=Math.max(x.most,own.now); by.set(text,x); }
-  const steps=solverBranches(S,opts,passing); solverUnlike(S,steps); if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
+  if(hopeless<g*(1-1e-6)) S.luck=true; const steps=solverBranches(S,opts,passing); solverUnlike(S,steps); if(more>1){ for(const x of steps) x.toGo*=more; for(const n in counts) counts[n]*=more; }
   const keys=solverPlanKeys(S), sources={}; keys.forEach(k=>{ sources[solverToolName(k)]=priceSource(keyName(k).name); }); const from_=what=>Object.keys(sources).filter(n=>sources[n]===what), guessed=from_("guess");
   const risk={chance:g,spend,won:more*won/(1-g),safe,worth:count.worth,typed:count.typed,counted:S.worth,all,...(safe==null?{}:{even:((1-g)*safe-spend)/g}),hopeless:Math.min(1,hopeless/g),steps:[...by.values()].map(x=>({step:x.step,kind:x.kind,share:Math.min(1,x.flow/g),each:Math.min(1,x.flow/x.uses),least:x.least,most:x.most,...(x.kind==="reforge" && marks.size?{marks:[...marks].sort()}:{})})).sort((x,y)=>y.share-x.share)};
   return {plan:{ok:true,risk,expected:spend,calculated:S.expected,weighed,length,positions:R.positions,converged:S.converged,provenCheapest:false,least:null,...(S.converged?{}:{spent:true}),

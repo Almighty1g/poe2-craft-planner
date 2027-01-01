@@ -233,10 +233,10 @@ function planRisk(R,st,a){
   // (A mark ruins nothing itself, but nothing else can be done then than to reforge. So it is what the Reforge can do to this item.)
   if(a.kind==="mark"){
     const o=craftOutcomes(C,st,a)[0], after=o?craftResultState(st,o):null, i=after?R.index.of(solverPosition(M,after)):null; if(!after || !was || i!=null && sure[i]) return null;
-    const next=i!=null && lost?null:planRisk(R,after,{kind:"reforge",ledger:{}}), later=i!=null && lost?R.danger[i]:next?next.now:0; return later>1e-9?{now:0,later,open:0}:null; }
+    const next=i!=null && lost?null:planRisk(R,after,{kind:"reforge",ledger:{}}), later=i!=null && lost?R.danger[i]:next?next.now:0; return later>1e-9?{now:0,later,open:0,...(R.luck?{luck:true}:{})}:null; }
   const walk=(u,step,p)=>{ for(const [q,v] of solverMerge(solverOutcomes(M,u,step)||[])) if(v!==SOLVER_DEAD && v.pend>0) walk(v,{kind:"roll",ledger:{}},p*q); else if(v!==SOLVER_DEAD && a.kind==="reforge" && solverMarked(v)) walk(v,a,p*q); else add(v,p*q); };
   if(a.kind==="alch" || a.two || a.kind==="reforge" && st.mods.filter(m=>m.mark).length>1) walk(s,a,1); else if(a.kind!=="reveal" || C.desChance!=null) for(const o of craftOutcomes(C,st,a)) add(solverPosition(M,craftResultState(st,o)),o.p);
-  return out.now+out.later+out.open>1e-9?out:null;
+  return out.now+out.later+out.open>1e-9?Object.assign(out,R.luck?{luck:true}:{}):null;
 }
 // (100% is said of what is certain only, and 0% of what can't be. What is nearly so is said as that.)
 const pvChance=x=>x>=1-1e-9?"100%":x>=0.995?"over 99%":x<=1e-12?"0%":x<0.005?"under 1%":Math.round(x*100)+"%";
@@ -394,12 +394,12 @@ function planCards(plan){
     }
   }
   // (A riskier plan for the one item there is ends on an item that it gives up. That is one card, behind all others, with every way that leads there.)
-  if(ruined.length) cards.set("ruined",{position:{dead:true},step:"",kind:"ruined",ledger:{},price:0,weight:0,toGo:0,results:[],merged:1,items:ruined,lost:[...new Set(plan.steps.flatMap(x=>(x.results||[]).filter(r=>r.ruined).flatMap(r=>PV_RUINS[x.kind]||r.what.split(" / ").map(pvLost))))]});
+  if(ruined.length) cards.set("ruined",{position:{dead:true},step:"",kind:"ruined",luck:!!plan.risk && !(plan.risk.hopeless>1-1e-6),ledger:{},price:0,weight:0,toGo:0,results:[],merged:1,items:ruined,lost:[...new Set(plan.steps.flatMap(x=>(x.results||[]).filter(r=>r.ruined).flatMap(r=>PV_RUINS[x.kind]||r.what.split(" / ").map(pvLost))))]});
   const short=pvShort(plan);
   return pvTellApart([...cards.values()],short).map(c=>Object.assign(c,{short,unsure:[...new Set(c.items.flatMap(s=>s.unconfirmed||[]))]}));
 }
 function pvItem(c){
-  const p=c.position; if(c.kind==="ruined") return "A ruined item"; if(p.dead) return "An item that can't be finished any more";
+  const p=c.position; if(c.kind==="ruined") return c.luck?"An item that the plan gives up":"A ruined item"; if(p.dead) return "An item that can't be finished any more";
   const rarity=pvBig(p.rarity), runes=(p.runes||[]).length?`; ${escapeHTML(pvJoin(p.runes))} socketed`:"";
   if(p.rarity==="normal") return "A fresh Normal base"+runes;
   if(p.pending>0) return `${rarity} item, partway through an Orb of Alchemy`+runes;
@@ -448,7 +448,9 @@ const pvTakesHidden=c=>pvWords(c).some(w=>w.includes("Unrevealed Desecrated"));
 // What a step can do to the item for good, in red on its card, with the step's own odds (steps[].risk: craft-solver.js solverRiskOf, or planRisk for one real item). now: it can ruin the item itself. later: it can't, but nothing is sure to finish the
 // item after it, and what comes then can ruin it: a Forgemark, of which there is no way back but the Reforge.
 function pvRisk(c){
-  const all=(c.items||[]).map(s=>s.risk||{}), span=k=>{ const list=all.map(r=>r[k]||0), a=Math.min(...list), b=Math.max(...list), x=pvChance(a), y=pvChance(b); return !(b>1e-12)?"":x===y?x:a>1e-12?`${x} to ${y}`:`up to ${y}`; }, now=span("now"), later=span("later"), open=span("open");
+  const all=(c.items||[]).map(s=>s.risk||{}), luck=all.some(r=>r.luck), span=k=>{ const list=all.map(r=>r[k]||0), a=Math.min(...list), b=Math.max(...list), x=pvChance(a), y=pvChance(b); return !(b>1e-12)?"":x===y?x:a>1e-12?`${x} to ${y}`:`up to ${y}`; }, now=span("now"), later=span("later"), open=span("open");
+  // (luck: some of the items that the plan gives up could still be finished with luck. Then it is the plan that ends, and not for certain the item.)
+  if(luck) return [now&&`${pvBig(now)} of the time the plan gives your item up after this: nothing is sure to finish it then.`,later&&`${pvBig(later)} of the time the plan gives your item up later on, after this step.`].filter(Boolean).join(" ");
   return [now&&`${pvBig(now)} of the time this ruins your item for good.`,later&&(c.kind==="mark"?`There is no way back after this. The Reforge that comes next ruins your item ${later} of the time.`:`${pvBig(later)} of the time your item ends up ruined after this.`),
     open&&(open==="100%"?"After this nothing is sure to finish your item any more.":`${pvBig(open)} of the time nothing is sure to finish your item any more after this.`)].filter(Boolean).join(" ");
 }
@@ -457,9 +459,9 @@ const pvRiskHTML=c=>{ const text=pvRisk(c); return text?`<p class="ruins"><b>⚠
 const pvOnly=plan=>((plan.steps[0]||{}).position||{}).rarity==="normal"?"base":"item";
 // Where the risk of the whole plan is, a line for each step that can ruin the item (risk.steps), the one with the most of it first.
 function pvRiskWhere(risk){
-  const span=x=>{ const a=pvChance(x.least), b=pvChance(x.most); return a===b?a:`${a} to ${b}`; };
-  return risk.steps.slice(0,3).map(x=>x.kind==="reforge"?`${(x.marks||[]).length?`${pvJoin(x.marks)}: the Reforge after it`:"The Reforge"} ruins the ${"item"} ${span(x)} of the time. Each mark turns into a random mod that is locked.`
-    :x.kind==="fracture"?`Fracturing Orb: it locks one mod at random, for good. ${span(x)} of the time that is a wrong one.`:`${pvBig(x.step)}: it ruins the item ${span(x)} of the time.`).concat(risk.steps.length>3?[`And ${risk.steps.length-3} more step${risk.steps.length>4?"s":""}.`]:[]);
+  const span=x=>{ const a=pvChance(x.least), b=pvChance(x.most); return a===b?a:`${a} to ${b}`; }, ruins=risk.hopeless>1-1e-6?"it ruins the item":"the plan gives the item up after that";
+  return risk.steps.slice(0,3).map(x=>x.kind==="reforge"?`${(x.marks||[]).length?`${pvJoin(x.marks)}: the Reforge after it`:"The Reforge"} ${risk.hopeless>1-1e-6?"ruins the item":"ends the plan"} ${span(x)} of the time. Each mark turns into a random mod that is locked.`
+    :x.kind==="fracture"?`Fracturing Orb: it locks one mod at random, for good. ${span(x)} of the time that is a wrong one.`:`${pvBig(x.step)}: ${ruins} ${span(x)} of the time.`).concat(risk.steps.length>3?[`And ${risk.steps.length-3} more step${risk.steps.length>4?"s":""}.`]:[]);
 }
 // What "ruined" says. (On most crafts nothing at all leads on from there. Where luck still could, it says that.)
 const pvRuined=risk=>risk.hopeless>1-1e-6?"Ruined means that nothing can finish it any more.":"Ruined means that the plan gives it up: nothing is sure to finish it any more.";
@@ -577,7 +579,7 @@ const pvVial=c=>(Object.keys(c.ledger).find(k=>k.startsWith("mark:") && Object.p
 // Forgemarks has more to it than the one the engine takes first. One certain result that the reason tells is not said twice.
 const pvOneResult=c=>c.merged===1 && !PV_AGAIN[c.kind] && c.kind!=="ruined" && c.results.length>0 && !(c.results.length===1 && pvReason(c)) && !(c.kind==="reforge" && pvMarks(c.position)>1);
 // What tells the item on a card, next to its heading. (There is nothing to say of a fresh base.)
-const pvTell=c=>c.position.dead?(c.lost.length?`You get here when ${c.lost.length>4?"a mod you need is gone for good, or one you can't keep is fractured":c.lost.join(", or when ")}`:"")
+const pvTell=c=>c.luck?"You get here when nothing is sure to finish the item any more, and going on costs more than it is worth to you":c.position.dead?(c.lost.length?`You get here when ${c.lost.length>4?"a mod you need is gone for good, or one you can't keep is fractured":c.lost.join(", or when ")}`:"")
   :c.position.pending>0||c.position.rarity==="normal"&&pvAlsoText(c)==="nothing else"?"":`Also on it: ${pvAlsoText(c)}`;
 // A long list of what else can be on the items of a card is folded: hardly anyone needs it, and it buried the step.
 const PV_LONG=110, pvTellHTML=text=>!text?"":text.length<=PV_LONG||!text.startsWith("Also on it")?`<p class="why">${escapeHTML(text)}.</p>`:`<details class="alsoon"><summary>What else can be on it</summary><p class="why">${escapeHTML(text)}.</p></details>`;

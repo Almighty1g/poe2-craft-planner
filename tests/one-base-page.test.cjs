@@ -4,7 +4,7 @@
 // 2. The question comes once, for the plan that the player sees. Everything that goes by the plan then goes by the one that was chosen.
 // 3. Practice asks before a step that can ruin the item, with the odds of that very item. Followed to the end many times, it ruins the item as often as the plan says, and costs what it says.
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm');
-const {read, text, plain, inPage, page, baseNamed, modNamed, craft} = require('./support/page-kit.cjs'), {prng, SHIFT, LIFE, FIRE, COLD} = require('./support/solver-kit.cjs');
+const {read, text, plain, inPage, page, baseNamed, modNamed, craft, CRAFTS} = require('./support/page-kit.cjs'), {prng, SHIFT, LIFE, FIRE, COLD} = require('./support/solver-kit.cjs');
 const inside = (E, code) => vm.runInContext(code, E.context), near = (a, b, within, why) => assert.ok(Math.abs(a - b) <= within, `${why || ''}: ${a} against ${b}, give or take ${within}`);
 // The crafts: {E, C, view: the sure plan as the page gets it, risky: the riskier one, or what stands in its place}. Made once.
 const BIG = {'Orb of Annulment': 124, 'Chaos Orb': 2, 'Fracturing Orb': 40, 'Exalted Orb': 1, 'Greater Exalted Orb': 4, 'Regal Orb': 1.5, 'Orb of Transmutation': 0.4, 'Orb of Augmentation': 0.4, 'Orb of Alchemy': 0.5};
@@ -66,6 +66,14 @@ test('no sure plan: the page says so, looks for a riskier one, and asks what the
   assert.match(none({risky: {ask: true}}), /Take a risk: type what this one is worth to you, and generate again\. .*Type what it is worth/); assert.match(X.planNoneHTML({...view, risky: {ask: true}}, false), /class="btn sm ghost typeworth"/);
   // Without a word on its worth there is nothing to go by.
   const ring = baseNamed(E, 'Ring'), C = craft(E, ring, {want: at(E, ring, [LIFE, 2, {mustFracture: true}], [FIRE, 2]), oneBase: true}), plan = X.solverRun(X.planForPageWork(C, {trials: 0})).plan; assert.deepEqual(plain(X.solverRun(X.planRiskWork(plan))), {ask: true}); assert.equal(plan.gamble, undefined, 'it goes at once');
+});
+
+test('an item that luck could still finish is not called lost for good: the plan gives it up, and the page says it that way', () => {
+  // (A Bloodvial whose mark has to turn into one of the wanted mods, on a base that is worth next to nothing to the player: junk is given up too.)
+  const {E, C} = CRAFTS['a Bloodvial beside a Forgemark'](), X = E.context; Object.assign(C, {oneBase: true, worth: {item: 5, base: null}, basePrice: null, startPrice: null, menu: undefined, startLegal: undefined, againItem: undefined}); const view = X.solverRun(X.planForPageWork(C, {trials: 0})), {plan} = X.solverRun(X.planRiskWork(view.plan, {trials: 50})); assert.ok(plan.risk.hopeless < 0.99, `${plan.risk.hopeless}`);
+  const said = [X.planViewHTML({plan, sim: null, check: null}, {oneBase: true, safe: null}), X.riskQuestion(plan, null).html, X.planText(plan, 'x')].map(text); for (const h of said) { assert.match(h, /the plan gives/); assert.doesNotMatch(h, /nothing can finish it any more|A ruined item|ruins your item for good/); } assert.match(said[0], /Ruined means that the plan gives it up: nothing is sure to finish it any more\./); assert.match(said[0], /An item that the plan gives up You get here when nothing is sure to finish the item any more, and going on costs more than it is worth to you\./); assert.match(said[0], /⚠ Risk: \d+% of the time the plan gives your item up after this: nothing is sure to finish it then\./);
+  // In practice: where the item is only given up, that is what is said.
+  const PL = E.practicePlan(plan); let given = 0; for (let seed = 1; seed < 60 && !given; seed++) { let P = E.practiceStart(PL.C, {seed}); for (let n = 0; n < 500; n++) { const g = E.practiceGuide(PL.C, PL, P); if (g.ruined && /^The plan gives this item up: nothing is sure to finish it any more\./.test(g.text)) given++; if (!g.step) break; P = E.practiceDo(PL.C, P, g.step, PL).P; } } assert.equal(given, 1);
 });
 
 // ---------- 2. the question, and what follows from the answer ----------
