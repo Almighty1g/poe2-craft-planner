@@ -66,15 +66,15 @@ test('an item that luck could still finish: the plan goes on with it or gives it
   const E = createEngine(), G = graph(E, [[['orb', [[1, 0.5], [2, 0.5]]]], 'end', [['try', [[1, 0.1], [3, 0.9]]]], []], {orb: 5, try: 5}), {sure, risky: low} = both(E, G, 1), high = both(E, G, 200).risky;
   assert.equal(sure, null, 'nothing is sure here'); assert.deepEqual([low.way[2], high.way[2]], ['give up', 'try']); near(low.chance, 0.5); near(low.spend, 5); near(high.chance, 0.45); near(high.spend, 7.5);
   // At place 2 luck could go on. The planner says of it that nothing is sure to finish it, not that nothing can.
-  const luck = S => [...E.context.solverRun(E.context.solverLuckWork(both(E, G, 1).R, S, [2, 3]))]; assert.deepEqual(luck(low.S).slice(2), [1, 0]);
+  const luck = S => [...E.context.solverRun(E.context.solverLuckWork(both(E, G, 1).R, S))]; assert.deepEqual(luck(low.S).slice(2), [1, 0]);
   // (With more to look at than it may, it is not known. Then it never says that nothing can.)
-  inside(E, 'SOLVER_RISK.look=1'); assert.deepEqual(luck(low.S).slice(2), [1, 1]); inside(E, 'SOLVER_RISK.look=2e6');
+  inside(E, 'SOLVER_RISK.look=0'); assert.deepEqual(luck(low.S).slice(2), [1, 1]); inside(E, 'SOLVER_RISK.look=50');
   // (danger: outside of the safe items, how likely the item is ruined before it is safe again.)
   near(high.S.danger[2], 0.9); near(high.S.danger[0], 0.45);
 });
 
 test('on random small graphs of which every plan is listed it is the best one, and its chance and cost are those of its tries', () => {
-  const R = prng(5077 + SHIFT), plainE = createEngine(), coreE = createEngine({core: true}), tally = {graphs: 0, risky: 0, unsure: 0, raised: 0, lucky: 0, wary: 0};
+  const R = prng(5077 + SHIFT), plainE = createEngine(), coreE = createEngine({core: true}), tally = {graphs: 0, risky: 0, unsure: 0, raised: 0, lucky: 0, wary: 0, hope: 0};
   while (tally.graphs < 2000) {
     // The start and three or four more items, a finished one, and one that is lost. Steps with up to three results; some can lose the item.
     const n = 5 + Math.floor(R() * 2), end = n - 2, dead = n - 1, names = ['a', 'b', 'c', 'd', 'e'], prices = Object.fromEntries(names.map(k => [k, 1 + 40 * R() ** 2 * (R() < 0.3 ? 20 : 1)])), sureStart = R() < 0.7;
@@ -96,6 +96,8 @@ test('on random small graphs of which every plan is listed it is the best one, a
     // How many items a finished craft gives up, and what it costs without them, from the steps alone. Then g = N / (1 + N) and c = (E - N L) / (1 + N).
     const mine = Object.fromEntries(open.map(i => [i, ways[open.indexOf(i)].find(w => w.k === way[i]) || null])), N = along(mine, w => w.cost == null ? 1 : 0, 0), money = along(mine, w => w.cost == null ? 0 : w.cost, 0);
     near(chance, N / (1 + N), 'the chance that the one item is ruined', 1e-8); near(spend, (all - N * W) / (1 + N), 'what is spent on it', 1e-7); near(spend, money / (1 + N), 'the same, from the money alone', 1e-7); near(all, spend + chance * (W + all), 'an item that is ruined costs its worth and all of it again', 1e-7);
+    // Whether luck could still finish an item that is not safe: is there any way at all, by any of its steps.
+    const hope = plainE.context.solverRun(plainE.context.solverLuckWork(base, S)), leads = new Set([end, ...open.filter(i => safe[i])]); for (let grew = true; grew;) { grew = false; for (const i of open) if (!leads.has(i) && places[i].some(([, list]) => list.some(([j]) => leads.has(j)))) { leads.add(i); grew = true; } } for (const i of open) if (!safe[i]) { assert.equal(hope[i], leads.has(i) ? 1 : 0, `luck from ${i}`); if (hope[i] && way[i] === 'give up') tally.hope++; }
     // From every item: what the plan goes by is what is spent from there, and that same loss as often as it comes to it.
     open.forEach(i => { if (S.safe[i]) near(S.value[i], S.V[i] + S.ruin[i] * (W + all), `at ${i}`, 1e-7); });
     // On a safe item no step that can lose it is taken because it may: at the worth that it goes by, going on costs no more than losing it. (And the worth is no higher than that takes.)
@@ -105,7 +107,7 @@ test('on random small graphs of which every plan is listed it is the best one, a
     if (W > L * 1.5) { const V = W / 2, [was, by] = least(V), seen = new Set([0]), next = [0]; while (next.length) { const i = next.pop(); if (by[i] && by[i].cost != null) for (const [j] of by[i].to) if (!seen.has(j)) { seen.add(j); next.push(j); } } assert.ok([...seen].some(i => i !== end && safe[i] && by[i].to.some(([j]) => !safe[j]) && along(by, w => w.cost == null ? V : w.cost, i) > (V + was) * (1 - 1e-8)), 'at half of it one is'); }
     if (chance > 1e-9) tally.risky++; if (open.some(i => way[i] !== 'give up' && !safe[i] && i !== 0 && come.has(i))) tally.lucky++; if (W !== L && chance > 0) tally.wary++;
   }
-  assert.ok(tally.risky >= 400 && tally.unsure >= 60 && tally.raised >= 30 && tally.lucky >= 100 && tally.wary >= 15, JSON.stringify(tally));
+  assert.ok(tally.risky >= 400 && tally.unsure >= 60 && tally.raised >= 30 && tally.lucky >= 100 && tally.wary >= 15 && tally.hope >= 100, JSON.stringify(tally));
 });
 
 test('on random graphs of 40 items every number of it is what its own steps say, no other step would be cheaper, and nothing is ruined on purpose', () => {
@@ -174,7 +176,7 @@ test('the solver core works out the same riskier plan, to the last bit', () => {
 });
 
 test('what the item counts as being worth, and when a riskier plan is worth a question', () => {
-  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, part: 0.1, less: 0.25, turns: 12, work: 1, least: 1e9, look: 2e6});      // (the numbers below go by these)
+  const E = createEngine(), {solverWorth} = E.context, worth = (typed, safe) => solverWorth({worth: typed}, safe), ask = inside(E, 'solverWorthAsking'); assert.deepEqual(plain(inside(E, 'SOLVER_RISK')), {worth: 100, part: 0.1, less: 0.25, turns: 12, work: 1, least: 1e9, look: 50});      // (the numbers below go by these)
   // What the player has typed for the item itself counts as it is, free too. The price of a new base is the least that the item is worth.
   assert.deepEqual([worth({item: 7, base: 50}, 9000), worth({item: 0, base: null}, null)].map(plain), [{worth: 7, typed: true}, {worth: 0, typed: true}]); assert.deepEqual([worth({item: null, base: 50}, 9000), worth({item: null, base: 5000}, 9000), worth({item: null, base: null}, 200), worth({item: null, base: 20}, null)].map(x => x.worth), [900, 5000, 100, 100]);
   assert.equal(worth({item: null, base: null}, null), null, 'nothing sure and nothing typed: the player is asked');

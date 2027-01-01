@@ -217,7 +217,7 @@ function planStepOf(kept,item,bones){
   }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position,...(M.reserve&&s.nq&&!s.q&&M.quality?{catalysts:{tool:CATALYSTS[M.quality.tag],percent:M.quality.percent}}:{})};      // (catalysts: what is still to go on the item after the bone)
   // (With one item only an item that nothing can finish any more is the end of the craft, and so is one that a riskier plan gives up although luck could still finish it. dead: it is none of these.)
-  if(own && own.ruined || C.oneBase && x.dead && solverPosition(M,at(stand.filter(m=>m.fractured&&!m.mark||wanted(m))))===SOLVER_DEAD) return {ruined:true,dead:x.dead||!kept.R.luck,position};
+  if(own && own.ruined || C.oneBase && x.dead && solverPosition(M,at(stand.filter(m=>m.fractured&&!m.mark||wanted(m))))===SOLVER_DEAD) return {ruined:true,dead:x.dead||!(kept.R.hope&&kept.R.hope[own.id]),position};
   if(had.length) return {outside:"had",position};
   // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
   // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
@@ -244,15 +244,15 @@ function planStepOf(kept,item,bones){
 // (A step that adds several modifiers, or a Reforge of several marks, has too many results to list. It is taken as the search takes it, one after another, by the averages of the plan.)
 function planRisk(R,st,a){
   // (A mod counts by its own roll, as everywhere for a real item: solverRolled.)
-  st=Object.assign({},st,{mods:st.mods.map(m=>solverRolled(R.M,m,m.vals))}); const {C,M,lost}=R, sure=R.sure||R.safe, s=solverPosition(M,st), here=s===SOLVER_DEAD?null:R.index.of(s), was=here==null || !!sure[here], out={now:0,later:0,open:0}; if(!C.oneBase || s!==SOLVER_DEAD && solverDone(M,s) || s===SOLVER_DEAD) return null;
-  const add=(u,p)=>{ if(u!==SOLVER_DEAD && solverDone(M,u)) return; const i=R.index.of(u); if(u===SOLVER_DEAD || i!=null && lost && lost[i]) out.now+=p; else if(i!=null && !sure[i] && was){ if(lost) out.later+=p*R.danger[i]; else out.open+=p; } };
+  st=Object.assign({},st,{mods:st.mods.map(m=>solverRolled(R.M,m,m.vals))}); const {C,M,lost}=R, sure=R.sure||R.safe, s=solverPosition(M,st), here=s===SOLVER_DEAD?null:R.index.of(s), was=here==null || !!sure[here], out={now:0,later:0,open:0}; let luck=false; if(!C.oneBase || s!==SOLVER_DEAD && solverDone(M,s) || s===SOLVER_DEAD) return null;
+  const add=(u,p)=>{ if(u!==SOLVER_DEAD && solverDone(M,u)) return; const i=R.index.of(u); if(u===SOLVER_DEAD || i!=null && lost && lost[i]){ out.now+=p; if(u!==SOLVER_DEAD && R.hope && R.hope[i]) luck=true; } else if(i!=null && !sure[i] && was){ if(lost){ out.later+=p*R.danger[i]; if(R.hopes) luck=true; } else out.open+=p; } };
   // (A mark ruins nothing itself, but nothing else can be done then than to reforge. So it is what the Reforge can do to this item.)
   if(a.kind==="mark"){
     const o=craftOutcomes(C,st,a)[0], after=o?craftResultState(st,o):null, i=after?R.index.of(solverPosition(M,after)):null; if(!after || !was || i!=null && sure[i]) return null;
-    const next=i!=null && lost?null:planRisk(R,after,{kind:"reforge",ledger:{}}), later=i!=null && lost?R.danger[i]:next?next.now:0; return later>1e-9?{now:0,later,open:0,...(R.luck?{luck:true}:{})}:null; }
+    const next=i!=null && lost?null:planRisk(R,after,{kind:"reforge",ledger:{}}), later=i!=null && lost?R.danger[i]:next?next.now:0; return later>1e-9?{now:0,later,open:0,...((i!=null && lost?R.hopes:next&&next.luck)?{luck:true}:{})}:null; }
   const walk=(u,step,p)=>{ for(const [q,v] of solverMerge(solverOutcomes(M,u,step)||[])) if(v!==SOLVER_DEAD && v.pend>0) walk(v,{kind:"roll",ledger:{}},p*q); else if(v!==SOLVER_DEAD && a.kind==="reforge" && solverMarked(v)) walk(v,a,p*q); else add(v,p*q); };
   if(a.kind==="alch" || a.two || a.kind==="reforge" && st.mods.filter(m=>m.mark).length>1) walk(s,a,1); else if(a.kind!=="reveal" || C.desChance!=null) for(const o of craftOutcomes(C,st,a)) add(solverPosition(M,craftResultState(st,o)),o.p);
-  return out.now+out.later+out.open>1e-9?Object.assign(out,R.luck?{luck:true}:{}):null;
+  return out.now+out.later+out.open>1e-9?Object.assign(out,luck?{luck:true}:{}):null;
 }
 // (100% is said of what is certain only, and 0% of what can't be. What is nearly so is said as that.)
 const pvChance=x=>x>=1-1e-9?"100%":x>=0.995?"over 99%":x<=1e-12?"0%":x<0.005?"under 1%":Math.round(x*100)+"%";
@@ -475,9 +475,9 @@ const pvRiskHTML=c=>{ const text=pvRisk(c); return text?`<p class="ruins"><b>⚠
 const pvOnly=plan=>((plan.steps[0]||{}).position||{}).rarity==="normal"?"base":"item";
 // Where the risk of the whole plan is, a line for each step that can ruin the item (risk.steps), the one with the most of it first.
 function pvRiskWhere(risk){
-  const span=x=>{ const a=pvChance(x.least), b=pvChance(x.most); return a===b?a:`${a} to ${b}`; }, ruins=risk.hopeless>1-1e-6?"it ruins the item":"the plan gives the item up after that";
-  return risk.steps.slice(0,3).map(x=>x.kind==="reforge"?`${(x.marks||[]).length?`${pvJoin(x.marks)}: the Reforge after it`:"The Reforge"} ${risk.hopeless>1-1e-6?"ruins the item":"ends the plan"} ${span(x)} of the time. Each mark turns into a random mod that is locked.`
-    :x.kind==="fracture"?`Fracturing Orb: it locks one mod at random, for good. ${span(x)} of the time that is a wrong one.`:`${pvBig(x.step)}: ${ruins} ${span(x)} of the time.`).concat(risk.steps.length>3?[`And ${risk.steps.length-3} more step${risk.steps.length>4?"s":""}.`]:[]);
+  const span=x=>{ const a=pvChance(x.least), b=pvChance(x.most); return a===b?a:`${a} to ${b}`; };
+  return risk.steps.slice(0,3).map(x=>x.kind==="reforge"?`${(x.marks||[]).length?`${pvJoin(x.marks)}: the Reforge after it`:"The Reforge"} ${x.luck?"ends the plan":"ruins the item"} ${span(x)} of the time. Each mark turns into a random mod that is locked.`
+    :x.kind==="fracture"?`Fracturing Orb: it locks one mod at random, for good. ${span(x)} of the time that is a wrong one.`:`${pvBig(x.step)}: ${x.luck?"the plan gives the item up after that":"it ruins the item"} ${span(x)} of the time.`).concat(risk.steps.length>3?[`And ${risk.steps.length-3} more step${risk.steps.length>4?"s":""}.`]:[]);
 }
 // What "ruined" says. (On most crafts nothing at all leads on from there. Where luck still could, it says that.)
 const pvRuined=risk=>risk.hopeless>1-1e-6?"Ruined means that nothing can finish it any more.":"Ruined means that the plan gives it up: nothing is sure to finish it any more.";
@@ -516,7 +516,7 @@ function pvReason(c){
   // The Fracturing Orb: the one step of an ordinary craft that can leave an item that nothing finishes. Said on the card itself, not only on the card of the lost item.
   // (With a mod that has to be fractured, any other lock ends the item: a wanted one, too.)
   // (With one item only there is no starting over: the card has its own warning, pvRisk.)
-  if(c.kind==="fracture" && c.items.some(s=>s.risk)) return `The orb locks one mod at random, for good. ${(p.toFracture||[]).length?`You need it to lock ${pvJoin(p.toFracture)}. If it locks another mod`:"If it locks a mod you don't want"}, nothing can finish this item any more.`;
+  if(c.kind==="fracture" && c.items.some(s=>s.risk)) return `The orb locks one mod at random, for good. ${(p.toFracture||[]).length?`You need it to lock ${pvJoin(p.toFracture)}. If it locks another mod`:"If it locks a mod you don't want"}, nothing ${c.items.some(s=>s.risk&&s.risk.luck)?"is sure to":"can"} finish this item any more.`;
   if(c.kind==="fracture" && (p.toFracture||[]).length) return `The orb locks one mod at random, for good. You need it to lock ${pvJoin(p.toFracture)}. If it locks another mod, this item can't be finished any more, and the plan starts over.`;
   if(c.kind==="fracture") return "The orb locks one mod at random, for good. "+(pvFatal(c)?"If it locks a mod you don't want, this item can't be finished any more, and the plan starts over.":"Every mod it can lock here is one you want.");
   if(c.kind==="socket"){

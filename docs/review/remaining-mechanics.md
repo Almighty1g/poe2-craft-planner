@@ -2147,3 +2147,84 @@ With 2% in all next to nothing changes: the early choices are close one by one, 
 - A price of a base that goes up as the cheap ones run out is not modelled. The line with the price from which on the plan is the cheaper one is all there is of it.
 
 Tests: `tests/simple-plan.test.cjs` (700 random small graphs of which every plan is listed, in both cores; crafts in three markets, at limits that bind and that don't; the cheapest plan word for word where nothing changes; stopped, short of memory, of work and of time) and `tests/simple-plan-page.test.cjs` (every number and every sentence; what fixing costs is held against the equations on every item of a hundred plans).
+
+## 28. One base only: a riskier plan, and the chance that it ruins the item
+
+"I only have this one base" (`opts.oneBase`) gives a plan that is sure to finish on the one item there is. It has no step that could leave the item without a sure way on: no Fracturing Orb that can lock the wrong modifier, no Forgemark whose Reforge can bring one that has to go. So it pays to roll everything again and again, and that can cost ten or a hundred times as much. Players take such a risk every day, when they know it. So behind the sure plan the planner looks for the best one that can ruin the item, and asks.
+
+### 28.1 The model
+
+**W** is the set of items from which the sure plan is sure to finish (at a cost that the arithmetic can tell; where a goal is so hard that there is none, nothing is sure). On an item outside of W, and on none in W, the plan may give the item up. The solving takes that for buying the starting item again at a price L, what the item is worth to the player, and starts from it anew (`solverRiskWork`). So for the solving a craft is a run of tries. Each begins with the starting item and ends finished or given up.
+
+- **The tries are copies of each other.** A plan has one step for each item, whatever happened before. After an item is given up the craft is where it began. So each try ends given up with the same chance g, whatever became of those before it, and what the tries cost are independent numbers with the same average c (without L).
+- **g = N / (1 + N)**, with N the number of items that a finished craft gives up on average. The tries up to the first that finishes are throws of a coin: N = g / (1 - g).
+- **c = (E - N L) / (1 + N)**, with E what the solving says that a finished craft costs. There are 1 + N tries on average, and whether there is a next one is known before it begins, so E = (1 + N) c + N L (Wald's equation).
+- **What the plan goes by: E = c + g (L + E).** To be ruined costs the worth of the item and doing it all again. And of all plans this one has the least c + g F at F = L + E: a plan with c' and g' costs (c' + g' L) / (1 - g') >= E, and that is c' + g' (L + E) >= E. So it is the best plan for somebody to whom the finished item is worth F.
+- **From any item on** the same: what the solving says of it is what a try still spends from there and F times the chance that it ends ruined.
+
+The player has one item, so one try. g and c are what the page says, and L is in neither. It is never shown as money. g and c are not worked out from N and E: they come from the steps themselves (`solverOneTry`), with the two kinds of end as ends. The equations above then have to hold, and the tests hold both against them.
+
+**What "ruined" says.** The plan gives the item up. Nothing is sure to finish it then. Where luck still could, the plan gives it up because trying on costs more, on average, than the item is worth and all of it again. So g is never less than the chance that the item is lost for good, and can be more. So it is looked at for every item that the plan gives up, also for those that it never comes to and that somebody can paste (`solverLuckWork`, `hope`): is there any way at all from there, by any step, to a finished item or to one of W? The words go by that: "this ruins your item for good", or "the plan gives your item up after this: nothing is sure to finish it then". How much of g is of items without any such way is `risk.hopeless`. On nearly all crafts measured (28.5) it is all of it: a wrong fractured modifier, which never goes. It is not where an item is worth next to nothing and no plan is sure: there the plan gives up junk, too. And among the items that the plan never comes to there can be many (54,000 of 56,000 on a wand).
+
+**Ruining the item must never be what makes a step a good one.** An item in W can be so bad that going on with it costs more than L + E. The plan has to go on with it all the same. But then the solving would gain by any step that ruins it, and there is one: a Fracturing Orb on an item with nothing on it that is wanted. It would say "use a Fracturing Orb: 100% of the time this ruins your only base". At a low L it does. The way out is in the rule itself. The plan goes on with every item in W, whatever that costs. So to the player the item is worth at least as much as the worst of those costs more than a new one. L is doubled until no item in W that the plan comes to is worse than one given up and still put at risk. Then every risk is one that the plan takes although the item may be ruined. (At L = 5 ex that was needed on 45 of 118 crafts, at the worth of 28.2 on 4. Another way was tried: to forbid such steps on the items where they pay. By the same count its plans are now a little cheaper and now twice as dear, what it forbids depends on the order in which it is found, and the plan is then the best one for no worth at all.) Items that the plan never comes to, but that somebody can paste, get no such step either: from there the steps of the sure plan are taken, until the item is one that the riskier plan comes to.
+
+### 28.2 What the item is worth, and when the page asks
+
+L says how careful the plan is: at a high one it takes only the good risks. Who ticks the box can type what the item is worth to them. Else:
+
+- with a sure plan: a tenth of what that costs, 100 ex at least, and no less than a typed price of a new base. (That price is of a plain one. Who has it for sale has more than one base, so it is the least that this one is worth, and not what it is worth.) The sure plan's whole cost was the first thought. It is too careful: a ruined item then counts as the sure plan's cost and more, so no risk of a half or more is ever taken, and the one that players know, a Fracturing Orb that locks the right one of four modifiers, never comes up, however much it saves.
+- without one: the typed price of a new base, 100 ex at least. Where there is none the page asks.
+
+The question comes where the riskier plan saves a quarter or more in the long run, with every ruined item counted at its worth, and saves as much on this one item as that is worth. Without a sure plan any risk is worth the question. The window says what both plans cost, what the riskier one costs when it works, the chance, where the risk is with the odds of one use, and **up to which worth it pays**: ((1 - g) S - c) / g, with S the sure plan's cost. At that worth a finished item costs the same either way. That number needs no guess of L, and it is what a player can judge.
+
+### 28.3 How it is solved
+
+On the graph of the sure plan: the risky steps were always in it, for the search has to list them to know what is not sure. Nothing is listed again. Giving up is one step more, the same for all items outside of W (`more`, as for the lower limits, section 21), and is taken away when the solving is done. The solving begins with the sure plan on W. Then three solvings with the steps given (what a try spends, how likely it ends ruined, and how likely an item outside of W is ruined before it is one of W again). In the last two the items that the steps never ruin are ends. Their chance is 0, and the passes over a large group go on until each value is exact as a part of itself, which 0 never is: on a helmet of 1.4 million items that took four minutes, for items that the plan never comes to. There is no change in the Rust sources, and both cores come to the same numbers to the last bit.
+
+A plan that goes by the levels of the modifiers is solved on the graph with the levels. It has to lead on whatever lies behind a note (`solverEnds`), and its cost is held against the rules on full items, as for any such plan. Where nothing is sure the largest search that has all of its steps is taken. Where a search has let its steps go to save memory there is no riskier plan.
+
+The sure plan is on the page before any of this begins, word for word as without it. While somebody practises, the work stands still.
+
+`plan.risk` is {chance, spend, won, safe, worth, typed, counted, all, even, hopeless, steps}. A step that can ruin the item has `risk` {now, later}. now: one use of it ruins the item so often. later: it does not, but the item is none of W any more after it, and so often it is ruined before it is again. That is a Forgemark: there is no way back from it but the Reforge, so the warning has to come before the mark.
+
+### 28.4 On the page and in practice
+
+Accepted or not, one plan is the plan: the cards, the shopping list, a pasted item, the copied steps, practice and a saved craft all go by it. Every card with a step that can ruin the item says so in red with its own odds. A pasted item and practice work them out for that very item, by the rules (`planRisk`). Practice asks before each such step, with the plan's steps and with the player's own, and nothing is used when the answer is no. It never buys anything: a ruined item is the end, and a new try begins with the first item.
+
+For the riskier plan practice does not weigh a choice in money. A step can cost less and be the worse one. It says how likely the item ends ruined after it, and after the plan's own step.
+
+### 28.5 Measured
+
+The crafts of `tests/bench/crafts.cjs` (208 of the 217), each without and with one base only, against `7089e32`.
+
+**The sure plan is what it was.** On all 208 the plan is the same to the last number, without one base only and with it. Without it nothing is kept for a riskier plan, and the searches take as long as before (264 seconds for all of them, 267 before).
+
+**The riskier plan.** With one base only 78 are offered one. On the others no risk saves a quarter. It costs 3 to 47% of the sure plan, 16% on half of them or less. It ruins the item 10 to 81% of the time, 48% on half of them or less. The risk is a Fracturing Orb on 44, a Reforge on 21, and both on 13. On 10 the worth had to be raised so that ruining the item is no gain. Some of them:
+
+| Craft | Begins as | Sure plan | Riskier plan | When it works | Ruined | Where | Pays below a worth of |
+|---|---|---|---|---|---|---|---|
+| Crossbow (`general-1190`) | a Rare item | 126,130 ex | 9,177 ex | 18,053 ex | 50% | Fracturing Orb | 107,777 ex |
+| Warstaff (`general-1028`) | a Rare item | 107,807 ex | 36,123 ex | 46,050 ex | 22% | Fracturing Orb | 217,911 ex |
+| One Hand Mace (`general-1183`) | a Rare item | 28,765 ex | 4,314 ex | 5,426 ex | 22% | Fracturing Orb | 83,388 ex |
+| Helmet (`general-1172`) | a Rare item | 17,588 ex | 900 ex | 2,661 ex | 67% | Fracturing Orb | 7,443 ex |
+| Boots (`general-1129`) | a Rare item | 11,536 ex | 5,395 ex | 6,978 ex | 24% | Fracturing Orb | 14,340 ex |
+| Body Armour (`general-1016`) | a new base | 6,610 ex | 832 ex | 2,284 ex | 68% | Reforge | 1,942 ex |
+| Gloves (`general-1173`) | a new base | 6,221 ex | 740 ex | 1,317 ex | 50% | Fracturing Orb | 4,772 ex |
+| Boots (`general-1069`) | a Rare item | 2,849 ex | 239 ex | 270 ex | 52% | Reforge or Fracturing Orb | 2,178 ex |
+| Body Armour (`general-1002`) | a Rare item | 2,516 ex | 172 ex | 324 ex | 50% | Fracturing Orb | 2,172 ex |
+| Physical Staff (`general-1043`) | a Rare item | 1,721 ex | 314 ex | 411 ex | 25% | Fracturing Orb | 3,908 ex |
+| Chaos Wand (`general-1004`) | a Rare item | 1,638 ex | 58.3 ex | 65.8 ex | 12% | Reforge | 11,523 ex |
+| One Hand Mace (`general-1199`) | a Rare item | 237 ex | 14 ex | 17 ex | 21% | Reforge | 813 ex |
+
+**Time.** All of it comes behind the sure plan, in the worker. Half of the crafts take 0.04 seconds or less, nine of ten 1.7 or less, and the longest 10 (`general-1188`: 3.9 million items, a search of 33 seconds). It is cut into pieces and stands still while somebody practices, so that a click need not wait for it: in the page, on a ring with four T1 modifiers (a search of 2.8 seconds), the first click on Practice was answered in 4 to 27 ms, 0 to 3 seconds after the sure plan.
+
+### 28.6 Where to push
+
+- A tenth, 100 ex and a quarter are judgements (`SOLVER_RISK`). The worth decides which risk is offered, and nobody but the player knows it. One plan is offered, the best for that worth, and not a list from careful to bold.
+- "Nothing is sure" holds by the steps that the planner has. A search without Omen of Whittling can call an item ruined that the omen would save. The chance is too high then, not too low.
+- That a Fracturing Orb locks each modifier that it can with the same chance, and what a Forgemark turns into, are assumptions of the planner (every plan that uses them says so). Here the chance rests on them, and not only the cost.
+- The simplest of the plans that cost about the same (section 27) is not looked for. On 50 riskier plans it would have changed two, and hardly: they are short.
+- A saved craft keeps the answer. Who loads somebody else's code is asked.
+- Hinekora's Lock shows what the next currency will do. Before a Fracturing Orb on an item that can't be replaced it could be worth its price. The planner has no step for it (section 26).
+
+Tests: `tests/one-base-risk.test.cjs` (2,000 random small graphs of which every plan is listed, in both cores, with the chance and the cost worked out a second time from the steps; whole crafts followed through the rules and played out) and `tests/one-base-page.test.cjs` (every sentence; the question once and never over something else; hundreds of crafts followed in practice to the end, against the chance and the cost).
