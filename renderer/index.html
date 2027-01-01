@@ -41,8 +41,8 @@
     <div class="goalrow notref">
       <label id="atleastrow" class="ilvlrow" title="Pick every mod you'd be happy with, then say how many you really need.">I need <select id="atleast"><option value="">all of my picks</option><option value="1">at least 1 of my picks</option><option value="2">at least 2 of my picks</option><option value="3">at least 3 of my picks</option><option value="4">at least 4 of my picks</option><option value="5">at least 5 of my picks</option></select> <span id="musthint" class="legend" style="display:none">Tick “must have” on any you can't do without.</span></label>
       <label id="leftrow" class="ilvlrow" title="Off: the finished item has only the mods you pick. On: random extra mods may stay, which is usually much cheaper. A mod you marked 'remove' always goes."><input id="leftovers" type="checkbox"> Extra mods may stay on the item (usually much cheaper)</label>
-      <label id="onerow" class="ilvlrow" title="For a base you can't replace, like an exceptional one. The plan never starts over or buys another, and leaves out every step that can ruin the item for good. It usually costs more."><input id="onebase" type="checkbox"> I only have this one base: never start over</label>
-      <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does.">Another one like it costs <input id="startprice" type="number" min="0" step="any" placeholder="not set"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
+      <label id="onerow" class="ilvlrow" title="For a base you can't replace, like an exceptional one. The plan never starts over or buys another, and leaves out every step that can ruin the item for good. It usually costs more. If a plan with a risk is much cheaper, the planner asks you."><input id="onebase" type="checkbox"> I only have this one base: never start over</label>
+      <label id="startrow" class="ilvlrow" style="display:none" title="What you'd pay for another item like the one you're starting from. The planner then buys another when that's cheaper than fixing this one. Leave it empty and it never does."><span id="startsays">Another one like it costs</span> <input id="startprice" type="number" min="0" step="any" placeholder="not set"> <select id="startunit" aria-label="Currency for the price of another item like this"><option value="exalted">Exalted</option><option value="chaos">Chaos</option><option value="divine">Divine</option></select> <span id="startwarn" class="legend"></span></label>
       <span id="hasrunerow" class="ilvlrow" style="display:none" title="Tick a rune that is in your item now, so the plan doesn't pay for it again.">Already socketed in my item: <label><input id="hasserles" type="checkbox">Serle's Triumph</label> <label><input id="hasastrids" type="checkbox">Astrid's Creativity</label></span>
     </div>
     <details class="more notref"><summary>More choices: essences, runes</summary><div>
@@ -135,6 +135,7 @@
     <div id="pgtip" role="tooltip" hidden></div>
   </div>
 
+  <dialog id="askfirst" aria-labelledby="askfirsttitle"><h3 id="askfirsttitle"></h3><div id="askfirsttext"></div><p class="askfirstrow"><button type="button" class="btn" id="askno"></button> <button type="button" class="btn danger" id="askyes"></button></p></dialog>
   <div id="pricebook" role="dialog" aria-label="My prices" style="display:none">
     <div class="bookhead"><h3>My prices</h3><button type="button" class="btn sm ghost" id="closeprices">Close</button></div>
     <p class="legend">Type what an item costs you in this league. Your price is used instead of the live one until you clear it.</p>
@@ -851,7 +852,7 @@ function setMode(m){
   markTab();
   $("#rarityrow").style.display = m==="finish" ? "" : "none";
   showDesRow(); showBloodRow();
-  $("#startrow").style.display = m==="finish" ? "" : "none"; clearStartPrice();   // another tab or item, another price
+  showOneBase(); clearStartPrice();   // another tab or item, another price
   populateBases();
   renderMods();
   if(pricesReady) applyBasePrice();   // a tab change can pick another base without a change event
@@ -896,12 +897,18 @@ function craftCtx(...rest){ const ctx=simCtx(BASES[baseSel.value],...rest); ctx.
 let lastBase=null, lastDesTargets=[], lastItemMods=[];   // remembered for the item preview + desecration section
 // What another item like the starting one costs (Finish tab). It belongs to one item, so it is saved with the craft
 // and cleared when the base, the tab or the pasted item changes.
+// With "I only have this one base" the same field is what that one is worth to the player: a price like any other, but nothing is ever bought for it (craft-solver.js, solverWorth). So it is there on every tab then.
+function showOneBase(){
+  const one=$("#onebase").checked, row=$("#startrow"); if(showOneBase.title==null) showOneBase.title=row.title; row.style.display=mode==="finish"||one?"":"none"; $("#startsays").textContent=one?"What it is worth to me":"Another one like it costs";
+  row.title=one?"What you would pay for another one like it. When a plan with a risk is cheaper, the planner weighs the risk by this number. It is never counted as spent. Leave it empty and the planner makes a guess.":showOneBase.title;
+}
+$("#onebase").addEventListener("change",showOneBase);
 function clearStartPrice(){ $("#startprice").value=""; $("#startunit").value="exalted"; $("#startwarn").textContent=""; }
 function startEntry(){ const raw=$("#startprice").value.trim(); return raw===""?null:{amount:Number(raw),unit:$("#startunit").value}; }
 function readStartPrice(){
   const field=$("#startprice"), entry=startEntry(), bad=!!(field.validity&&field.validity.badInput);
   if(!entry&&!bad) return {ex:null};
-  if(bad||baseProblem(entry.amount,entry.unit)) return {why:"Enter a price of 0 or more for another item like yours, or leave it empty."};
+  if(bad||baseProblem(entry.amount,entry.unit)) return {why:$("#onebase").checked?"Enter a number of 0 or more for what it is worth to you, or leave it empty.":"Enter a price of 0 or more for another item like yours, or leave it empty."};
   const ex=basePriceExalted(entry,PRICES.rates);
   return ex==null?{why:"No exchange rate for that currency yet. Press Get prices, or give the price of another item in Exalted."}:{ex};
 }
@@ -995,9 +1002,10 @@ $("#go").addEventListener("click",()=>{
   if(cf){warn.textContent=`“${cf[0].name}” and “${cf[1].name}” are the same mod group — they can't be on one item. Pick one.`;return;}
   const th=tooHigh(sel.filter(m=>m.minValue==null));
   if(th){warn.textContent=`“${th.name}” (${th.tierLabel}) needs item level ${th.ilvl}, but you set ${itemLvl}. Raise the item level or lower that tier.${!essences&&!th.des&&(th.essence||th.replEssence)?` Or tick “Allow essences above my item's level”: ${th.essence||th.replEssence} gives it.`:""}`;return;}
+  const worth=goal.oneBase?readStartPrice():{ex:null}; if(worth.why){warn.textContent=worth.why;return;}      // (what the one base is worth to the player: showOneBase)
   lastDesTargets=sel.filter(m=>m.des);
   lastItemMods=sel;
-  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal,...kindOption()});
+  const ctx=craftCtx(itemLvl,{rarity:"normal",mods:[]},sel.filter(m=>!m.des),[],mode,{...runeOptions(fewer?0:suf.length),...goal,...(worth.ex!=null?{startPrice:worth.ex}:{}),...kindOption()});
   ctx.plan={keepers:[],junk:[],targets:sel,pre,suf,rarity:"normal",itemLvl}; ctx.desTargets=sel.filter(m=>m.des);
   const no=goalProblem(ctx,levelFits); if(no){warn.textContent=no;return;}
   if(rareOnlyBase(kindSel.value)){warn.textContent=`${kindSel.value}s only come as Rare, so there is no white one to start from. Buy a cheap Rare one, point at it in the game, press Ctrl+C and paste it into the box below.`; $("#rarebox").hidden=false; $("#rareitem").value=""; $("#rareitem").focus({preventScroll:true}); return;}
@@ -1009,7 +1017,12 @@ const LS="poe2_saved_crafts";
 const loadSaved=()=>{try{return JSON.parse(localStorage.getItem(LS)||"{}");}catch(e){return {};}};
 const storeSaved=o=>localStorage.setItem(LS,JSON.stringify(o));
 
-function captureCraft(){
+// What the player has said to the riskier plan of a craft: {key: the craft (planAsked), yes, chance: how likely that plan ruined the item, saved: it was in a saved craft, other: in somebody else's code}. So the same question does not come twice: a plan that is worked out
+// again for the same craft is the one that was chosen, as long as its risk is no greater. (Said no: as long as it is not clearly smaller.)
+let riskSaid=null;
+// What a craft with one item only is saved with besides: what it is worth to the player (showOneBase), and risky: the player has taken the riskier plan for this very craft, with this chance that it ruins the item. Who loads the craft gets that plan again, or is asked again (riskAnswer).
+function oneBaseSaved(bare){ return Object.assign({startPrice:startEntry()},!bare&&riskSaid&&riskSaid.yes&&riskSaid.key===planAsked(captureCraft(true))?{risky:riskSaid.chance}:{}); }
+function captureCraft(bare){
   const picks=[];
   if(mode==="finish"){
     modcols.querySelectorAll("select.rolesel").forEach(rs=>{
@@ -1030,7 +1043,7 @@ function captureCraft(){
   return {version:2,bones:"any",base:baseSel.value,...(kindSel.value?{kind:kindSel.value}:{}),mode,picks,rarity:$("#rarity").value,
     ilvl:$("#ilvl").value===""?null:+$("#ilvl").value, essencesBelowLevel:$("#esslevel").checked, anyRune:$("#anyrune").checked, runes:mode==="finish"?ownRunes():[],
     ...($("#onebase").checked?{oneBase:true}:{}), leftovers:$("#leftovers").checked, atLeast:$("#atleast").value===""?null:+$("#atleast").value, startPrice:mode==="finish"?startEntry():null, desChance:$("#deschance").value.trim()===""?null:Number($("#deschance").value), ...($("#deschance").value.trim()!==""&&$("#desfor").value==="ancient"?{desFor:"ancient"}:{}), ...($("#bloodchance").value.trim()===""?{}:{bloodChance:Number($("#bloodchance").value)}),
-    importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))}};
+    importState:{meta:Object.assign({},importMeta),issues:JSON.parse(JSON.stringify(importIssues)),others:JSON.parse(JSON.stringify(importOthers)),read:JSON.parse(JSON.stringify(importRead))},...($("#onebase").checked?oneBaseSaved(bare):{})};
 }
 
 // What a craft from before the bone could give any wanted mod says once when it is loaded: its picks "through a bone" keep their meaning.
@@ -1066,7 +1079,7 @@ function applyCraft(c){
   { const k=typeof c.kind==="string"?baseType(BASES[c.base],c.kind):null; kindSel.value=k&&ownKind(BASES[c.base],k)||kindKnown(BASES[c.base],c.kind)?c.kind:""; }      // (a Penumbra Ring, a Breach Ring, or a plain one)
   setOwnRunes(runes);
   $("#rarity").value=["magic","rare"].includes(c.rarity)?c.rarity:nextMode==="finish"?"unknown":"rare";
-  if(nextMode==="finish"&&c.startPrice&&!baseProblem(c.startPrice.amount,c.startPrice.unit)){ $("#startprice").value=String(c.startPrice.amount); $("#startunit").value=c.startPrice.unit; }
+  if((nextMode==="finish"||c.oneBase===true)&&c.startPrice&&!baseProblem(c.startPrice.amount,c.startPrice.unit)){ $("#startprice").value=String(c.startPrice.amount); $("#startunit").value=c.startPrice.unit; }
   $("#modsearch").value=""; applyFilter();
   const stored=c.importState||{}, meta=stored.meta||{};
   importMeta={source:meta.source==="paste"?"paste":null,itemLevel:Number.isInteger(meta.itemLevel)?meta.itemLevel:null,
@@ -1117,6 +1130,7 @@ function applyCraft(c){
   });
   boneTold=boneNotice(viaBone); if(boneTold) importMeta.note=boneTold;
   showValueHints(); updateConflicts(); renderImportReview(); if(typeof liftPicked==="function") liftPicked();
+  if(typeof riskSaid!=="undefined"&&c.oneBase===true&&typeof c.risky==="number"&&c.risky>0&&c.risky<1) riskSaid={key:planAsked(captureCraft()),yes:true,chance:c.risky,saved:true};
   return true;
 }
 
@@ -1149,7 +1163,7 @@ $("#importbtn").addEventListener("click",()=>{
   if(code.length>CODE_MOST){ warn.textContent="That text is too long to be a craft code. Copy the code again and paste only that."; return; }      // (not read at all)
   try{
     const c=JSON.parse(decodeURIComponent(escape(atob(code))));
-    if(applyCraft(c)){ $("#importbox").value=""; $("#go").click(); }
+    if(applyCraft(c)){ if(typeof riskSaid!=="undefined"&&riskSaid) riskSaid.other=riskSaid.saved; $("#importbox").value=""; $("#go").click(); }      // (other: somebody else can have said yes to the risk. Then the player is asked.)
   }catch(e){ warn.textContent="That craft code didn't read — make sure it copied in full."; }
 });
 refreshSavedList();
@@ -1238,12 +1252,13 @@ function haveHTML(have){
     <div class="ip-head">${names.map((n,i)=>`<div class="${i?"ip-base":"ip-name"}">${escapeHTML(n)}</div>`).join("")}<div class="ip-level">Item level ${have.level}</div></div>
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}</div></div>`;
 }
-function renderPlan(html){
+// parts: what goes with the plan (planAnswerHTML), when the same answer is drawn again with the other plan for the one item (redrawPlan).
+function renderPlan(html,parts){
+  parts=parts||[html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)]; if(SOLVED) SOLVED.parts=parts;
   out.innerHTML=`<div class="sharebar">${lastBack?'<button type="button" class="btn sm" id="backplan">Back to my last plan</button>':""}<button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="practicethis" title="Try this plan here first, without spending anything in the game">Practice this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
     `<button type="button" class="btn sm ghost" id="copycode">Copy craft code</button>`+
     `<span class="copymsg" id="copymsg" role="status"></span></div>`+
-    planAnswerHTML(html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),
-      itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)+`<div id="haveitem">${haveHTML(haveAtStart())}</div>`);
+    planAnswerHTML(parts[0],parts[1],parts[2],parts[3]+`<div id="haveitem">${haveHTML(haveAtStart())}</div>`);
   out.style.display="block";
   seeAnswer();
   attachShareHandlers(); setUpCards();
@@ -1261,7 +1276,7 @@ function setUpCards(){
   if(cards.length) cards[cards.length-1].parentNode.after(more);
   const show=()=>{
     const rarity=look?look.querySelector("input[name=lookrarity]:checked").value:"", on=look?[...look.querySelectorAll("input[name=lookon]:checked")].map(x=>x.value).join(" "):"", asks=!!(rarity||on); let shown=0;
-    cards.forEach((c,k)=>{ const fits=!asks||c.dataset.rarity==="dead"||(!rarity||c.dataset.rarity===rarity)&&c.dataset.on===on, yes=fits&&(asks||all||k<CARDS_FIRST); c.parentNode.classList.toggle("away",!yes); if(yes&&c.dataset.rarity!=="dead") shown++; });
+    cards.forEach((c,k)=>{ const fits=!asks||c.dataset.rarity==="dead"||(!rarity||c.dataset.rarity===rarity)&&c.dataset.on===on, yes=fits&&(asks||all||k<CARDS_FIRST||c.classList.contains("ruined")); c.parentNode.classList.toggle("away",!yes); if(yes&&c.dataset.rarity!=="dead") shown++; });
     more.hidden=asks||all; more.textContent=`Show the other ${cards.length-CARDS_FIRST} cards`; const clear=$("#lookupall"); if(clear) clear.hidden=!asks;
     say(!asks?"":shown?`${shown} card${shown===1?"":"s"} for that.`:"No card for that. Paste your item above: the plan knows more items than it has cards.");
   };
@@ -1317,7 +1332,7 @@ function planAnswerHTML(recipe,desecration,shopping,preview=""){
   // (A recipe that stops before the bone says so next to its cost, as the plan does: pvPlus.)
   const cost=choice&&Number.isFinite(choice.mean)?` (about ${costDisp(choice.mean)}${AUTOSIM.best?"":escapeHTML(pvPlus(SOLVED.plan)||" + the bone")})`:"";
   const startPrice=SOLVED.startPrice, planned=!!(SOLVED.plan.desecration&&SOLVED.plan.desecration.inPlan);   // the bone is on the cards
-  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{oneBase:SOLVED.oneBase===true,basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,boneWas:SOLVED.boneWas,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
+  return `<div class="plangrid"><div class="planmain">`+planViewHTML(SOLVED,{oneBase:SOLVED.oneBase===true,safe:safeCost(SOLVED),riskier:!SOLVED.taken&&SOLVED.risky&&SOLVED.risky.plan,basePrice:PRICES.basePrice,startPrice,finish:SOLVED.finish===true,runes:SOLVED.runes,ask:!!SOLVED.about,boneWas:SOLVED.boneWas,skillLevel:SOLVED.finish===true?importMeta.skillLevel:null})+(planned?"":desecration)+
     (!choice&&!recipe?"":`<details class="oldplan"><summary>Show the older fixed recipe${cost}</summary>${autoSimHTML(AUTOSIM)}${recipe}${planned?desecration:""}${shopping}</details>`)+
     `</div><aside class="planside" aria-label="The finished item and what to buy">${preview}${planShoppingHTML(SOLVED.plan,PRICES.basePrice,startPrice)}</aside></div>`;
 }
@@ -1328,26 +1343,35 @@ function planAnswerHTML(recipe,desecration,shopping,preview=""){
 // its answer, practice.js). It stays where it was made: the
 // worker is kept for that, and to go on checking what the plan costs (checked: a promise of that, planCheckWork), until close.
 // room: a promise of what the search may keep in memory (searchRoom).
-// What comes after the plan: checked and proved, promises of what planAfterWork tells (null: it has ended without).
-function planLater(){ let a, b; const checked=new Promise(give=>{ a=give; }), proved=new Promise(give=>{ b=give; }); return {checked,proved,told:x=>{ if("checked" in x) a(x.checked); if("proved" in x) b(x.proved); },end:()=>{ a(null); b(null); }}; }
+// What comes after the plan: checked and proved, promises of what planAfterWork tells (null: it has ended without). risk: for a craft with one item only, the riskier plan (planRiskWork), before those two: {plan, sim, check, ask, practice}, {ask: true} or {none: why}.
+function planLater(){ let a, b, c; const checked=new Promise(give=>{ a=give; }), proved=new Promise(give=>{ b=give; }), risk=new Promise(give=>{ c=give; }); return {checked,proved,risk,told:x=>{ if("checked" in x) a(x.checked); if("proved" in x) b(x.proved); if("risky" in x) c(x.risky); },end:()=>{ a(null); b(null); c({none:"gone"}); }}; }
+// What the sure plan of a craft with one item costs, as the page shows it (null: there is none). SOLVED.sure: that plan and what belongs to it, while the riskier one is on the page.
+function safeCost(solved){ const {plan}=solved.sure||solved; return plan&&plan.ok&&!plan.risk?plan.expected:null; }
 function solveCraft(ctx,signal,told,room){
   let halt=()=>{}, ended=false; const stop=()=>{ ended=true; halt(); };
   const here=async()=>{ const run=planDrive(planForPageWork(ctx,await room),told); halt=run.stop; if(ended) run.stop(); if(signal) signal.addEventListener("abort",run.stop,{once:true});
-    return run.done.then(view=>{ if(signal&&signal.aborted) return null; const {plan}=view; if(plan.ok) plan.solution=solverSlim(plan.solution); const kept=plan.ok?planKeep(plan):null, practised=plan.ok?practicePlan(plan,kept):null, later=plan.ok?planLater():null, own=plan.ok?Object.defineProperty(Object.assign({},plan),"proof",{value:plan.proof,configurable:true}):null, check=plan.ok?planDrive(planAfterWork(own,later.told),null,10):null; if(check) check.done.then(later.end,later.end); delete plan.solution; delete plan.proof; return Object.assign(view,{ask:async items=>items.map(x=>planStepFor(kept,x)),practice:async ask=>practiceCall(practised&&practised.C,practised,ask),checked:later?later.checked:Promise.resolve(null),proved:later?later.proved:Promise.resolve(null),close:()=>{ if(check){ check.done.catch(()=>{}); check.stop(); } }}); }); };
+    return run.done.then(view=>{ if(signal&&signal.aborted) return null; const {plan}=view, {gamble}=plan; delete plan.gamble; if(plan.ok) plan.solution=solverSlim(plan.solution); const own=plan.ok?Object.defineProperty(Object.assign({},plan),"proof",{value:plan.proof,configurable:true}):null, later=plan.ok||gamble?planLater():null;
+      // (of: what single items and practice take of a plan, the sure one or the riskier one.)
+      const of=plan=>{ const kept=planKeep(plan), practised=practicePlan(plan,kept); delete plan.solution; return {ask:async items=>items.map(x=>planStepFor(kept,x)),practice:async ask=>practiceCall(practised.C,practised,ask)}; }, none={ask:async()=>[],practice:async ask=>practiceCall(null,null,ask)}, mine=plan.ok?of(plan):none; delete plan.proof;
+      let check=null, over=false; const drive=work=>{ if(over) throw SOLVER_STOP; check=planDrive(work,null,10); return check.done; };
+      if(later) (async()=>{
+        if(gamble){ let got; try{ got=await drive(planRiskWork({gamble})); }catch(e){ if(over) throw e; got={none:"error"}; } if(got.plan){ got.plan.solution=solverSlim(got.plan.solution); Object.assign(got,of(got.plan)); } later.told({risky:got}); }
+        if(own) await drive(planAfterWork(own,later.told)); })().then(later.end,later.end);
+      return Object.assign(view,mine,{checked:later?later.checked:Promise.resolve(null),proved:later?later.proved:Promise.resolve(null),...(gamble?{risk:later.risk}:{}),close:()=>{ over=true; if(check){ check.done.catch(()=>{}); check.stop(); } }}); }); };
   if(typeof Worker==="undefined"||!ctx.recipe) return {answer:here(),stop};
   const answer=new Promise(resolve=>{
     let worker, over=false, last=1; const asked=new Map(), later=planLater();
-    const done=(value,fallback)=>{ if(over) return; over=true; const stay=value&&value.plan.ok&&!(signal&&signal.aborted); if(worker&&!stay) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
-    const ask=items=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,ask:items}); });
-    const practice=ask=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,practice:ask}); }); practice.soon=()=>worker.postMessage({practice:{soon:true}});      // (practice on the plan's craft, where the plan is: practiceCall, practice.js)
+    const done=(value,fallback)=>{ if(over) return; over=true; const stay=value&&(value.plan.ok||value.risk)&&!(signal&&signal.aborted); if(worker&&!stay) worker.terminate(); resolve(signal&&signal.aborted?null:fallback?here():value); };
+    // (risky: of the riskier plan, where the craft has one item only.)
+    const send=(message,risky)=>new Promise((give,fail)=>{ asked.set(++last,{give,fail}); worker.postMessage({id:last,...message,...(risky?{risky}:{})}); }), of=risky=>{ const practice=ask=>send({practice:ask},risky); practice.soon=()=>worker.postMessage({practice:{soon:true}}); return {ask:items=>send({ask:items},risky),practice}; };      // (practice on the plan's craft, where the plan is: practiceCall, practice.js)
     try{
       worker=new Worker("solve-worker.js"); halt=()=>worker.postMessage({stop:true});
       worker.onmessage=({data})=>{
-        if(data.word){ if(!over && told) told(data.word); return; } if(data.checked || data.proved){ later.told(data); return; }
-        if(!over) return done(data.solved&&Object.assign(data.solved,{ask,practice,checked:later.checked,proved:later.proved,close:()=>worker.terminate()}),!data.solved);
+        if(data.word){ if(!over && told) told(data.word); return; } if(data.checked || data.proved || data.risky){ later.told(data.risky&&data.risky.plan?{risky:Object.assign(data.risky,of(true))}:data); return; }
+        if(!over){ const {risky,...solved}=data.solved||{}; return done(data.solved&&Object.assign(solved,of(false),{checked:later.checked,proved:later.proved,...(risky?{risk:later.risk}:{}),close:()=>worker.terminate()}),!data.solved); }
         const q=asked.get(data.id); asked.delete(data.id); if(q) data.answers?q.give(data.answers):q.fail(Error(data.error));
       };
-      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); done(null,true); };
+      worker.onerror=e=>{ if(e.preventDefault) e.preventDefault(); for(const q of asked.values()) q.fail(Error("the plan is gone")); asked.clear(); later.end(); done(null,true); };
       if(signal) signal.addEventListener("abort",()=>done(null,false),{once:true});
       const {loaded,byName,meta,rates,display,league,ts,basePrice}=PRICES;
       const say=options=>{ if(over) return; worker.postMessage({id:1,args:{...ctx.recipe,desTargets:ctx.desTargets,plan:ctx.plan},league:ctx.league,prices:{loaded,byName,meta,rates,display,league,ts,basePrice},options}); if(ended) halt(); };
@@ -1370,7 +1394,7 @@ let lastPlanned=null;
 let BONE_LAST=null;
 function showDesYard(){ const at=$("#desyard"); if(at) at.innerHTML=SOLVED&&SOLVED.plan&&SOLVED.plan.ok&&typeof pvYardHint==="function"?pvYardHint(SOLVED.plan):""; }
 function forgetBones(){ BONE_LAST=null; const at=$("#desyard"); if(at) at.innerHTML=""; }
-function dropPlan(){ if(SOLVED&&SOLVED.close) SOLVED.close(); SOLVED=null; }
+function dropPlan(){ if(SOLVED&&SOLVED.close) SOLVED.close(); SOLVED=null; askLast(); }
 const clockText=ms=>`${Math.floor(ms/60000)}:${String(Math.floor(ms/1000)%60).padStart(2,"0")}`;
 async function planWithSim(ctx){
   if(activeSimulation) activeSimulation.abort();
@@ -1411,7 +1435,8 @@ async function planWithSim(ctx){
     else {resetLedger(); if(SOLVED&&SOLVED.plan&&SOLVED.plan.ok) renderPlan(""); else { out.innerHTML=planAnswerHTML("","",""); seeAnswer(); }}
     if(typeof practicePlanned==="function") practicePlanned();      // (a craft that was picked on the Practice tab goes on there)
     showDesYard();
-    if(SOLVED&&SOLVED.checked){ const solved=SOLVED; showChecked(solved).then(()=>{ if(solved===SOLVED) showProved(solved); }); }
+    if(SOLVED&&SOLVED.risk) showRisky(SOLVED);
+    if(SOLVED&&SOLVED.plan.ok&&SOLVED.checked) showLater(SOLVED);
   }catch(e){
     if(gone())return;
     controller.abort();      // (ends the search beside it)
@@ -1427,9 +1452,12 @@ function changeInPlace(news,change,loud){
   change(); const line=$("#plannews"); if(line){ line.textContent=news; if(line.classList) line.classList.toggle("changed",!!loud); }
   if(under){ const moved=under.getBoundingClientRect().top-was; if(Math.abs(moved)>=1) window.scrollBy({top:moved,behavior:"instant"}); }
 }
+// (All of this is about the sure plan. While the riskier one for the one item is on the page, SOLVED.taken, what it says of the sure one goes into that one, and is on the page when the player goes back to it.)
+const showLater=solved=>showChecked(solved).then(()=>{ if(solved===SOLVED) showProved(solved); });
 async function showChecked(solved){
-  let got=null; try{ got=await solved.checked; }catch(e){ return; } if(!got){ if(solved===SOLVED) changeInPlace("",()=>{}); return; } if(solved!==SOLVED) return;
-  const cost=$("#plancost"), check=$("#plancheck"), most=$("#planmost"), was=solved.plan.expected, played=got.tries.toLocaleString("en-US");
+  let got=null; try{ got=await solved.checked; }catch(e){ return; } if(!got){ if(solved===SOLVED&&!solved.taken) changeInPlace("",()=>{}); return; } if(solved!==SOLVED) return;
+  if(got.was==null) got.was=(solved.sure||solved).plan.expected; if(solved.taken){ if(got.cost!=null){ solved.sure.plan.expected=got.cost; const line=$("#safecost"); if(line) line.textContent=costDisp(got.cost); } return; }
+  const cost=$("#plancost"), check=$("#plancheck"), most=$("#planmost"), {was}=got, played=got.tries.toLocaleString("en-US");
   changeInPlace(got.cost!=null?`Changed after the check: the cost was ${costDisp(was)}.`:planCheckedWord(solved.plan),()=>{ if(got.cost!=null){ solved.plan.expected=got.cost; if(cost) cost.textContent=costDisp(got.cost); const open=most&&planOpen(solved.plan); if(open) most.textContent=open.most;
     if(check) check.innerHTML=`<b>⚠ Corrected from ${costDisp(was)}.</b> Played ${played} times on full items, this plan costs ${costDisp(got.cost)} on average, give or take ${costDisp(2*got.margin*solved.plan.calculated)}. The steps stay the same; the costs on the cards are still the planner's own.`; }
   else if(check) check.textContent=`Checked by playing it ${played} times on full items: the cost holds, give or take ${costDisp(2*got.margin*solved.plan.calculated)}.`; if(got.cost!=null && cost && cost.classList) cost.classList.add("changed"); if(got.cost!=null && $("#listsays")) $("#listsays").textContent=`on average, before the check corrected the plan's cost to ${costDisp(got.cost)}`; },got.cost!=null);
@@ -1438,11 +1466,55 @@ async function showChecked(solved){
 // where it does not come to its end, they stay as they were.
 async function showProved(solved){
   const quiet=()=>{ const line=$("#plannews"); if(solved===SOLVED && line && !/^Changed/.test(line.textContent)) line.textContent=""; };
-  let got=null; try{ got=await solved.proved; }catch(e){ quiet(); return; } if(solved!==SOLVED) return; if(!got){ quiet(); return; } const {plan}=solved;
-  Object.assign(plan,{least:got.least,sameCost:got.same,provenCheapest:got.proven,proved:true}); const {title,claim}=planClaim(plan,planLeft(plan,solved.runes)), head=$("#plantitle"), line=$("#planclaim"), note=$("#planmarks");
+  let got=null; try{ got=await solved.proved; }catch(e){ quiet(); return; } if(solved!==SOLVED) return; if(!got){ if(!solved.taken) quiet(); return; } const {plan}=solved.sure||solved;
+  Object.assign(plan,{least:got.least,sameCost:got.same,provenCheapest:got.proven,proved:true}); if(solved.taken) return; const {title,claim}=planClaim(plan,planLeft(plan,solved.runes)), head=$("#plantitle"), line=$("#planclaim"), note=$("#planmarks");
   const before=$("#plannews")?$("#plannews").textContent:"", cost=/^Changed/.test(before)?before+" ":"", renamed=!!head && head.textContent!==title, open=line&&line.querySelector?line.querySelector("details"):null, wide=!!open&&open.open;
   changeInPlace(cost+(renamed?`The check has finished: this is now the ${title.replace(/^./,x=>x.toLowerCase())}.`:"The check has finished."),()=>{ if(head) head.textContent=title; if(line) line.innerHTML=claim; if(note) note.textContent=`The game's rules let a ${plan.marksUntried.join(" or a ")} go on a modifier you want as well. The planner does not try that yet. The lower limit counts it in, whether or not a Reforge can bring back the modifier that was marked${got.proven?": no such craft is cheaper than this plan":`: no craft costs less than ${costDisp(got.least)}`}.`;
     if(wide){ const again=line.querySelector("details"); if(again) again.open=true; } },renamed||!!cost);
+}
+// ---------- the one item there is: the sure plan, or a riskier one ----------
+// A window with a question and two answers. {title, html, yes, no} -> a promise of true (yes), false (no, and Escape), or null where it can't be asked or is taken away (askLast: what it was about is gone). The answer that changes nothing has the focus.
+let askFirstEnd=null;
+function askFirst({title,html,yes,no}){
+  const box=$("#askfirst"); if(!box||typeof box.showModal!=="function"||askFirstEnd) return Promise.resolve(null);
+  $("#askfirsttitle").textContent=title; $("#askfirsttext").innerHTML=html; $("#askyes").textContent=yes; $("#askno").textContent=no;
+  return new Promise(give=>{
+    const end=answer=>{ if(!askFirstEnd) return; askFirstEnd=null; if(box.open) box.close(); give(answer); }; askFirstEnd=end;
+    $("#askyes").onclick=()=>end(true); $("#askno").onclick=()=>end(false); box.oncancel=e=>{ e.preventDefault(); end(false); }; box.onclose=()=>end(false); box.showModal(); $("#askno").focus();
+  });
+}
+function askLast(){ if(askFirstEnd) askFirstEnd(null); }
+// Has the player answered this question already, for the same craft? "yes" or "no", null: ask. (riskSaid)
+function riskAnswer(risky,craft){
+  if(!riskSaid||riskSaid.key!==planAsked(craft)) return null; const {chance}=risky.plan.risk; return riskSaid.yes?!riskSaid.other&&chance<=riskSaid.chance+0.005?"yes":null:chance>=riskSaid.chance-0.05?"no":null;
+}
+// The riskier plan is there, or it is known that there is none (solved.risk). It is drawn as a line under the sure plan's cost, and asked about once: when the plan is before the player's eyes and the craft is still the one that it is for.
+async function showRisky(solved){
+  let got; try{ got=await solved.risk; }catch(e){ got={none:"gone"}; } if(solved!==SOLVED) return; solved.risky=got;
+  if(!got.plan){ if(!solved.plan.ok){ if(solved.close) solved.close(); redrawPlan(false); } return; }      // (nothing is sure, and there is no risk to take either, or the player has to say first what the item is worth)
+  got.about=got.ask&&lastPlanned.ctx.recipe?askAbout(lastPlanned.ctx,got.plan):null; const said=riskAnswer(got,lastPlanned.ctx.craft); if(said==="yes") return takeRisk(true,false);
+  solved.due=!said; const at=solved.plan.ok&&out.querySelector?out.querySelector(".planhead .leadname"):null, news=$("#plannews");
+  if(at) changeInPlace(news?news.textContent:"",()=>at.insertAdjacentHTML("afterend",riskierHTML(got.plan,safeCost(solved)))); else if(!solved.plan.ok) redrawPlan(false); riskAsk();
+}
+// Is the plan that is on the page before the player's eyes, and still the plan for what is picked?
+const planSeen=()=>tabNow===planTab&&out.style.display!=="none"&&!activeSimulation&&(typeof out.getClientRects!=="function"||out.getClientRects().length>0), planFresh=()=>planAsked(captureCraft())===planAsked(lastPlanned.ctx.craft);
+function riskAsk(){
+  const solved=SOLVED; if(!solved||!solved.due||!solved.risky||!solved.risky.plan||!planSeen()||$("#pricebook").style.display!=="none") return; solved.due=false; if(planFresh()) seeRisk();
+}
+async function seeRisk(){
+  const solved=SOLVED; if(!solved||!solved.risky||!solved.risky.plan) return; const craft=lastPlanned.ctx.craft, saved=!!riskSaid&&riskSaid.yes&&riskSaid.saved===true&&riskSaid.key===planAsked(craft), answer=await askFirst(riskQuestion(solved.risky.plan,safeCost(solved),saved)); if(answer!=null && solved===SOLVED) takeRisk(answer);
+}
+// The one of the two plans that the player wants: everything that goes by the plan goes by that one from here on (the cards, the shopping list, a pasted item, practice, the copied steps, the saved craft).
+function takeRisk(yes,look=true){
+  const solved=SOLVED, risky=solved&&solved.risky; if(!risky||!risky.plan) return; const {craft}=lastPlanned.ctx; riskSaid={key:planAsked(craft),yes,chance:risky.plan.risk.chance}; if(yes) craft.risky=riskSaid.chance; else delete craft.risky; if(!!solved.taken===yes) return;
+  if(!solved.sure) solved.sure={plan:solved.plan,sim:solved.sim,check:solved.check,ask:solved.ask,practice:solved.practice,about:solved.about};
+  const {plan,sim,check,ask,practice,about}=yes?risky:solved.sure; Object.assign(solved,{plan,sim,check,ask,practice,about,taken:yes,due:false}); redrawPlan(look); if(!yes&&plan.ok&&solved.checked) showLater(solved);
+}
+// The answer on the page once more, for the plan that it has now. look: go to its top. (On another tab it stays out of sight.)
+function redrawPlan(look){
+  const {display}=out.style, at=window.scrollY; askRun++; asked=null;
+  if(SOLVED.plan.ok||SOLVED.parts) renderPlan(SOLVED.parts?SOLVED.parts[0]:"",SOLVED.parts); else out.innerHTML=planAnswerHTML("","","");
+  if(display==="none") out.style.display="none"; if(!look||display==="none") window.scrollTo({top:at,behavior:"instant"});
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
   if(!activeSimulation || !(e.target.matches("#base, #ilvl, #rarity, #leftovers, #onebase, #atleast, #startprice, #startunit, #deschance, #desfor, #esslevel, #anyrune, #hasserles, #hasastrids, .importresolve") || modcols.contains(e.target)))return;
@@ -1450,8 +1522,8 @@ if(typeof document!=="undefined") ["input","change"].forEach(event=>document.add
 }));
 
 // A plan that is on the page after its picks were changed is said to be for the old ones.
-const planAsked=c=>JSON.stringify([c.base,ownKind(BASES[c.base],baseType(BASES[c.base],c.kind))?c.kind:"",c.mode,c.ilvl,c.rarity,!!c.oneBase,c.leftovers,c.atLeast,c.essencesBelowLevel,c.anyRune,c.runes,c.desChance,c.bloodChance||null,c.picks]);
-function showStale(){ const line=$("#stale"); if(!line) return; const shown=out.style.display!=="none"&&!activeSimulation&&lastPlanned&&SOLVED&&out.querySelector(".planview"); line.hidden=!(shown&&mode!=="ref"&&planAsked(captureCraft())!==planAsked(lastPlanned.ctx.craft)); }
+const planAsked=c=>JSON.stringify([c.base,ownKind(BASES[c.base],baseType(BASES[c.base],c.kind))?c.kind:"",c.mode,c.ilvl,c.rarity,!!c.oneBase,c.oneBase&&c.startPrice||null,c.leftovers,c.atLeast,c.essencesBelowLevel,c.anyRune,c.runes,c.desChance,c.bloodChance||null,c.picks]);
+function showStale(){ if(typeof riskAsk==="function") riskAsk(); const line=$("#stale"); if(!line) return; const shown=out.style.display!=="none"&&!activeSimulation&&lastPlanned&&SOLVED&&out.querySelector(".planview"); line.hidden=!(shown&&mode!=="ref"&&planAsked(captureCraft())!==planAsked(lastPlanned.ctx.craft)); }
 if(typeof document!=="undefined"){ for(const event of ["input","change","click"]) document.addEventListener(event,()=>setTimeout(showStale,0)); if(typeof MutationObserver==="function") new MutationObserver(showStale).observe(out,{attributes:true,attributeFilter:["style"],childList:true}); }
 
 /* ===================== LIVE PRICES (poe.ninja via main process) + the user's own ===================== */
@@ -1581,8 +1653,10 @@ out.addEventListener("click",e=>{
   }
   // (The price to start again with: another item like the starting one, or a fresh base.)
   // (The same for the reveal chance, where a plan had to do without a bone.)
-  for(const [button,field] of [[".typestart","#startprice"],[".typebase","#baseprice"],[".typechance","#deschance"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:glide(),block:"center"}); box.focus({preventScroll:true}); }
+  for(const [button,field] of [[".typestart","#startprice"],[".typeworth","#startprice"],[".typebase","#baseprice"],[".typechance","#deschance"]]) if(e.target.closest(button)){ const box=$(field); box.scrollIntoView({behavior:glide(),block:"center"}); box.focus({preventScroll:true}); }
 });
+// (The riskier plan for the one item there is: looked at once more, or left for the sure one.)
+out.addEventListener("click",e=>{ if(e.target.closest("#seerisk")) seeRisk(); else if(e.target.closest("#takesafe")) takeRisk(false); });
 // The mark on a card goes to its note at the top of the plan: what the step rests on that nobody has confirmed in the game.
 out.addEventListener("click",e=>{ const mark=e.target.closest(".tonote"), note=mark&&out.querySelector("#unsure"+mark.dataset.n); if(note){ const fold=note.closest("details"); if(fold) fold.open=true; note.scrollIntoView({behavior:glide(),block:"center"}); note.focus({preventScroll:true}); } });
 // "Paste your item, get the next step" (plan-ask.js). A paste into the box, or anywhere on the page where nothing else takes it, asks

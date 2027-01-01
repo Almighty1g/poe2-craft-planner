@@ -14,7 +14,7 @@ function pgItemHTML(view,look){
   // (Each side with its count: how many a base holds is what makes a Penumbra Ring another craft than a plain one.)
   const part=side=>{ const on=view.mods.filter(m=>m.side===side), most=view.holds&&view.rarity==="rare"; return `${most||on.length?`<div class="ip-side">${side==="prefix"?"Prefixes":"Suffixes"}${most?` ${on.length} of ${view.holds[side]}`:""}</div>`:""}${on.map(line).join("")}`; };
   const rows=view.mods.length?part("prefix")+part("suffix"):"", n=(k,one,many)=>`${k} ${k===1?one:many}`, holds=view.holds&&view.rarity!=="rare"?`<div class="ip-level">Holds ${n(view.holds.prefix,"prefix","prefixes")} and ${n(view.holds.suffix,"suffix","suffixes")} as a Rare</div>`:"", more=[...(view.runes||[]),...(view.quality?[`${view.quality.percent}% quality (${view.quality.kind} mods)`]:[])];
-  return `<div class="itempreview ip-${view.rarity}"><h4 class="ip-title">${view.finished?"Your finished item":view.stopped?"Ready for the bone":"Your practice item"}</h4>
+  return `<div class="itempreview ip-${view.rarity}"><h4 class="ip-title">${view.finished?"Your finished item":view.ruined?"Your ruined item":view.stopped?"Ready for the bone":"Your practice item"}</h4>
     <div class="ip-head"><div class="ip-name">${escapeHTML(view.baseType||look&&look.name||view.base)}</div><div class="ip-level">${view.rarity[0].toUpperCase()+view.rarity.slice(1)} · Item level ${view.itemLevel}</div>${holds}</div>${look&&look.line?`<div class="ip-own">${escapeHTML(look.line).replace(/\n/g,"<br>")}</div>`:""}
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}${more.map(x=>`<div class="ip-none">${escapeHTML(typeof x==="string"?x:x.name||"")}</div>`).join("")}</div></div>`;
 }
@@ -32,14 +32,16 @@ function pgOutlineHTML(outline){
 }
 // What the plan does with this very item.
 // again: the plan does the same once more, so it can be done until something changes.
-function pgGuideHTML(guide,finished,again,stopped){
+// one: it is a riskier plan for one item only: what is still to pay is for that item, whether it ends finished or ruined.
+function pgGuideHTML(guide,finished,again,stopped,one){
   if(!guide) return "";
   if(guide.done||finished) return `<div class="asked step asked-done"><div><h4>${stopped?"This plan's part is done":"Finished"}</h4><p>${escapeHTML((guide.text||"Your item has everything you asked for.").replace(/^Finished\.\s*/,""))}</p></div></div>`;
+  if(guide.ruined) return `<div class="asked step pgruined"><div><h4>Your item is ruined</h4><p>${escapeHTML(guide.text)}</p><p><button type="button" class="btn sm" id="pgretry">Try again from the start</button></p></div></div>`;
   if(guide.outside) return `<div class="asked step"><div><h4>The plan has no step for this item</h4><p>${escapeHTML(guide.text)}</p><p class="why">Go one step back, or try something yourself.</p></div></div>`;
   if(!guide.step) return guide.text?`<div class="asked step"><div><p>${escapeHTML(guide.text)}</p></div></div>`:"";
-  return `<div class="asked step"><div><p class="why">Next step of the plan</p><h4>${escapeHTML(guide.text)}${guide.price!=null?` <span class="price">${costDisp(guide.price)}</span>`:""}</h4>${pgLines([].concat(guide.why||[]))}
+  return `<div class="asked step"><div><p class="why">Next step of the plan</p><h4>${escapeHTML(guide.text)}${guide.price!=null?` <span class="price">${costDisp(guide.price)}</span>`:""}</h4>${guide.risk?`<p class="ruins"><b>⚠ Risk:</b> ${escapeHTML(guide.risk)}</p>`:""}${pgLines([].concat(guide.why||[]))}
     ${guide.then&&guide.then.length?`<p class="why">Then: ${escapeHTML([].concat(guide.then).join(" · "))}</p>`:""}${pgUnsure(guide.unsure)}
-    <p><button type="button" class="btn sm" id="pgfollow">Do this step</button>${again?' <button type="button" class="btn sm ghost" id="pgkeep" title="Does the same step again and again, until the plan has another step for your item or you get a mod you want. At most 200 times.">Keep going until something changes</button>':""}${guide.toGo!=null?` <span class="legend">From here the plan needs about ${costDisp(guide.toGo)} more, on average.</span>`:""}</p></div></div>`;
+    <p><button type="button" class="btn sm" id="pgfollow">Do this step</button>${again&&!guide.risk?' <button type="button" class="btn sm ghost" id="pgkeep" title="Does the same step again and again, until the plan has another step for your item or you get a mod you want. At most 200 times.">Keep going until something changes</button>':""}${guide.toGo!=null?` <span class="legend">From here the plan needs about ${costDisp(guide.toGo)} more, on average${one?", however it ends":""}.</span>`:""}</p></div></div>`;
 }
 // What the last click did.
 // times: how often it was done in one go (the last one is told).
@@ -101,13 +103,18 @@ function pgLineTip(m){
   const side=m.side==="prefix"?"Prefix":"Suffix", notes=[m.fractured?"Fractured: it is locked and never leaves the item.":"",m.crafted?"Crafted: it came from an essence or the like.":"",m.desecrated?"Desecrated: it came from a bone.":"",m.wanted?"You want this one.":""].filter(Boolean);
   return {name:m.text,does:[side,m.tier?`${m.tier} of ${m.tiers}`:""].filter(Boolean).join(" · ")+". "+notes.join(" "),lines:[m.range?`This tier: ${m.range}.`:"",m.level!=null&&Number.isFinite(m.level)&&m.level>0?`Mod level ${m.level}: the item needs that item level or higher for it to roll.`:""].filter(Boolean)};
 }
+// The question before a step that can ruin the one item there is (practiceRisk), for the page's window: with the odds of this very item.
+function pgRiskQuestion(risk){
+  const list=(title,rows)=>rows.length?`<p>${title}</p><ul class="odds">${rows.slice(0,8).map(r=>`<li><span>${escapeHTML(r.text)}</span> <b>${pgPercent(r.chance)}</b></li>`).join("")}</ul>`:"";
+  return {title:"This can ruin your only item",yes:"Do it",no:"Don't do it",html:`<p><b>${escapeHTML(risk.name)}</b></p><p class="ruins"><b>⚠ Risk:</b> ${escapeHTML(risk.text)}</p>${list("On your item now, it locks one of these:",risk.locks)}${list("On your item now, it takes one of these off:",risk.removes)}<p>If you don't, nothing is used.</p>`};
+}
 // S: {planned, outline, turn: {view, actions, guide, did}, marking, group, times, again, result, problem}
 // A bench: the tray over everything, then the guide, the item in the middle, and what it has cost.
 function practicePageHTML(S){
   const problem=S.problem?`<p class="warn" role="alert">${escapeHTML(S.problem)}</p>`:""; if(!S.turn) return problem;
   const {view,actions,guide,did}=S.turn;
   return `${problem}${view.reveal?"":pgTrayHTML(actions,S.group)}<div class="pgbench"><div class="planmain">${S.planned?pgOutlineHTML(S.outline):`<div class="pgbox"><h3>Free practice</h3><p>Try anything from the tray. For a step by step guide, paste the item you want above and press “Make this item”, or press “Pick mods”.</p></div>`}
-      ${view.reveal?pgRevealHTML(view.reveal,guide):`${pgMarkHTML(actions,S.marking,view.mods)}${pgGuideHTML(guide,view.finished===true,!!S.again,!!view.stopped)}${S.result?`<div class="pgbox"><h3>How it went</h3>${pgLines([].concat(S.result))}</div>`:""}`}</div>
+      ${view.reveal?pgRevealHTML(view.reveal,guide):`${pgMarkHTML(actions,S.marking,view.mods)}${pgGuideHTML(guide,view.finished===true,!!S.again,!!view.stopped,!!S.risk)}${S.result?`<div class="pgbox"><h3>How it went</h3>${pgLines([].concat(S.result))}</div>`:""}`}</div>
     <div class="pgitemcol" aria-label="Your practice item">${pgItemHTML(view,S.look)}${pgDidHTML(did,S.times)}<div class="pgbackrow"><button type="button" class="btn sm ghost" id="pgundo"${view.canUndo?"":" disabled"}>One step back</button><button type="button" class="btn sm ghost" id="pgagain" title="The same item and the same luck: do something else this time and compare.">Start again, same luck</button><button type="button" class="btn sm ghost" id="pgnew">Start again, new luck</button></div></div>
     <aside class="pgsidecol" aria-label="Spending and history">${pgSpentHTML(view)}${pgLogHTML(view)}</aside></div>`;
 }
@@ -158,7 +165,7 @@ function setUpPractice(){
   async function call(what,after){
     const run=++turnRun, mine=S; area.setAttribute("aria-busy","true");
     try{ const got=await what(); if(run!==turnRun||mine!==S) return; S.problem=""; after(got); }
-    catch(e){ if(run!==turnRun||mine!==S) return; S.problem=S.planned?"This plan is gone. Generate it again, then practice it.":"That didn't work. Start again."; }
+    catch(e){ if(run!==turnRun||mine!==S) return; S.problem=e&&e.message==="other"?"You took the other plan since. Press “Practice this craft” there to practice that one.":S.planned?"This plan is gone. Generate it again, then practice it.":"That didn't work. Start again."; }
     finally{ if(run===turnRun) area.removeAttribute("aria-busy"); }
     if(mine===S) draw();
   }
@@ -173,17 +180,18 @@ function setUpPractice(){
     }catch(e){ /* the signs stay */ }finally{ picturing=false; }
   }
   function took(turn){
-    if(turn.refused){ S.problem=turn.refused.why; return; }
+    if(turn.refused){ S.problem=turn.refused.why; return; } if(turn.risky) return;      // (nothing was done: step asks the player)
     const last=S.turn&&S.turn.guide; S.P=turn.P||S.P; S.turn=turn; S.marking=null; S.result=null; S.times=turn.times||1;
     S.again=!!(turn.did&&last&&last.step&&turn.guide&&turn.guide.step&&!turn.view.reveal&&last.text===turn.guide.text);
-    if((turn.view.finished===true||turn.view.stopped)&&S.planned){ const P=S.P, mine=S; S.ask("result",P,{}).then(r=>{ if(mine===S&&S.P===P){ S.result=r.text; draw(); } }).catch(()=>{}); }
+    if((turn.view.finished===true||turn.view.ruined||turn.view.stopped)&&S.planned){ const P=S.P, mine=S; S.ask("result",P,{}).then(r=>{ if(mine===S&&S.P===P){ S.result=r.text; draw(); } }).catch(()=>{}); }
   }
-  const step=ask=>call(()=>S.ask("turn",S.P,ask),took);
+  // (A step that can ruin the one item there is comes back undone, with its odds. The player says whether to do it all the same.)
+  const step=ask=>{ const mine=S, {P}=S; let risky=null; return call(()=>S.ask("turn",P,ask),turn=>{ risky=turn.risky||null; took(turn); }).then(()=>risky&&mine===S&&S.P===P?askFirst(pgRiskQuestion(risky)):null).then(yes=>{ if(yes&&mine===S&&S.P===P) return step(Object.assign({},ask,{sure:true})); }); };
   // The plan's step, over and over: until it has another one, a mod that is wanted comes or goes, or there is something to pick.
   const wanted=view=>view.mods.filter(m=>m.wanted).map(m=>m.text).sort().join("|");
   const keep=()=>call(async()=>{
     const mine=S, words=S.turn.guide.text, had=wanted(S.turn.view); let turn=S.turn, P=S.P, times=0;
-    do{ const next=await mine.ask("turn",P,turn.guide.step); if(next.refused||mine!==S) break; turn=next; P=next.P; times++; }
+    do{ const next=await mine.ask("turn",P,turn.guide.step); if(next.refused||next.risky||mine!==S) break; turn=next; P=next.P; times++; }
     while(times<200&&turn.view.finished!==true&&!turn.view.reveal&&turn.guide&&turn.guide.step&&turn.guide.text===words&&wanted(turn.view)===had);
     return Object.assign({},turn,{P,times});
   },took);
@@ -195,7 +203,7 @@ function setUpPractice(){
       const mine=S; if(S.planned){ S.outline={wait:true}; setTimeout(()=>mine.ask("outline").then(o=>{ mine.outline=o; if(mine===S) draw(); }).catch(()=>{ mine.outline=null; if(mine===S) draw(); }),0); } });
   }
   const lookOf=(base,name)=>{ const x=baseItem(BASES[base],name); return x?{name:x[0],line:x[2]||""}:null; };
-  function planned(){ const solved=SOLVED, craft=lastPlanned&&lastPlanned.ctx.craft; $("#pgchoice").hidden=true; begin({planned:true,look:craft?lookOf(craft.base,craft.kind):null,ask:(fn,...args)=>solved===SOLVED?solved.practice({fn,args}):Promise.reject(Error("gone"))},{},"You are practicing the craft you planned. Nothing here touches your real items or currency."); }
+  function planned(){ const solved=SOLVED, {practice,plan}=solved, craft=lastPlanned&&lastPlanned.ctx.craft; $("#pgchoice").hidden=true; begin({planned:true,risk:!!plan.risk,look:craft?lookOf(craft.base,craft.kind):null,ask:(fn,...args)=>solved!==SOLVED?Promise.reject(Error("gone")):solved.practice!==practice?Promise.reject(Error("other")):practice({fn,args})},{},`You are practicing the craft you planned${plan.risk?", with the riskier plan":""}. Nothing here touches your real items or currency.`); }
   function free(craft,words,look){ const {C,vals}=craft; begin({planned:false,look,ask:async(fn,...args)=>practiceCall(C,null,{fn,args})},{vals},words); }
   // A pasted item is the one to make, or one to go on with: the player says which.
   function pasted(text){
@@ -218,7 +226,7 @@ function setUpPractice(){
   // (openTab, on the page, opens and closes this tab like every other one. home: its own tab clicked again, from the list of mods.)
   window.practiceTab={open(){ show(true); if(!S.turn&&!said.textContent) said.textContent="Paste the item you want to make, or pick a base and its mods."; },close(){ show(false); tipHide(); },home(){ if(picking) pick(false); offer(); }};
   // The plan is on the tab it was made on: for one that was made here, under the list of mods.
-  $("#pgback").addEventListener("click",()=>{ if(planTab==="practice"){ pick(true); out.style.display="block"; } else openTab(planTab); if(typeof seeAnswer==="function") seeAnswer(); });
+  $("#pgback").addEventListener("click",()=>{ if(planTab==="practice"){ pick(true); out.style.display="block"; } else openTab(planTab); if(typeof seeAnswer==="function") seeAnswer(); if(typeof riskAsk==="function") riskAsk(); });
   $("#pgplan").addEventListener("click",planned);
   $("#pgpick").addEventListener("click",()=>{ $("#pgneeds").hidden=true; pickMods(); });
   $("#pgmake").addEventListener("click",makeIt);
@@ -256,7 +264,7 @@ function setUpPractice(){
     else if(t=at(".pgpick")) step({pick:Number(t.dataset.n)});
     else if(at(".pgagain")) step({again:true});
     else if(at("#pgundo")) call(async()=>{ const {P}=await S.ask("undo",S.P); return Object.assign(await S.ask("turn",P),{P}); },took);
-    else if(at("#pgagain")||at("#pgnew")){ const other=at("#pgnew")?{seed:Math.floor(Math.random()*4294967296)}:{}; call(async()=>{ const got=await S.ask("reset",S.P,other), P=got.P||got; return Object.assign(await S.ask("turn",P),{P}); },took); }
+    else if(at("#pgagain")||at("#pgnew")||at("#pgretry")){ const other=at("#pgnew")||at("#pgretry")?{seed:Math.floor(Math.random()*4294967296)}:{}; call(async()=>{ const got=await S.ask("reset",S.P,other), P=got.P||got; return Object.assign(await S.ask("turn",P),{P}); },took); }
   });
   // The box beside what the pointer or the keyboard is on. Alt shows all of it, as in the game. The long answer is asked for only then, once for each state of the item.
   const tip=$("#pgtip"); let tipOn=null, tipMore=false, tipAbout=null, tipRun=0;
