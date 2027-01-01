@@ -25,7 +25,7 @@ test('the heading and the line under the cost: not the cheapest plan, what the c
     const copied = V.planText(plan, 'x'); assert.ok(copied.includes(`This is the simplest good plan, not the cheapest. ${E.context.pvSimple(plan)}`)); assert.ok(plan.caveats.some(t => t.startsWith(`Simplest good plan: the planner found a cheaper plan (${E.context.costDisp(plan.simple.cheapest.expected)})`)));
     assert.match(text(E.solverPlanHTML(plan)), /This is not the cheapest plan that was found \([\d.,]+ ex\), but one that is less work: on average it throws [\d.]+ bases away, not [\d.]+, and takes \d+ steps, not \d+\./);
     // (The bases that the shopping list has are these, and the first one.)
-    const list = text(V.planShoppingHTML(plan, C.basePrice, C.startPrice)), bases = plan.expectedCounts['a fresh base'] || 0; if (bases > 1) assert.match(list, new RegExp(`About ${(Math.ceil(bases - 1e-9) + (plan.steps[0].position.rarity === 'normal' ? 1 : 0)).toLocaleString()} `));
+    const list = text(V.planShoppingHTML(plan, C.basePrice, C.startPrice)), bases = plan.expectedCounts['a fresh base'] || 0; if (bases > 1) assert.match(list, new RegExp(`About ${Math.round(bases + (plan.steps[0].position.rarity === 'normal' ? 1 : 0)).toLocaleString()} `));
   }
 });
 
