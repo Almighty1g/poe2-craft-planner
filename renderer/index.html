@@ -1252,9 +1252,10 @@ function haveHTML(have){
     <div class="ip-head">${names.map((n,i)=>`<div class="${i?"ip-base":"ip-name"}">${escapeHTML(n)}</div>`).join("")}<div class="ip-level">Item level ${have.level}</div></div>
     <div class="ip-body">${rows||'<div class="ip-none">No mods yet</div>'}</div></div>`;
 }
-// parts: what goes with the plan (planAnswerHTML), when the same answer is drawn again with the other plan for the one item (redrawPlan).
-function renderPlan(html,parts){
-  parts=parts||[html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)]; if(SOLVED) SOLVED.parts=parts;
+function renderPlan(html){ drawAnswer([html,lastDesTargets.length?desecrationSection(lastBase,lastDesTargets):"",shoppingListHTML(),itemPreviewHTML(lastBase,lastItemMods,SOLVED&&SOLVED.plan&&SOLVED.plan.goal&&SOLVED.plan.goal.atLeast<SOLVED.plan.goal.wanted?SOLVED.plan.goal.atLeast:0)]); }
+// parts: what goes with the plan (planAnswerHTML). It is kept for when the same answer is drawn again with the other plan for the one item (redrawPlan).
+function drawAnswer(parts){
+  if(SOLVED) SOLVED.parts=parts;
   out.innerHTML=`<div class="sharebar">${lastBack?'<button type="button" class="btn sm" id="backplan">Back to my last plan</button>':""}<button type="button" class="btn sm ghost" id="changecraft">Change this craft</button><button type="button" class="btn sm ghost" id="practicethis" title="Try this plan here first, without spending anything in the game">Practice this craft</button><button type="button" class="btn sm ghost" id="copysteps">Copy steps</button>`+
     `<button type="button" class="btn sm ghost" id="copycode">Copy craft code</button>`+
     `<span class="copymsg" id="copymsg" role="status"></span></div>`+
@@ -1513,7 +1514,7 @@ function takeRisk(yes,look=true){
 // The answer on the page once more, for the plan that it has now. look: go to its top. (On another tab it stays out of sight.)
 function redrawPlan(look){
   const {display}=out.style, at=window.scrollY; askRun++; asked=null;
-  if(SOLVED.plan.ok||SOLVED.parts) renderPlan(SOLVED.parts?SOLVED.parts[0]:"",SOLVED.parts); else out.innerHTML=planAnswerHTML("","","");
+  if(SOLVED.parts) drawAnswer(SOLVED.parts); else if(SOLVED.plan.ok) renderPlan(""); else out.innerHTML=planAnswerHTML("","","");
   if(display==="none") out.style.display="none"; if(!look||display==="none") window.scrollTo({top:at,behavior:"instant"});
 }
 if(typeof document!=="undefined") ["input","change"].forEach(event=>document.addEventListener(event,e=>{
