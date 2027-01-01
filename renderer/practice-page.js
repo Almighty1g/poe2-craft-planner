@@ -237,7 +237,7 @@ function setUpPractice(){
     const n=Number(level.value); if(!Number.isInteger(n)||n<1||n>100){ said.textContent="Type an item level from 1 to 100."; level.focus(); return; }
     $("#pgpaste").value=""; $("#pgchoice").hidden=true; const kind=kinds.value, name=kind||BASES[bases.value].name, rare=rareOnlyBase(kind);
     if(rare){ const item=madeUpRare(bases.value,kind,n); if(!item){ said.textContent="That didn't work. Try another item level."; return; } free(practiceCraft({base:bases.value,itemLevel:n,baseType:kind,item}),`${name}s only come as Rare, so you are practicing on one with random mods, item level ${n}.`,lookOf(bases.value,kind)); return; }
-    free(practiceCraft(Object.assign({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice},ownKind(BASES[bases.value],baseType(BASES[bases.value],kind))?{baseType:kind}:{})),`You are practicing on a new ${name}, item level ${n}.`,lookOf(bases.value,kind));
+    free(practiceCraft(Object.assign({base:bases.value,itemLevel:n,basePrice:PRICES.basePrice,socketBase:kind},ownKind(BASES[bases.value],baseType(BASES[bases.value],kind))?{baseType:kind}:{})),`You are practicing on a new ${name}, item level ${n}.`,lookOf(bases.value,kind));
   });
   // The pointer on a way into practice: the work behind the plan makes room for it already, so that the click is not kept waiting.
   document.addEventListener("pointerover",e=>{ if(e.target.closest&&e.target.closest("#practicethis,#pgplan,#tab-practice")&&planReady()&&SOLVED.practice.soon) SOLVED.practice.soon(); });

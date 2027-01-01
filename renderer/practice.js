@@ -70,6 +70,7 @@ const PRACTICE_WHY={
   unknown_modifier_level:"Omen of Whittling takes the mod with the lowest level, and the level of one mod on this item isn't known.",
   rune_already_socketed:"This rune is in the item already, and an item takes one of it.",
   no_room_for_a_socket:"The item has no room for another socket.",
+  wrong_socket_step:"The available sockets have changed. Choose the rune again.",
   no_start_price:"Type what another item like your starting one costs first.",
   illegal_start_item:"The starting item is not one that can exist, so there is no other one like it to buy.",
   // Practice's own.
@@ -211,7 +212,7 @@ function practiceToolName(t){
   if(t.kind==="restart"||t.kind==="rebuy") return PRACTICE_AGAIN[t.kind];
   if(t.kind==="reveal") return "Reveal at the Well of Souls";
   if(t.kind==="reforge") return "Reforge at the Reforging Bench";
-  if(t.kind==="socket") return `${keyName(t.keys.find(k=>k.startsWith("rune:"))).name} in a new socket (${ORBS.artificer.n})`;
+  if(t.kind==="socket") return keyName(t.keys.find(k=>k.startsWith("rune:"))).name+(t.keys.includes("orb:artificer")?` in a new socket (${ORBS.artificer.n})`:" in an empty socket");
   return t.keys.map(k=>keyName(k).name).join(" + ");
 }
 // What a key of a ledger costs, by the craft's prices; null where there is no price at all (the engine would count a rough guess).
@@ -286,11 +287,11 @@ function practiceItem(C,item){
   const raw=x=>{ const m=C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)); if(!m || !m.tiers[x.ti]) throw new Error("That is not a mod of this base."); return m; };
   const mods=item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side,x.lord||(x.from||{}).lord||null,x.minLvl||(x.from||{}).minLvl||0)
     :x.mark?forgeMark(x.keeps?sMod(raw(Object.assign({side:x.side},x.keeps)),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark,x.vial):Object.assign(sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,...(x.des?{des:true}:{})}),x.vals?{vals:x.vals}:{}));
-  return Object.assign({rarity:item.rarity,mods,corrupted:false,sanctified:false,mirrored:false},C.runeSteps?{runes:runeKeysOf(item.runes)}:{},item.quality&&item.quality.pct>0?{quality:{tag:item.quality.tag,pct:item.quality.pct}}:{});
+  return Object.assign({rarity:item.rarity,mods,...(item.copiedSockets?{copiedSockets:true}:{}),corrupted:false,sanctified:false,mirrored:false},C.runeSteps?{runes:runeKeysOf(item.runes)}:{},item.quality&&item.quality.pct>0?{quality:{tag:item.quality.tag,pct:item.quality.pct}}:{});
 }
 // The item of a session as planStepFor takes one: the plan is asked about exactly this item.
 function practiceAsked(st){
-  return Object.assign({rarity:st.rarity,runes:(st.runes||[]).slice(),mods:st.mods.map(m=>m.unrevealed?{side:m.type,unrevealed:true,from:{lord:m.lord||null,minLvl:m.minLvl||0,names:[]}}
+  return Object.assign({rarity:st.rarity,...(st.copiedSockets?{copiedSockets:true}:{}),runes:(st.runes||[]).slice(),mods:st.mods.map(m=>m.unrevealed?{side:m.type,unrevealed:true,from:{lord:m.lord||null,minLvl:m.minLvl||0,names:[]}}
     :m.mark?Object.assign({side:m.type,mark:m.mark},m.keeps?{keeps:{id:m.keeps.id,ti:m.keeps.ti}}:{},m.vial?{vial:m.vial}:{})
     :m.unknown?{unknown:true,side:m.type,fractured:!!m.fractured,crafted:!!m.crafted,desecrated:!!m.des,name:m.name}
     :Object.assign({id:m.id,side:m.type,ti:m.ti,crafted:!!m.crafted,fractured:!!m.fractured},m.des?{des:true}:{}))},st.quality&&st.quality.pct>0?{quality:{tag:st.quality.tag,pct:st.quality.pct}}:{});
@@ -545,6 +546,10 @@ function practiceView(C,P,plan){
 function practiceActions(C,P){
   const {tools,omens,apart}=practiceTools(C), st=P.item, name=o=>keyName(o).name;
   const list=[]; for(const t of tools.values()){
+    if(t.kind==="socket" && C.startSockets && C.freshSockets.max>C.freshSockets.present){
+      const room=socketRoom(C,st.copiedSockets);
+      if(t.keys.includes("orb:artificer")===socketOpen(room,runesIn(C,st.runes).length)) continue;
+    }
     const a=practiceWay(C,st,t,P.omens), row={id:t.id,name:practiceToolName(t),group:t.group,kind:t.kind,does:practiceUse(C,t),omens:a?practiceOmenKeys(a.ledger).map(name):[],takes:t.omens.map(name)};
     if(!a){ list.push(Object.assign(row,{price:null,unpriced:[],can:false,why:PRACTICE_WHY.omens_apart})); continue; }
     const {cost,unpriced}=practiceCost(C,a.ledger); Object.assign(row,{price:cost,unpriced});
@@ -588,7 +593,7 @@ function practiceUse(C,t){
     case "reforge": return "Turns every mark on the item into its new mod.";
     case "reveal": return "Shows 3 mods for the hidden desecrated one. You pick 1.";
     case "quality": return `Adds quality that makes the item's ${a.tag} mods stronger. Quality of another kind is replaced.`;
-    case "socket": return a.rune==="serles"?"Adds a socket and puts this rune in it, for good. The item can then hold 1 more suffix.":"Adds a socket and puts this rune in it, for good. The item can then hold 1 more crafted mod, the kind essences give.";
+    case "socket": return (a.existing?"Puts this rune in an existing empty socket, for good.":"Adds a socket and puts this rune in it, for good.")+" The item can then hold "+(a.rune==="serles"?"1 more suffix.":"1 more crafted mod, the kind essences give.");
     case "restart": return "Leaves this item and starts over on a fresh base.";
     case "rebuy": return "Leaves this item and starts over on another one like the first.";
   }
@@ -1049,7 +1054,7 @@ function* practiceOutlineWork(plan){
     add("bone",`${when}: ${join(bones)}, then reveal${echo?" with Omen of Abyssal Echoes, which gives a second look":""}.${bone.looks>0?` A reveal brings a mod you want ${practicePct(bone.hit/bone.looks)} of the time, by the chance you typed.`:""} It takes about ${practiceAbout(bone.uses)} ${bone.uses>=1.5?"bones":"bone"} for each finished item.${bone.abyss>=0.9*bone.uses?" Essence of the Abyss puts its Mark on the item first, and the bone takes the Mark's place.":bone.abyss>0?" At times Essence of the Abyss puts its Mark on the item first, and the bone takes the Mark's place.":""}${bone.clears>0?" A miss is taken off with Orb of Annulment and Omen of Light.":""}`,
       {bones:bone.uses,hit:bone.looks>0?bone.hit/bone.looks:null,last:lastBone,first:firstBone,echoes:echo});
   }
-  if(parts.rune){ const p=parts.rune, runes=p.tools.filter(([k])=>k.startsWith("rune:")).map(([k])=>tool(k)); add("rune",`Put ${join(runes)} in a new socket: the item then holds ${runes.includes(AUGMENT_RUNES.serles)?"one more suffix":"a second crafted mod"}${runes.length>1?" and a second crafted mod":""}. The rune stays in for good.`,{runes}); }
+  if(parts.rune){ const p=parts.rune, runes=p.tools.filter(([k])=>k.startsWith("rune:")).map(([k])=>tool(k)); add("rune",`Put ${join(runes)} in ${p.tools.some(([k])=>k==="orb:artificer")?"a new":"an empty"} socket: the item then holds ${runes.includes(AUGMENT_RUNES.serles)?"one more suffix":"a second crafted mod"}${runes.length>1?" and a second crafted mod":""}. The rune stays in for good.`,{runes}); }
   if(parts.quality){ const p=parts.quality, cats=p.tools.map(([k])=>tool(k)); add("quality",`Last, use ${join(cats)} until the item has all the quality it takes: that makes a mod you asked for by value large enough.`,{tools:cats}); }
   if(parts.lost && parts.lost.bases>=0.05){
     // (What loses an item: named where one kind of step does it more than half of the time. Else what "can't be finished" means, which holds for all of them.)
@@ -1103,7 +1108,8 @@ function practiceCraft(spec){
   const on=item.mods.filter(x=>!x.unknown).map(x=>{ const m=raw(x); if(!m || !m.tiers[x.ti]) throw new Error("practice: that is not a mod of this base"); if(x.vals) vals[m.id]=x.vals;
     return Object.assign(x.des&&!m.des?flattenBone(m,x.ti):flatten(m,x.ti),x.crafted?{crafted:true}:{},x.fractured?{fractured:true}:{}); });
   const others=item.mods.filter(x=>x.unknown).map(x=>({type:x.side,fractured:!!x.fractured,crafted:!!x.crafted,des:!!x.desecrated,name:x.name}));
-  const opts=Object.assign({runeSteps:true,startRunes:item.runes||[]},spec.baseType?{baseType:spec.baseType}:{},others.length?{others}:{});
+  const named=socketBase(base,spec.socketBase||spec.baseType);
+  const opts=Object.assign({runeSteps:true,startRunes:item.runes||[],socketBase:named,sockets:item.sockets},spec.baseType&&!named?{baseType:spec.baseType}:{},others.length?{others}:{});
   for(const k of ["basePrice","startPrice","desChance","bloodChance"]) if(spec[k]!=null) opts[k]=spec[k];
   const C=planContext(base,[],on,[],spec.itemLevel||DEFAULT_ILVL,item.rarity||"normal","practice",opts); if(spec.league) C.league=spec.league;
   return {C:runeContext(C,()=>true),vals};
@@ -1135,9 +1141,10 @@ function practiceRead(source,opts){
     const [m,ti]=ways[0], vals=practiceReadVals(entry,m,ti);
     mods.push(Object.assign({id:m.id,side:m.type,ti,crafted:!!entry.crafted,fractured:!!entry.fractured},entry.desecrated&&!m.des?{des:true}:{},vals?{vals}:{}));
   }
+  if(text.sockets && text.sockets.unknown) notes.push(socketWarning);
   if(text.quality) notes.push("The item's quality is left out: nobody knows what another step does to quality.");
   if(mods.some(x=>x.unknown)) notes.push("The item has a mod that the planner doesn't know. It keeps its place on the item.");
-  return {ok:true,base:id,name:base.name,itemLevel:text.itemLevel,baseType:facts&&ownKind(base,facts)?type:null,item:{rarity:text.rarity,runes:text.runes,mods},notes};
+  return {ok:true,base:id,name:base.name,itemLevel:text.itemLevel,baseType:facts&&ownKind(base,facts)?type:null,socketBase:readSocketBase(base,text),item:{rarity:text.rarity,runes:text.runes,mods,...(text.sockets?{sockets:text.sockets}:{})},notes};
 }
 // The numbers that a mod of a copied item rolled, in the order of its tier's ranges; null where the text does not give them one for one.
 function practiceReadVals(entry,m,ti){

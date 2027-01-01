@@ -153,7 +153,16 @@ function planStepOf(kept,item,bones){
   const {C,M}=kept, raw=x=>C.base.mods.find(m=>m.id===x.id && (!x.side||m.type===x.side)), wanted=m=>M.T.some(t=>simSatisfies(m,t.flat));
   // (x.unknown: a modifier of the item that the planner does not know, with its side and what the text says of it: unknownMod.)
   // (A rune that the plan takes to be in every item is no news to it.)
-  const given=C.runeSteps?C.runesFixed||[]:[C.extraSuffix&&"serles",C.extraCrafted&&"astrids"], runes=(item.runes||[]).filter(r=>!given.includes(r)), at=mods=>({rarity:item.rarity,mods,corrupted:false,sanctified:false,mirrored:false,...(C.runeSteps||runes.length?{runes}:{})});
+  const given=C.runeSteps?C.runesFixed||[]:[C.extraSuffix&&"serles",C.extraCrafted&&"astrids"], runes=(item.runes||[]).filter(r=>!given.includes(r));
+  let copiedSockets=!!item.copiedSockets, otherSockets=false;
+  if(item.socketInfo && C.runeSteps && C.runeSteps.length){
+    // Bound runes already occupy their sockets. Only remaining capacity and empty sockets can change the next step.
+    const bound=runesIn(C,runes).length, same=room=>room && room.max-room.other===item.socketInfo.max-item.socketInfo.other &&
+      Math.max(0,room.present-room.other-bound)===Math.max(0,item.socketInfo.present-item.socketInfo.other-bound);
+    copiedSockets=!!same(C.startSockets);
+    otherSockets=!copiedSockets && !same(C.freshSockets);
+  }
+  const at=mods=>({rarity:item.rarity,mods,...(copiedSockets?{copiedSockets:true}:{}),corrupted:false,sanctified:false,mirrored:false,...(C.runeSteps||runes.length?{runes}:{})});
   const made=(lord,minLvl)=>item.mods.map((x,k)=>x.unknown?unknownMod(x.side,{fractured:x.fractured,crafted:x.crafted,des:x.desecrated,name:x.name},k):x.unrevealed?desUnrevealed(x.side,lord,minLvl):x.mark?forgeMark(x.keeps?sMod(raw(x.keeps),x.keeps.ti):{id:"pasted:"+k,type:x.side,ti:0,groups:[]},x.mark,x.vial):sMod(raw(x),x.ti,{crafted:!!x.crafted,fractured:!!x.fractured,...(x.des?{des:true}:{})}));      // (x.des: an ordinary modifier that is a desecrated one on the item)
   // An unrevealed modifier is what its bone made it: the lord of the omen that was on and the least level of an Ancient bone decide what a reveal can offer, and the item's text has neither.
   // It is from the plan's own bone (plan-ask.js asks), so it is taken as each of the plan's bones leaves it on that side; the ones for which the plan has a step are what the item can be (bones). Without
@@ -194,6 +203,7 @@ function planStepOf(kept,item,bones){
     if(fine.done) return {done:true,position:planNamed(M,solverPositionData(M,fine.s)),...says(true)};
   }
   const {st,s,own}=x, {mods}=st, position=planNamed(M,solverPositionData(M,s)); if(x.done) return {done:true,position};
+  if(otherSockets) return {outside:"sockets",position};
   if(had.length) return {outside:"had",position};
   // (stranger: the item has a modifier that the planner does not know, and the plan was made for an item without one: it has no kind
   // for one that can go on that side, or no room for a fractured one, which stays. by: its place.)
@@ -357,7 +367,7 @@ function planCards(plan){
       cards.set("dead",{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:s.chance||0,toGo:s.toGo,results:[],merged:1,items:[s],lost:[...ways]}); continue; }
     // One Reforge turns every Forgemark. The engine takes them one by one; the items in between are never in a player's hand.
     if(s.kind==="reforge" && (p.fractured.length || p.others.prefix.fractured || p.others.suffix.fractured)) continue;
-    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.desecrated||[],p.pending>0,!!p.unrevealed,p.unrevealedWanted===false,p.abyssalMark||"",p.runes||[],p.marks||null,p.tiers||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
+    const key=JSON.stringify([p.rarity,p.on,p.fractured,p.crafted,p.desecrated||[],p.pending>0,!!p.unrevealed,p.unrevealedWanted===false,p.abyssalMark||"",p.runes||[],!!p.startingSockets,p.marks||null,p.tiers||null,s.step,"omen:whittle" in (s.ledger||{})?pvLowest(p):0]);
     const c=cards.get(key), w=s.chance||0;
     if(!c) cards.set(key,{position:p,step:s.step,kind:s.kind,ledger:s.ledger||{},price:s.price||0,weight:w,toGo:s.toGo,results:s.results||[],merged:1,items:[s]});
     else {
@@ -370,7 +380,7 @@ function planCards(plan){
 }
 function pvItem(c){
   const p=c.position; if(p.dead) return "An item that can't be finished any more";
-  const rarity=pvBig(p.rarity), runes=(p.runes||[]).length?`; ${escapeHTML(pvJoin(p.runes))} socketed`:"";
+  const rarity=pvBig(p.rarity), runes=(p.startingSockets?"; starting socket layout":"")+((p.runes||[]).length?`; ${escapeHTML(pvJoin(p.runes))} socketed`:"");
   if(p.rarity==="normal") return "A fresh Normal base"+runes;
   if(p.pending>0) return `${rarity} item, partway through an Orb of Alchemy`+runes;
   // (needsQuality: at a tier that has the value asked for only with the quality that the plan's catalysts add at the end.)
@@ -409,7 +419,7 @@ const pvMarkSides=c=>["prefix","suffix"].filter(x=>pvWords(c).some(w=>w.endsWith
 const pvRune=c=>(Object.keys(c.ledger).find(k=>k.startsWith("rune:"))||"").slice(5);
 const pvFlux=c=>pvBig(FLUXES[(Object.keys(c.ledger).find(k=>k.startsWith("flux:"))||"").slice(5)]||"");
 // What to do, as a sentence. A reveal and a reforge are things you do at a place, not things you use up.
-const pvStep=c=>PV_AGAIN[c.kind]||(c.kind==="reveal"||c.kind==="reforge"?pvBig(c.step):c.kind==="socket"?`Use ${ORBS.artificer.n} to add a socket, then put ${pvRune(c)} in it`:"Use "+c.step);
+const pvStep=c=>PV_AGAIN[c.kind]||(c.kind==="reveal"||c.kind==="reforge"?pvBig(c.step):c.kind==="socket"?(c.ledger["orb:artificer"]?`Use ${ORBS.artificer.n} to add a socket, then put ${pvRune(c)} in it`:`Put ${pvRune(c)} in an empty socket`):"Use "+c.step);
 // A step that is taken while a desecrated mod is still unrevealed, and whether it can take that mod. (One that a bone left on the
 // other side, in the Mark's place, can't become the wanted mod: there is nothing to wait for, and nothing to reveal.)
 const pvWaits=c=>!!c.position.unrevealed && !PV_AGAIN[c.kind] && c.kind!=="reveal" && c.kind!=="reforge";
@@ -438,7 +448,7 @@ function pvReason(c){
   if(c.kind==="fracture") return "The orb locks one mod at random, for good. "+(pvFatal(c)?"If it locks a mod you don't want, this item can't be finished any more, and the plan starts over.":"Every mod it can lock here is one you want.");
   if(c.kind==="socket"){
     const serles=pvRune(c)===AUGMENT_RUNES.serles;
-    return `The item can then hold ${serles?"one more suffix":"a second crafted mod, the kind essences give"}. The rune is permanent: you can't take it out or replace it, and nothing else fits in that socket.${serles?` Players report that you can wear only one item with ${AUGMENT_RUNES.serles}.`:""} If your item has a free socket, leave out the ${ORBS.artificer.n}.`;
+    return `The item can then hold ${serles?"one more suffix":"a second crafted mod, the kind essences give"}. The rune is permanent: you can't take it out or replace it, and nothing else fits in that socket.${serles?` Players report that you can wear only one item with ${AUGMENT_RUNES.serles}.`:""}${c.ledger["orb:artificer"]?` If your item has a free socket, leave out the ${ORBS.artificer.n}.`:""}`;
   }
   if(c.kind==="mark" && Object.values(MARK_TOOLS).some(g=>g.upgrading && pvUses(c,"mark:"+g.upgrading))) return "At the Reforge this mod comes back one tier better and fractured, so nothing can remove it any more.";
   // (A plan that goes by mod levels counts on the lower ones staying, for Omen of Whittling.)

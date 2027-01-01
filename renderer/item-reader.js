@@ -33,7 +33,7 @@ function readItem(text){
   const raw=String(text).replace(/[\u200b\ufeff]/g,"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean), has=re=>raw.some(l=>re.test(l)), told=has(/^\{.*\b(?:Prefix|Suffix) Modifier\b.*\}$/);
   const head=re=>{ const l=raw.find(l=>re.test(l)); return l?l.replace(re,"").trim():null; }, ruled=l=>/^[-─]+$/.test(l), level=head(/^Item Level:\s*(?=\d)/i), top=raw.findIndex(ruled), first=raw.findIndex(l=>/^Rarity:/i.test(l));
   // Full item headers come before the item level. A fragment without them is taken as modifier lines.
-  const at=raw.findIndex(l=>/^Item Level:\s*\d/i.test(l)), from=at>=0?at+1:first>=0?first+3:0, mods=[], runes=[], allowed={}; let open=null;
+  const at=raw.findIndex(l=>/^Item Level:\s*\d/i.test(l)), from=at>=0?at+1:first>=0?first+3:0, mods=[], runes=[], allowed={}; let open=null, unknownRune=false;
   for(const [row,line] of raw.slice(from).entries()){
     const brace=/^\{\s*(.*?)\s*\}$/.exec(line);
     if(ruled(line)){ open=null; continue; }
@@ -45,7 +45,10 @@ function readItem(text){
     }
     let bare=line.replace(/\s+— Unscalable Value$/,""), note; const flags={};
     while((note=/\s*\((fractured|crafted|desecrated|implicit|rune|enchant)\)\s*$/i.exec(bare))){ flags[note[1].toLowerCase()]=true; bare=bare.slice(0,note.index).trim(); }
-    if(flags.rune) runes.push(...Object.keys(RUNE_LINES).filter(r=>RUNE_LINES[r].test(bare)));
+    if(flags.rune){
+      const key=Object.keys(RUNE_LINES).find(r=>RUNE_LINES[r].test(bare));
+      if(key && !runes.includes(key)) runes.push(key); else unknownRune=true;
+    }
     // (The base's own line that it holds another number of modifiers: "+2 Prefix Modifiers allowed". A rune's line of that kind is not the base's.)
     const more=!flags.rune && (flags.implicit || open&&open.implicit)?/^([+-]\d+) (Prefix|Suffix) Modifiers? allowed$/i.exec(bare):null; if(more) allowed[more[2].toLowerCase()]=(allowed[more[2].toLowerCase()]||0)+parseInt(more[1],10);
     // (A skill that the item itself grants is a line of its head. One under a modifier's line in braces is that modifier: some Bloodforged
@@ -58,10 +61,11 @@ function readItem(text){
   }
   // (A desecrated modifier without a line of its own is one that is not revealed.)
   for(const m of mods){ if(!m.lines.length && m.desecrated) m.unrevealed=true; m.text=m.lines.join(" / "); }
+  const sockets=head(/^(?:Rune )?Sockets:\s*/i), present=sockets?(sockets.match(/\bS\b/gi)||[]).length:0;
   const defence=[["STR",/^Armour:/i],["DEX",/^Evasion Rating:/i],["INT",/^Energy Shield:/i]].filter(([,re])=>has(re)).map(([a])=>a).join("/");
   const q=/^Quality \(([a-z]+) Modifiers\):\s*\+?(\d{1,3})%/i.exec(raw.find(l=>/^Quality \(/i.test(l))||""), kind=q&&READ_QUALITY[q[1].toLowerCase()];
   const skills=raw.map(l=>/^Grants Skill:\s*Level (\d+)\b/i.exec(l)).filter(Boolean).map(x=>+x[1]);      // (skillLevel: the lowest level of the skills that the item grants, where its text has one)
-  return {itemClass:head(/^Item Class:\s*/i),rarity:first<0?null:raw[first].replace(/^Rarity:\s*/i,"").toLowerCase(),names:first<0?[]:raw.slice(first+1,top<first?first+3:top),itemLevel:level==null?null:parseInt(level,10),defence,told,mods,runes,allowed:Object.keys(allowed).length?allowed:null,
+  return {itemClass:head(/^Item Class:\s*/i),rarity:first<0?null:raw[first].replace(/^Rarity:\s*/i,"").toLowerCase(),names:first<0?[]:raw.slice(first+1,top<first?first+3:top),itemLevel:level==null?null:parseInt(level,10),defence,told,mods,runes,...(present||unknownRune?{sockets:{present,unknown:unknownRune,bound:runes.length}}:{}),allowed:Object.keys(allowed).length?allowed:null,
     quality:kind&&+q[2]>0?{tag:kind,pct:+q[2],name:q[1][0].toUpperCase()+q[1].slice(1).toLowerCase()}:null,      // (null: none, or of a kind that is not known)
     corrupted:has(/^(?:Twice )?Corrupted$/i),sanctified:has(/^Sanctified$/i),mirrored:has(/^Mirrored$/i),unidentified:has(/^Unidentified$/i),
     // ("Unmodifiable": the game's own word on an item that no currency can change; its error for one is "Target is unmodifiable.")
@@ -184,6 +188,10 @@ const READ_KIND={Chaos:["Withered Wand","Primordial Wand","Rending Staff"],Physi
 // The item's base where that is one that holds another number of modifiers than its class, or more quality (craft-engine.js, baseType;
 // CLIENT_FACTS.baseTypes): its name, as it stands in the item's name lines ("Dragon Knuckle / Penumbra Ring", or within the name of a
 // Magic item). null: a plain base.
+function readSocketBase(base,item){
+  const text=item.names.join(" ");
+  return Object.keys(SOCKET_BASES).find(n=>socketBase(base,n) && text.includes(n))||null;
+}
 function readBaseType(item){
   const name=item.names.join(" "), all=CLIENT_FACTS.baseTypes||{};
   return Object.keys(all).filter(n=>all[n].class===item.itemClass && name.includes(n)).sort((a,b)=>b.length-a.length)[0]||null;
