@@ -578,7 +578,7 @@ function planShoppingHTML(plan,basePrice,startPrice){
       rows.push(`<label class="shopitem"><input type="checkbox"><span class="qty">×${qty.toLocaleString()}</span><span>${escapeHTML(name)}</span><span class="price${cls}" title="${why}">≈ ${costDisp(unit*qty)}${mark}</span></label>`);
     }
     const found=(plan.steps[0].position||{}).rarity!=="normal", lots=[];      // the craft starts from an item, not from a fresh base
-    const lot=(n,what,price,first)=>lots.push(`About <b>${(Math.ceil(n-1e-9)+(first?1:0)).toLocaleString()}</b> ${what}${first?", counting the first. After the first":""}: ≈ ${costDisp(price*n)} at your price of ${costDisp(price)} each.`);
+    const lot=(n,what,price,first)=>lots.push(`About <b>${Math.max(1,Math.round(n+(first?1:0))).toLocaleString()}</b> ${what}${first?", counting the first. After the first":""}: ≈ ${costDisp(price*n)} at your price of ${costDisp(price)} each.`);
     if(again>0) lot(again,"items like the one you start with",startPrice,true);
     if(bases>0) lot(bases,found?"fresh bases":"bases in all",basePrice,!found);
     const box=lots.length?`<div class="shoplist"><h4>Bases</h4>${lots.map(x=>`<p style="margin:0">${x}</p>`).join("")}</div>`:"";
@@ -664,6 +664,11 @@ function planOpen(plan){
   if(plan.fluxOpen) why.push(fluxOpenNote(plan.fluxOpen));
   // (What can be saved at most: the engine's lower limit for every plan there is, by its averages.)
   return {why,most:planMost(plan),stopped:plan.stopped?"You stopped the search before it was done. This is the best plan it had found.":""};
+}
+// The lines of its own that a base has in the game (base-items.js), for an item card. Where a base comes with one of several skills the list marks each with {variant:N}: no item has them all, so they are folded away and named as what they are.
+function ownLinesHTML(text){
+  const all=String(text||"").split("\n").filter(Boolean), one=all.filter(l=>/^\{variant:/.test(l)).map(l=>escapeHTML(l.replace(/^(\{[^}]*\})+/,""))), own=all.filter(l=>!/^\{variant:/.test(l)).map(escapeHTML); if(!all.length) return "";
+  return `<div class="ip-own">${own.join("<br>")}${one.length?`<details><summary>Comes with one of ${one.length} skills</summary>${one.join("<br>")}</details>`:""}${/Catalysts can be applied/.test(text)?"<br>(The planner and Practice can't use catalysts on this base yet.)":""}</div>`;
 }
 // How much can still be saved at most, in a sentence.
 // (Of the cost shown, or of what the plan costs by the averages of the limit, whichever is more: that is its own number, calculated, or sameCost where that one goes by other averages. A plan with a mark
@@ -819,7 +824,7 @@ function valueProblem(C,fits){
     const grows=(raw.tags||[]).some(g=>CATALYSTS[g]);
     said.push(`“${t.name}” is out of reach here. No plan can promise more than “${raw.name.replace("#",got.most)}”: that is ${at.t} (${at.val}) at its lowest roll${got.quality?`, with ${got.quality.percent}% quality from ${got.quality.tool}s`:""}.`
       +(better && better.ilvl>C.itemLvl?` ${better.t} needs item level ${better.ilvl}.`:"")
-      +(got.quality?"":!takesCatalysts(C.base)?" Catalysts only work on rings and amulets.":!grows?" No catalyst makes this mod larger.":"")
+      +(got.quality?"":!takesCatalysts(C.base)?C.base.name==="Grasping Mail"?" This base takes catalysts in the game, but the planner can't count on them yet.":" Catalysts only work on rings and amulets.":!grows?" No catalyst makes this mod larger.":"")
       +" A roll can come out higher, but a plan can't count on that.");
   }
   if(said.length) return said.join(" ");
