@@ -44,6 +44,9 @@ const PRACTICE_WHY={
   quality_already_there:"The item already has that much quality of this kind.",
   quality_above_maximum:"The item can't take that much quality.",
   quality_is_last:"The item has quality on it. Nobody knows what another step does to quality, so practice stops here.",
+  quality_after_bone:"Save the catalysts until the requested desecrated mod is on the item. Practice cannot use the bone after catalysts.",
+  reveal_omen_grade:"The typed chance applies to Ancient bones only. Use an Ancient bone for this omen, or clear the reveal chance.",
+  reveal_omen_chance:"The only eligible mod of this lord is the one you want. The typed chance allows a miss, which conflicts with the omen. Switch off the omen or clear the reveal chance.",
   forgemarks_first:"There is a Forgemark on the item. Reforge it first.",
   essence_needs_room_on_its_side:"The side the essence's mod goes on is full. Switch on the Crystallisation omen for that side, so the essence takes a mod from there.",
   essence_above_item_level:"This essence's mod is above the item's level, and this craft keeps essences within it.",
@@ -236,8 +239,23 @@ function practiceWay(C,st,t,omens,on){
 // Why this action can't be used on this item, as a code, or null. The league first: a tool that the craft's league can't have.
 function practiceRefusal(C,st,a){
   if(!Object.keys(a.ledger).every(k=>toolAvailable(k,C.league||"challenge"))) return "not_in_league";
-  if(a.kind==="reveal") return st.mods.some(m=>m.unrevealed)?craftPrecheck(C,st,a):"nothing_to_reveal";
-  return craftRefusal(C,st,a);
+  const code=a.kind==="reveal"?(st.mods.some(m=>m.unrevealed)?craftPrecheck(C,st,a):"nothing_to_reveal"):craftRefusal(C,st,a);
+  if(code) return code;
+  if(a.kind==="quality" && C.desChance==null && craftDesToAdd(C) && !practiceBoned(C,st)) return "quality_after_bone";
+  if(a.kind==="desecrate" && a.lord && C.desChance!=null){
+    const mark=st.mods.find(isAbyssMark), other=st.mods.filter(m=>m!==mark);
+    const least=CLIENT_FACTS.bones[a.bone].minModLevel;
+    if(soleLordHit(C,craftDesWanted(C),mark?mark.type:a.side,a.lord,least,other)){
+      if(C.desFor==="ancient" && !least) return "reveal_omen_grade";
+      if(C.desChance<1) return "reveal_omen_chance";
+    }
+  }
+  if(a.kind==="reveal"){
+    // A blocker may have arrived after the bone. Never spend Echoes or offer three unrelated choices.
+    const hidden=st.mods.find(m=>m.unrevealed);
+    if(hidden.lord && !C.base.mods.some(m=>m.des && m.faction===hidden.lord && m.type===hidden.type && m.tiers.some(t=>t.ilvl>=hidden.minLvl && t.ilvl<=C.itemLvl) && !sharesGroup(st.mods.filter(x=>x!==hidden),m))) return "no_modifier_of_that_lord";
+  }
+  return null;
 }
 // What an action rests on that is not confirmed in game: codes of PRACTICE_UNSURE, told from the item and the action.
 function practiceOpen(C,st,a){
@@ -434,7 +452,7 @@ function practiceOffers(C,st,R){
       const hit=craftOutcomes(C,st,a).find(o=>o.added && !o.added.unknown); if(hit && hit.p>0) out.push({p:hit.p,mod:hit.added}); } }
     else for(const e of pool){ if(!isWanted(e.x)) continue; const t=wanted.find(t=>t.id===e.x.id), good=e.tiers.filter(({i})=>i<=simTier(t)); if(!good.length || t.type!==side || t.crafted || t.fractured || t.source || hidden.lord && e.lord!==hidden.lord || !fits(as(e.x,good[0].i))) continue;      // (with a lich omen: one of its lord only, as the planner has it)
       // (At the wanted tier or a better one, by the weights, as the yardstick counts it. The chance for one that only bones give: that of three draws by weight from the pool.)
-      const y=e.x.des?null:boneYardstick(C,t,least), p=y?y.chance:practiceAmong(pool.map(o=>o.w),pool.indexOf(e))*good.length/e.tiers.length; if(p>0) out.push({p:Math.min(1,p),x:e.x,good}); }
+      const y=e.x.des?null:boneYardstick(C,t,least), p=soleLordHit(C,t,side,hidden.lord,least,rest.mods)?1:y?y.chance:practiceAmong(pool.map(o=>o.w),pool.indexOf(e))*good.length/e.tiers.length; if(p>0) out.push({p:Math.min(1,p),x:e.x,good}); }
     return out; };
   // Three are offered, so these chances add up to three at most. The planner's own do (with a typed chance: craft-engine.js, revealChances). Practice's own, without one, are cut the
   // same way where they do not. So what is said of a reveal before it (practiceOdds) is what the draw then goes by. (Before, the cut was made in the draw alone: four wanted mods
@@ -446,6 +464,13 @@ function practiceOffers(C,st,R){
   if(sure.length){ for(let k=sure.length-1;k>0;k--){ const j=Math.floor(R()*(k+1)); [sure[k],sure[j]]=[sure[j],sure[k]]; } let from=0; const u=R(); for(const s of sure){ const to=from+s.p; if(Math.floor(to-u)>Math.floor(from-u) && offers.length<REVEAL_OFFERS) offers.push(s.mod); from=to; } }
   // 2. The other places.
   const left=pool.filter(e=>!isWanted(e.x)).map(e=>Object.assign({},e,{tiers:e.tiers.filter(({i})=>fits(as(e.x,i)))})).filter(e=>e.tiers.length);
+  // A worse tier of the requested modifier may be the only way for the promised lord to miss the goal.
+  if(hidden.lord && !offers.some(m=>m.faction===hidden.lord) && !left.some(e=>e.lord===hidden.lord)){
+    for(const e of pool.filter(e=>e.lord===hidden.lord)){
+      const t=wanted.find(t=>t.id===e.x.id), tiers=e.tiers.filter(({i})=>(!t || i>simTier(t)) && fits(as(e.x,i)));
+      if(tiers.length) left.push({...e,tiers});
+    }
+  }
   const take=list=>{ const e=practiceByWeight(list,o=>o.w,R); left.splice(left.indexOf(e),1); offers.push(as(e.x,practiceByWeight(e.tiers,g=>e.x.des?1:g.t.weight,R).i)); };
   if(hidden.lord && !offers.some(m=>m.faction===hidden.lord) && offers.length<3){ const own=left.filter(e=>e.lord===hidden.lord); if(own.length) take(own); }
   while(offers.length<3 && left.length) take(left);
@@ -694,6 +719,9 @@ function practiceAim(C,plan,st){
 // What is still to pay at an open reveal when the best of what is on offer is taken (or the second look, where that is better): {worth, best: the place
 // of the offer to take, or "again", each: what is still to pay with each offer (null: the plan has no step for that item), again}.
 function practiceOpenWorth(C,plan,st,reveal){
+  // A pre-bone plan cannot value a player-initiated reveal. In particular, a desecrated ordinary
+  // target consumes the only slot that the plan was saving for a different modifier.
+  if(plan.conditional) return {worth:null,best:null,each:reveal.offers.map(()=>null),again:null,aim:null};
   const hidden=st.mods.find(m=>m.unrevealed), aim=practiceAim(C,plan,st), each=reveal.offers.map(m=>{ const x=practiceLook(plan,craftResultState(st,{rarity:st.rarity,removed:hidden,added:m,fractured:null}),true); return x.toGo==null?null:x.toGo; });
   const again=reveal.again && aim?aim.q*aim.hit+(1-aim.q)*aim.miss:null; let best=null, worth=Infinity;
   each.forEach((v,k)=>{ if(v!=null && v<worth){ worth=v; best=k; } }); if(again!=null && again<worth-1e-12){ worth=again; best="again"; }
@@ -767,7 +795,7 @@ function practiceGuide(C,plan,P){
   const a=planStepFor(plan.kept,practiceAsked(st));
   if(a.done) return {done:true,toGo:0,text:plan.conditional && !st.mods.some(m=>m.des)?"The part this plan covers is finished: every ordinary mod you want is on. What is left is your desecrated mod. The plan stops before it, because no reveal chance was typed."
     :full};
-  if(a.outside && plan.conditional && st.mods.some(m=>m.des)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone};
+  if(a.outside && plan.conditional && st.mods.some(m=>m.des)) return {outside:"bone",text:PRACTICE_OUTSIDE.bone+(st.mods.some(m=>m.des && !m.unrevealed)?" A different mod occupies the only desecration slot. Take a step back or make a new plan.":"")};
   if(a.outside) return {outside:a.outside,text:a.outside==="blocks"?`${named(a.by)} keeps ${pvJoin(a.blocks)} off your item, because an item can't have both. The plan doesn't go into that, so it can't say what is best here.`:PRACTICE_OUTSIDE[a.outside]||PRACTICE_OUTSIDE.unknown};
   const card=planCards({steps:[Object.assign({chance:1,results:[]},a)]})[0], keys=practiceToolKeys(a.ledger), p=a.position, lines=[];
   // (An item with quality on it takes nothing but catalysts: the rules' own "quality is last".)

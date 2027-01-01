@@ -724,6 +724,7 @@ function planViewHTML(view,options){
   notes.texts.forEach((reason,k)=>{ const on=notes.cards[k]; warn.push(`<span class="unsurenote" id="unsure${k+1}" tabindex="-1"><b>⚠ Not confirmed in game:</b> ${escapeHTML(reason)} <span class="where">This is note ${k+1}, for ${on.length>6?`${on.length} of the ${cards.length} cards below`:`card${on.length>1?"s":""} ${pvJoin(on.map(tocard))}`}.</span></span>`); });
   // (The engine's note prices a bone with its Necromancy omen, and Omen of Light for a miss. A plan can do without either.)
   const des=plan.desecration, has=name=>plan.tools.includes(name);
+  if(des && des.withoutLich) money.push(escapeHTML(des.withoutLich));
   // (des.any: the bone may give any of these ordinary wanted mods, craft-engine.js, boneCandidates. The plan uses it where that is cheaper, so it can do without.)
   // (Named: the ones still to get. One that is on the item from the start and stays could come back from a bone if it were lost, and is not named.)
   const boned=plan.steps.some(s=>s.kind==="desecrate"), pct=des&&des.inPlan?+(100*des.chance).toFixed(2):0, had=((plan.steps[0]||{}).position||{}).on||[], toGet=des&&des.any?des.any.filter(n=>!had.includes(n)):[], gives=toGet.length?toGet:des&&des.any||[], many=gives.length>1;
@@ -815,6 +816,7 @@ function valueProblem(C,fits){
 // what the player can do about it (recipe: a tested one follows below), and so is a search that was stopped before it had a plan. For the rest it has the engine's words.
 function planNoneHTML(view,recipe){
   const plan=(view&&view.plan)||{}, left=[...(plan.leftOut||[])].sort(), box=(title,text)=>`<div class="simbox planview planoutcome"><h4>${title}</h4><p>${text}</p>`, below=recipe?"<p>Or use the recipe below. It was tested for this craft, but it can cost more than a plan would.</p>":"";
+  if(plan.detail==="quality_after_bone") return box("Save the catalysts until after the bone","Your value needs quality. The planner leaves catalysts until last because it cannot predict what a bone does to quality. Enter a reveal chance to plan the bone first, or choose a value the item can reach without catalysts.")+"</div>";
   if(plan.detail==="needs_a_rune_without_a_price") return box("Your picks need a rune",`They only fit on one item with a rune in it, and there's no price for ${escapeHTML(pvJoin(left))}. Type what ${left.length>1?"they cost":"it costs"} under My prices and the plan will include ${left.length>1?"them":"it"}.`)
     +'<p><button class="btn sm ghost typeprices" type="button">Type prices</button></p></div>';
   // A mod that was asked for by value (craft-engine.js, wantValue): only quality makes it that large here and the catalysts have no price; or
@@ -876,6 +878,7 @@ function planText(plan,title){
   const bare=h=>h.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
   const cards=planCards(plan), notes=pvUnsureNotes(cards);
   const lines=[title,`Average cost: about ${costDisp(plan.expected)}${pvPlus(plan)}. After every step, find the line that matches your item.`,...(solverDearer(plan)?[`This is the simplest good plan, not the cheapest. ${pvSimple(plan)}`]:[]),
+    ...(plan.desecration&&plan.desecration.withoutLich?[plan.desecration.withoutLich]:[]),
     ...(plan.conditional?["The bone is not in this cost: no reveal chance was typed, so the plan stops before it."]:[]),...((plan.boneUntyped||[]).length?[`Skipped: bones, because no reveal chance is typed${plan.boneUnpriced?" and no bone for this item has a price":""}. A bone could give ${plan.boneUntyped.map(n=>`“${n}”`).join(" or ")}.`]:[]),
     ...notes.texts.map((reason,k)=>`Not confirmed in game (note ${k+1}): ${reason}`),""];
   cards.forEach((c,i)=>{

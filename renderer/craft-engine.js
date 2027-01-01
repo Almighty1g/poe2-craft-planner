@@ -1068,13 +1068,28 @@ function boneShare(C,t){ return boneShares(C).get(t.id+"|"+t.type)||{share:1,tim
 // The search (craft-solver.js, the reveal in solverOutcomesOf), the played-out plan (craftDraw), practice and its odds (practice.js, practiceOffers) all go by this one function. Before,
 // each of four modifiers at a typed 100% was "certain" to the plan, and practice offered each in three reveals of four.
 const REVEAL_OFFERS=3;
+// Can the promised offer from this lord be anything other than the requested tier or better?
+// This tests the catalogue, not the game's hidden odds. Count every eligible tier of each matching modifier.
+function soleLordHit(C,want,side,lord,least,others){
+  if(!lord || !want || want.faction!==lord || want.type!==side) return false;
+  let hit=false;
+  for(const m of C.base.mods){
+    if(!m.des || m.type!==side || m.faction!==lord || others && sharesGroup(others,m)) continue;
+    for(let i=0;i<m.tiers.length;i++){
+      const lvl=m.tiers[i].ilvl; if(lvl<least || lvl>C.itemLvl) continue;
+      if(m.id!==want.id || i>simTier(want)) return false;
+      hit=true;
+    }
+  }
+  return hit;
+}
 function revealChances(C,st){
   const out=new Map(), hidden=st.mods.find(m=>m.unrevealed); if(!hidden || C.desChance==null) return out;
   const rest={rarity:st.rarity,mods:st.mods.filter(m=>m!==hidden)}, cap=itemCap(C,st); let total=0;
   for(const t of boneCandidates(C)){ const level=desWantedLevel(C,t);
     if(t.type!==hidden.type || hidden.lord && (t.faction||null)!==hidden.lord || level<hidden.minLvl || C.desFor==="ancient" && !(hidden.minLvl>0) || level>C.itemLvl || (C.either||[]).includes(t.id)
       || !legalAdd(rest,sMod(t,simTier(t),{des:true}),cap)) continue;
-    const q=C.desChance*boneShare(C,t).share; out.set(t.id,q); total+=q; }
+    const q=soleLordHit(C,t,hidden.type,hidden.lord,hidden.minLvl,rest.mods)?1:C.desChance*boneShare(C,t).share; out.set(t.id,q); total+=q; }
   if(total>REVEAL_OFFERS) for(const [id,q] of out) out.set(id,q*REVEAL_OFFERS/total);
   return out;
 }

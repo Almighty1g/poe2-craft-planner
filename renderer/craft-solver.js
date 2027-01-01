@@ -14,6 +14,17 @@
 // ---------- the craft, as the solver sees it ----------
 // Levels a roll can be asked for (0 = no minimum). Only those of orbs the item's level allows are used.
 function solverLevels(C){ return [...new Set(Object.values(ORB_MIN_LVL))].filter(L=>L<=C.itemLvl).sort((a,b)=>a-b); }
+// A miss cannot be a modifier of this lord if the only eligible result is the requested one.
+// Retain the player's chance on a bone without the contradictory omen, and say so in the plan.
+function solverLord(C,t){
+  if(!t || !t.des || !t.faction || !desOmenFor(C.base,t).omen) return null;
+  if(C.desChance==null || C.desChance===1) return t.faction;
+  // The search does not track the groups of every possible miss. Only count alternatives that
+  // cannot be blocked by an ordinary mod compatible with the goal, on either usable grade.
+  const blockers=C.base.mods.filter(m=>!m.des && !sharesGroup([t],m));
+  const sole=least=>soleLordHit(C,t,t.type,t.faction,least,blockers);
+  return sole(boneAncientLevel()) || C.desFor!=="ancient" && sole(0)?null:t.faction;
+}
 // opts.lifts: false for a search in which no Upgrading Forgemark is a step (it has no price, or marks are left out).
 function solverModel(C,opts){
   const base=C.base, ilvl=C.itemLvl, levels=solverLevels(C), sides=["prefix","suffix"];
@@ -52,10 +63,10 @@ function solverModel(C,opts){
   // which wanted modifier it is, its side, the level of the tier that the reveal gives and the lord whose omen the plan uses; at: its place in cands by wanted modifier
   // (-1: none); only: the wanted modifier that only desecration gives, or -1.
   // (The typed chance is taken to be for the reveal as the plan does it: with the lich omen when the modifier belongs
-  // to a lord and the item takes that omen. It is the chance that a reveal offers the easiest of them on its side; the plan counts on each one's own share of it, chance in
+  // to a lord and the item takes that omen, unless the chance conflicts with that guarantee (solverLord). It is the chance that a reveal offers the easiest of them on its side; the plan counts on each one's own share of it, chance in
   // cands (craft-engine.js, boneShare), for the one that the reveal goes for. des.chance stays the typed number: a lower limit goes by that for every one.)
   // (Not one that rolls or comes from an essence as one entry, solverSmallest: such a search does not say how it came.)
-  const cands=boneCandidates(C).map(c=>({i:T.findIndex(t=>!!t.des===!!c.des && t.id===c.id && t.side===c.type),side:c.type,level:desWantedLevel(C,c),chance:C.desChance*boneShare(C,c).share,lord:c.des&&c.faction&&desOmenFor(base,c).omen?c.faction:null}))
+  const cands=boneCandidates(C).map(c=>({i:T.findIndex(t=>!!t.des===!!c.des && t.id===c.id && t.side===c.type),side:c.type,level:desWantedLevel(C,c),chance:C.desChance*boneShare(C,c).share,lord:solverLord(C,c)}))
     .filter(c=>c.i>=0 && !T[c.i].either && T[c.i].strict===T[c.i].tier).slice(0,30);
   // (crowded: on some side they add up to more than the three offers of a reveal can hold. Then the chance of each is cut on an item where that many can come: the reveal in solverOutcomesOf.)
   const des=!cands.length?null:{chance:C.desChance,cands,at:T.map((t,i)=>cands.findIndex(c=>c.i===i)),only:cands.length===1 && T[cands[0].i].des?cands[0].i:-1,lord:cands[0].lord,...(cands.length===1?{i:cands[0].i,side:cands[0].side}:{}),      // (i, side: of the only one, where there is one)
@@ -824,8 +835,8 @@ const solverBlocked=(M,s,i)=>M.btypes.some((b,k)=>s.b[k]>0 && b.mask.includes(i)
 // at all, unless other modifiers may stay.
 function solverDone(M,s){
   if(s===SOLVER_DEAD || s.pend!==0 || s.u || s.am || solverMarked(s)) return false;
-  // A desecrated modifier that is still to come needs a Rare item with a slot open on its side.
-  if(M.reserve && (s.r!=="rare" || solverCount(M,s,M.reserve)>=craftLimits(solverCap(M,s),"rare")[M.reserve])) return false;
+  // A free affix slot is insufficient. Even an ordinary target obtained from a bone uses the one desecration.
+  if(M.reserve && (s.r!=="rare" || solverDesecrated(M,s) || solverCount(M,s,M.reserve)>=craftLimits(solverCap(M,s),"rare")[M.reserve])) return false;
   // (A wanted modifier at a tier that needs the quality counts once the catalysts have been used.)
   // (One that has to be fractured counts once it is.)
   if(M.locks) for(let i=0;i<M.n;i++) if(M.T[i].mustLock && !s.f[i]) return false;
@@ -1130,7 +1141,7 @@ function solverOutcomesOf(M,s,a){
     case "quality": {
       // The catalysts: the last step, on an item that is finished but for the quality. (What another step leaves of the quality is
       // not documented, so nothing comes after them.)
-      if(!s.nq || s.q || !M.quality) return null; const u=solverClone(s); u.q=1;
+      if(M.reserve || !s.nq || s.q || !M.quality) return null; const u=solverClone(s); u.q=1;
       return solverDone(M,u)?[[1,u,"the quality that "+M.T.filter((t,i)=>s.nq>>i&1).map(t=>t.name).join(" and ")+" need"+(s.nq&(s.nq-1)?"":"s")]]:null;
     }
     case "socket": {
@@ -1197,7 +1208,7 @@ function solverBareBone(M,s,a){
   return out;
 }
 // A bone that can give the wanted desecrated modifier: on its side, with the lich omen exactly when the modifier has
-// a lord whose omen the item takes, of a grade the item's level and the modifier's level allow.
+// a lord whose omen the plan uses (solverLord), of a grade the item's level and the modifier's level allow.
 function solverBoneFits(M,a){ return M.sides.some(x=>(a.side===x || a.side==="mark") && solverBoneCan(M,a,x)>0); }
 // Which of them (one bit each, as the position field u) the bone of this step can give on that side.
 function solverBoneCan(M,a,side){
@@ -3352,7 +3363,7 @@ function solverDesecration(C){
   // (any: the ones still to get. One that is on the item from the start and stays is a candidate too, for it could come back from a bone if it were lost, but it is not what the bone is for:
   // it is not named, and the try that is priced is one on the side of a modifier still to get. Only where nothing is to get are the kept ones named.)
   if(!wanted || only && !(toAdd || C.desChance!=null)) return null;
-  const cost=a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*C.p(k),0), lord=only&&only.faction&&desOmenFor(C.base,only).omen?only.faction:null;
+  const cost=a=>Object.entries(a.ledger).reduce((sum,[k,q])=>sum+q*C.p(k),0), lord=solverLord(C,only);
   // The steps the craft's league has and that have a price (a plan with a chance may leave unpriced ones out too).
   const league=C.league||"challenge", usable=craftMenu(C).filter(a=>Object.keys(a.ledger).every(k=>toolAvailable(k,league) && priceSource(keyName(k).name)!=="guess"));
   // The bones that can give it, as the search uses them; the cheapest is the try.
@@ -3373,6 +3384,10 @@ function solverDesecration(C){
     :`The desecrated modifier is part of this plan, at the chance you typed${C.desFor?" for an Ancient bone":""}: ${pctText(C.desChance)} that one reveal offers it. That number is yours, not the game's. ${each}`
     :`The desecrated modifier (${wanted.name}) is not part of the cost above: what the Well of Souls offers is not published, so the planner has no chance for it. The plan ends with a ${wanted.type} slot left open for it. ${each}`
       +(perTry!=null&&undo!=null?` If one try in N succeeds, that is about N × ${costDisp(perTry)} + (N − 1) × ${costDisp(undo)}.`:"")+" Type the chance you expect and the planner works the bone into the order of steps.";
+  if(only && !lord && desOmenFor(C.base,only).omen){
+    out.withoutLich="The only eligible "+only.faction+" mod on this side may be the one you want. A miss could conflict with the omen. The plan uses your chance without the lich omen. Check that your estimate applies without it.";
+    out.note+=" "+out.withoutLich;
+  }
   return out;
 }
 // What the plan's numbers rest on, as plain sentences: the engine's own caveats for the tools the plan uses, and
@@ -3769,6 +3784,17 @@ function solverRefused(asked,opts){
   // A wanted modifier that is asked for by value which no tier of it has: with the quality that the item's catalysts bring it may, and
   // then the catalysts need a price.
   const wish=craftQuality(C), short=wish?[...wish.tiers.values()].filter(q=>q.strict<0):[];
+  // A plan that stops before the bone cannot spend catalysts. Where a natural tier or another pick works,
+  // let the search use it. Otherwise say why the missing phase matters before the player spends anything.
+  const hoped=craftDesToAdd(C);
+  if(hoped && C.desChance==null && wish && wish.tag){
+    const need=C.targets.filter(t=>{
+      const q=!t.des && wish.tiers.get(t.id+"|"+t.type);
+      return q && q.loose>q.strict && (q.strict<0 || !t.isKeeper && !targetReachable(C,t));
+    });
+    if(setting.goal.wanted-need.length<setting.goal.atLeast || need.some(t=>t.mustFracture || (t.must!=null?t.must:t.isKeeper)))
+      return no({ok:false,reason:"impossible-goal",detail:"quality_after_bone"});
+  }
   if(short.length){
     const step=craftMenu(C).find(a=>a.kind==="quality"), keys=step?Object.keys(step.ledger):[], priced=keys.every(k=>opts.guessed || priceSource(keyName(k).name)!=="guess"), here=keys.every(k=>toolAvailable(k,C.league||"challenge"));
     if(!step || short.some(q=>q.loose<0) || !here) return no({ok:false,reason:"impossible-goal",detail:"value_out_of_reach"});
@@ -3790,7 +3816,6 @@ function solverRefused(asked,opts){
   const unlocked=solverFractureRefusal(C,opts); if(unlocked){ const {detail,names,...more}=unlocked; return no(Object.assign({ok:false,reason:"impossible-goal",detail,fracture:Object.assign({names},more),...(more.leftOut?{leftOut:more.leftOut}:{})})); }
   // A desecrated modifier above the item's level cannot be revealed on it.
   // (Without a chance for the reveal as well: the plan would stop before a bone that can never give the modifier on this item. Before, such a craft got its plan.)
-  const hoped=craftDesToAdd(C);
   if(hoped && hoped.must!==false && desWantedLevel(C,hoped)>C.itemLvl) return no({ok:false,reason:"impossible-goal",detail:"desecrated_target_above_item_level"});
   return {C,setting,no:null};
 }
